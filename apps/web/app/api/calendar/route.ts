@@ -13,9 +13,9 @@ export const revalidate = 0;
  *
  *   GET /api/calendar?from=2026-12-01&to=2026-12-31
  *       [&types=earnings,macro,lockup,fda,dividend,index,opex]
- *       [&tickers=AAPL,ANT]   the member's portfolio and focus names (added to the S&P 500 for earnings, dividends, FDA)
+ *       [&tickers=AAPL,ANT]   the member's portfolio and focus names (added to the S&P 500 for earnings and dividends)
  *       [&weeklies=1]         weekly options expirations too
- *       [&scope=all]          earnings, dividends and FDA for every company, not only the S&P 500 + tickers
+ *       [&scope=all]          earnings and dividends for every company, not only the S&P 500 + tickers
  *   -> 200 { from, to, types, scope, tickers, events: MarketEvent[], counts, notes, fetchedAt }
  *   -> 400 { error } on bad dates (more than 92 days), types or tickers
  *

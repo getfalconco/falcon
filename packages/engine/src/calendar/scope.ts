@@ -3,8 +3,10 @@
  *
  *   macro, opex, index   always, every event
  *   lockup               every recent IPO (most calendars leave them out)
- *   earnings, dividend,  the S&P 500 (today's membership, the backtester's
- *   fda                  sp500_today list) plus the tickers the caller asks
+ *   fda                  every company (about nine PDUFA dates a month, most
+ *                        of them small biotechs)
+ *   earnings, dividend   the S&P 500 (today's membership, the backtester's
+ *                        sp500_today list) plus the tickers the caller asks
  *                        for (the member's portfolio and focus names)
  *
  * `scope=all` drops the filter (every company the sources list).
@@ -16,7 +18,7 @@ import { UNIVERSE_LISTS } from "../../../backtest/src/universe-lists.ts";
 import type { CalendarType } from "./events.ts";
 
 /** Types filtered to the S&P 500 plus the asked tickers. */
-export const SCOPED_TYPES: ReadonlySet<CalendarType> = new Set(["earnings", "dividend", "fda"]);
+export const SCOPED_TYPES: ReadonlySet<CalendarType> = new Set(["earnings", "dividend"]);
 
 let sp: Set<string> | null = null;
 

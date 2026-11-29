@@ -22,8 +22,8 @@
  *             asked tickers (a prospectus read is slow).
  *   opex      computed (engine calendar/opex.ts).
  *
- * Scope (engine calendar/scope.ts): earnings, dividends and FDA dates for the
- * S&P 500 plus the asked tickers unless scope is "all"; the rest unfiltered.
+ * Scope (engine calendar/scope.ts): earnings and dividends for the S&P 500
+ * plus the asked tickers unless scope is "all"; the rest (FDA included) unfiltered.
  *
  * Never throws for a source: a type that cannot be read is left out and named
  * in `notes`. Server only.

@@ -370,6 +370,8 @@ export type CalendarEvent = {
   location?: string
   /** The layer the event belongs to (Falcon's calendar types: earnings, macro and so on). */
   type?: string
+  /** Lower comes first in a month cell, ahead of the all-day and time order. */
+  order?: number
 }
 
 export type CalendarView = 'month' | 'week' | 'day'
@@ -473,6 +475,9 @@ export function getEventsForDay(events: CalendarEvent[], day: Date): CalendarEve
 
 export function sortEvents(events: CalendarEvent[]): CalendarEvent[] {
   return [...events].sort((a, b) => {
+    const rank = (a.order ?? 0) - (b.order ?? 0)
+    if (rank) return rank
+
     const aIsMultiDay = isMultiDayEvent(a)
     const bIsMultiDay = isMultiDayEvent(b)
 

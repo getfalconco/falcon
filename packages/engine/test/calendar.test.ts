@@ -340,11 +340,12 @@ describe("events, scope and the stored row", () => {
     assert.equal(e.title, "MRVL earnings (AMC)");
     assert.equal(earningsEvent({ ticker: "DG", date: "2026-12-03", time: "before_open", status: "confirmed", conflict: false, source: "nasdaq" }, "live").status, "confirmed");
   });
-  it("scopes earnings, dividends and FDA to the S&P 500 plus asked tickers", () => {
+  it("scopes earnings and dividends to the S&P 500 plus asked tickers, FDA to every company", () => {
     assert.ok(sp500().has("AAPL") && sp500().has("BRK-B"));
     assert.equal(inScope("dividend", "AAPL", new Set()), true);
     assert.equal(inScope("dividend", "ACNB", new Set()), false);
     assert.equal(inScope("fda", "COGT", new Set(["COGT"])), true);
+    assert.equal(inScope("fda", "COGT", new Set()), true);
     assert.equal(inScope("lockup", "ANT", new Set()), true);
     assert.equal(inScope("macro", null, new Set()), true);
   });

@@ -17,7 +17,7 @@ export type CalendarResponse = {
   from: string;
   to: string;
   types: CalendarType[];
-  /** "default": earnings, dividends and FDA for the S&P 500 plus `tickers`; "all": every company. */
+  /** "default": earnings and dividends for the S&P 500 plus `tickers` (FDA for every company); "all": every company. */
   scope: "default" | "all";
   tickers: string[];
   events: MarketEvent[];

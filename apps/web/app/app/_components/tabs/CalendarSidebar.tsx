@@ -24,7 +24,7 @@ import { CALENDAR_LAYERS, type CalendarType } from "./calendar-layers";
  * The Calendar page's left panel: a mini month (today filled, the range the
  * main calendar shows banded, up/down to change month, a click moves the
  * main calendar there) and the layer list (one row per event type; a click
- * switches it on or off).
+ * switches it on or off), then the feed's notes when its data is partial.
  */
 export function CalendarSidebar({
   currentDate,
@@ -32,12 +32,15 @@ export function CalendarSidebar({
   onSelectDate,
   isOn,
   onToggle,
+  notes,
 }: {
   currentDate: Date;
   view: CalendarView;
   onSelectDate: (date: Date) => void;
   isOn: (type: CalendarType) => boolean;
   onToggle: (type: CalendarType) => void;
+  /** The calendar feed's notes on partial data, as one line of text; null when complete. */
+  notes?: string | null;
 }) {
   return (
     <aside aria-label="Calendar navigation and layers" className="flex w-[232px] shrink-0 flex-col gap-3 overflow-y-auto pr-1">
@@ -70,6 +73,7 @@ export function CalendarSidebar({
           })}
         </ul>
       </div>
+      {notes ? <p className="mt-auto px-1.5 pt-2 text-fs-11 leading-fs-16 text-faint">{notes}</p> : null}
     </aside>
   );
 }
