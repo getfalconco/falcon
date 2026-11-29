@@ -57,7 +57,7 @@ const EVENTS = [0.02, 0.04, 0.06, 0.08, 0.1, 0.03, 0.05, 0.07, 0.09].map((m, i) 
   stock_return_d0: i % 2 ? m : -m,
 }));
 
-function mock(straddleRows: StraddleStoreRow[], listedFrom?: string) {
+function mock(straddleRows: StraddleStoreRow[], listedFrom?: string, opts: { calendar?: unknown[]; yahooDown?: boolean } = {}) {
   calls = [];
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -67,6 +67,8 @@ function mock(straddleRows: StraddleStoreRow[], listedFrom?: string) {
     if (/sb\.test\/rest\/v1\/prices_splits/.test(url)) return json([]);
     if (/sb\.test\/rest\/v1\/prices_daily/.test(url)) return json(closes());
     if (/sb\.test\/rest\/v1\/prices_listings/.test(url)) return listedFrom ? json([{ listed_from: listedFrom }]) : new Response("not found", { status: 404 });
+    if (/sb\.test\/rest\/v1\/earnings_calendar/.test(url)) return opts.calendar ? json(opts.calendar) : json({ code: "PGRST205", message: "Could not find the table" }, 404);
+    if (opts.yahooDown && /yahoo\.com/.test(url)) return new Response("Too Many Requests", { status: 429 });
     if (/fc\.yahoo\.com/.test(url)) return new Response("", { status: 404 });
     if (/getcrumb/.test(url)) return new Response("crumb123");
     if (/quoteSummary\/XYZ\?modules=calendarEvents/.test(url)) return json({ quoteSummary: { result: [{ calendarEvents: { earnings: { earningsDate: [{ raw: RELEASE_EPOCH }], isEarningsDateEstimate: false } } }] } });
@@ -141,4 +143,22 @@ test("a reused ticker: the card counts no reaction and no close from before the 
   // Nov 10 to Nov 25: 11 returns, under the 15 s^2 needs, so no card rather than a mixed history.
   assert.equal(late.card, null);
   assert.equal(late.reason, "not enough recent daily prices");
+});
+
+test("the next report comes from the earnings calendar when it has one, without asking Yahoo", async () => {
+  mock(ROWS, undefined, { calendar: [{ report_date: "2026-12-03", report_time: "before_open", status: "confirmed", conflict: false, source: "yahoo", fetched_at: "2026-11-29T12:30:00+00:00" }] });
+  const r = await loadEarningsMoveCard("XYZ", NOW, AbortSignal.timeout(10_000));
+  assert.equal(r.reason, null);
+  assert.equal(r.card!.when, "Thursday, before the open");
+  assert.ok(calls.some((u) => /rest\/v1\/earnings_calendar\?.*ticker=eq\.XYZ/.test(u)));
+  assert.ok(!calls.some((u) => /yahoo\.com/.test(u)), "Yahoo not asked");
+  // An estimated date in the calendar hides the card.
+  resetYahoo();
+  mock(ROWS, undefined, { calendar: [{ report_date: "2026-12-03", report_time: "unknown", status: "estimated", conflict: false, source: "nasdaq", fetched_at: "2026-11-29T12:30:00+00:00" }] });
+  assert.equal((await loadEarningsMoveCard("XYZ", NOW, AbortSignal.timeout(10_000))).reason, "the earnings date is an estimate");
+});
+
+test("Yahoo not answering is an error, never 'no upcoming earnings date'", async () => {
+  mock(ROWS, undefined, { yahooDown: true });
+  await assert.rejects(loadEarningsMoveCard("XYZ", NOW, AbortSignal.timeout(20_000)));
 });

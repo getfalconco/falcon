@@ -17,7 +17,8 @@
  *             50% range x exp(qLo50), x exp(qHi50)
  *
  * No card (null, with the reason) unless the report is within
- * CARD_WINDOW_SESSIONS NYSE sessions, its date is confirmed, its reaction has
+ * CARD_WINDOW_SESSIONS NYSE sessions, its date is confirmed and undisputed
+ * (estimated dates are hidden, not labelled), its reaction has
  * not started, and every input is there (no stored straddle: no card). Pure:
  * the instant is a parameter.
  */
@@ -35,7 +36,34 @@ export const STRADDLE_SOURCE = "OPRA via Databento";
 const DAY_MS = 86_400_000;
 const OPEN_MIN = 9 * 60 + 30;
 
-export type CardRelease = { date: string; time: EarningsTime; estimated: boolean };
+/** The next report as the card reads it. `conflict`: the calendar's sources disagree on it (earnings_calendar). */
+export type CardRelease = { date: string; time: EarningsTime; estimated: boolean; conflict?: boolean; source?: string };
+
+/** A public.earnings_calendar row as the card reads it (engine options/earnings-calendar.ts CalendarRow). */
+export type CalendarCardRow = { report_date: string; report_time: string; status: string; conflict: boolean; source: string; fetched_at: string };
+
+/** Calendar rows older than this are not used (the daily job refreshes several times a session). */
+export const CALENDAR_FRESH_MS = 4 * DAY_MS;
+
+/**
+ * The next report from a ticker's earnings_calendar rows: only rows of its
+ * latest fetch, that fetch no older than CALENDAR_FRESH_MS, the earliest date
+ * from today on. Null when the calendar has nothing current for it (the
+ * caller falls back to Yahoo). Estimated and disputed dates are returned
+ * flagged; buildEarningsCard hides them. Pure.
+ */
+export function releaseFromCalendar(rows: readonly CalendarCardRow[], nowMs: number): CardRelease | null {
+  if (!rows.length) return null;
+  const latest = Math.max(...rows.map((r) => Date.parse(r.fetched_at)));
+  if (!Number.isFinite(latest) || nowMs - latest > CALENDAR_FRESH_MS) return null;
+  const today = nyDate(nowMs);
+  const next = rows
+    .filter((r) => Date.parse(r.fetched_at) === latest && r.report_date.slice(0, 10) >= today)
+    .sort((a, b) => (a.report_date < b.report_date ? -1 : a.report_date > b.report_date ? 1 : 0))[0];
+  if (!next) return null;
+  const time: EarningsTime = next.report_time === "before_open" || next.report_time === "during" || next.report_time === "after_close" ? next.report_time : "unknown";
+  return { date: next.report_date.slice(0, 10), time, estimated: next.status !== "confirmed", conflict: next.conflict === true, source: next.source };
+}
 
 export type CardStraddle = {
   /** (call mid + put mid) / spot. */
@@ -167,7 +195,9 @@ export function buildEarningsCard(i: CardInputs): CardResult {
   const today = nyDate(i.nowMs);
   const daysAway = Math.round((Date.parse(`${r.date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / DAY_MS);
   if (daysAway < 0 || r.date > sessionAfter(today, CARD_WINDOW_SESSIONS)) return none(`earnings ${r.date} are not within ${CARD_WINDOW_SESSIONS} trading days`);
+  // Estimated and disputed dates are hidden, never shown with a label.
   if (r.estimated) return none("the earnings date is an estimate");
+  if (r.conflict) return none("sources disagree on the earnings date");
   const { reactEarliest, reactLatest, snapshotSession } = releaseSessions(r);
   if (i.nowMs >= nyInstantMs(reactEarliest, OPEN_MIN)) return none("the reaction session has started");
   const s = i.straddle;

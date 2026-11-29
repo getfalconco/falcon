@@ -13,9 +13,10 @@
  * late the run: a missed or late run is caught up, never moved to another
  * minute. Names already stored for a session cost nothing.
  *
- * Earnings straddles (earnings-straddle.ts): releases from Yahoo (the
- * /earnings source: v7 quote per universe name, plus the earnings calendar
- * by date for names outside it). On the last session before a release's
+ * Earnings straddles (earnings-straddle.ts): releases from the reconciled
+ * earnings calendar (earnings-calendar.ts: Yahoo's v7 quote per universe name
+ * and its calendar by date, Nasdaq's calendar and per-company status),
+ * confirmed dates only (the CLI passes them as `earnings`). On the last session before a release's
  * reaction, the reporting names (outside the universe too, through the same
  * liquidity gate) are priced and their row's metrics get `earnings_straddle`:
  * the scored value (study/scoreboard.ts, forecast_matchups), locked at that
@@ -177,7 +178,7 @@ export type DailyOptions = {
   backfill?: number;
   /**
    * Earnings releases per ticker (dates New York) between two dates, the universe's and any other US ticker's
-   * (engine yahoo.ts yahooEarningsReleases in the CLI). Tickers whose straddle belongs to a filled session are priced
+   * (the reconciled earnings calendar, confirmed dates only, in the CLI: options/earnings-calendar-store.ts). Tickers whose straddle belongs to a filled session are priced
    * that session (also outside `tickers`) and get metrics.earnings_straddle.
    */
   earnings?: (tickers: readonly string[], from: string, to: string) => Promise<{ releases: Map<string, EarningsRelease[]>; problems: string[] }>;

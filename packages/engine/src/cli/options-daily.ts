@@ -12,6 +12,10 @@
  * Every run also prices the scoreboard's names (open ripple forecasts, Sightings
  * cards not marked stale; daily.ts coverageTickers), past the liquidity gate.
  *
+ * Earnings dates (options/earnings-calendar.ts): Yahoo and Nasdaq, reconciled
+ * per release and stored in public.earnings_calendar (not with --price-only);
+ * straddles are priced for confirmed dates only.
+ *
  * After the snapshot (not with --price-only or --no-lock): Falcon v2's earnings
  * forecast is locked for the releases whose lock session (the last session
  * before the reaction, its 15:45 snapshot) is one of the filled sessions, and
@@ -31,9 +35,37 @@ import { backtestMarketData } from "../market.ts";
 import { lockAndResolve } from "../forecast/earnings-lock-store.ts";
 import { coverageTickers, runDaily, universeTickers } from "../options/daily.ts";
 import { pgOptionsStore, readCoverage } from "../options/store.ts";
-import { yahooEarningsReleases } from "../yahoo.ts";
+import { releasesForStraddles } from "../options/earnings-calendar.ts";
+import { calendarLine, fetchEarningsCalendar, writeCalendar } from "../options/earnings-calendar-store.ts";
 
 const inActions = process.env.GITHUB_ACTIONS === "true";
+
+/**
+ * The job's earnings source: the reconciled calendar, stored (best effort: a
+ * store failure is logged and the run goes on), as the releases the straddles
+ * are priced for (confirmed dates only).
+ */
+function calendarEarnings(databaseUrl: string | null, priceOnly: boolean, log: (l: string) => void) {
+  return async (tickers: readonly string[], from: string, to: string) => {
+    const got = await fetchEarningsCalendar(tickers, from, to);
+    let stored: { stored: boolean; rows: number } | { error: string } = { error: "price-only run" };
+    if (databaseUrl && !priceOnly) {
+      const pg = (await import("pg")).default;
+      const local = /@(localhost|127\.0\.0\.1)(:|\/)/.test(databaseUrl);
+      const db = new pg.Client({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false } });
+      try {
+        await db.connect();
+        stored = await writeCalendar(db, got.entries, Date.now());
+      } catch (err) {
+        stored = { error: (err instanceof Error ? err.message : String(err)).replace(/postgres(ql)?:\/\/\S+/g, "postgres://***").slice(0, 160) };
+      } finally {
+        await db.end().catch(() => undefined);
+      }
+    }
+    log(calendarLine(got.counts, stored, got.problems));
+    return { releases: releasesForStraddles(got.entries), problems: [] as string[] };
+  };
+}
 
 /** --flag value / --flag (sightings.ts runs on import, so its parser is not reused). */
 function parseArgs(argv: string[]): Record<string, string | boolean> {
@@ -96,7 +128,7 @@ async function main(): Promise<number> {
       alwaysTickers,
       batchSize: typeof args.batch === "string" ? Number(args.batch) : undefined,
       backfill: typeof args.backfill === "string" ? Number(args.backfill) : undefined,
-      earnings: args["no-earnings"] === true ? undefined : yahooEarningsReleases,
+      earnings: args["no-earnings"] === true ? undefined : calendarEarnings(databaseUrl, priceOnly, log),
     });
     console.log(s.line);
     if (s.skipped.length) {

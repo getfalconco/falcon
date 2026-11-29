@@ -2,7 +2,12 @@
  * Live inputs for the ticker page's earnings card (lib/earnings-move.ts),
  * from the sources the backtest used:
  *
- *   next report    Yahoo's calendarEvents (desk earnings tool, nextEarnings)
+ *   next report    public.earnings_calendar (the daily options job's Yahoo +
+ *                  Nasdaq reconciliation, engine options/earnings-calendar.ts:
+ *                  the same dates its straddles and the lock use; estimated and
+ *                  disputed dates hide the card), else Yahoo's calendarEvents
+ *                  live (desk earnings tool, nextEarnings) while the table is
+ *                  missing or has nothing current for the ticker
  *   straddle       the latest options_daily.metrics.earnings_straddle_daily
  *                  for this report (the daily job's 15:45 New York OPRA
  *                  snapshot via Databento, stored on every session of the
@@ -34,7 +39,7 @@ import { addDays } from "../../../packages/engine/src/study/abnormal.ts";
 import { nyDate } from "../../../packages/engine/src/study/earnings-events.ts";
 import { nextEarnings } from "./desk/tools/earnings";
 import { yahooSummary } from "./desk/tools/yahoo";
-import { STRADDLE_SOURCE, buildEarningsCard, type CardRelease, type CardResult, type CardStraddle } from "./earnings-move";
+import { STRADDLE_SOURCE, buildEarningsCard, releaseFromCalendar, type CalendarCardRow, type CardRelease, type CardResult, type CardStraddle } from "./earnings-move";
 import { readListingStart, readStart } from "./prices-api";
 import { getSupabaseAdmin } from "./supabase-admin";
 
@@ -46,12 +51,27 @@ const STRADDLE_DAYS = 21;
 /** An options_daily row as the straddle pick reads it. */
 export type StraddleStoreRow = { as_of: string; daily: unknown; scored: unknown };
 
-/** The next report from Yahoo's calendar, or null. */
-async function loadRelease(t: string, today: string, signal: AbortSignal): Promise<CardRelease | null> {
-  const summary = await yahooSummary(t, "calendarEvents", signal).catch(() => null);
-  const next = nextEarnings(summary, today);
+/** The ticker's public.earnings_calendar rows; null when the table cannot be read (not applied yet, or down). */
+export async function readCalendarRows(t: string): Promise<CalendarCardRow[] | null> {
+  const res = await getSupabaseAdmin().from("earnings_calendar").select("report_date, report_time, status, conflict, source, fetched_at").eq("ticker", t).limit(50);
+  if (res.error) return null;
+  return (res.data ?? []) as CalendarCardRow[];
+}
+
+/**
+ * The next report: the daily job's reconciled calendar (earnings_calendar:
+ * Yahoo and Nasdaq, the dates the straddle and the lock use), else Yahoo's
+ * calendarEvents live. Null when neither has one; throws when Yahoo had to be
+ * asked and did not answer (the route says a source did not answer and
+ * caches that briefly), so a source failure never reads as "no date".
+ */
+async function loadRelease(t: string, nowMs: number, signal: AbortSignal): Promise<CardRelease | null> {
+  const fromCalendar = releaseFromCalendar((await readCalendarRows(t).catch(() => null)) ?? [], nowMs);
+  if (fromCalendar) return fromCalendar;
+  const summary = await yahooSummary(t, "calendarEvents", signal);
+  const next = nextEarnings(summary, nyDate(nowMs));
   if (!next) return null;
-  return { date: next.date, time: next.time, estimated: next.estimated };
+  return { date: next.date, time: next.time, estimated: next.estimated, source: "yahoo" };
 }
 
 /** Past reactions and the days s^2 skips, from historical_events and prices_splits, none from before the listing start. */
@@ -125,7 +145,7 @@ export async function readStraddleRows(t: string, today: string): Promise<Stradd
 /** The card for a ticker now, or null with the reason. Data errors become "no card", never a guess. */
 export async function loadEarningsMoveCard(ticker: string, nowMs: number, signal: AbortSignal): Promise<CardResult> {
   const today = nyDate(nowMs);
-  const release = await loadRelease(ticker, today, signal);
+  const release = await loadRelease(ticker, nowMs, signal);
   const base = { ticker, nowMs, release, straddle: null, closes: [], skipDays: new Set<string>(), history: [], params: EARNINGS_MOVE_PARAMS };
   // Nothing else is read unless the report is near.
   const early = buildEarningsCard(base);

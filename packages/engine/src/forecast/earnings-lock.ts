@@ -263,7 +263,9 @@ export type LockRow = {
  * One lock row. `scored` only for the snapshot of the session before the
  * earliest reaction session, taken at that session's snapshot minute (15:45
  * New York, 12:45 on early-close days): true for every lockCandidates
- * candidate, and the store writes scored rows only. Pure.
+ * candidate whose time of day is known (never one whose time is unknown),
+ * and the store writes scored rows only. The store also requires the
+ * earnings calendar's confirmation (options/earnings-calendar.ts). Pure.
  */
 export function lockRowOf(a: {
   candidate: LockCandidate;
@@ -297,7 +299,8 @@ export function lockRowOf(a: {
     react_latest: rs.reactLatest,
     snapshot_session: k.session,
     as_of: s.as_of,
-    scored: k.session === rs.snapshotSession && atMinute,
+    // Never scored with the time of day unknown: the reaction session itself is unknown (earnings-calendar.ts lock rule).
+    scored: k.session === rs.snapshotSession && atMinute && release.time !== "unknown",
     written_at: new Date(a.writtenAtMs).toISOString(),
     written_before_reaction: a.writtenAtMs < nyInstantMs(rs.reactEarliest, OPEN_MIN),
     forecast: f.v2,

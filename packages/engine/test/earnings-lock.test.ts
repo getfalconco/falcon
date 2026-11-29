@@ -24,6 +24,7 @@ import {
 } from "../src/forecast/earnings-lock.ts";
 import { LOCK_COLUMNS, insertLocksSql, lockSessions, resolveLockSql, resolveOpen, type Queryable } from "../src/forecast/earnings-lock-store.ts";
 import type { V2LiveParams } from "../src/forecast/earnings-move.ts";
+import type { CalendarRow } from "../src/options/earnings-calendar.ts";
 import { snapshotMinute } from "../src/options/chains.ts";
 import type { DailyStraddle, EarningsTime } from "../src/options/earnings-straddle.ts";
 import { ENGINE_ROOT } from "../src/http.ts";
@@ -97,8 +98,8 @@ describe("the lock: one row per release, only from its lock session", () => {
         assert.equal(lockCandidates([{ ticker: "XYZ", as_of: s, daily: straddle(s, "2026-12-03", t), scored: straddle(s, "2026-12-03", t) }], s).length, 0, `${t} on ${s}`);
       }
     }
-    // Time unknown: the session before the earliest reaction (the locked earnings_straddle's session).
-    assert.deepEqual(scoredSessions("2026-12-03", "unknown", window.filter((s) => s < "2026-12-03")), ["2026-12-02"]);
+    // Time unknown: never scored, on any session (the reaction session itself is unknown).
+    assert.deepEqual(scoredSessions("2026-12-03", "unknown", window.filter((s) => s < "2026-12-03")), []);
   });
 
   it("a Monday BMO report: the Friday early close at 12:45 New York; another minute locks nothing", () => {
@@ -145,7 +146,8 @@ type Row = Record<string, unknown>;
 
 /**
  * Enough of Postgres for the lock store: options_daily, prices_daily, historical_events, prices_splits,
- * earnings_forecasts, and prices_listings (missing, 42P01, unless `listings` is given).
+ * earnings_forecasts, prices_listings (missing, 42P01, unless `listings` is given) and earnings_calendar (by
+ * default every stored straddle's release, confirmed long before; `calendar: null`: the table is missing).
  */
 function fakeDb(data: {
   options: Array<StoredStraddleRow>;
@@ -153,7 +155,16 @@ function fakeDb(data: {
   events: Array<Row & { ticker: string }>;
   splits?: Array<{ ticker: string; date: string }>;
   listings?: Array<{ ticker: string; d: string }>;
+  calendar?: CalendarRow[] | null;
 }) {
+  const calendar =
+    data.calendar === undefined
+      ? data.options.flatMap((o) =>
+          [o.daily, o.scored]
+            .filter((v): v is DailyStraddle => !!v)
+            .map((v) => calRow(o.ticker, v.earnings_date, v.earnings_time)),
+        )
+      : data.calendar;
   const locks = new Map<string, Row>();
   const sqls: string[] = [];
   const db: Queryable & { locks: Map<string, Row>; sqls: string[] } = {
@@ -164,6 +175,10 @@ function fakeDb(data: {
       if (sql.includes("from public.prices_listings")) {
         if (!data.listings) throw Object.assign(new Error('relation "public.prices_listings" does not exist'), { code: "42P01" });
         return { rows: data.listings.filter((r) => (p[0] as string[]).includes(r.ticker)) };
+      }
+      if (sql.includes("from public.earnings_calendar")) {
+        if (calendar === null) throw Object.assign(new Error('relation "public.earnings_calendar" does not exist'), { code: "42P01" });
+        return { rows: calendar.filter((r) => (p[0] as string[]).includes(r.ticker)) };
       }
       if (sql.includes("from public.options_daily")) return { rows: data.options.filter((r) => r.as_of === p[0]) };
       if (sql.includes("from public.prices_daily")) {
@@ -203,6 +218,12 @@ function fakeDb(data: {
     },
   };
   return db;
+}
+
+/** A stored calendar row: confirmed, undisputed, lockable since long before any snapshot here. */
+function calRow(ticker: string, date: string, time: EarningsTime, extra: Partial<CalendarRow> = {}): CalendarRow {
+  const lockable = time !== "unknown";
+  return { ticker, report_date: date, report_time: time, status: "confirmed", conflict: false, source: "yahoo", sources: [], first_seen_at: "2026-11-01T00:00:00.000Z", lockable_since: lockable ? "2026-11-01T00:00:00.000Z" : null, fetched_at: "2026-11-01T00:00:00.000Z", ...extra };
 }
 
 const SESSIONS = nyseSessions("2026-11-18", "2026-12-02");
@@ -505,5 +526,48 @@ describe("the live record", () => {
     assert.equal(r.matured!.abnormal_n, 1);
     assert.ok(r.warnings.some((w) => w.includes("fewer than 30")));
     assert.equal(summarizeLocks([]).matured, null);
+  });
+});
+
+describe("the calendar gate: no lock on an estimated date, an unknown time or a late confirmation", () => {
+  const S = "2026-12-02";
+  const T = "2026-12-03";
+  const at = (iso: string) => iso;
+  const db = (calendar: CalendarRow[] | null, time: EarningsTime = "before_open") =>
+    fakeDb({
+      options: [{ ticker: "XYZ", as_of: S, daily: straddle(S, T, time), scored: null }],
+      prices: closes(T).map((c) => ({ ticker: "XYZ", ...c })),
+      events: EVENTS.map((e) => ({ ticker: "XYZ", ...e })),
+      calendar,
+    });
+  const run = async (d: ReturnType<typeof db>) => (await lockSessions(d, [S], { nowMs: Date.parse("2026-12-02T23:00:00Z"), params: LOCK_PARAMS }))[0]!;
+
+  it("confirmed, undisputed, same time, confirmed before the 15:45 snapshot: locked", async () => {
+    const d = db([calRow("XYZ", T, "before_open", { lockable_since: at("2026-12-02T14:00:00.000Z"), fetched_at: at("2026-12-02T22:00:00.000Z") })]);
+    const r = await run(d);
+    assert.equal(r.inserted, 1);
+    assert.deepEqual(r.reasons, {});
+  });
+
+  it("each refusal is counted and nothing is written", async () => {
+    const cases: Array<[string, CalendarRow[] | null, EarningsTime?]> = [
+      ["estimated date", [calRow("XYZ", T, "before_open", { status: "estimated", lockable_since: null })]],
+      ["sources disagree", [calRow("XYZ", T, "before_open", { conflict: true, lockable_since: null })]],
+      ["time of day unknown", [calRow("XYZ", T, "unknown")], "unknown"],
+      ["time differs from the calendar", [calRow("XYZ", T, "after_close")]],
+      // Confirmed only after the snapshot (20:45 UTC): not as of the lock session's snapshot.
+      ["not confirmed by the snapshot", [calRow("XYZ", T, "before_open", { lockable_since: "2026-12-02T21:00:00.000Z" })]],
+      ["not in the earnings calendar", []],
+      // The latest fetch lists another date: this one moved.
+      ["date no longer listed", [calRow("XYZ", T, "before_open"), calRow("XYZ", "2026-12-10", "before_open", { fetched_at: "2026-12-02T12:00:00.000Z" })]],
+      ["no earnings calendar table", null],
+    ];
+    for (const [why, cal, time] of cases) {
+      const d = db(cal, time ?? "before_open");
+      const r = await run(d);
+      assert.equal(d.locks.size, 0, why);
+      // An unknown time never even reaches the gate's insert; the reason is still counted.
+      assert.equal(r.reasons[why], 1, `${why}: ${JSON.stringify(r.reasons)}`);
+    }
   });
 });

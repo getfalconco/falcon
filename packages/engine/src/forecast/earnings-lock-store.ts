@@ -13,6 +13,11 @@
  *                   event days, prices_splits, none from before a reused
  *                   ticker's listing start in prices_listings), the committed
  *                   params file;
+ *                   only releases public.earnings_calendar (options/
+ *                   earnings-calendar.ts calendarLockRefusal) lists as
+ *                   confirmed, undisputed, with the straddle's known time,
+ *                   unbroken since a fetch at or before the snapshot (none
+ *                   while the table is missing);
  *                   computeFalconV2; one row per release inserted with
  *                   `on conflict do nothing` (never rewritten, never a second
  *                   one for a release that already has a row).
@@ -31,6 +36,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { HOUR_MS, plainGet } from "../http.ts";
 import { readCutoffs } from "../prices/listings.ts";
+import { calendarLockRefusal } from "../options/earnings-calendar.ts";
+import { readCalendarRows } from "../options/earnings-calendar-store.ts";
+import type { EarningsTime } from "../options/earnings-straddle.ts";
 import { addDays } from "../study/abnormal.ts";
 import { MARKET_ETF } from "../study/earnings-events.ts";
 import { parseChart } from "../study/forward.ts";
@@ -187,6 +195,8 @@ async function inputsFor(db: Queryable, tickers: readonly string[], from: string
 
 /* ------------------------------------------------------------------ lock */
 
+const timeOfStored = (t: unknown): EarningsTime => (t === "before_open" || t === "during" || t === "after_close" ? t : "unknown");
+
 export type LockSummary = { session: string; candidates: number; computed: number; inserted: number; scored: number; reasons: Record<string, number> };
 
 /** Locks Falcon v2 for the releases whose lock session is one of `sessions` (lockCandidates). Idempotent: rows already stored stay as they are. */
@@ -198,9 +208,17 @@ export async function lockSessions(db: Queryable, sessions: readonly string[], o
       `select ticker, as_of::text as as_of, metrics->'earnings_straddle_daily' as daily, metrics->'earnings_straddle' as scored from public.options_daily where as_of = $1 and (metrics ? 'earnings_straddle_daily' or metrics ? 'earnings_straddle')`,
       [session],
     );
-    const cands = lockCandidates(st.rows as StoredStraddleRow[], session);
-    const sum: LockSummary = { session, candidates: cands.length, computed: 0, inserted: 0, scored: 0, reasons: {} };
+    const all = lockCandidates(st.rows as StoredStraddleRow[], session);
+    const sum: LockSummary = { session, candidates: all.length, computed: 0, inserted: 0, scored: 0, reasons: {} };
     out.push(sum);
+    if (!all.length) continue;
+    // The calendar gate: a confirmed, undisputed date with a known time, confirmed by the snapshot (earnings-calendar.ts).
+    const cal = await readCalendarRows(db, all.map((c) => c.ticker));
+    const cands = all.filter((k) => {
+      const why = cal === null ? "no earnings calendar table" : calendarLockRefusal(cal, { ticker: k.ticker, date: k.straddle.earnings_date, time: timeOfStored(k.straddle.earnings_time) }, session);
+      if (why) sum.reasons[why] = (sum.reasons[why] ?? 0) + 1;
+      return !why;
+    });
     if (!cands.length) continue;
     const inp = await inputsFor(
       db,

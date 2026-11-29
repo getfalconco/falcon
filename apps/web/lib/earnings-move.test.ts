@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { V2LiveParams } from "../../../packages/engine/src/forecast/earnings-move.ts";
 import { nyInstantMs, nyseSessions } from "../../../packages/engine/src/study/abnormal.ts";
-import { buildEarningsCard, movePct, optionsAsOfText, quoteSession, trackMaxOf, whenText, type CardInputs } from "./earnings-move";
+import { CALENDAR_FRESH_MS, buildEarningsCard, movePct, optionsAsOfText, quoteSession, releaseFromCalendar, trackMaxOf, whenText, type CalendarCardRow, type CardInputs } from "./earnings-move";
 
 const K = Math.sqrt(2 / Math.PI);
 const PARAMS: V2LiveParams = { asOf: "2026-11-29", fitMonth: "2026-11", c: 0.6, w: 0.55, nFit: 8396, qLo: -1.7, qHi: 1.05, qLo50: -0.75, qHi50: 0.45, nResid: 8617 };
@@ -177,4 +177,22 @@ test("the stored T1 is used when given; the options time reads in New York", () 
   assert.equal(buildEarningsCard(i).card!.inputs.t1, 4, "the job's stored T1, not recounted");
   assert.equal(optionsAsOfText("2026-11-25T20:45:00.000Z"), "Options as of Nov 25, 3:45 PM ET");
   assert.equal(optionsAsOfText("not a time"), "");
+});
+
+test("the next report from the earnings calendar: the latest fetch only, fresh, from today on; estimates and disputes hidden", () => {
+  const row = (d: string, extra: Partial<CalendarCardRow> = {}): CalendarCardRow => ({ report_date: d, report_time: "before_open", status: "confirmed", conflict: false, source: "yahoo", fetched_at: "2026-11-29T12:30:00.000Z", ...extra });
+  assert.deepEqual(releaseFromCalendar([row("2026-11-24"), row("2026-12-03")], NOW), { date: "2026-12-03", time: "before_open", estimated: false, conflict: false, source: "yahoo" });
+  // A moved date: the older fetch's row is skipped.
+  assert.equal(releaseFromCalendar([row("2026-12-03", { fetched_at: "2026-11-27T12:30:00.000Z" }), row("2026-12-10")], NOW)!.date, "2026-12-10");
+  // Nothing current: null (the caller asks Yahoo).
+  assert.equal(releaseFromCalendar([], NOW), null);
+  assert.equal(releaseFromCalendar([row("2026-12-03", { fetched_at: new Date(NOW - CALENDAR_FRESH_MS - 1).toISOString() })], NOW), null);
+  assert.equal(releaseFromCalendar([row("2026-11-24")], NOW), null);
+  const est = releaseFromCalendar([row("2026-12-03", { status: "estimated", report_time: "unknown" })], NOW)!;
+  assert.deepEqual([est.estimated, est.time], [true, "unknown"]);
+  assert.equal(buildEarningsCard({ ...base(), release: est }).reason, "the earnings date is an estimate");
+  const disputed = releaseFromCalendar([row("2026-12-03", { conflict: true })], NOW)!;
+  assert.equal(buildEarningsCard({ ...base(), release: disputed }).reason, "sources disagree on the earnings date");
+  // Confirmed and undisputed: the card.
+  assert.ok(buildEarningsCard({ ...base(), release: releaseFromCalendar([row("2026-12-03")], NOW) }).card);
 });
