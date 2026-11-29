@@ -1,7 +1,7 @@
 /**
  * The ticker page's earnings card: Falcon v2's expected move through the
- * next earnings report, its 80% range and the options market's event-only
- * implied move, assembled from live inputs. The math is the backtest's own
+ * next earnings report, its 50% range (the likely range) and 80% range and
+ * the options market's event-only implied move, assembled from live inputs. The math is the backtest's own
  * (packages/engine/src/forecast/earnings-move.ts, validated in
  * research/earnings-forecast/report_v2.md); nothing here re-implements it.
  *
@@ -13,7 +13,8 @@
  *             the session before the snapshot (at least 15)
  *   traders   event-only implied move (Method B; E^2 <= 0: the raw straddle)
  *   naive     median of the last 8 reaction moves before the snapshot (at least 4)
- *   expected  w (c x traders) + (1 - w) naive; range x exp(qLo), x exp(qHi)
+ *   expected  w (c x traders) + (1 - w) naive; 80% range x exp(qLo), x exp(qHi);
+ *             50% range x exp(qLo50), x exp(qHi50)
  *
  * No card (null, with the reason) unless the report is within
  * CARD_WINDOW_SESSIONS NYSE sessions, its date is confirmed, its reaction has
@@ -77,13 +78,16 @@ export type EarningsMoveCard = {
   daysAway: number;
   /** "Thursday, after the close". */
   when: string;
-  /** Fractions of spot. */
+  /** Fractions of spot. low / high: the 80% range (the track's light band); low50 / high50: the 50% range (the likely range). */
   expected: number;
   low: number;
   high: number;
+  low50: number;
+  high50: number;
   traders: number;
-  /** The track's right end (a round percent above the range and the traders' number). */
+  /** The track's right end (a round percent above the 80% range and the traders' number). */
   trackMax: number;
+  /** As shown: whole percents (movePct). low / high are the 50% range. */
   text: { expected: string; low: string; high: string; traders: string; trackMax: string; optionsAsOf: string };
   /** The raw inputs, for checking by hand. */
   inputs: {
@@ -109,17 +113,18 @@ export type EarningsMoveCard = {
     w: number;
     qLo: number;
     qHi: number;
+    qLo50: number;
+    qHi50: number;
     paramsAsOf: string;
   };
 };
 
 export type CardResult = { card: EarningsMoveCard | null; reason: string | null };
 
-/** A move as text: whole percents, one decimal under 3%. Pure. */
+/** A move as text: a whole percent, "<1%" when it rounds to 0. Pure. */
 export function movePct(x: number): string {
-  const pct = x * 100;
-  const one = Math.round(pct * 10) / 10;
-  return one < 3 ? `${one.toFixed(1)}%` : `${Math.round(pct)}%`;
+  const pct = Math.round(x * 100);
+  return pct === 0 ? "<1%" : `${pct}%`;
 }
 
 /** The track's right end: 20% headroom over the largest value, rounded up to 2, 5 or 10 points (at least 4%). Pure. */
@@ -193,9 +198,11 @@ export function buildEarningsCard(i: CardInputs): CardResult {
       expected: f.v2,
       low: f.lo,
       high: f.hi,
+      low50: f.lo50,
+      high50: f.hi50,
       traders: ie.move,
       trackMax,
-      text: { expected: movePct(f.v2), low: movePct(f.lo), high: movePct(f.hi), traders: movePct(ie.move), trackMax: `${Math.round(trackMax * 100)}%`, optionsAsOf: optionsAsOfText(s.asOf) },
+      text: { expected: movePct(f.v2), low: movePct(f.lo50), high: movePct(f.hi50), traders: movePct(ie.move), trackMax: `${Math.round(trackMax * 100)}%`, optionsAsOf: optionsAsOfText(s.asOf) },
       inputs: {
         snapshot: s.session,
         optionsAsOf: s.asOf,
@@ -218,6 +225,8 @@ export function buildEarningsCard(i: CardInputs): CardResult {
         w: p.w,
         qLo: p.qLo,
         qHi: p.qHi,
+        qLo50: p.qLo50,
+        qHi50: p.qHi50,
         paramsAsOf: p.asOf,
       },
     },

@@ -1,6 +1,6 @@
 /**
- * Falcon v2 parameters for live use: c, w and the 80% interval quantiles as
- * of today (point in time, the same pipeline as run_v2.ts), written to
+ * Falcon v2 parameters for live use: c, w and the 80% and 50% interval
+ * quantiles as of today (point in time, the same pipeline as run_v2.ts), written to
  * packages/engine/src/forecast/earnings-move.params.json, which the website's
  * earnings card reads. Re-run from the repo root at the start of each month
  * (c and w are monthly refits) and commit the JSON:
@@ -40,12 +40,14 @@ async function main() {
     ...p,
     qLo: round(p.qLo),
     qHi: round(p.qHi),
+    qLo50: round(p.qLo50),
+    qHi50: round(p.qHi50),
     model: "Falcon v2, Method B event-only implied move (research/earnings-forecast/report_v2.md)",
     generated: new Date().toISOString(),
     command: COMMAND,
   };
   fs.writeFileSync(PARAMS_PATH, JSON.stringify(out, null, 2) + "\n");
-  console.log(`wrote ${path.relative(process.cwd(), PARAMS_PATH)}: c ${p.c}, w ${p.w} (fit ${p.fitMonth}, ${p.nFit} events), interval x${Math.exp(p.qLo).toFixed(3)} to x${Math.exp(p.qHi).toFixed(3)} (${p.nResid} residuals)`);
+  console.log(`wrote ${path.relative(process.cwd(), PARAMS_PATH)}: c ${p.c}, w ${p.w} (fit ${p.fitMonth}, ${p.nFit} events), 80% interval x${Math.exp(p.qLo).toFixed(3)} to x${Math.exp(p.qHi).toFixed(3)}, 50% interval x${Math.exp(p.qLo50).toFixed(3)} to x${Math.exp(p.qHi50).toFixed(3)} (${p.nResid} residuals)`);
 }
 
 main().catch((e) => {

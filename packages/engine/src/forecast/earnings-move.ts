@@ -19,14 +19,15 @@
  *   (reaction session before the month's first day), grid c 0.30..1.50 by
  *   0.05, w 0..1 by 0.05, minimizing MAE. Its 80% interval: v2 x exp of the
  *   10th / 90th percentiles of log(realized / v2) over past events' own
- *   point-in-time v2 forecasts (reaction session before the snapshot).
+ *   point-in-time v2 forecasts (reaction session before the snapshot); its
+ *   50% interval the same with the 25th / 75th percentiles.
  */
 
 import { nyseSessions } from "../study/abnormal.ts";
 import { nextSession } from "../study/earnings-events.ts";
 
 export const K = Math.sqrt(2 / Math.PI); // 0.798
-export const V2_PARAMS = { minFit: 100, minResid: 100, sigmaDays: 20, sigmaMin: 15, qLo: 0.1, qHi: 0.9 } as const;
+export const V2_PARAMS = { minFit: 100, minResid: 100, sigmaDays: 20, sigmaMin: 15, qLo: 0.1, qHi: 0.9, qLo50: 0.25, qHi50: 0.75 } as const;
 export const NAIVE_PARAMS = { last: 8, min: 4 } as const;
 export const C_GRID = Array.from({ length: 25 }, (_, i) => Math.round((0.3 + 0.05 * i) * 100) / 100);
 export const W_GRID = Array.from({ length: 21 }, (_, i) => Math.round(0.05 * i * 100) / 100);
@@ -142,7 +143,20 @@ export type V2In = {
   eligible: boolean;
 };
 
-export type V2Out = { id: string; month: string; c: number | null; w: number | null; nFit: number; v2: number | null; lo: number | null; hi: number | null; nResid: number };
+/** lo / hi: the 80% interval; lo50 / hi50: the 50% interval. */
+export type V2Out = {
+  id: string;
+  month: string;
+  c: number | null;
+  w: number | null;
+  nFit: number;
+  v2: number | null;
+  lo: number | null;
+  hi: number | null;
+  lo50: number | null;
+  hi50: number | null;
+  nResid: number;
+};
 export type MonthFit = { month: string; nFit: number; c: number | null; w: number | null; mae: number | null };
 
 /** The v2 point forecast. Pure. */
@@ -179,10 +193,12 @@ function fitMonth(past: readonly V2In[], m: string): MonthFit {
   return { month: m.slice(0, 7), nFit: rows.length, c: f.c, w: f.w, mae: f.mae };
 }
 
-/** The interval's log quantiles from a sorted pool of log(realized / v2), null below minResid. Pure. */
-function residQuantiles(sorted: readonly number[]): { qLo: number | null; qHi: number | null } {
-  const ok = sorted.length >= V2_PARAMS.minResid;
-  return { qLo: ok ? quantileSorted(sorted, V2_PARAMS.qLo) : null, qHi: ok ? quantileSorted(sorted, V2_PARAMS.qHi) : null };
+type ResidQ = { qLo: number | null; qHi: number | null; qLo50: number | null; qHi50: number | null };
+
+/** The 80% and 50% intervals' log quantiles from a sorted pool of log(realized / v2), null below minResid. Pure. */
+function residQuantiles(sorted: readonly number[]): ResidQ {
+  const q = (p: number) => (sorted.length >= V2_PARAMS.minResid ? quantileSorted(sorted, p) : null);
+  return { qLo: q(V2_PARAMS.qLo), qHi: q(V2_PARAMS.qHi), qLo50: q(V2_PARAMS.qLo50), qHi50: q(V2_PARAMS.qHi50) };
 }
 
 /** Falcon v2 for every event with ie and naive. Point in time throughout. Pure. */
@@ -212,7 +228,7 @@ export function predictV2(events: readonly V2In[]): { preds: V2Out[]; fits: Mont
   for (const s of snaps) {
     while (i < resid.length && resid[i]!.d < s) pool.push(resid[i++]!.lr);
     const sorted = [...pool].sort((a, b) => a - b);
-    const { qLo, qHi } = residQuantiles(sorted);
+    const { qLo, qHi, qLo50, qHi50 } = residQuantiles(sorted);
     for (const e of bySnap.get(s)!) {
       const f = fits.get(monthStart(s))!;
       const v2 = v2Of.get(e.id) ?? null;
@@ -225,6 +241,8 @@ export function predictV2(events: readonly V2In[]): { preds: V2Out[]; fits: Mont
         v2,
         lo: v2 !== null && qLo !== null ? v2 * Math.exp(qLo) : null,
         hi: v2 !== null && qHi !== null ? v2 * Math.exp(qHi) : null,
+        lo50: v2 !== null && qLo50 !== null ? v2 * Math.exp(qLo50) : null,
+        hi50: v2 !== null && qHi50 !== null ? v2 * Math.exp(qHi50) : null,
         nResid: sorted.length,
       });
     }
@@ -247,6 +265,9 @@ export type V2LiveParams = {
   /** 10th / 90th percentiles of log(realized / v2) over past events' own v2 forecasts that reacted before asOf. */
   qLo: number;
   qHi: number;
+  /** 25th / 75th percentiles of the same pool (the 50% interval, the card's likely range). */
+  qLo50: number;
+  qHi50: number;
   nResid: number;
 };
 
@@ -264,13 +285,17 @@ export function liveParams(events: readonly V2In[], asOf: string): V2LiveParams 
     .filter((e) => e.eventDate < asOf && (own.get(e.id) ?? 0) > 0)
     .map((e) => Math.log(e.realized! / own.get(e.id)!))
     .sort((a, b) => a - b);
-  const { qLo, qHi } = residQuantiles(pool);
-  if (qLo === null || qHi === null) return null;
-  return { asOf, fitMonth: fit.month, c: fit.c, w: fit.w, nFit: fit.nFit, qLo, qHi, nResid: pool.length };
+  const { qLo, qHi, qLo50, qHi50 } = residQuantiles(pool);
+  if (qLo === null || qHi === null || qLo50 === null || qHi50 === null) return null;
+  return { asOf, fitMonth: fit.month, c: fit.c, w: fit.w, nFit: fit.nFit, qLo, qHi, qLo50, qHi50, nResid: pool.length };
 }
 
-/** The v2 forecast and its 80% interval from live parameters. Pure. */
-export function v2Forecast(ie: number, naive: number, p: Pick<V2LiveParams, "c" | "w" | "qLo" | "qHi">): { v2: number; lo: number; hi: number } {
+/** The v2 forecast with its 80% (lo, hi) and 50% (lo50, hi50) intervals from live parameters. Pure. */
+export function v2Forecast(
+  ie: number,
+  naive: number,
+  p: Pick<V2LiveParams, "c" | "w" | "qLo" | "qHi" | "qLo50" | "qHi50">,
+): { v2: number; lo: number; hi: number; lo50: number; hi50: number } {
   const v2 = v2Point(p.c, p.w, ie, naive);
-  return { v2, lo: v2 * Math.exp(p.qLo), hi: v2 * Math.exp(p.qHi) };
+  return { v2, lo: v2 * Math.exp(p.qLo), hi: v2 * Math.exp(p.qHi), lo50: v2 * Math.exp(p.qLo50), hi50: v2 * Math.exp(p.qHi50) };
 }

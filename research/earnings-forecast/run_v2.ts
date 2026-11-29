@@ -138,7 +138,8 @@ export function implieds(e: Event, x: Extra): Imp {
 
 /* ------------------------------------------------------------ scoring */
 
-type Row = { e: Event; p1: Prediction; v: V2Out; imp: Imp; y: number; raw: number; ie: number; naive: number; v1: number; v2: number; inside: boolean };
+/** inside: within the 80% interval; inside50: within the 50% interval. */
+type Row = { e: Event; p1: Prediction; v: V2Out; imp: Imp; y: number; raw: number; ie: number; naive: number; v1: number; v2: number; inside: boolean; inside50: boolean };
 
 function summary(rows: readonly Row[], reps: number, seed: number) {
   const k = rows.map((r) => r.e.eventDate);
@@ -165,6 +166,9 @@ function summary(rows: readonly Row[], reps: number, seed: number) {
     cov: wilson(rows.filter((r) => r.inside).length, rows.length),
     below: rows.filter((r) => r.y < r.v.lo!).length / rows.length,
     above: rows.filter((r) => r.y > r.v.hi!).length / rows.length,
+    cov50: wilson(rows.filter((r) => r.inside50).length, rows.length),
+    below50: rows.filter((r) => r.y < r.v.lo50!).length / rows.length,
+    above50: rows.filter((r) => r.y > r.v.hi50!).length / rows.length,
     medRIe: median(rows.map((r) => r.y / r.ie))!,
   };
 }
@@ -186,17 +190,21 @@ function breakdown(rows: readonly Row[], label: string, keyOf: (r: Row) => strin
   );
 }
 
-function coverageTable(rows: readonly Row[], label: string, keyOf: (r: Row) => string, order: string[]): string {
+/** Coverage by group of the 80% interval, or of the 50% interval with `fifty`. */
+function coverageTable(rows: readonly Row[], label: string, keyOf: (r: Row) => string, order: string[], fifty = false): string {
   const g = new Map<string, Row[]>();
   for (const r of rows) g.set(keyOf(r), [...(g.get(keyOf(r)) ?? []), r]);
+  const inside = (r: Row) => (fifty ? r.inside50 : r.inside);
+  const lo = (r: Row) => (fifty ? r.v.lo50! : r.v.lo!);
+  const hi = (r: Row) => (fifty ? r.v.hi50! : r.v.hi!);
   return table(
     [label, "n", "inside", "Wilson 95%", "below", "above"],
     order
       .filter((k) => g.has(k))
       .map((k) => {
         const rs = g.get(k)!;
-        const w = wilson(rs.filter((r) => r.inside).length, rs.length);
-        return [k, rs.length, pc(w.p), `${pc(w.lo)} to ${pc(w.hi)}`, pc(rs.filter((r) => r.y < r.v.lo!).length / rs.length), pc(rs.filter((r) => r.y > r.v.hi!).length / rs.length)];
+        const w = wilson(rs.filter(inside).length, rs.length);
+        return [k, rs.length, pc(w.p), `${pc(w.lo)} to ${pc(w.hi)}`, pc(rs.filter((r) => r.y < lo(r)).length / rs.length), pc(rs.filter((r) => r.y > hi(r)).length / rs.length)];
       }),
   );
 }
@@ -245,10 +253,10 @@ async function main() {
   for (const e of p1Scored) {
     const i = imp.get(e.id)!;
     const v = vOf.get(e.id);
-    if (i.ieB === null || !v || v.v2 === null || v.lo === null) continue;
+    if (i.ieB === null || !v || v.v2 === null || v.lo === null || v.lo50 === null) continue;
     const p = p1.get(e.id)!;
     const y = e.realized!;
-    rows.push({ e, p1: p, v, imp: i, y, raw: e.implied!, ie: i.ieB, naive: p.naive!, v1: p.falcon!, v2: v.v2, inside: y >= v.lo && y <= v.hi! });
+    rows.push({ e, p1: p, v, imp: i, y, raw: e.implied!, ie: i.ieB, naive: p.naive!, v1: p.falcon!, v2: v.v2, inside: y >= v.lo && y <= v.hi!, inside50: y >= v.lo50 && y <= v.hi50! });
   }
   const S = summary(rows, REPS, SEED);
   const dates = rows.map((r) => r.e.eventDate).sort();
@@ -304,7 +312,7 @@ async function main() {
     "id", "ticker", "sector", "timing", "snapshot_session", "reaction_session", "status_phase1", "scored_v2", "mcap_bucket", "straddle_expiry", "straddle_dte",
     "implied_raw", "t1_sessions", "v1_total_var", "s2_daily_var_B", "s2_returns_B", "e2_B", "implied_event_B", "fallback_B",
     "expiry2_A", "t2_sessions_A", "v2_total_var_A", "s2_A", "e2_A", "implied_event_A", "fallback_A",
-    "naive", "falcon_v1", "fit_month", "c", "w", "n_fit", "falcon_v2", "lo80_v2", "hi80_v2", "n_resid", "realized", "raw_return", "abnormal_return",
+    "naive", "falcon_v1", "fit_month", "c", "w", "n_fit", "falcon_v2", "lo80_v2", "hi80_v2", "lo50_v2", "hi50_v2", "n_resid", "realized", "raw_return", "abnormal_return",
   ];
   const scoredIds = new Set(rows.map((r) => r.e.id));
   const lines = [cols.join(",")];
@@ -317,7 +325,7 @@ async function main() {
         e.id, e.ticker, e.sector, e.timing, e.snapshot, e.eventDate, e.status, scoredIds.has(e.id) ? 1 : 0, e.mcapBucket, e.expiry, e.dte,
         e.implied, i?.t1, i?.v1, i?.s2, i?.s2n, i?.e2B, i?.ieB, i ? (i.ieB === null ? "" : i.fallbackB ? 1 : 0) : "",
         i?.aExpiry, i?.t2, i?.v2A, i?.s2A, i?.e2A, i?.ieA, i ? (i.ieA === null ? "" : i.fallbackA ? 1 : 0) : "",
-        p?.naive, p?.falcon, v?.month, v?.c, v?.w, v?.nFit, v?.v2, v?.lo, v?.hi, v?.nResid, e.realized, e.eligible ? e.rawSigned : null, e.abnormal,
+        p?.naive, p?.falcon, v?.month, v?.c, v?.w, v?.nFit, v?.v2, v?.lo, v?.hi, v?.lo50, v?.hi50, v?.nResid, e.realized, e.eligible ? e.rawSigned : null, e.abnormal,
       ]
         .map(csvCell)
         .join(","),
@@ -375,6 +383,8 @@ async function main() {
   );
   md.push("");
   md.push(`The v2 80% interval contains ${pc(S.cov.p)} of realized moves (Wilson 95% ${pc(S.cov.lo)} to ${pc(S.cov.hi)}; ${pc(S.below)} below, ${pc(S.above)} above).`);
+  md.push("");
+  md.push(`The v2 50% interval (the 25th to 75th percentiles, the website card's likely range) contains ${pc(S.cov50.p)} of realized moves (Wilson 95% ${pc(S.cov50.lo)} to ${pc(S.cov50.hi)}; ${pc(S.below50)} below, ${pc(S.above50)} above).${Math.abs(S.cov50.p - 0.5) > 0.05 ? " That is more than 5 points from 50%." : ""}`);
   md.push("");
   md.push("## Events and losses");
   md.push("");
@@ -439,6 +449,20 @@ async function main() {
   md.push("By market cap:");
   md.push("");
   md.push(coverageTable(rows, "Market cap", (r) => r.e.mcapBucket, ["<2B", "2-10B", ">10B", "unknown"]));
+  md.push("");
+  md.push("## Calibration of the v2 50% interval");
+  md.push("");
+  md.push(
+    `The 50% interval is v2 x exp of the 25th and 75th percentiles of the same pool of past log(realized / v2) as the 80% interval (out of sample, point in time); the website card shows it as the likely range. Overall: ${pc(S.cov50.p)} inside (Wilson 95% ${pc(S.cov50.lo)} to ${pc(S.cov50.hi)}), ${pc(S.below50)} below, ${pc(S.above50)} above.`,
+  );
+  md.push("");
+  md.push("By raw implied move (straddle / spot):");
+  md.push("");
+  md.push(coverageTable(rows, "Implied raw", (r) => bucket(r.raw), BUCKETS, true));
+  md.push("");
+  md.push("By event-only implied move:");
+  md.push("");
+  md.push(coverageTable(rows, "Implied event-only", (r) => bucket(r.ie), BUCKETS, true));
   md.push("");
   md.push("## Universe median of realized / implied event-only");
   md.push("");
@@ -506,8 +530,8 @@ async function main() {
   md.push("");
   md.push("## No look-ahead");
   md.push("");
-  md.push(`- Unit tests (second command above): model_v2.test.ts checks that c, w, the v2 forecast and the interval quantiles made on session D are identical when the data after D is removed, that a changed later outcome leaves every earlier c, w, v2 and interval unchanged, that each monthly fit counts only events that reacted before the month, and that the Method B daily variance ignores prices after the session before the snapshot. model.test.ts (Phase 1) still passes.`);
-  md.push(`- The same check on the real data inside this run, through both stages (Phase 1 naive, then c, w, v2 and the interval): ${picks.length} sessions, ${lookN} predictions recomputed from the truncated data, ${lookBad} mismatches.`);
+  md.push(`- Unit tests (second command above): model_v2.test.ts checks that c, w, the v2 forecast and the 80% and 50% interval quantiles made on session D (in the backtest and in the live parameters) are identical when the data after D is removed, that a changed later outcome leaves every earlier c, w, v2 and both intervals unchanged, that each monthly fit counts only events that reacted before the month, and that the Method B daily variance ignores prices after the session before the snapshot. model.test.ts (Phase 1) still passes.`);
+  md.push(`- The same check on the real data inside this run, through both stages (Phase 1 naive, then c, w, v2 and both intervals): ${picks.length} sessions, ${lookN} predictions recomputed from the truncated data, ${lookBad} mismatches.`);
   md.push("");
   md.push("## Definitions and the conservative choices made");
   md.push("");
@@ -518,20 +542,20 @@ async function main() {
   md.push("- E^2 <= 0: flagged per event (fallback_B in predictions_v2.csv) and the raw straddle used for that event, as the spec says.");
   md.push("- Method A uses the next expiry after the straddle's in the stored term structure; its total variance comes from the stored ATM IV (V = IV^2 x T / 252) rather than a second straddle, since no second straddle is stored. The straddle conversion V = ((straddle / spot) / 0.798)^2 is used for the first expiry, as the spec says.");
   md.push(`- c and w: refit at the first day of each calendar month on every past event whose reaction session is before that day (expanding window), only when at least ${V2_PARAMS.minFit} such events exist. Ties in the grid keep the smallest c, then the smallest w. Past events in the fit use their own point-in-time naive forecasts.`);
-  md.push(`- The v2 80% interval uses the past events' own point-in-time v2 forecasts (genuine out-of-sample residuals), not residuals of the current fit, and needs at least ${V2_PARAMS.minResid} of them; this is wider and more honest than in-sample residuals.`);
+  md.push(`- The v2 80% interval uses the past events' own point-in-time v2 forecasts (genuine out-of-sample residuals), not residuals of the current fit, and needs at least ${V2_PARAMS.minResid} of them; this is wider and more honest than in-sample residuals. The 50% interval uses the 25th and 75th percentiles of the same residuals.`);
   md.push("- The gate uses the wider of the two bootstrap intervals (by reaction session and by calendar report date).");
   md.push("- The implied-move buckets in the breakdowns use the raw straddle, as in Phase 1, so the tables line up; the calibration section shows both bucketings.");
   md.push("");
   md.push("## Files");
   md.push("");
-  md.push("- predictions_v2.csv: one row per release in the window with the Phase 1 status, both event-only measures (T1, V1, s^2, E^2, the fallback flags; Method A where it exists), naive, Falcon v1, the month's c and w, Falcon v2 and its interval, realized, raw and abnormal returns.");
+  md.push("- predictions_v2.csv: one row per release in the window with the Phase 1 status, both event-only measures (T1, V1, s^2, E^2, the fallback flags; Method A where it exists), naive, Falcon v1, the month's c and w, Falcon v2 and its 80% and 50% intervals, realized, raw and abnormal returns.");
   md.push("- run_v2.ts (pipeline and report), model_v2.ts (event-only implied move, Falcon v2, fits), model_v2.test.ts (no look-ahead tests). Phase 1 files are unchanged.");
   md.push("");
   md.push(`Run time: ${Math.round((Date.now() - t0) / 1000)} s.`);
   md.push("");
   fs.writeFileSync(path.join(HERE, "report_v2.md"), md.join("\n"));
 
-  console.log(JSON.stringify({ verdict: go ? "GO" : "NO-GO", n: S.n, mae: S.mae, v2ie: S.v2ie, v2ieRep: S.v2ieRep, v2n: S.v2n, v2nRep: S.v2nRep, v2v1: S.v2v1, ieRaw: S.ieRaw, cov: S.cov, medIe, fbB: [fbB.length, withB.length, fbBScored], withA: withA.length, rowsA: rowsA.length, fbA: fbA.length, lost: [lostNoSigma.length, lostNoFit.length, lostNoInterval.length], c: [Math.min(...cs), Math.max(...cs)], w: [Math.min(...ws), Math.max(...ws)], last: fitted.at(-1), look: [lookN, lookBad] }, null, 1));
+  console.log(JSON.stringify({ verdict: go ? "GO" : "NO-GO", n: S.n, mae: S.mae, v2ie: S.v2ie, v2ieRep: S.v2ieRep, v2n: S.v2n, v2nRep: S.v2nRep, v2v1: S.v2v1, ieRaw: S.ieRaw, cov: S.cov, cov50: S.cov50, medIe, fbB: [fbB.length, withB.length, fbBScored], withA: withA.length, rowsA: rowsA.length, fbA: fbA.length, lost: [lostNoSigma.length, lostNoFit.length, lostNoInterval.length], c: [Math.min(...cs), Math.max(...cs)], w: [Math.min(...ws), Math.max(...ws)], last: fitted.at(-1), look: [lookN, lookBad] }, null, 1));
 }
 
 // Run only as a script (live_params.ts imports the loaders above).

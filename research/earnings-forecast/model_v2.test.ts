@@ -1,6 +1,7 @@
 /**
- * No look-ahead for Phase 1b: c, w, the v2 forecast and its interval quantiles
- * made on session D are identical when the data after D is removed; the
+ * No look-ahead for Phase 1b: c, w, the v2 forecast and its 80% and 50%
+ * interval quantiles made on session D (in the backtest and in the live
+ * parameters) are identical when the data after D is removed; the
  * Method B daily variance ignores prices after the session before the snapshot.
  * Run from the repo root:
  *   pnpm --dir packages/engine exec node --import tsx --test ../../research/earnings-forecast/model_v2.test.ts
@@ -9,7 +10,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rng } from "./model.ts";
-import { C_GRID, W_GRID, dailyVariance, eventImpliedA, eventImpliedB, fitCW, predictV2, totalVar, K, type V2In } from "./model_v2.ts";
+import { C_GRID, W_GRID, dailyVariance, eventImpliedA, eventImpliedB, fitCW, liveParams, predictV2, totalVar, v2Forecast, K, type V2In } from "./model_v2.ts";
 
 function synthetic(seed: number): V2In[] {
   const rand = rng(seed);
@@ -30,7 +31,7 @@ function cut(evs: readonly V2In[], d: string): V2In[] {
   return evs.filter((e) => e.snapshot <= d).map((e) => (e.eventDate > d ? { ...e, realized: null, eligible: false } : e));
 }
 
-test("c, w, v2 and the interval quantiles for session D do not change when data after D is removed", () => {
+test("c, w, v2 and the 80% and 50% interval quantiles for session D do not change when data after D is removed", () => {
   const evs = synthetic(3);
   const full = new Map(predictV2(evs).preds.map((p) => [p.id, p]));
   const snaps = [...new Set(evs.map((e) => e.snapshot))].sort();
@@ -42,7 +43,12 @@ test("c, w, v2 and the interval quantiles for session D do not change when data 
       if (evs.find((e) => e.id === p.id)!.snapshot !== d) continue;
       assert.deepEqual(p, full.get(p.id), `${p.id} made on ${d} changed`);
       checked++;
-      if (p.lo !== null) withInterval++;
+      if (p.lo !== null) {
+        withInterval++;
+        // The 50% interval exists with the 80% one and sits inside it.
+        assert.ok(p.lo50 !== null && p.hi50 !== null, `${p.id} has no 50% interval`);
+        assert.ok(p.lo <= p.lo50 && p.lo50 <= p.hi50 && p.hi50 <= p.hi!, `${p.id} intervals out of order`);
+      } else assert.equal(p.lo50, null);
       if (p.c !== null) cwSeen.add(`${p.c}/${p.w}`);
     }
   }
@@ -51,7 +57,7 @@ test("c, w, v2 and the interval quantiles for session D do not change when data 
   assert.ok(cwSeen.size >= 1);
 });
 
-test("a changed future outcome leaves every earlier c, w, v2 and interval unchanged", () => {
+test("a changed future outcome leaves every earlier c, w, v2 and both intervals unchanged", () => {
   const evs = synthetic(5);
   const base = predictV2(evs).preds;
   const sorted = [...evs].filter((e) => e.eligible && e.ie !== null && e.naive !== null).sort((a, b) => (a.eventDate < b.eventDate ? -1 : 1));
@@ -65,6 +71,31 @@ test("a changed future outcome leaves every earlier c, w, v2 and interval unchan
     else if (JSON.stringify(after.get(p.id)) !== JSON.stringify(p)) later++;
   }
   assert.ok(later > 0, "the outcome should feed later intervals");
+});
+
+test("live parameters for session D use only data known before D and match the backtest's own forecasts", () => {
+  const evs = synthetic(7);
+  const snaps = [...new Set(evs.map((e) => e.snapshot))].sort();
+  const full = new Map(predictV2(evs).preds.map((p) => [p.id, p]));
+  const prevDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  let checked = 0;
+  for (const d of snaps.filter((_, i) => i % 9 === 0)) {
+    const live = liveParams(evs, d);
+    // Removing everything from D on, or changing every outcome from D on, changes nothing.
+    assert.deepEqual(liveParams(cut(evs, prevDay(d)), d), live, `live params for ${d} changed when later data was removed`);
+    const bumped = evs.map((e) => (e.eventDate >= d && e.realized !== null ? { ...e, realized: e.realized * 7 + 0.3 } : e));
+    assert.deepEqual(liveParams(bumped, d), live, `live params for ${d} changed with a later outcome`);
+    if (!live) continue;
+    assert.ok(live.qLo < live.qLo50 && live.qLo50 < live.qHi50 && live.qHi50 < live.qHi);
+    // The same numbers as the backtest's forecast for an event made on D.
+    for (const e of evs.filter((x) => x.snapshot === d && x.ie !== null && x.naive !== null)) {
+      const p = full.get(e.id)!;
+      const f = v2Forecast(e.ie!, e.naive!, live);
+      for (const [a, b] of [[f.v2, p.v2], [f.lo, p.lo], [f.hi, p.hi], [f.lo50, p.lo50], [f.hi50, p.hi50]] as const) assert.ok(b !== null && Math.abs(a - b) < 1e-12, `${e.id}: ${a} vs ${b}`);
+      checked++;
+    }
+  }
+  assert.ok(checked > 20, `only ${checked} checked`);
 });
 
 test("fits use only events before the month and follow the grid", () => {

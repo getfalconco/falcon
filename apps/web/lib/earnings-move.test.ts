@@ -6,7 +6,7 @@ import { nyInstantMs, nyseSessions } from "../../../packages/engine/src/study/ab
 import { buildEarningsCard, movePct, optionsAsOfText, quoteSession, trackMaxOf, whenText, type CardInputs } from "./earnings-move";
 
 const K = Math.sqrt(2 / Math.PI);
-const PARAMS: V2LiveParams = { asOf: "2026-11-29", fitMonth: "2026-11", c: 0.6, w: 0.55, nFit: 8396, qLo: -1.7, qHi: 1.05, nResid: 8617 };
+const PARAMS: V2LiveParams = { asOf: "2026-11-29", fitMonth: "2026-11", c: 0.6, w: 0.55, nFit: 8396, qLo: -1.7, qHi: 1.05, qLo50: -0.75, qHi50: 0.45, nResid: 8617 };
 
 /** Closes on every session up to `to`, returns alternating +1% / -1% (every return squared is 1e-4), or of varying size. */
 function closes(to: string, vary = false): Array<{ date: string; close: number }> {
@@ -34,13 +34,16 @@ const base = (): CardInputs => ({
   params: PARAMS,
 });
 
-test("moves read as whole percents, one decimal under 3%", () => {
+test("moves read as whole percents, <1% when they round to 0", () => {
   assert.equal(movePct(0.0461), "5%");
   assert.equal(movePct(0.1049), "10%");
-  assert.equal(movePct(0.0243), "2.4%");
-  assert.equal(movePct(0.0084), "0.8%");
+  assert.equal(movePct(0.0243), "2%");
   assert.equal(movePct(0.0296), "3%");
-  assert.equal(movePct(0.0294), "2.9%");
+  assert.equal(movePct(0.31), "31%");
+  assert.equal(movePct(0.0084), "1%");
+  assert.equal(movePct(0.005), "1%");
+  assert.equal(movePct(0.0049), "<1%");
+  assert.equal(movePct(0), "<1%");
 });
 
 test("the track ends at a round number above the largest mark", () => {
@@ -83,9 +86,13 @@ test("the card is Falcon v2 on the live inputs", () => {
   assert.ok(Math.abs(card.expected - v2) < 1e-12);
   assert.ok(Math.abs(card.low - v2 * Math.exp(-1.7)) < 1e-12);
   assert.ok(Math.abs(card.high - v2 * Math.exp(1.05)) < 1e-12);
+  // The likely range is the 50% interval.
+  assert.ok(Math.abs(card.low50 - v2 * Math.exp(-0.75)) < 1e-12);
+  assert.ok(Math.abs(card.high50 - v2 * Math.exp(0.45)) < 1e-12);
+  assert.deepEqual([card.inputs.qLo50, card.inputs.qHi50], [-0.75, 0.45]);
   assert.equal(card.when, "Thursday, before the open");
   assert.equal(card.daysAway, 4);
-  assert.deepEqual(card.text, { expected: movePct(v2), low: movePct(v2 * Math.exp(-1.7)), high: movePct(v2 * Math.exp(1.05)), traders: movePct(ie), trackMax: "25%", optionsAsOf: "Options as of Nov 27, 12:45 PM ET" });
+  assert.deepEqual(card.text, { expected: movePct(v2), low: movePct(v2 * Math.exp(-0.75)), high: movePct(v2 * Math.exp(0.45)), traders: movePct(ie), trackMax: "25%", optionsAsOf: "Options as of Nov 27, 12:45 PM ET" });
   assert.equal(card.inputs.fallback, false);
   // The raw inputs, to check by hand: the stored snapshot's time, source, strike and mids.
   assert.equal(card.inputs.optionsAsOf, "2026-11-27T17:45:00.000Z");

@@ -6,8 +6,10 @@
   "nFit": 8396,
   "qLo": -1.700226,
   "qHi": 1.049119,
+  "qLo50": -0.741606,
+  "qHi50": 0.620553,
   "nResid": 8617,
   "model": "Falcon v2, Method B event-only implied move (research/earnings-forecast/report_v2.md)",
-  "generated": "2026-11-29T13:23:25.764Z",
+  "generated": "2026-11-29T14:18:11.848Z",
   "command": "pnpm --dir packages/engine exec node --import tsx ../../research/earnings-forecast/live_params.ts"
 }

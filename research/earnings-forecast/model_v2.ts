@@ -20,6 +20,7 @@ export {
   predictV2,
   sessionsTo,
   totalVar,
+  v2Forecast,
   type EventImplied,
   type MonthFit,
   type V2In,

@@ -31,6 +31,8 @@ The fitted blend is stable over the last 12 months: across 22 monthly refits c r
 
 The v2 80% interval contains 79.2% of realized moves (Wilson 95% 78.3% to 80.0%; 10.2% below, 10.6% above).
 
+The v2 50% interval (the 25th to 75th percentiles, the website card's likely range) contains 49.7% of realized moves (Wilson 95% 48.7% to 50.8%; 24.4% below, 25.9% above).
+
 ## Events and losses
 
 | Step | Events |
@@ -96,6 +98,30 @@ By market cap:
 | 2-10B | 3032 | 78.7% | 77.2% to 80.1% | 10.6% | 10.8% |
 | >10B | 4103 | 79.8% | 78.6% to 81.0% | 9.4% | 10.7% |
 | unknown | 69 | 78.3% | 67.2% to 86.4% | 14.5% | 7.2% |
+
+## Calibration of the v2 50% interval
+
+The 50% interval is v2 x exp of the 25th and 75th percentiles of the same pool of past log(realized / v2) as the 80% interval (out of sample, point in time); the website card shows it as the likely range. Overall: 49.7% inside (Wilson 95% 48.7% to 50.8%), 24.4% below, 25.9% above.
+
+By raw implied move (straddle / spot):
+
+| Implied raw | n | inside | Wilson 95% | below | above |
+| --- | --- | --- | --- | --- | --- |
+| <4% | 393 | 46.8% | 41.9% to 51.8% | 27.7% | 25.4% |
+| 4-6% | 1200 | 50.0% | 47.2% to 52.8% | 23.2% | 26.8% |
+| 6-8% | 1639 | 50.7% | 48.3% to 53.1% | 22.5% | 26.8% |
+| 8-12% | 2711 | 50.3% | 48.4% to 52.2% | 24.3% | 25.4% |
+| >=12% | 2441 | 48.8% | 46.8% to 50.7% | 25.9% | 25.3% |
+
+By event-only implied move:
+
+| Implied event-only | n | inside | Wilson 95% | below | above |
+| --- | --- | --- | --- | --- | --- |
+| <4% | 1042 | 45.9% | 42.9% to 48.9% | 24.4% | 29.8% |
+| 4-6% | 1677 | 50.0% | 47.6% to 52.4% | 21.8% | 28.1% |
+| 6-8% | 1755 | 50.2% | 47.9% to 52.5% | 23.8% | 26.0% |
+| 8-12% | 2280 | 50.8% | 48.7% to 52.8% | 24.6% | 24.6% |
+| >=12% | 1630 | 49.9% | 47.5% to 52.3% | 27.4% | 22.8% |
 
 ## Universe median of realized / implied event-only
 
@@ -201,8 +227,8 @@ Buying the second expiry for the past events was not possible from here: there i
 
 ## No look-ahead
 
-- Unit tests (second command above): model_v2.test.ts checks that c, w, the v2 forecast and the interval quantiles made on session D are identical when the data after D is removed, that a changed later outcome leaves every earlier c, w, v2 and interval unchanged, that each monthly fit counts only events that reacted before the month, and that the Method B daily variance ignores prices after the session before the snapshot. model.test.ts (Phase 1) still passes.
-- The same check on the real data inside this run, through both stages (Phase 1 naive, then c, w, v2 and the interval): 5 sessions, 172 predictions recomputed from the truncated data, 0 mismatches.
+- Unit tests (second command above): model_v2.test.ts checks that c, w, the v2 forecast and the 80% and 50% interval quantiles made on session D (in the backtest and in the live parameters) are identical when the data after D is removed, that a changed later outcome leaves every earlier c, w, v2 and both intervals unchanged, that each monthly fit counts only events that reacted before the month, and that the Method B daily variance ignores prices after the session before the snapshot. model.test.ts (Phase 1) still passes.
+- The same check on the real data inside this run, through both stages (Phase 1 naive, then c, w, v2 and both intervals): 5 sessions, 172 predictions recomputed from the truncated data, 0 mismatches.
 
 ## Definitions and the conservative choices made
 
@@ -213,13 +239,13 @@ Buying the second expiry for the past events was not possible from here: there i
 - E^2 <= 0: flagged per event (fallback_B in predictions_v2.csv) and the raw straddle used for that event, as the spec says.
 - Method A uses the next expiry after the straddle's in the stored term structure; its total variance comes from the stored ATM IV (V = IV^2 x T / 252) rather than a second straddle, since no second straddle is stored. The straddle conversion V = ((straddle / spot) / 0.798)^2 is used for the first expiry, as the spec says.
 - c and w: refit at the first day of each calendar month on every past event whose reaction session is before that day (expanding window), only when at least 100 such events exist. Ties in the grid keep the smallest c, then the smallest w. Past events in the fit use their own point-in-time naive forecasts.
-- The v2 80% interval uses the past events' own point-in-time v2 forecasts (genuine out-of-sample residuals), not residuals of the current fit, and needs at least 100 of them; this is wider and more honest than in-sample residuals.
+- The v2 80% interval uses the past events' own point-in-time v2 forecasts (genuine out-of-sample residuals), not residuals of the current fit, and needs at least 100 of them; this is wider and more honest than in-sample residuals. The 50% interval uses the 25th and 75th percentiles of the same residuals.
 - The gate uses the wider of the two bootstrap intervals (by reaction session and by calendar report date).
 - The implied-move buckets in the breakdowns use the raw straddle, as in Phase 1, so the tables line up; the calibration section shows both bucketings.
 
 ## Files
 
-- predictions_v2.csv: one row per release in the window with the Phase 1 status, both event-only measures (T1, V1, s^2, E^2, the fallback flags; Method A where it exists), naive, Falcon v1, the month's c and w, Falcon v2 and its interval, realized, raw and abnormal returns.
+- predictions_v2.csv: one row per release in the window with the Phase 1 status, both event-only measures (T1, V1, s^2, E^2, the fallback flags; Method A where it exists), naive, Falcon v1, the month's c and w, Falcon v2 and its 80% and 50% intervals, realized, raw and abnormal returns.
 - run_v2.ts (pipeline and report), model_v2.ts (event-only implied move, Falcon v2, fits), model_v2.test.ts (no look-ahead tests). Phase 1 files are unchanged.
 
-Run time: 94 s.
+Run time: 92 s.
