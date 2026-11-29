@@ -71,6 +71,7 @@ const UI = {
       failed: "Bu araç çağrısı başarısız oldu, rakam içermiyor.",
       unresolved: (ref: string) => (ref === "audit" ? "Bu yanıtta strateji testinin denetimi yok." : `Bu yanıtta ${ref} kimlikli bir araç sonucu yok.`),
       unchecked: "Kontrol edilmedi: rakam değil ya da alanı belirtilmeden eşleştirilemeyecek kadar kısa.",
+      partial: "Kontrol edilemedi: bu araç sonucunun yalnızca bir kısmı saklandı ve rakam o kısımda yok. Bu bir uyuşmazlık değil.",
       moved: (field: string, path: string) => `Alıntılanan alan (${field}) farklı; bu rakam ${path} alanında.`,
       unverified: "Bu rakam bir araç sonucuna bağlanmadı, doğrulanamadı.",
       derived: "Alıntılanan rakamlardan hesaplandı; kendisi bir araç sonucunda yok.",
@@ -100,6 +101,7 @@ const UI = {
       failed: "That tool call failed, so it holds no figures.",
       unresolved: (ref: string) => (ref === "audit" ? "This reply has no audit of a strategy test." : `This reply has no tool result ${ref}.`),
       unchecked: "Not checked: not a number, or too short to match without its field.",
+      partial: "Could not check: only part of this tool result was kept, and the figure is not in that part. This is not a mismatch.",
       moved: (field: string, path: string) => `The cited field (${field}) differs; this figure is at ${path}.`,
       unverified: "This number is not linked to a tool result, so it could not be checked.",
       derived: "Computed from cited figures; not itself in a tool result.",
@@ -233,6 +235,7 @@ export function CitationMark({ ctx, label, refId, field }: { ctx: CiteCtx; label
     if (status === "verified") return check.note && check.field && check.path ? ui.why.moved(check.field, check.path) : null;
     if (status === "mismatch") return check.value !== undefined && check.path ? ui.why.mismatchAt(check.path, rawText(check.value), label) : /failed/.test(check.note ?? "") ? ui.why.failed : ui.why.mismatchNone(label);
     if (status === "unresolved") return ui.why.unresolved(refId);
+    if (/^could not check/i.test(check.note ?? "")) return ui.why.partial;
     return ctx.checked || earlier ? ui.why.unchecked : ui.why.old;
   })();
   const fig = ctx.panel && (refId === "audit" || check.tool === "audit_run") ? matchFigure(ctx.panel, label, { measure: measureOf(field ?? ""), part: partOf(field ?? "") }) : null;

@@ -15,6 +15,9 @@
  *    tool result and the cited number must match the field (or, failing that,
  *    a value somewhere in the result) at the precision shown, tolerant to
  *    Turkish and English formats ("%58,9", "$1,2 mlr", "-0,8 puan", "1,234.5").
+ *    Document text (a filing with its exhibits, an article) is read to its end,
+ *    each figure in its own units or its table's declared unit ("in thousands");
+ *    a figure missing from a copy stored cut short is "unchecked", not a mismatch.
  *    Data-like numbers left uncited (%, currency, multiples, decimals; not
  *    dates or plain counts) are listed as unverified; one the reply calls
  *    computed lists the citations near it as its inputs.
@@ -428,15 +431,55 @@ export function sameNumber(raw: number, shown: Shown): boolean {
   return shown.values.some(({ v, tol }) => cands.some((c) => Math.abs(c - v) <= tol || (!shown.signed && Math.abs(Math.abs(c) - Math.abs(v)) <= tol)));
 }
 
-/** Numbers inside a string value ("+12.3%", "58.9", "$1.2B"), as shown figures. */
-function numbersIn(s: string): Shown[] {
+/** A number found in a string value: its figure, where it starts, and the table unit declared before it (1 when none). */
+type InText = Shown & { at: number; unit: number; text: string };
+
+/** A table's declared unit ("in thousands", "(000s)", "$000"): its bare figures are in that unit. */
+const TABLE_UNIT = /\bin\s+(thousands|millions|billions)\b|\(\s*(?:in\s+)?(?:US)?\$?\s?000'?s?\s*\)|\$\s?000s?\b/gi;
+const unitOf = (m: RegExpExecArray): number => (/million/i.test(m[1] ?? "") ? 1e6 : /billion/i.test(m[1] ?? "") ? 1e9 : 1e3);
+
+/** The last table unit a text declares (0 when none). */
+function lastUnit(s: string): number {
+  let unit = 0;
+  const re = new RegExp(TABLE_UNIT.source, TABLE_UNIT.flags);
+  for (let m = re.exec(s); m; m = re.exec(s)) unit = unitOf(m);
+  return unit;
+}
+
+/** Every number inside a string value ("+12.3%", "58.9", "$1.2B", a table's "| 35,712 |"), in order. `carry`: the unit an earlier part of the result declared. */
+function numbersIn(s: string, carry = 1): InText[] {
+  const units: { at: number; unit: number }[] = [];
+  const ur = new RegExp(TABLE_UNIT.source, TABLE_UNIT.flags);
+  for (let m = ur.exec(s); m; m = ur.exec(s)) units.push({ at: m.index, unit: unitOf(m) });
   const re = new RegExp(NUMBER_RE.source, NUMBER_RE.flags);
-  const out: Shown[] = [];
-  for (let m = re.exec(s); m && out.length < 40; m = re.exec(s)) {
+  const out: InText[] = [];
+  let u = 0;
+  let unit = carry;
+  // A whole filing or article is read to its end (the figures of an 8-K's press release come after its main document).
+  for (let m = re.exec(s); m && out.length < 20_000; m = re.exec(s)) {
+    while (u < units.length && units[u]!.at < m.index) unit = units[u++]!.unit;
     const t = tokenAt(m);
-    if (t) out.push(t.shown);
+    if (t) out.push({ ...t.shown, at: t.start, unit, text: t.text });
   }
   return out;
+}
+
+/** A string this long (or with line breaks) is document text: a filing, an article, an excerpt. */
+const isDocText = (s: string) => s.length > 160 || s.includes("\n");
+
+/**
+ * A figure in document text against the cited label, read strictly: in its own units ("$35.7 million",
+ * "$35,712,000"), or a bare table figure in the unit its table declares ("35,712" under "in thousands"). A bare
+ * "9.3" in prose is not "$9.3 million", and a rate ("9.3%") is never an amount. Returns the factor the text's
+ * figure was read with (1, or its table's unit), 0 when it is not the shown figure.
+ */
+function sameInText(a: InText, b: Shown): number {
+  const aRate = a.pct || a.pts || a.bps;
+  if (aRate && !(b.pct || b.pts || b.bps)) return 0;
+  if (aRate) return sameShown(a, b) ? 1 : 0;
+  const near = (c: number) => b.values.some(({ v: w, tol }) => Math.abs(c - w) <= tol || (!b.signed && Math.abs(Math.abs(c) - Math.abs(w)) <= tol));
+  if (a.values.some(({ v }) => near(v))) return 1;
+  return a.scale === 1 && a.unit !== 1 && a.values.some(({ v }) => near(v * a.unit)) ? a.unit : 0;
 }
 
 /** Two shown figures agree (a number in a string value against the cited label). */
@@ -450,12 +493,25 @@ function sameShown(a: Shown, b: Shown): boolean {
 
 /* ------------------------------------------------------------------ leaves */
 
-type Leaf = { path: string; key: string; value: number | string; parent: unknown; context?: string };
+/** `unit`: the table unit an earlier string of the result declared (a filing excerpt's table under an "in thousands" heading). */
+type Leaf = { path: string; key: string; value: number | string; parent: unknown; context?: string; unit?: number };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+/** Marks a tool result kept shortened in session storage (lab/sessions.ts): what follows the cut was never stored. */
+export const STORED_CUT = "… (shortened)";
+
+/** Whether a result is a copy cut short in session storage. */
+const storedCut = (data: unknown): boolean => typeof data === "string" && data.trimEnd().endsWith(STORED_CUT);
+
+/** A JSON result stored cut short (no longer parses): its text with JSON's escapes read back. */
+const cutJson = (s: string): string | null => (/^\s*[[{]/.test(s) ? s.replace(/\\n/g, "\n").replace(/\\"/g, '"') : null);
+
 function leaves(data: unknown, max = 6_000): Leaf[] {
   const out: Leaf[] = [];
+  const cut = typeof data === "string" ? cutJson(data) : null;
+  // A JSON result stored cut short is one document text, read like a filing's.
+  if (cut !== null) return [{ path: "result", key: "", value: cut, parent: null }];
   if (typeof data === "string") {
     // Prose (the audit's summary): each number with the text before it on its line.
     const lines = data.split("\n");
@@ -468,21 +524,36 @@ function leaves(data: unknown, max = 6_000): Leaf[] {
     });
     return out;
   }
+  let unit = 1;
   const walk = (v: unknown, path: string, key: string, parent: unknown) => {
     if (out.length >= max) return;
-    if (typeof v === "number" || typeof v === "string") out.push({ path, key, value: v, parent });
-    else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, key, v));
+    if (typeof v === "number") out.push({ path, key, value: v, parent });
+    else if (typeof v === "string") {
+      out.push({ path, key, value: v, parent, ...(unit !== 1 ? { unit } : {}) });
+      // The model's own query declares nothing about the document.
+      if (isDocText(v) && key !== "query") unit = lastUnit(v) || unit;
+    } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, key, v));
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, path ? `${path}.${k}` : k, k, v);
   };
   walk(data, "", "", null);
   return out;
 }
 
-function leafMatches(l: Leaf, shown: Shown): boolean {
-  if (typeof l.value === "number") return sameNumber(l.value, shown);
-  if (/^\d{4}-\d{2}-\d{2}/.test(l.value)) return false;
-  return numbersIn(l.value).some((s) => sameShown(s, shown));
+/** The shown figure in a leaf: `at` its offset in document text (0 otherwise), `text` the number as the text writes it; null when it is not there. */
+function matchIn(l: Leaf, shown: Shown): { at: number; text?: string } | null {
+  if (typeof l.value === "number") return sameNumber(l.value, shown) ? { at: 0 } : null;
+  if (!isDocText(l.value)) {
+    if (/^\d{4}-\d{2}-\d{2}/.test(l.value)) return null;
+    return numbersIn(l.value).some((s) => sameShown(s, shown)) ? { at: 0 } : null;
+  }
+  for (const n of numbersIn(l.value, l.unit ?? 1)) {
+    const f = sameInText(n, shown);
+    if (f) return { at: n.at, text: f === 1 ? n.text : `${n.text} (${f === 1e3 ? "in thousands" : f === 1e6 ? "in millions" : "in billions"})` };
+  }
+  return null;
 }
+
+const leafMatches = (l: Leaf, shown: Shown): boolean => matchIn(l, shown) !== null;
 
 /** Metric words the audit's lines use, for a cited field ("oos.cagr", "max_dd", "trades"). */
 const PROSE_WORDS: [RegExp, RegExp][] = [
@@ -524,8 +595,14 @@ function namedLeaves(all: Leaf[], field: string, prose: boolean): Leaf[] {
   return all.filter((l) => norm(l.path.replace(/\[\d+\]/g, "")).endsWith(want) || (tail && norm(l.key) === tail));
 }
 
-function excerptOf(l: Leaf, data: unknown): string {
-  if (typeof data === "string") return String(l.parent).slice(0, 600);
+function excerptOf(l: Leaf, data: unknown, at = -1): string {
+  // Document text: the passage around the figure (a press release's numbers sit thousands of characters in).
+  if (typeof l.value === "string" && isDocText(l.value) && at >= 0) {
+    const s = Math.max(0, at - 260);
+    const e = Math.min(l.value.length, at + 320);
+    return `${s > 0 ? "…" : ""}${l.value.slice(s, e).trim()}${e < l.value.length ? "…" : ""}`;
+  }
+  if (typeof data === "string") return String(l.parent ?? l.value).slice(0, 600);
   const p = l.parent && typeof l.parent === "object" ? l.parent : { [l.key || "value"]: l.value };
   const json = JSON.stringify(p, null, 1).replace(/\n\s*/g, " ");
   return json.length > 600 ? `${json.slice(0, 599)}…` : json;
@@ -586,18 +663,33 @@ export function verifyCitation(c: { label: string; ref: string; field?: string }
     return { ...withSource, source, status: "verified", path: hit.path, value: hit.value, excerpt: excerptOf(hit, entry.data), ...(url ? { url } : {}) };
   }
   const named = c.field ? namedLeaves(all, c.field, prose) : [];
-  const done = (l: Leaf, note?: string): CiteCheck => {
+  const done = (l: Leaf, m: { at: number; text?: string }, note?: string): CiteCheck => {
     const { source, url } = sourceAt(entry, l);
-    return { ...withSource, source, status: "verified", path: l.path, value: l.value, excerpt: excerptOf(l, entry.data), ...(url ? { url } : {}), ...(note ? { note } : {}) };
+    // In document text the value is the figure as the text writes it, not the whole document.
+    const value = m.text ?? l.value;
+    return { ...withSource, source, status: "verified", path: l.path, value, excerpt: excerptOf(l, entry.data, m.at), ...(url ? { url } : {}), ...(note ? { note } : {}) };
   };
-  const hit = named.find((l) => leafMatches(l, shown));
-  if (hit) return done(hit);
+  const found = (list: Leaf[]): { l: Leaf; m: { at: number; text?: string } } | undefined => {
+    for (const l of list) {
+      const m = matchIn(l, shown);
+      if (m) return { l, m };
+    }
+    return undefined;
+  };
+  const hit = found(named);
+  if (hit) return done(hit.l, hit.m);
   // Anywhere in the result only for a figure precise enough not to match by chance ("%2" could be many values).
   const digits = (/[\d.,]+/.exec(c.label)?.[0] ?? "").replace(/[.,]/g, "").replace(/^0+/, "").length;
-  const any = digits >= 2 ? all.find((l) => leafMatches(l, shown)) : undefined;
+  const any = digits >= 2 ? found(all) : undefined;
   if (digits < 2 && !named.length) return { ...withSource, status: "unchecked", note: "Too few digits to check without its exact field." };
-  if (any) return done(any, c.field ? (named.length ? `The cited field "${c.field}" holds another value; this figure is at ${any.path}.` : `No field "${c.field}"; this figure is at ${any.path}.`) : undefined);
+  if (any) return done(any.l, any.m, c.field ? (named.length ? `The cited field "${c.field}" holds another value; this figure is at ${any.l.path}.` : `No field "${c.field}"; this figure is at ${any.l.path}.`) : undefined);
+  // Only part of the result was kept (a long one in session storage): what is missing could be in the rest.
+  if (storedCut(entry.data)) return { ...withSource, status: "unchecked", note: `Could not check: only part of this tool result was kept, and ${c.label} is not in that part.` };
   const near = named[0];
+  // A document text is not a value to show: say the figure is not in it.
+  if (near && typeof near.value === "string" && isDocText(near.value)) {
+    return { ...withSource, source: sourceAt(entry, near).source, status: "mismatch", path: near.path, note: `${c.label} is not in ${near.path} (${near.value.length.toLocaleString("en-US")} characters checked).` };
+  }
   return {
     ...withSource,
     ...(near ? { source: sourceAt(entry, near).source } : {}),

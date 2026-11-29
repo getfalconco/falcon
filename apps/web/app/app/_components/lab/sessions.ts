@@ -12,7 +12,7 @@ import { applyMemoryFromStream, memoryForRequest } from "./memory-store";
 import { parseAppAction, type AppAction } from "@/lib/desk/app-actions";
 import { appSnapshot, runAppAction } from "./app-bridge";
 import { reattemptHop, rewound } from "@/lib/desk/resume";
-import { cleanCiteReport, stripCitations, type CiteReport } from "@/lib/desk/citations";
+import { STORED_CUT, cleanCiteReport, stripCitations, type CiteReport } from "@/lib/desk/citations";
 import { cleanFollowups, splitFollowups } from "@/lib/desk/followups";
 import { stripHistoryMarkers, wireHistory, type WireMessage } from "@/lib/desk/history-context";
 
@@ -221,7 +221,7 @@ export function parseReply(raw: string): { text: string; tools: LabTool[]; error
 /** Tools for storage: results shortened so a long session still fits. */
 function storedTools(tools: LabTool[]): LabTool[] | undefined {
   if (!tools.length) return undefined;
-  return tools.map((t) => (t.result && t.result.length > STORED_RESULT_CHARS ? { ...t, result: `${t.result.slice(0, STORED_RESULT_CHARS)}… (shortened)` } : t));
+  return tools.map((t) => (t.result && t.result.length > STORED_RESULT_CHARS ? { ...t, result: `${t.result.slice(0, STORED_RESULT_CHARS)}${STORED_CUT}` } : t));
 }
 
 function cleanMessage(m: unknown): LabMessage | null {

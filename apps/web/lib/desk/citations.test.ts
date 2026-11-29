@@ -12,6 +12,7 @@ import {
   parseShown,
   readDigits,
   replyText,
+  STORED_CUT,
   sameNumber,
   sourceOf,
   stripSourceId,
@@ -245,4 +246,90 @@ test("an indexed field names its own row", () => {
   const other = verifyCitation({ label: "$143,8 mlr", ref: "t2", field: "revenue.lastQuarters[0].value" }, e);
   assert.equal(other.path, "revenue.lastQuarters[1].value");
   assert.ok(other.note);
+});
+
+/* An 8-K read with get_news_article: the main document first (many numbers: dates, items, file numbers), then EX-99.1. */
+const mainDoc = [
+  "[8-K main document]",
+  "",
+  "Item 2.02 Results of Operations and Financial Condition.",
+  ...Array.from({ length: 30 }, (_, i) => `On November ${(i % 28) + 1}, 2026, the Company (Commission File Number 001-3${8000 + i}, IRS Employer No. 83-${2530000 + i}) furnished item 9.01 exhibit 99.${(i % 3) + 1} at 12555 Northborough Drive, Suite 600, Houston, Texas 77067.`),
+].join("\n");
+const pressRelease = [
+  "[EX-99.1 (Press release)]",
+  "",
+  "Microvast Reports Third Quarter 2026 Financial Results",
+  "Revenues of $45.8 million compared to $123.3 million in Q3 2025, a decrease of 62.8%.",
+  "A $9.3 million write-down of obsolete inventories reduced gross margin by 20.4 percentage points.",
+  "Net loss of $76.8 million included $35.7 million of non-cash impairment charges; adjusted EBITDA was negative $60.8 million.",
+  "Cash, cash equivalents and restricted cash were $124.4 million.",
+  "Condensed Consolidated Statements of Operations (in thousands of U.S. dollars, except share and per share data)",
+  "| | Three Months Ended September 30, | |",
+  "| | 2026 | 2025 |",
+  "| Revenues | 45,812 | 123,301 |",
+  "| Impairment of long-lived assets | (35,712) | — |",
+  "| Net loss | (76,791) | (1,512) |",
+  "| Net loss per share | $ (0.24) | $ (0.00) |",
+].join("\n");
+const filing = (text: string) =>
+  entry({ id: 812, kind: "filing", form: "8-K", url: "https://www.sec.gov/Archives/edgar/data/1760689/000162828026072310/0001628280-26-072310-index.htm", content: "full_text", chars: text.length, truncated: false, text }, { name: "get_news_article", cmd: "/news MVST" });
+
+test("filing text: a figure only in EX-99.1, thousands of characters in, is verified", () => {
+  const text = `${mainDoc}\n\n${pressRelease}`;
+  assert.ok(text.indexOf("$35.7 million") > 4_000, "the press release figure sits past the main document");
+  const e = filing(text);
+  for (const label of ["$35.7M", "$35.7 million", "$9.3M", "$76.8M", "$60.8 million", "35,7 milyon $", "$124.4 million", "62.8%", "%20,4"]) {
+    const c = verifyCitation({ label, ref: "t2", field: "text" }, e);
+    assert.equal(c.status, "verified", `${label}: ${c.note ?? ""}`);
+    assert.equal(c.path, "text");
+    assert.equal(c.note, undefined);
+  }
+  const c = verifyCitation({ label: "$35.7M", ref: "t2", field: "text" }, e);
+  // The card shows the figure as the press release writes it and the passage around it, not the start of the 8-K.
+  assert.equal(c.value, "$35.7 million");
+  assert.match(c.excerpt ?? "", /impairment charges/);
+  assert.doesNotMatch(c.excerpt ?? "", /Item 2\.02/);
+});
+
+test("filing text: table figures in thousands match the scaled figure at its precision", () => {
+  const e = filing(`${mainDoc}\n\n${pressRelease}`);
+  // "35,712" under "(in thousands ...)" is $35.7 million; "(76,791)" is a net loss of $76.8 million.
+  for (const label of ["$35.71M", "$45.81 million", "$76.79M", "$123.3 million", "$1.51M", "35,712", "$45,812"]) {
+    const c = verifyCitation({ label, ref: "t2", field: "text" }, e);
+    assert.equal(c.status, "verified", `${label}: ${c.note ?? ""}`);
+  }
+  assert.equal(verifyCitation({ label: "$35.71M", ref: "t2", field: "text" }, e).value, "35,712 (in thousands)");
+  // The unit declared in one excerpt carries to the next one (filing_text returns a section per excerpt).
+  const excerpts = entry({ url: "https://www.sec.gov/Archives/edgar/data/1/x/ex991.htm", excerpts: ["Condensed Consolidated Balance Sheets (in thousands)\n| Cash | 98,113 |", "| Restricted cash | 26,287 |\n| Total current assets | 412,904 |"], source: "SEC EDGAR archive" }, { name: "filing_text" });
+  assert.equal(verifyCitation({ label: "$26.3 million", ref: "t2", field: "excerpts" }, excerpts).status, "verified");
+  assert.equal(verifyCitation({ label: "$412.9M", ref: "t2", field: "excerpts" }, excerpts).status, "verified");
+});
+
+test("filing text: a wrong figure is still flagged, and nothing matches by chance", () => {
+  const e = filing(`${mainDoc}\n\n${pressRelease}`);
+  for (const label of ["$36.1 million", "$76.9M", "$35.8M", "$9.4 million", "$61.8M", "63.8%"]) {
+    const c = verifyCitation({ label, ref: "t2", field: "text" }, e);
+    assert.equal(c.status, "mismatch", label);
+    assert.match(c.note ?? "", /is not in text/);
+    // No dump of the 8-K's first lines as "the source's value".
+    assert.equal(c.value, undefined);
+  }
+  // A bare "9.01" or a rate is not an amount: "$9.0M" and "$62.8M" are not in the text.
+  assert.equal(verifyCitation({ label: "$9.01M", ref: "t2", field: "text" }, e).status, "mismatch");
+  assert.equal(verifyCitation({ label: "$62.8 million", ref: "t2", field: "text" }, e).status, "mismatch");
+  // Bare numbers outside a table declared in thousands are not scaled.
+  assert.equal(verifyCitation({ label: "$45.8 billion", ref: "t2", field: "text" }, e).status, "mismatch");
+});
+
+test("a result stored cut short: a figure past the cut is not checked, one before it still is", () => {
+  const full = JSON.stringify({ id: 812, kind: "filing", text: `${mainDoc}\n\n${pressRelease}` });
+  const at = full.indexOf("Net loss of");
+  const stored = `${full.slice(0, at)}${STORED_CUT}`;
+  const e = entry(stored, { name: "get_news_article" });
+  const past = verifyCitation({ label: "$76.8M", ref: "t2", field: "text" }, e);
+  assert.equal(past.status, "unchecked");
+  assert.match(past.note ?? "", /^Could not check/);
+  assert.equal(verifyCitation({ label: "$9.3M", ref: "t2", field: "text" }, e).status, "verified");
+  // A complete result has no such excuse.
+  assert.equal(verifyCitation({ label: "$77.9M", ref: "t2", field: "text" }, filing(`${mainDoc}\n\n${pressRelease}`)).status, "mismatch");
 });
