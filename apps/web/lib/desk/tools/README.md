@@ -11,6 +11,7 @@ Tools the Desk AI (Claude Opus 5.5, `/api/desk/chat`) calls on its own. Server-o
 | `filings` | filing list (form filter, 8-K items spelled out) or EDGAR full-text search | SEC submissions, efts.sec.gov |
 | `filing_text` | bounded excerpt of one filing around a query, section headings, the filing's exhibits | SEC archive |
 | `insiders` | open-market Form 4 buys/sells per insider, 10b5-1 and routine (CMP) trades set aside, cluster flags | SEC Form 4 XML (engine F7 rules) |
+| `ipo_pricing` | offer price, shares offered (company and selling holders), over-allotment option, gross proceeds, underwriters, pricing date from the final IPO prospectus; first trading day OHLCV and latest close; % moves vs the offer price (split-adjusted on Yahoo); names a direct listing, SPAC or a listing without a prospectus | SEC submissions + the 424B4 (424B1/424B3) document; Databento daily bars, Yahoo v8 daily chart when Databento lacks the first day |
 | `lookup` | a company name (or part of one, or a ticker) to its US listings: ticker, name, exchange, type (common, ADR, ETF, unit, warrant, preferred...), IPO date, the lists that carry it; says which sources were checked when nothing matches | SEC company_tickers_exchange.json (24 h; Falcon's filing_sweep_state.ciks copy if SEC fails), Nasdaq Trader nasdaqlisted/otherlisted (12 h), Finnhub IPO calendar (daily, lib/desk/ipos.ts), Finnhub /search only when those have no clear match |
 
 ```ts

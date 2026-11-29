@@ -20,6 +20,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: "earnings", args: "TICKER", hint: "Earnings record: reported versus expected" },
   { name: "filings", args: "TICKER", hint: "Search 10-K, 10-Q and 8-K filings" },
   { name: "insiders", args: "TICKER", hint: "Recent insider buys and sells" },
+  { name: "ipo", args: "TICKER", hint: "IPO offer price from the prospectus versus the first day and today" },
   { name: "news", args: "[TICKER]", hint: "Latest company news, or one stock's" },
   { name: "events", args: "TICKER", hint: "Past earnings reactions versus the sector ETF" },
   { name: "load_events", args: "--min-return 10% --since 2016", hint: "Load every matching event into a strategy test" },

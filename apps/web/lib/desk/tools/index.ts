@@ -13,6 +13,7 @@ import { fundamentalsTool } from "./fundamentals";
 import { HISTORY_RANGES, historyTool, type HistoryRange } from "./history";
 import { flowTool } from "./flow";
 import { insidersTool } from "./insiders";
+import { IPO_TOOL_NAME, ipoPricingTool } from "./ipo";
 import { LOOKUP_DEFAULT, LOOKUP_MAX, lookupTool } from "./lookup";
 import { quoteTool } from "./quote";
 import { SecError } from "./sec";
@@ -130,6 +131,12 @@ export const DESK_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: IPO_TOOL_NAME,
+    description:
+      "How a company's IPO went: the offer terms from its final IPO prospectus on SEC EDGAR (424B4, or 424B1/424B3 when that is what was filed): offer price per share, shares offered (by the company and by selling holders), the over-allotment option, gross proceeds, underwriters with their allocations, pricing date and the prospectus URL; plus the first trading day's open, high, low, close and volume and the latest close (Databento daily bars, Yahoo when Databento lacks the day), and the % moves of the first-day open and close and the latest close against the offer price. Says when there is no priced prospectus (a direct listing, a SPAC unit IPO, a merger or spin-off listing) or when the first day is not in the price data. Use it first for any question about an IPO's pricing or performance.",
+    input_schema: { type: "object", properties: { ticker }, required: ["ticker"], additionalProperties: false },
+  },
 ] satisfies Anthropic.Beta.BetaTool[];
 
 export type DeskToolName = (typeof DESK_TOOLS)[number]["name"];
@@ -199,6 +206,8 @@ export function deskToolLabel(name: string, input: unknown, phase: "running" | "
       const q = str(i.query)?.trim() ?? "?";
       return `${run ? "Looking up" : "Looked up"} "${q.length > 40 ? `${q.slice(0, 40)}...` : q}" in US listings`;
     }
+    case IPO_TOOL_NAME:
+      return `${run ? "Reading" : "Read"} ${t} IPO prospectus and first trading day`;
     default:
       return run ? `Running ${name}` : `Ran ${name}`;
   }
@@ -245,6 +254,8 @@ async function dispatch(name: string, input: Input, ctx: DeskToolContext, signal
       return flowTool(normalizeTicker(input.ticker), { days: int(input.days), session: str(input.session) }, ctx, signal);
     case "lookup":
       return lookupTool({ query: input.query, limit: int(input.limit) }, ctx, signal);
+    case IPO_TOOL_NAME:
+      return ipoPricingTool(normalizeTicker(input.ticker), ctx, signal);
     default:
       throw new ToolError(`Unknown tool "${name}". Available: ${DESK_TOOL_NAMES.join(", ")}.`);
   }

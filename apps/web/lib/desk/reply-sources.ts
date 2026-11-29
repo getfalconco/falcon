@@ -45,6 +45,7 @@ const TOOL_BY_COMMAND: Record<string, string | null> = {
   fundamentals: "fundamentals",
   earnings: "earnings",
   insiders: "insiders",
+  ipo: "ipo_pricing",
   filings: "filings",
   filing: "filing_text",
   flow: "flow",

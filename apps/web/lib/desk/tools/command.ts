@@ -78,6 +78,9 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
       const q = str(i.query);
       return { cmd: `/filing ${head}${q ? ` ${quoted(q)}` : ""}`, ...(url ? { ref: url.slice(0, 300) } : {}) };
     }
+    case "ipo_pricing":
+      // lib/desk/tools/ipo.ts: "/ipo ASPE"
+      return { cmd: `/ipo ${ticker(i)}` };
     case "lookup": {
       // lib/desk/tools/lookup.ts: "/lookup Palantir", "/lookup \"Space Exploration\""
       const q = str(i.query) ?? "?";
