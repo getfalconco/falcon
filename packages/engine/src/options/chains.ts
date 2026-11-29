@@ -29,7 +29,7 @@ import { addDays, isNyseEarlyClose, nyInstantMs, nyseSessions } from "../study/a
 import { BudgetError, DatabentoClient, DatabentoError, fetchStockSpot, quotesAt, type PullOptions } from "./client.ts";
 import { betaFromCloses, chainProblem, latestOnOrBefore, tickerOptionsFrom, type TickerOptions } from "./cards.ts";
 import { discountToContinuous, dividendYieldOn, fetchDividends, fetchDtb3, parseFredCsv, rateOn } from "./rates.ts";
-import { earningsStraddle, releaseSessions, type EarningsRelease, type EarningsStraddle } from "./earnings-straddle.ts";
+import { dailyStraddle, earningsStraddle, releaseSessions, type DailyStraddle, type EarningsRelease, type EarningsStraddle } from "./earnings-straddle.ts";
 import { definitionsFromRecords, osiRoot, recordsByRoot } from "./study-options.ts";
 import { surfaceFeatures, type SurfaceFeatures } from "./surface.ts";
 
@@ -54,9 +54,10 @@ export type Snapshot = { date: string; minute: number; asOfMs: number; label: st
 /**
  * What is known about a ticker at a snapshot: its record, or why it has none
  * (a data reason, kept so it is not bought again). A poor chain on the session
- * before an earnings reaction still keeps its nearest-strike straddle.
+ * before an earnings reaction still keeps its nearest-strike straddle, and
+ * one inside the window before a release its display straddle.
  */
-export type KnownEntry = TickerOptions | { skip: string; earningsStraddle?: EarningsStraddle };
+export type KnownEntry = TickerOptions | { skip: string; earningsStraddle?: EarningsStraddle; earningsStraddleDaily?: DailyStraddle };
 
 /** The skip stored when OPRA lists no options for a name (Databento cannot resolve the parent symbol). */
 export const NO_OPTIONS_LISTED = "no options listed";
@@ -156,6 +157,11 @@ export type ChainsContext = {
   known?: ReadonlyMap<string, KnownEntry>;
   /** Earnings releases whose straddle belongs to this snapshot (earnings-straddle.ts): the record gets `earningsStraddle`. */
   earnings?: ReadonlyMap<string, EarningsRelease>;
+  /**
+   * Releases within the UPCOMING_SESSIONS window of this snapshot (earnings-straddle.ts upcomingRelease): the record
+   * (or a thin chain's skip) gets `earningsStraddleDaily`, display only, from the same quotes. Nothing extra is pulled.
+   */
+  upcoming?: ReadonlyMap<string, EarningsRelease>;
   batchSize?: number;
   /** Quote requests in flight at once (default 1). Databento answers a request in roughly 10 s plus its size. */
   pullConcurrency?: number;
@@ -335,7 +341,7 @@ export async function priceChains(tickers: readonly string[], ctx: ChainsContext
     if (!got.size && !noOpts.length) return;
 
     const batchEntries = new Map<string, KnownEntry>();
-    const skip = (t: string, why: string, extra: { earningsStraddle?: EarningsStraddle } = {}) => {
+    const skip = (t: string, why: string, extra: { earningsStraddle?: EarningsStraddle; earningsStraddleDaily?: DailyStraddle } = {}) => {
       batchEntries.set(t, { skip: why, ...extra });
       out.skipped.push({ ticker: t, why });
     };
@@ -358,14 +364,14 @@ export async function priceChains(tickers: readonly string[], ctx: ChainsContext
       const sh = await loadShared();
       const computed = await mapPool(withQuotes, ctx.concurrency ?? DEFAULT_CONCURRENCY, async (t) => {
         try {
-          return await computeOne(t, recs.get(osiRoot(t))!, spots.get(t) ?? null, sh, ctx.market, snapshot, ctx.earnings?.get(t) ?? null);
+          return await computeOne(t, recs.get(osiRoot(t))!, spots.get(t) ?? null, sh, ctx.market, snapshot, ctx.earnings?.get(t) ?? null, ctx.upcoming?.get(t) ?? null);
         } catch (err) {
           return { skip: `compute failed: ${errText(err, 80)}` };
         }
       });
       withQuotes.forEach((t, i) => {
         const r = computed[i]!;
-        if ("skip" in r) skip(t, r.skip, r.earningsStraddle ? { earningsStraddle: r.earningsStraddle } : {});
+        if ("skip" in r) skip(t, r.skip, { ...(r.earningsStraddle ? { earningsStraddle: r.earningsStraddle } : {}), ...(r.earningsStraddleDaily ? { earningsStraddleDaily: r.earningsStraddleDaily } : {}) });
         else {
           batchEntries.set(t, r);
           out.result.set(t, r);
@@ -390,8 +396,19 @@ export async function priceChains(tickers: readonly string[], ctx: ChainsContext
   return out;
 }
 
+const OPRA_SOURCE = "OPRA.PILLAR cbbo-1m via Databento";
+
 /** One name's record from its quote records, or why it has none. */
-async function computeOne(t: string, rs: Raw[], itchSpot: number | null, sh: Shared, market: MarketData | null, snap: Snapshot, release: EarningsRelease | null = null): Promise<KnownEntry> {
+async function computeOne(
+  t: string,
+  rs: Raw[],
+  itchSpot: number | null,
+  sh: Shared,
+  market: MarketData | null,
+  snap: Snapshot,
+  release: EarningsRelease | null = null,
+  upcoming: EarningsRelease | null = null,
+): Promise<KnownEntry> {
   const { date, asOfMs } = snap;
   const from = addDays(date, -420);
   const closes = market ? await market.dailyCloses(t, from, date).catch(() => []) : [];
@@ -426,12 +443,16 @@ async function computeOne(t: string, rs: Raw[], itchSpot: number | null, sh: Sha
   // It needs two quotes at one strike, not an IV surface: a chain too thin for the card block still has it.
   const st =
     release && releaseSessions(release).snapshotSession === date
-      ? earningsStraddle(f.contracts, spot, release, { asOfMs, sourceMinute: snap.label, source: "OPRA.PILLAR cbbo-1m via Databento" })
+      ? earningsStraddle(f.contracts, spot, release, { asOfMs, sourceMinute: snap.label, source: OPRA_SOURCE })
       : null;
+  // The display straddle (never scored): any session of the window before a release, from the same quotes.
+  const daily = upcoming ? dailyStraddle(f.contracts, spot, upcoming, { session: date, asOfMs, sourceMinute: snap.label, source: OPRA_SOURCE }) : null;
+  const kept = { ...(st ? { earningsStraddle: st } : {}), ...(daily ? { earningsStraddleDaily: daily } : {}) };
   const problem = chainProblem(f);
-  if (problem) return st ? { skip: `poor chain: ${problem}`, earningsStraddle: st } : { skip: `poor chain: ${problem}` };
+  if (problem) return { skip: `poor chain: ${problem}`, ...kept };
   const beta = sh.spy.length && closes.length ? betaFromCloses(closes, sh.spy, date) : null;
   const rec = tickerOptionsFrom(f, { ticker: t, spotSource, beta, vix: sh.vix });
   if (st) rec.earningsStraddle = st;
+  if (daily) rec.earningsStraddleDaily = daily;
   return rec;
 }

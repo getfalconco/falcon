@@ -22,7 +22,10 @@
 # Earnings straddles: on the session before a release's reaction (Yahoo's
 # dates, the /earnings source), reporting names (outside the graph universe
 # too) are priced and their row gets metrics.earnings_straddle
-# (packages/engine/src/options/earnings-straddle.ts).
+# (packages/engine/src/options/earnings-straddle.ts): the scored value, locked
+# at that 15:45. On every session of the 10 NYSE sessions before a release,
+# the row also gets metrics.earnings_straddle_daily (display only: the ticker
+# page's earnings card and falcon_options), from the chain already pulled.
 #
 # Caps: OPTIONS_DAILY_RUN_CAP_USD a run and OPTIONS_DAILY_MONTH_CAP_USD a UTC
 # month, counted in Supabase public.options_spend (persistent: a lost cache

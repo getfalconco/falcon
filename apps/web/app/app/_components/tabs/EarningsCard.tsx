@@ -9,7 +9,9 @@ import type { EarningsMoveCard } from "@/lib/earnings-move";
  * the next report (Falcon v2, lib/earnings-move.ts), its likely (80%) range
  * and what the options market prices for the report day alone, with a track
  * from 0% marking both. Loaded after the page (/api/earnings-move); nothing
- * is drawn unless the report is within two weeks and every input is there.
+ * is drawn unless the report is within 10 trading days and every input is
+ * there, the straddle included (the daily job's stored OPRA snapshot). The
+ * info line ends with that snapshot's time.
  */
 
 /** The card for a ticker, null until loaded and when there is none. */
@@ -93,7 +95,10 @@ export function EarningsCard({ card }: { card: EarningsMoveCard }) {
       <Track card={card} />
       <p className="mt-2 flex items-start gap-1.5 text-fs-10.5 leading-fs-15 text-faint">
         <Info size={11} strokeWidth={1.75} className="mt-[2px] shrink-0" aria-hidden />
-        <span>{NOTE}</span>
+        <span>
+          {NOTE}
+          {card.text.optionsAsOf ? ` ${card.text.optionsAsOf}.` : ""}
+        </span>
       </p>
     </section>
   );

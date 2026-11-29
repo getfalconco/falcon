@@ -18,7 +18,7 @@
 import { historyAbsMovePct, type OptionsMatched, type OptionsMove, type RippleHistory, type RippleOptions } from "@falcon/ripple";
 import { addDays, fitMarketModel, nyseSessions } from "../study/abnormal.ts";
 import { impliedAbsMovePct } from "./study-options.ts";
-import type { EarningsStraddle } from "./earnings-straddle.ts";
+import type { DailyStraddle, EarningsStraddle } from "./earnings-straddle.ts";
 import type { SurfaceFeatures } from "./surface.ts";
 
 export const OPTIONS_SOURCE = "OPRA via Databento" as const;
@@ -48,6 +48,8 @@ export type TickerOptions = {
   ivPct?: number | null;
   /** On the session before an earnings reaction: the ATM straddle's implied move (earnings-straddle.ts). */
   earningsStraddle?: EarningsStraddle;
+  /** On every session of the UPCOMING_SESSIONS window before a release: the display straddle (never scored). */
+  earningsStraddleDaily?: DailyStraddle;
 };
 
 /** The L-th NYSE session after `date` (the window's last session when the window starts at the next open). */

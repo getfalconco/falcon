@@ -349,7 +349,7 @@ describe("runDaily: backfill and earnings straddles", () => {
         };
       },
     });
-    assert.deepEqual(seen, [[2, "2026-11-13", "2026-11-20"]]);
+    assert.deepEqual(seen, [[2, "2026-11-13", "2026-11-30"]]); // to the end of the last session's 10-session display window
     assert.equal(s.sessions[0]!.earnings, 2);
     assert.deepEqual(quotePulls().flatMap((c) => c.symbols).sort(), ["TAA.OPT", "ZZZ.OPT"]);
     assert.match(s.line, /earnings straddles 0 of 2 due/);

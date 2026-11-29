@@ -3,35 +3,41 @@
  * from the sources the backtest used:
  *
  *   next report    Yahoo's calendarEvents (desk earnings tool, nextEarnings)
- *   straddle       options_daily.metrics.earnings_straddle for this report
- *                  when the daily job has stored it (Databento, 15:45 of the
- *                  session before the reaction, the backtest's own input);
- *                  until then the same computation (engine earnings-straddle.ts)
- *                  on Yahoo's delayed chain, as falcon_options does
+ *   straddle       the latest options_daily.metrics.earnings_straddle_daily
+ *                  for this report (the daily job's 15:45 New York OPRA
+ *                  snapshot via Databento, stored on every session of the
+ *                  10-session window before it; earnings_straddle on rows from
+ *                  before that field), picked by engine earnings-straddle.ts
+ *                  latestStoredStraddle as falcon_options does. None stored:
+ *                  no card. Nothing is priced at request time.
  *   s^2            prices_daily closes; reaction days from historical_events
  *                  (any event_kind) and split days from prices_splits skipped
  *   naive          historical_events earnings reactions (stock_return_d0)
  *   c, w, interval packages/engine/src/forecast/earnings-move.params.json,
  *                  refreshed by research/earnings-forecast/live_params.ts
  *
- * Server only (service role reads, Yahoo).
+ * Server only (service role reads, Yahoo's calendar).
  */
 
 import { historyMoveOf, type HistMove, type V2LiveParams } from "../../../packages/engine/src/forecast/earnings-move.ts";
 import paramsJson from "../../../packages/engine/src/forecast/earnings-move.params.json";
-import { earningsStraddle, straddleExpiry, type EarningsRelease, type StraddleRow } from "../../../packages/engine/src/options/earnings-straddle.ts";
+import { latestStoredStraddle } from "../../../packages/engine/src/options/earnings-straddle.ts";
 import { addDays } from "../../../packages/engine/src/study/abnormal.ts";
 import { nyDate } from "../../../packages/engine/src/study/earnings-events.ts";
 import { nextEarnings } from "./desk/tools/earnings";
-import { YAHOO_OPTIONS_DATASET, yahooInputs } from "./desk/tools/iv-fresh";
-import { yahooOptions, yahooSummary } from "./desk/tools/yahoo";
-import { CARD_WINDOW_DAYS, buildEarningsCard, quoteSession, type CardRelease, type CardResult, type CardStraddle } from "./earnings-move";
+import { yahooSummary } from "./desk/tools/yahoo";
+import { STRADDLE_SOURCE, buildEarningsCard, type CardRelease, type CardResult, type CardStraddle } from "./earnings-move";
 import { getSupabaseAdmin } from "./supabase-admin";
 
 export const EARNINGS_MOVE_PARAMS: V2LiveParams = paramsJson as V2LiveParams;
 
 /** Calendar days of closes read for s^2 (20 returns plus skipped days and holidays). */
 const PRICE_DAYS = 75;
+/** Calendar days of options_daily rows read for the straddle (the 10-session window and some slack). */
+const STRADDLE_DAYS = 21;
+
+/** An options_daily row as the straddle pick reads it. */
+export type StraddleStoreRow = { as_of: string; daily: unknown; scored: unknown };
 
 type EventRow = { event_date: string; event_kind: string; flags: string[] | null; stock_return_d0: number | null };
 
@@ -80,47 +86,37 @@ async function loadCloses(t: string, today: string): Promise<Array<{ date: strin
   return ((res.data ?? []) as Array<{ date: string; close: number | string }>).map((r) => ({ date: r.date, close: Number(r.close) }));
 }
 
-/** The straddle the daily job stored for this report, if any. */
-async function storedStraddle(t: string, release: CardRelease, today: string): Promise<CardStraddle | null> {
-  const res = await getSupabaseAdmin()
-    .from("options_daily")
-    .select("as_of, straddle:metrics->earnings_straddle")
-    .eq("ticker", t)
-    .gte("as_of", addDays(today, -CARD_WINDOW_DAYS))
-    .not("metrics->earnings_straddle", "is", null)
-    .order("as_of", { ascending: false })
-    .limit(10);
-  if (res.error) throw new Error(res.error.message);
-  for (const r of (res.data ?? []) as unknown as Array<{ as_of: string; straddle: Record<string, unknown> | null }>) {
-    const s = r.straddle;
-    if (!s || s.earnings_date !== release.date) continue;
-    const implied = Number(s.implied_move);
-    const spot = Number(s.spot);
-    if (!(implied > 0) || !(spot > 0) || typeof s.expiry !== "string") continue;
-    return { implied, spot, expiry: s.expiry, session: r.as_of, earningsDate: release.date, source: "options_daily" };
-  }
-  return null;
+/** The card's straddle from stored rows: the latest one for this report (latestStoredStraddle), or null. Pure. */
+export function cardStraddleFrom(rows: readonly StraddleStoreRow[], release: CardRelease, nowMs: number): CardStraddle | null {
+  const got = latestStoredStraddle(rows, { earningsDate: release.date, nowMs });
+  if (!got) return null;
+  const v = got.value;
+  return {
+    implied: v.implied_move,
+    expiry: v.expiry,
+    strike: v.strike,
+    callMid: v.call_mid,
+    putMid: v.put_mid,
+    spot: v.spot,
+    session: got.session,
+    asOf: v.as_of,
+    ...(typeof v.t1 === "number" ? { t1: v.t1 } : {}),
+    earningsDate: release.date,
+    source: STRADDLE_SOURCE,
+  };
 }
 
-/** The same straddle on Yahoo's delayed chain: the first expiry covering the reaction, the strike nearest spot. */
-async function yahooStraddle(t: string, release: CardRelease, nowMs: number, signal: AbortSignal): Promise<CardStraddle | null> {
-  const first = await yahooOptions(t, null, signal);
-  if (!first?.expirationDates?.length) return null;
-  const epochOf = new Map(first.expirationDates.map((e) => [new Date(e * 1000).toISOString().slice(0, 10), e]));
-  const rel: EarningsRelease = { date: release.date, time: release.time };
-  const expiry = straddleExpiry([...epochOf.keys()], rel);
-  if (!expiry) return null;
-  const epoch = epochOf.get(expiry)!;
-  const chain = first.options?.[0]?.expirationDate === epoch ? first : await yahooOptions(t, epoch, signal);
-  const inputs = chain ? yahooInputs(t, [chain], nowMs) : null;
-  if (!inputs) return null;
-  const rows: StraddleRow[] = inputs.definitions.map((d) => {
-    const q = inputs.quotes.get(d.instrumentId);
-    return { right: d.right, strike: d.strike, expiration: d.expiration, bid: q?.bid ?? null, ask: q?.ask ?? null };
-  });
-  const s = earningsStraddle(rows, inputs.spot, rel, { asOfMs: inputs.asOfMs, sourceMinute: "", source: YAHOO_OPTIONS_DATASET });
-  if (!s) return null;
-  return { implied: s.implied_move, spot: s.spot, expiry: s.expiry, session: quoteSession(inputs.asOfMs), earningsDate: release.date, source: "yahoo" };
+/** options_daily rows of the last STRADDLE_DAYS with either straddle (most have none: filtered in cardStraddleFrom). */
+export async function readStraddleRows(t: string, today: string): Promise<StraddleStoreRow[]> {
+  const res = await getSupabaseAdmin()
+    .from("options_daily")
+    .select("as_of, daily:metrics->earnings_straddle_daily, scored:metrics->earnings_straddle")
+    .eq("ticker", t)
+    .gte("as_of", addDays(today, -STRADDLE_DAYS))
+    .order("as_of", { ascending: false })
+    .limit(30);
+  if (res.error) throw new Error(res.error.message);
+  return (res.data ?? []) as unknown as StraddleStoreRow[];
 }
 
 /** The card for a ticker now, or null with the reason. Data errors become "no card", never a guess. */
@@ -131,7 +127,6 @@ export async function loadEarningsMoveCard(ticker: string, nowMs: number, signal
   // Nothing else is read unless the report is near.
   const early = buildEarningsCard(base);
   if (!release || early.reason !== "no straddle") return early;
-  const straddle = async () => (await storedStraddle(ticker, release, today)) ?? (await yahooStraddle(ticker, release, nowMs, signal));
-  const [s, ev, closes] = await Promise.all([straddle(), loadEvents(ticker), loadCloses(ticker, today)]);
-  return buildEarningsCard({ ...base, straddle: s, closes, skipDays: ev.skip, history: ev.history });
+  const [rows, ev, closes] = await Promise.all([readStraddleRows(ticker, today), loadEvents(ticker), loadCloses(ticker, today)]);
+  return buildEarningsCard({ ...base, straddle: cardStraddleFrom(rows, release, nowMs), closes, skipDays: ev.skip, history: ev.history });
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { V2LiveParams } from "../../../packages/engine/src/forecast/earnings-move.ts";
 import { nyInstantMs, nyseSessions } from "../../../packages/engine/src/study/abnormal.ts";
-import { buildEarningsCard, movePct, quoteSession, trackMaxOf, whenText, type CardInputs } from "./earnings-move";
+import { buildEarningsCard, movePct, optionsAsOfText, quoteSession, trackMaxOf, whenText, type CardInputs } from "./earnings-move";
 
 const K = Math.sqrt(2 / Math.PI);
 const PARAMS: V2LiveParams = { asOf: "2026-11-29", fitMonth: "2026-11", c: 0.6, w: 0.55, nFit: 8396, qLo: -1.7, qHi: 1.05, nResid: 8617 };
@@ -26,7 +26,8 @@ const base = (): CardInputs => ({
   ticker: "XYZ",
   nowMs: NOW,
   release: { date: "2026-12-03", time: "before_open", estimated: false },
-  straddle: { implied: 0.09, expiry: "2026-12-04", spot: 100, session: "2026-11-27", earningsDate: "2026-12-03", source: "yahoo" },
+  // The daily job's stored snapshot of Friday 2026-11-27, an early close: 12:45 New York.
+  straddle: { implied: 0.09, expiry: "2026-12-04", strike: 100, callMid: 4.6, putMid: 4.4, spot: 100, session: "2026-11-27", asOf: "2026-11-27T17:45:00.000Z", earningsDate: "2026-12-03", source: "OPRA via Databento" },
   closes: closes("2026-11-27"),
   skipDays: new Set(),
   history: HISTORY,
@@ -84,8 +85,12 @@ test("the card is Falcon v2 on the live inputs", () => {
   assert.ok(Math.abs(card.high - v2 * Math.exp(1.05)) < 1e-12);
   assert.equal(card.when, "Thursday, before the open");
   assert.equal(card.daysAway, 4);
-  assert.deepEqual(card.text, { expected: movePct(v2), low: movePct(v2 * Math.exp(-1.7)), high: movePct(v2 * Math.exp(1.05)), traders: movePct(ie), trackMax: "25%" });
+  assert.deepEqual(card.text, { expected: movePct(v2), low: movePct(v2 * Math.exp(-1.7)), high: movePct(v2 * Math.exp(1.05)), traders: movePct(ie), trackMax: "25%", optionsAsOf: "Options as of Nov 27, 12:45 PM ET" });
   assert.equal(card.inputs.fallback, false);
+  // The raw inputs, to check by hand: the stored snapshot's time, source, strike and mids.
+  assert.equal(card.inputs.optionsAsOf, "2026-11-27T17:45:00.000Z");
+  assert.equal(card.inputs.source, "OPRA via Databento");
+  assert.deepEqual([card.inputs.strike, card.inputs.callMid, card.inputs.putMid, card.inputs.spot, card.inputs.straddle], [100, 4.6, 4.4, 100, 0.09]);
 });
 
 test("E^2 <= 0 falls back to the raw straddle", () => {
@@ -116,7 +121,9 @@ test("reaction days and split days are left out of s^2", () => {
 test("no card unless every input is there", () => {
   const cases: Array<[string, (i: CardInputs) => void]> = [
     ["no upcoming earnings date", (i) => (i.release = null)],
-    ["not within 14 days", (i) => (i.release = { date: "2026-12-14", time: "after_close", estimated: false })],
+    ["not within 10 trading days", (i) => (i.release = { date: "2026-12-14", time: "after_close", estimated: false })],
+    // The 10th session after Sunday 2026-11-29 is Friday 2026-12-11; the Saturday after is out.
+    ["not within 10 trading days", (i) => (i.release = { date: "2026-12-12", time: "before_open", estimated: false })],
     ["estimate", (i) => (i.release = { ...i.release!, estimated: true })],
     ["no straddle", (i) => (i.straddle = null)],
     ["does not cover", (i) => (i.straddle = { ...i.straddle!, earningsDate: "2026-12-02" })],
@@ -146,4 +153,21 @@ test("an after-close report today still shows until the next session opens", () 
   assert.ok(card);
   assert.equal(card.when, "Today, after the close");
   assert.equal(card.inputs.t1, 2);
+});
+
+test("the window is 10 trading days: a report on the 10th session after today shows", () => {
+  const i = base();
+  i.release = { date: "2026-12-11", time: "before_open", estimated: false };
+  i.straddle = { ...i.straddle!, earningsDate: "2026-12-11", expiry: "2026-12-11" };
+  const { card, reason } = buildEarningsCard(i);
+  assert.equal(reason, null);
+  assert.equal(card!.daysAway, 12);
+});
+
+test("the stored T1 is used when given; the options time reads in New York", () => {
+  const i = base();
+  i.straddle = { ...i.straddle!, t1: 4 };
+  assert.equal(buildEarningsCard(i).card!.inputs.t1, 4, "the job's stored T1, not recounted");
+  assert.equal(optionsAsOfText("2026-11-25T20:45:00.000Z"), "Options as of Nov 25, 3:45 PM ET");
+  assert.equal(optionsAsOfText("not a time"), "");
 });

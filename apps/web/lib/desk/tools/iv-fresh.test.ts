@@ -128,6 +128,24 @@ const stored: StoreRow = {
   block: { asOf: "2026-11-13T20:45:00.000Z", source: "OPRA via Databento", spot: 9.5, atmIv: 55, impliedMove5: null, impliedMove20: null, skew: 1, cpSpread: 0, beta: 1.5, vix: 19 },
   ivPct: null,
   term: [["2026-11-20", 7, 0.55]],
+  // The daily job's display straddle for the 11-17 report (options_daily.metrics.earnings_straddle_daily).
+  daily: {
+    implied_move: 0.081,
+    expiry: "2026-11-18",
+    strike: 9.5,
+    call_mid: 0.4,
+    put_mid: 0.37,
+    spot: 9.5,
+    as_of: "2026-11-13T20:45:00.000Z",
+    dte: 4.97,
+    source_minute: "2026-11-13 15:45 ET",
+    earnings_date: "2026-11-17",
+    earnings_time: "after_close",
+    reaction_day: "2026-11-18",
+    source: "OPRA.PILLAR cbbo-1m via Databento",
+    session: "2026-11-13",
+    t1: 3,
+  },
 };
 
 function mock(opts: { yahooOptions: boolean }) {
@@ -170,7 +188,7 @@ afterEach(() => {
   process.env = { ...saved };
 });
 
-test("ivTool, in session: today's Yahoo chain, computed by Falcon, with as_of, source, sources and the pre-earnings straddle", async () => {
+test("ivTool, in session: today's Yahoo chain, computed by Falcon, with as_of, source, sources and the stored pre-earnings straddle", async () => {
   mock({ yahooOptions: true });
   const out = (await ivTool({ ticker: "SOUN" }, { admin: false, now: () => NOW })) as Record<string, unknown>;
   assert.equal(out.stale, false);
@@ -184,15 +202,37 @@ test("ivTool, in session: today's Yahoo chain, computed by Falcon, with as_of, s
   const e = out.earnings as { date: string; time: string; straddle: Record<string, number | string> };
   assert.equal(e.date, "2026-11-17");
   assert.equal(e.time, "after_close");
+  // The straddle is the daily job's stored one (as the ticker page's card shows it), never one from Yahoo's chain.
   assert.equal(e.straddle.expiry, "2026-11-18", "the first expiry covering the 11-18 reaction");
-  assert.equal(e.straddle.strike, 10);
-  assert.ok(Math.abs((e.straddle.implied_move as number) - ((e.straddle.call_mid as number) + (e.straddle.put_mid as number)) / (e.straddle.spot as number)) < 1e-5);
+  assert.equal(e.straddle.strike, 9.5);
+  assert.equal(e.straddle.implied_move, 0.081);
+  assert.equal(e.straddle.as_of, "2026-11-13T20:45:00.000Z");
+  assert.equal(e.straddle.session, "2026-11-13");
+  assert.equal(e.straddle.source, "OPRA via Databento");
   const sources = out.sources as Array<Record<string, string>>;
   assert.deepEqual(sources.map((s) => s.group), ["options", "market", "ivToVix", "ivStanding", "earningsDate", "earningsStraddle"]);
+  assert.equal(sources[5]!.as_of, "2026-11-13T20:45:00.000Z");
+  assert.match(sources[5]!.dataset, /OPRA\.PILLAR cbbo-1m via Databento/);
   assert.equal(sources[0]!.as_of, "2026-11-16T18:45:00.000Z");
   assert.equal(sources[0]!.url, "https://finance.yahoo.com/quote/SOUN/options");
   assert.ok(sources.every((s) => s.dataset && s.fetched_at));
   assert.ok(Math.abs((out.yahooIvCheck as { diffPts: number }).diffPts - 1) < 2.5);
+});
+
+test("ivTool, in session, nothing stored for the report: no straddle at all (Yahoo's chain never gives one)", async () => {
+  mock({ yahooOptions: true });
+  const kept = stored.daily;
+  stored.daily = undefined;
+  try {
+    const out = (await ivTool({ ticker: "SOUN" }, { admin: false, now: () => NOW })) as Record<string, unknown>;
+    assert.match(String(out.source), /^Yahoo Finance options chain/);
+    const e = out.earnings as Record<string, unknown>;
+    assert.equal(e.date, "2026-11-17");
+    assert.equal(e.straddle, undefined);
+    assert.ok(!(out.sources as Array<Record<string, string>>).some((x) => x.group === "earningsStraddle"));
+  } finally {
+    stored.daily = kept;
+  }
 });
 
 test("ivTool, in session, Yahoo down, earnings tomorrow: Friday's stored row is flagged stale with a plain warning", async () => {

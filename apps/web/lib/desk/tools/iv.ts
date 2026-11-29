@@ -32,6 +32,13 @@
  * the same ledger and cached per ticker and day. A stored row needs only
  * these pieces.
  *
+ * Before an earnings report, `earnings.straddle` is the daily job's stored
+ * one only (options_daily.metrics.earnings_straddle_daily, the 15:45 New York
+ * OPRA snapshot via Databento, picked by engine earnings-straddle.ts
+ * latestStoredStraddle exactly as the ticker page's earnings card picks it):
+ * one value and as-of time in both places. Nothing is bought or read from
+ * Yahoo for it.
+ *
  * Shown only when OPTIONS_DISPLAY allows this viewer (lib/sightings-options).
  * Server-only. Pure helpers are exported for the tests (iv.test.ts).
  */
@@ -40,7 +47,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { RippleOptions } from "@falcon/ripple";
 import { betaFromCloses, chainProblem, optionsBlock, tickerOptionsFrom, type TickerOptions } from "../../../../../packages/engine/src/options/cards.ts";
 import type { OptionDefinition, Quote as EngineQuote } from "../../../../../packages/engine/src/options/client.ts";
-import { earningsStraddle, releaseSessions, type EarningsRelease, type EarningsStraddle } from "../../../../../packages/engine/src/options/earnings-straddle.ts";
+import { latestStoredStraddle, type EarningsStraddle } from "../../../../../packages/engine/src/options/earnings-straddle.ts";
 import { definitionsFromRecords, osiRoot } from "../../../../../packages/engine/src/options/study-options.ts";
 import { constantMaturityIv, surfaceFeatures, type SurfaceFeatures } from "../../../../../packages/engine/src/options/surface.ts";
 import { addDays, isNyseEarlyClose, nyInstantMs, nyseSessions } from "../../../../../packages/engine/src/study/abnormal.ts";
@@ -105,7 +112,7 @@ export const IV_TOOL = {
   description:
     "Options overview of a US stock (OPRA via Databento, computed by Falcon) with its as-of time: implied volatility (ATM IV at 30 days, also 60 and 90), where it sits in the stock's stored IV history (percentile and rank once 20 sessions are stored), implied move over a week (5 sessions) and a month (20 sessions), raw and beyond the market, the term structure by expiry, put-minus-call skew, call-put spread, beta and VIX context. " +
     "The summary also gives the put/call ratio: by volume (calls, puts, puts / calls for the latest whole session) and by open interest (positions after the previous close, with the 3 contracts holding the most), each with its date; volume is left out with a note when it would cost too much (the busiest names such as SPY or AAPL). " +
-    "Always the freshest data there is, with `as_of` (exchange time), `source`, per-group `sources` and a `stale` flag: during and after today's session Falcon reads Yahoo's options chain (delayed ~15 min, free) and computes every figure itself from the bid/ask mids, since Databento publishes a session's OPRA quotes only after it ends; otherwise Falcon's daily 15:45 New York snapshot (about 1,100 liquid names) for free, and any other optionable US ticker is priced on demand from one snapshot of just that chain; the put/call figures are bought on demand (cents, capped, bought once per day). With earnings within 7 days the summary adds `earnings` (date, time and the pre-earnings ATM straddle: the market's expected move through the report). When `stale` is true or `freshness.warning` is present, say so plainly and never present the numbers as current. " +
+    "Always the freshest data there is, with `as_of` (exchange time), `source`, per-group `sources` and a `stale` flag: during and after today's session Falcon reads Yahoo's options chain (delayed ~15 min, free) and computes every figure itself from the bid/ask mids, since Databento publishes a session's OPRA quotes only after it ends; otherwise Falcon's daily 15:45 New York snapshot (about 1,100 liquid names) for free, and any other optionable US ticker is priced on demand from one snapshot of just that chain; the put/call figures are bought on demand (cents, capped, bought once per day). With earnings within 7 days the summary adds `earnings` (date, time and the pre-earnings ATM straddle from Falcon's stored daily 15:45 ET snapshot, OPRA via Databento, with its as_of: the market's expected move through the report). When `stale` is true or `freshness.warning` is present, say so plainly and never present the numbers as current. " +
     "detail: summary (default, compact); term = ATM IV per expiry, every expiry (chartable); smile = IV by strike for one expiry (`expiration`, default the one nearest 30 days); surface = an IV grid over moneyness (strike / spot, %) and days to expiry, ready for show_chart surface3d; history = ATM IV 30 days per session over `range` (daily up to 3m, weekly for 6m and 1y, about 130 points for longer; with skew and the 20-session implied move), the IV percentile and rank within it, and a line chart for show_chart (bought on demand, cents). " +
     "live: true only when the member asks for the latest or intraday numbers (the freshest data is used anyway). Use for any options question: implied vol, IV rank or percentile, expected move, skew, term structure, smile or vol surface, put/call ratio, open interest or option volume (summary). Explain a put/call ratio briefly: a high one often means hedging or income strategies, not necessarily a bearish bet.",
   input_schema: {
@@ -259,7 +266,17 @@ export function chainRequest(t: string, s: Pick<IvSnapshot, "date" | "minute">):
 /* ------------------------------------------------------------------ the store */
 
 type TermRow = [string, number, number];
-export type StoreRow = { as_of: string; skip: string | null; block: RippleOptions | null; ivPct: number | null; term: TermRow[] | null; straddle?: EarningsStraddle | null };
+export type StoreRow = {
+  as_of: string;
+  skip: string | null;
+  block: RippleOptions | null;
+  ivPct: number | null;
+  term: TermRow[] | null;
+  /** metrics.earnings_straddle (the session before a report; the scored one). */
+  straddle?: EarningsStraddle | null;
+  /** metrics.earnings_straddle_daily (every session of the window before a report; display). */
+  daily?: unknown;
+};
 
 export type Stored = {
   session: string;
@@ -268,8 +285,8 @@ export type Stored = {
   term: Array<{ expiration: string; days: number; iv: number }>;
   /** ATM IV per stored session (percent), oldest first. */
   history: Array<{ date: string; atmIv: number }>;
-  /** The latest stored pre-earnings straddle (metrics.earnings_straddle), with its session. */
-  straddle?: { session: string; value: EarningsStraddle } | null;
+  /** The stored rows' straddles (any row, skips included), for latestStoredStraddle. */
+  straddles?: Array<{ as_of: string; daily?: unknown; scored?: unknown }>;
 };
 
 /** The latest stored record and the ticker's ATM IV history; the latest skip (a chain too thin to read) when newer. Pure. */
@@ -285,9 +302,9 @@ export function storedView(rows: readonly StoreRow[]): { stored: Stored | null; 
     .map(([expiration, days, iv]) => ({ expiration, days, iv }));
   const block: RippleOptions = { ...top.block! };
   if (typeof top.ivPct === "number") block.ivPct = top.ivPct;
-  const st = good.find((r) => r.straddle && typeof r.straddle.implied_move === "number");
+  const straddles = sorted.filter((r) => r.daily || r.straddle).map((r) => ({ as_of: r.as_of, daily: r.daily ?? null, scored: r.straddle ?? null }));
   return {
-    stored: { session: top.as_of, block, term, history: good.map((r) => ({ date: r.as_of, atmIv: r.block!.atmIv })).reverse(), straddle: st ? { session: st.as_of, value: st.straddle! } : null },
+    stored: { session: top.as_of, block, term, history: good.map((r) => ({ date: r.as_of, atmIv: r.block!.atmIv })).reverse(), straddles },
     skip,
   };
 }
@@ -295,7 +312,7 @@ export function storedView(rows: readonly StoreRow[]): { stored: Stored | null; 
 async function readStore(t: string): Promise<StoreRow[]> {
   const res = await getSupabaseAdmin()
     .from("options_daily")
-    .select("as_of, skip, block:metrics->block, ivPct:metrics->ivPct, term:metrics->raw->term, straddle:metrics->earnings_straddle")
+    .select("as_of, skip, block:metrics->block, ivPct:metrics->ivPct, term:metrics->raw->term, straddle:metrics->earnings_straddle, daily:metrics->earnings_straddle_daily")
     .eq("ticker", t)
     .order("as_of", { ascending: false })
     .limit(120);
@@ -352,8 +369,6 @@ export type LiveChain = {
   costUsd: number;
   /** Where the quotes came from: Databento OPRA (bought) or Yahoo's delayed chain (free, iv-fresh.ts). */
   provider?: "databento" | "yahoo";
-  /** Before an earnings reaction: the ATM straddle of the first expiry covering it (engine earnings-straddle.ts). */
-  earningsStraddle?: EarningsStraddle | null;
   /** Yahoo only: Yahoo's own ATM IV next to Falcon's. */
   yahooIvCheck?: YahooIvCheck | null;
   /** Yahoo only: when the chain was read (ms). */
@@ -442,19 +457,18 @@ async function loadMarket(t: string, s: IvSnapshot, nowMs: number): Promise<Mark
  * close, else the close refined by the put-call parity spot when within 3%.
  * Throws ToolError when the chain is too thin to read. Pure.
  */
-export function computeChain(t: string, s: IvSnapshot, records: ReadonlyArray<Record<string, unknown>>, m: Market, costUsd: number, release: EarningsRelease | null = null): LiveChain {
+export function computeChain(t: string, s: IvSnapshot, records: ReadonlyArray<Record<string, unknown>>, m: Market, costUsd: number): LiveChain {
   const defsAll = definitionsFromRecords(records, t);
   if (!defsAll.length) throw new ToolError(`${t} had no option quotes at ${s.label}.`);
-  return computeFromQuotes(t, s, defsAll, quotesAt(records, s.asOfMs), m, costUsd, { release, straddleSource: "OPRA.PILLAR cbbo-1m via Databento (on demand)" });
+  return computeFromQuotes(t, s, defsAll, quotesAt(records, s.asOfMs), m, costUsd);
 }
 
 /**
  * computeChain's core from definitions and quotes at the snapshot, whatever
  * their source (Databento records, or Yahoo's chain in iv-fresh.ts). `spotLabel`
- * names the minute spot (m.minuteSpot); with `release` (an earnings release
- * the snapshot comes before) the pre-earnings ATM straddle is added, the same
- * computation as the daily job's metrics.earnings_straddle. Throws ToolError
- * when the chain is too thin to read. Pure.
+ * names the minute spot (m.minuteSpot). No earnings straddle: that one is
+ * always the daily job's stored value (straddleFor). Throws ToolError when the
+ * chain is too thin to read. Pure.
  */
 export function computeFromQuotes(
   t: string,
@@ -463,7 +477,7 @@ export function computeFromQuotes(
   quotes: ReadonlyMap<number, EngineQuote>,
   m: Market,
   costUsd: number,
-  opts: { spotLabel?: string; release?: EarningsRelease | null; straddleSource?: string; provider?: LiveChain["provider"] } = {},
+  opts: { spotLabel?: string; provider?: LiveChain["provider"] } = {},
 ): LiveChain {
   if (!defsAll.length) throw new ToolError(`${t} had no option quotes at ${s.label}.`);
   const last = m.daily.length ? m.daily[m.daily.length - 1]! : null;
@@ -513,9 +527,6 @@ export function computeFromQuotes(
     quality: { contracts: f.quality.contracts, quoted: f.quality.quoted, withIv: f.quality.withIv },
     costUsd,
     provider: opts.provider ?? "databento",
-    ...(opts.release && s.date <= releaseSessions(opts.release).snapshotSession
-      ? { earningsStraddle: earningsStraddle(f.contracts, spot, opts.release, { asOfMs: s.asOfMs, sourceMinute: s.label, source: opts.straddleSource ?? "OPRA.PILLAR cbbo-1m via Databento" }) }
-      : {}),
   };
 }
 
@@ -639,9 +650,9 @@ async function priceOf(req: RangeRequest, signal: AbortSignal): Promise<number> 
  * downloaded in parallel. With `chainFirst`, nothing else is bought when the
  * chain is not (there would be no answer to put it in).
  */
-async function onDemand(t: string, s: IvSnapshot | null, plan: PcPlan | null, nowMs: number, signal: AbortSignal, chainFirst: boolean, earningsRelease: EarningsRelease | null = null): Promise<OnDemand> {
+async function onDemand(t: string, s: IvSnapshot | null, plan: PcPlan | null, nowMs: number, signal: AbortSignal, chainFirst: boolean): Promise<OnDemand> {
   const out: OnDemand = { chain: null, chainFromCache: false, chainError: null, oi: null, volume: null, pcNotes: [] };
-  const chainKey = s ? `${t}|${s.label}|${earningsRelease ? `${earningsRelease.date} ${earningsRelease.time}` : ""}` : "";
+  const chainKey = s ? `${t}|${s.label}` : "";
   const hit = s ? chainCache.get(chainKey) : undefined;
   if (hit) {
     out.chain = hit;
@@ -723,7 +734,7 @@ async function onDemand(t: string, s: IvSnapshot | null, plan: PcPlan | null, no
     bought = [];
   }
   for (const p of bought) {
-    if (p.what === "chain") out.chain = cached(chainCache, chainKey, () => download(p).then((body) => ({ ...computeChain(t, s!, body.records, market!, p.costUsd, earningsRelease), fetchedAtMs: Date.now() })));
+    if (p.what === "chain") out.chain = cached(chainCache, chainKey, () => download(p).then((body) => ({ ...computeChain(t, s!, body.records, market!, p.costUsd), fetchedAtMs: Date.now() })));
     else if (p.what === "oi") out.oi = { rows: cached(pieceCache, oiKey!, () => download(p).then((body) => oiFromStatistics(body.records, t))), costUsd: p.costUsd };
     else out.volume = { rows: cached(pieceCache, volKey!, () => download(p).then((body) => volumeFromOhlcv(body.records, t))), costUsd: p.costUsd };
   }
@@ -920,15 +931,13 @@ export function ivSources(o: { ticker: string; chain: LiveChain | null; block: R
 }
 
 /**
- * The pre-earnings straddle to show: the chain's (computed now) or the stored
- * one of the same release (the daily job's 15:45 snapshot), the newer first. Pure.
+ * The pre-earnings straddle to show: only the daily job's stored one
+ * (latestStoredStraddle: the newest stored for this release, its reaction not
+ * started), the same value and as-of time as the ticker page's earnings card. Pure.
  */
-export function straddleFor(chain: LiveChain | null, stored: Stored | null, e: EarningsSoon | null): { value: EarningsStraddle; from: string } | null {
-  const own = chain?.earningsStraddle ?? null;
-  const kept = stored?.straddle?.value ?? null;
-  const keptOk = kept && (!e || kept.earnings_date === e.date) ? kept : null;
-  if (own && (!keptOk || own.as_of >= keptOk.as_of)) return { value: own, from: chain?.provider === "yahoo" ? "Yahoo (free, delayed ~15 min)" : "on demand" };
-  return keptOk ? { value: keptOk, from: "stored" } : null;
+export function straddleFor(stored: Stored | null, e: EarningsSoon | null, nowMs: number): { value: EarningsStraddle; from: string; session: string } | null {
+  const got = latestStoredStraddle(stored?.straddles ?? [], { earningsDate: e?.date ?? null, nowMs });
+  return got ? { value: got.value, from: "stored", session: got.session } : null;
 }
 
 /** The tool's result. Pure. */
@@ -997,7 +1006,7 @@ export function shapeIv({ q, stored, live, liveNote, putCall, freshness }: Shape
       rule: `Current = at or after the latest session's 09:30 ET open; stale otherwise. Before earnings (within ${EARNINGS_WINDOW_DAYS} days) stale data is never shown as current.`,
       ...(warning ? { warning } : {}),
     };
-    const st = straddleFor(chain, stored, e);
+    const st = straddleFor(stored, e, freshness.nowMs);
     if (e || st) {
       out.earnings = {
         ...(e ? { date: e.date, time: e.time, daysAway: e.daysAway, dateSource: e.source } : { date: st!.value.earnings_date, time: st!.value.earnings_time }),
@@ -1015,7 +1024,9 @@ export function shapeIv({ q, stored, live, liveNote, putCall, freshness }: Shape
                 as_of: st.value.as_of,
                 source_minute: st.value.source_minute,
                 reaction_day: st.value.reaction_day,
-                data: st.from,
+                session: st.session,
+                source: "OPRA via Databento",
+                data: "stored (free): Falcon's daily 15:45 ET snapshot",
                 meaning: "Pre-earnings ATM straddle: (call mid + put mid) / spot at the strike nearest spot, first expiry covering the reaction session: the options market's expected absolute move through the report (no direction).",
               },
             }
@@ -1028,10 +1039,10 @@ export function shapeIv({ q, stored, live, liveNote, putCall, freshness }: Shape
       (out.sources as SourceRef[]).push({
         group: "earningsStraddle",
         covers: ["earnings.straddle"],
-        dataset: st.from === "stored" ? "Falcon options_daily metrics.earnings_straddle (OPRA.PILLAR cbbo-1m via Databento, 15:45 ET)" : st.value.source,
+        dataset: "Falcon options_daily, the daily 15:45 ET snapshot (OPRA.PILLAR cbbo-1m via Databento)",
         as_of: st.value.as_of,
         fetched_at: (out.sources as SourceRef[])[0]!.fetched_at,
-        ...(st.value.source.startsWith("Yahoo") ? { url: yahooOptionsUrl(q.ticker.replace("-", ".")) } : { url: DATABENTO_OPRA_URL }),
+        url: DATABENTO_OPRA_URL,
       });
   }
   if (chain?.yahooIvCheck) out.yahooIvCheck = { ...chain.yahooIvCheck, note: "Yahoo's own IV for the same expiry, for comparison only; Falcon's figures come from the bid/ask mids with its own model." };
@@ -1097,22 +1108,15 @@ export async function ivTool(input: unknown, opts: IvRunOptions) {
   let yahoo: { chain: LiveChain | null; note: string | null; earnings: EarningsSoon | null } | null = null;
   if (eodStale && !latestFresh) yahoo = await yahooFresh(q, nowMs, signal, calEarnings);
   const earnings = yahoo?.earnings ?? calEarnings;
-  const release: EarningsRelease | null = earnings ? { date: earnings.date, time: earnings.time } : null;
   const target = q.live || (eodStale && latestFresh) ? snaps.latest : snaps.eod;
   const wantChain = q.detail === "smile" || q.detail === "surface";
   const current = stored !== null && target !== null && stored.session >= target.date && !target.intraday;
-  // Before an earnings reaction the summary carries the straddle: stored by the daily job for that session, else computed on demand.
-  const needStraddle =
-    q.detail === "summary" &&
-    release !== null &&
-    target !== null &&
-    target.date <= releaseSessions(release).snapshotSession &&
-    !(stored?.straddle && stored.straddle.session >= target.date && stored.straddle.value.earnings_date === release.date);
+  // The earnings straddle is the stored one only (straddleFor): nothing is bought for it.
   let chainTarget: IvSnapshot | null = null;
   let liveNote: string | null = null;
   if (yahoo?.chain) {
     // A same-day chain: nothing older is bought.
-  } else if (q.live || wantChain || !current || needStraddle) {
+  } else if (q.live || wantChain || !current) {
     if (!configured) liveNote = "on-demand options pricing is not configured on this server";
     else if (!target) liveNote = "Databento has no recent options snapshot";
     else if (skip && skip.session >= target.date && !target.intraday) liveNote = `${q.ticker}'s option chain was too thin to read on ${skip.session} (${skip.reason})`;
@@ -1125,7 +1129,7 @@ export async function ivTool(input: unknown, opts: IvRunOptions) {
   if (chainTarget || plan) {
     let d: OnDemand | null = null;
     try {
-      d = await onDemand(q.ticker, chainTarget, plan, nowMs, signal, !stored, release);
+      d = await onDemand(q.ticker, chainTarget, plan, nowMs, signal, !stored);
     } catch (err) {
       if (opts.signal?.aborted) throw err;
       if (chainTarget) liveNote = errText(err).replace(/\.$/, "");
@@ -1159,9 +1163,9 @@ export async function ivTool(input: unknown, opts: IvRunOptions) {
 
 /**
  * The same-day chain from Yahoo (iv-fresh.ts) when Databento cannot serve the
- * current session: the engine's math on Yahoo's bid/ask mids, with the
- * straddle-implied move through an earnings report within the window. Never
- * throws for data problems: `note` says why there is no chain.
+ * current session: the engine's math on Yahoo's bid/ask mids (never the
+ * earnings straddle: that one is stored). Never throws for data problems:
+ * `note` says why there is no chain.
  */
 async function yahooFresh(q: IvQuery, nowMs: number, signal: AbortSignal, calEarnings: EarningsSoon | null): Promise<{ chain: LiveChain | null; note: string | null; earnings: EarningsSoon | null }> {
   const full = q.detail !== "summary";
@@ -1183,12 +1187,7 @@ async function yahooFresh(q: IvQuery, nowMs: number, signal: AbortSignal, calEar
   const spotLabel = market.minuteSpot !== null ? `1-minute bar at ${hhmm(minute)} ET (Yahoo)` : "Yahoo last price";
   market.minuteSpot ??= inputs.spot;
   try {
-    const chain = computeFromQuotes(q.ticker, s, inputs.definitions, inputs.quotes, market, 0, {
-      spotLabel,
-      release: earnings ? { date: earnings.date, time: earnings.time } : null,
-      straddleSource: YAHOO_OPTIONS_DATASET,
-      provider: "yahoo",
-    });
+    const chain = computeFromQuotes(q.ticker, s, inputs.definitions, inputs.quotes, market, 0, { spotLabel, provider: "yahoo" });
     chain.yahooIvCheck = yahooIvCheck(inputs, chain.spot, chain.term);
     chain.fetchedAtMs = Date.now();
     return { chain, note: null, earnings };

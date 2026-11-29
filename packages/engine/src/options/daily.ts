@@ -17,7 +17,19 @@
  * /earnings source: v7 quote per universe name, plus the earnings calendar
  * by date for names outside it). On the last session before a release's
  * reaction, the reporting names (outside the universe too, through the same
- * liquidity gate) are priced and their row's metrics get `earnings_straddle`.
+ * liquidity gate) are priced and their row's metrics get `earnings_straddle`:
+ * the scored value (study/scoreboard.ts, forecast_matchups), locked at that
+ * 15:45 snapshot.
+ *
+ * Display straddles: on every filled session, a name whose next release is
+ * within UPCOMING_SESSIONS (10) NYSE sessions and whose reaction is still
+ * ahead gets `earnings_straddle_daily` (earnings-straddle.ts DailyStraddle:
+ * the same strike and expiry rule, plus the session and T1), from the chain
+ * the session already pulls: no extra request for a universe name. Reporting
+ * names outside the universe are priced each session of their window, past
+ * the same liquidity gate and under the same get_cost check and caps as every
+ * pull. Display only: the website's earnings card and falcon_options read it;
+ * nothing scored does, and a stored row is never bought again only for it.
  *
  * Scoreboard coverage (`alwaysTickers`, the CLI reads them from Supabase):
  * the tickers of ripple forecasts whose window is still open and of the
@@ -51,7 +63,7 @@ import { horizonExit, lastClosedSession } from "../study/scoreboard.ts";
 import { DatabentoClient, type PullOptions } from "./client.ts";
 import type { SpendEntry } from "./cost.ts";
 import { US_TICKER, mapPool, pickSnapshot, priceChains, snapshotMinute, type KnownEntry, type Skip, type Snapshot } from "./chains.ts";
-import { releaseForSession, type EarningsRelease } from "./earnings-straddle.ts";
+import { UPCOMING_SESSIONS, releaseForSession, sessionAfter, upcomingRelease, type EarningsRelease } from "./earnings-straddle.ts";
 import { capFromEnv, reasons } from "./sightings-options.ts";
 import type { OptionsStore, SpendLedgerStore } from "./store.ts";
 
@@ -90,6 +102,16 @@ export function straddlesDue(releases: ReadonlyMap<string, readonly EarningsRele
   const out = new Map<string, EarningsRelease>();
   for (const [t, rs] of releases) {
     const r = releaseForSession(rs, date);
+    if (r) out.set(t, r);
+  }
+  return out;
+}
+
+/** Releases within UPCOMING_SESSIONS of session `date` whose reaction is still ahead (the display straddle), per ticker. Pure. */
+export function straddlesUpcoming(releases: ReadonlyMap<string, readonly EarningsRelease[]>, date: string, n = UPCOMING_SESSIONS): Map<string, EarningsRelease> {
+  const out = new Map<string, EarningsRelease>();
+  for (const [t, rs] of releases) {
+    const r = upcomingRelease(rs, date, n);
     if (r) out.set(t, r);
   }
   return out;
@@ -184,8 +206,11 @@ export type DailySummary = {
   batches: number;
   stopped: string | null;
   accountError: string | null;
-  /** Per filled session (oldest first): names already stored, priced this run, straddles stored. */
-  sessions: Array<{ date: string; stored: number; priced: number; straddles: number; earnings: number }>;
+  /**
+   * Per filled session (oldest first): names already stored, priced this run, scored straddles stored of those due
+   * (`earnings`), display straddles stored of the names reporting within the window (`upcoming`).
+   */
+  sessions: Array<{ date: string; stored: number; priced: number; straddles: number; earnings: number; display: number; upcoming: number }>;
   line: string;
 };
 
@@ -254,11 +279,11 @@ export async function runDaily(opts: DailyOptions): Promise<DailySummary> {
   s.snapshot = last.label;
   s.date = last.date;
 
-  // Earnings releases around the filled sessions (their straddles): from the first one to a week after the last.
+  // Earnings releases around the filled sessions: from the first one to the end of the last one's display window.
   let releases = new Map<string, EarningsRelease[]>();
   if (opts.earnings) {
     try {
-      const got = await opts.earnings(opts.tickers, snaps[0]!.date, addDays(last.date, 7));
+      const got = await opts.earnings(opts.tickers, snaps[0]!.date, sessionAfter(last.date, UPCOMING_SESSIONS));
       releases = got.releases;
       if (got.problems.length) log(`options-daily: earnings calendar: ${got.problems.slice(0, 3).join("; ")}`);
     } catch (err) {
@@ -303,11 +328,13 @@ export async function runDaily(opts: DailyOptions): Promise<DailySummary> {
   for (const snap of snaps) {
     if (s.stopped) break;
     const due = straddlesDue(releases, snap.date);
-    const extra = [...due.keys()].filter((t) => !universe.has(t) && !always.has(t) && US_TICKER.test(t));
-    const row = { date: snap.date, stored: 0, priced: 0, straddles: 0, earnings: due.size };
+    const upcoming = straddlesUpcoming(releases, snap.date);
+    const extra = [...new Set([...due.keys(), ...upcoming.keys()])].filter((t) => !universe.has(t) && !always.has(t) && US_TICKER.test(t));
+    const row = { date: snap.date, stored: 0, priced: 0, straddles: 0, earnings: due.size, display: 0, upcoming: upcoming.size };
     s.sessions.push(row);
 
-    // What the store already has for this session; a reporting name without its straddle is priced again.
+    // What the store already has for this session; a reporting name without its scored straddle is priced again
+    // (a missing display straddle never is: it is not worth a second pull).
     // The scoreboard's names go first, so a cap cuts the universe rather than them.
     let todo = [...always, ...opts.tickers.filter((t) => !always.has(t)), ...extra];
     if (opts.store) {
@@ -356,6 +383,7 @@ export async function runDaily(opts: DailyOptions): Promise<DailySummary> {
         pull,
         snapshot: snap,
         earnings: due,
+        upcoming,
         batchSize: opts.batchSize ?? capFromEnv("OPTIONS_DAILY_BATCH", DEFAULT_DAILY_BATCH),
         pullConcurrency: opts.pullConcurrency ?? capFromEnv("OPTIONS_DAILY_PARALLEL", DEFAULT_DAILY_PARALLEL),
         concurrency: opts.concurrency,
@@ -372,6 +400,7 @@ export async function runDaily(opts: DailyOptions): Promise<DailySummary> {
     row.priced = out.priced;
     // Records with their straddle, and thin chains that kept one.
     row.straddles = [...out.result.values()].filter((r) => r.earningsStraddle).length + [...out.fresh.values()].filter((e) => "skip" in e && e.earningsStraddle).length;
+    row.display = [...out.fresh.values()].filter((e) => e.earningsStraddleDaily).length;
     s.priced += out.priced;
     s.pricedUsd += out.pricedUsd;
     s.batches += out.batches;
@@ -396,6 +425,8 @@ export function dailyLine(s: DailySummary, priceOnly = false): string {
   const filled = s.sessions.length > 1 ? `; sessions ${s.sessions.map((x) => `${x.date} +${x.priced}`).join(", ")}` : "";
   const st = s.sessions.reduce((a, x) => a + x.straddles, 0);
   const due = s.sessions.reduce((a, x) => a + x.earnings, 0);
-  const straddles = due ? `; earnings straddles ${st} of ${due} due` : "";
+  const up = s.sessions.reduce((a, x) => a + (x.upcoming ?? 0), 0);
+  const disp = s.sessions.reduce((a, x) => a + (x.display ?? 0), 0);
+  const straddles = `${due ? `; earnings straddles ${st} of ${due} due` : ""}${up ? `; display straddles ${disp} new (${up} names reporting within ${UPCOMING_SESSIONS} sessions)` : ""}`;
   return `${head}${ctx}${filled}${straddles}${left}${stop}; ${usd(s.spendUsd)} this run (cap ${usd(s.runCapUsd)}), ${usd(s.monthUsdBefore + s.spendUsd)} this month (cap ${usd(s.monthCapUsd)})`;
 }

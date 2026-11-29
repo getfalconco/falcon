@@ -18,12 +18,16 @@
  * session's close (its date is on or after the session).
  *
  * Stored by the daily job inside options_daily.metrics as `earnings_straddle`
- * (the names study/scoreboard.ts EarningsStraddle reads), and computed on
- * demand by the website's /options (apps/web lib/desk/tools/iv.ts).
+ * on the session before the reaction only (the names study/scoreboard.ts
+ * EarningsStraddle reads: the scored, locked value), and as
+ * `earnings_straddle_daily` (DailyStraddle, below) on every session of the
+ * UPCOMING_SESSIONS window before it, for display only (the website's
+ * earnings card and falcon_options).
  * Pure: no fs, no network, no clock.
  */
 
-import { isNyseEarlyClose, nyInstantMs } from "../study/abnormal.ts";
+import { sessionsTo } from "../forecast/earnings-move.ts";
+import { addDays, isNyseEarlyClose, nyInstantMs, nyseSessions } from "../study/abnormal.ts";
 import { eventDay, prevSession } from "../study/earnings-events.ts";
 
 export type EarningsTime = "before_open" | "during" | "after_close" | "unknown";
@@ -165,4 +169,85 @@ export function releasesFromQuote(row: Record<string, unknown>): EarningsRelease
 /** The release whose straddle belongs to session `date` (its snapshot session is `date`), or null. Pure. */
 export function releaseForSession(releases: readonly EarningsRelease[], date: string): EarningsRelease | null {
   return releases.find((e) => releaseSessions(e).snapshotSession === date) ?? null;
+}
+
+/* ------------------------------------------------------------------ the daily display straddle */
+
+/**
+ * NYSE sessions ahead a release counts as upcoming: the daily job stores a
+ * display straddle for it on every session in between, and the website's
+ * earnings card is shown inside the same window.
+ */
+export const UPCOMING_SESSIONS = 10;
+
+/** The `n`-th NYSE session after `date` (n >= 1). Pure. */
+export function sessionAfter(date: string, n: number): string {
+  const k = Math.max(1, Math.floor(n));
+  return nyseSessions(addDays(date, 1), addDays(date, 2 * k + 14))[k - 1]!;
+}
+
+/**
+ * The release a session's display straddle is for: the earliest whose
+ * reaction is still ahead of the session's snapshot (its snapshot session is
+ * `date` or later) and whose date is within `n` sessions after `date`. Pure.
+ */
+export function upcomingRelease(releases: readonly EarningsRelease[], date: string, n = UPCOMING_SESSIONS): EarningsRelease | null {
+  const last = sessionAfter(date, n);
+  const ok = releases.filter((e) => e.date <= last && releaseSessions(e).snapshotSession >= date);
+  return ok.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))[0] ?? null;
+}
+
+/**
+ * options_daily.metrics.earnings_straddle_daily: the same straddle, on every
+ * session of the UPCOMING_SESSIONS window before a release, for display (the
+ * ticker page's card, falcon_options). Never scored: the scoreboard and
+ * forecast_matchups read only `earnings_straddle`, the session-before one.
+ */
+export type DailyStraddle = EarningsStraddle & {
+  /** The snapshot's session. */
+  session: string;
+  /** NYSE sessions after the snapshot session up to and including the expiry (forecast/earnings-move.ts sessionsTo). */
+  t1: number;
+};
+
+/** The display straddle of a release at one snapshot: earningsStraddle plus the session and T1. Pure. */
+export function dailyStraddle(
+  rows: readonly StraddleRow[],
+  spot: number,
+  e: EarningsRelease,
+  meta: { session: string; asOfMs: number; sourceMinute: string; source: string },
+): DailyStraddle | null {
+  const s = earningsStraddle(rows, spot, e, meta);
+  return s ? { ...s, session: meta.session, t1: sessionsTo(meta.session, s.expiry) } : null;
+}
+
+/**
+ * The stored straddle to show for a release: from options_daily rows (newest
+ * first or any order), each row's `earnings_straddle_daily`, else its
+ * `earnings_straddle` (rows from before the daily one existed). The newest
+ * row whose straddle is for `earningsDate` (any release when omitted) and,
+ * with `nowMs`, whose reaction has not started. Shared by the website's
+ * earnings card and falcon_options, so both show one value. Pure.
+ */
+export function latestStoredStraddle(
+  rows: ReadonlyArray<{ as_of: string; daily?: unknown; scored?: unknown }>,
+  opts: { earningsDate?: string | null; nowMs?: number } = {},
+): { session: string; value: EarningsStraddle & Partial<Pick<DailyStraddle, "t1">> } | null {
+  const valid = (x: unknown): x is EarningsStraddle => {
+    if (!x || typeof x !== "object") return false;
+    const s = x as Record<string, unknown>;
+    return Number(s.implied_move) > 0 && Number(s.spot) > 0 && typeof s.expiry === "string" && typeof s.earnings_date === "string" && typeof s.as_of === "string";
+  };
+  const sorted = [...rows].sort((a, b) => (a.as_of < b.as_of ? 1 : a.as_of > b.as_of ? -1 : 0));
+  for (const r of sorted) {
+    const v = valid(r.daily) ? r.daily : valid(r.scored) ? r.scored : null;
+    if (!v) continue;
+    if (opts.earningsDate && v.earnings_date !== opts.earningsDate) continue;
+    if (opts.nowMs !== undefined) {
+      const time: EarningsTime = ["before_open", "during", "after_close"].includes(v.earnings_time) ? v.earnings_time : "unknown";
+      if (opts.nowMs >= nyInstantMs(releaseSessions({ date: v.earnings_date, time }).reactEarliest, 9 * 60 + 30)) continue;
+    }
+    return { session: r.as_of, value: v };
+  }
+  return null;
 }

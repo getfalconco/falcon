@@ -13,10 +13,11 @@
  * the term structure trimmed), and the IV percentile against the ticker's
  * own stored days. A row with `skip` set records why a chain was unusable
  * that session (no options listed, no quotes, poor chain), so it is not
- * bought again; it is never served. Its metrics are null, or on the session
- * before an earnings reaction only `{ earnings_straddle }` (SkipMetrics: a
- * chain too thin for the card block can still have the nearest-strike
- * straddle the scoreboard reads).
+ * bought again; it is never served. Its metrics are null, or only the
+ * straddles (SkipMetrics: a chain too thin for the card block can still have
+ * the nearest-strike straddle): `earnings_straddle` on the session before an
+ * earnings reaction (what the scoreboard reads), `earnings_straddle_daily` on
+ * every session of the window before one (display only, never scored).
  *
  * Kept forever: these rows are the raw material of Falcon's track record
  * (study/scoreboard.ts and public.forecast_matchups read the stored straddles
@@ -36,7 +37,7 @@ import pg from "pg";
 import type { RippleOptions } from "@falcon/ripple";
 import { optionsBlock, type TickerOptions } from "./cards.ts";
 import type { KnownEntry } from "./chains.ts";
-import type { EarningsStraddle } from "./earnings-straddle.ts";
+import type { DailyStraddle, EarningsStraddle } from "./earnings-straddle.ts";
 import type { SpendEntry } from "./cost.ts";
 
 /** Stored days needed before an IV percentile is given. */
@@ -70,23 +71,38 @@ export type StoredMetrics = {
   ivDays: number;
   /** On the session before an earnings reaction only: the ATM straddle (earnings-straddle.ts; study/scoreboard.ts reads it). */
   earnings_straddle?: EarningsStraddle;
+  /**
+   * On every session of the UPCOMING_SESSIONS window before a release: the same straddle with its session and T1
+   * (earnings-straddle.ts DailyStraddle), for display only. The scoreboard never reads it.
+   */
+  earnings_straddle_daily?: DailyStraddle;
 };
 
-/** The metrics of a skip row: only the pre-earnings straddle, when the thin chain had one. */
-export type SkipMetrics = { earnings_straddle: EarningsStraddle };
+/** The metrics of a skip row: only the straddles, when the thin chain had them. */
+export type SkipMetrics = { earnings_straddle?: EarningsStraddle; earnings_straddle_daily?: DailyStraddle };
+
+type Straddles = { earningsStraddle?: EarningsStraddle; earningsStraddleDaily?: DailyStraddle };
+
+/** The straddle fields of a stored metrics object as entry fields, only those present. Pure. */
+function straddlesOf(m: { earnings_straddle?: EarningsStraddle; earnings_straddle_daily?: DailyStraddle } | null | undefined): Straddles {
+  return {
+    ...(m?.earnings_straddle ? { earningsStraddle: m.earnings_straddle } : {}),
+    ...(m?.earnings_straddle_daily ? { earningsStraddleDaily: m.earnings_straddle_daily } : {}),
+  };
+}
 
 /** A stored row back as a known entry: a record, or a skip (with its straddle when it kept one). Pure. */
 export function knownFromRow(ticker: string, date: string, metrics: StoredMetrics | SkipMetrics | null, skip: string | null): KnownEntry {
   if (skip !== null || !metrics || !("raw" in metrics) || !metrics.raw) {
-    const st = metrics?.earnings_straddle;
-    return st ? { skip: skip ?? "unusable", earningsStraddle: st } : { skip: skip ?? "unusable" };
+    return { skip: skip ?? "unusable", ...straddlesOf(metrics) };
   }
   return fromMetrics(ticker, date, metrics);
 }
 
-/** What a skip entry stores in metrics: its straddle, or nothing. Pure. */
-export function skipMetrics(e: { skip: string; earningsStraddle?: EarningsStraddle }): SkipMetrics | null {
-  return e.earningsStraddle ? { earnings_straddle: e.earningsStraddle } : null;
+/** What a skip entry stores in metrics: its straddles, or nothing. Pure. */
+export function skipMetrics(e: { skip: string } & Straddles): SkipMetrics | null {
+  if (!e.earningsStraddle && !e.earningsStraddleDaily) return null;
+  return { ...(e.earningsStraddle ? { earnings_straddle: e.earningsStraddle } : {}), ...(e.earningsStraddleDaily ? { earnings_straddle_daily: e.earningsStraddleDaily } : {}) };
 }
 
 const r4 = (x: number | null) => (x === null || !Number.isFinite(x) ? null : Math.round(x * 1e4) / 1e4);
@@ -139,6 +155,7 @@ export function toMetrics(t: TickerOptions, ivHistory: readonly number[] = []): 
     ivPct,
     ivDays: ivHistory.length,
     ...(t.earningsStraddle ? { earnings_straddle: t.earningsStraddle } : {}),
+    ...(t.earningsStraddleDaily ? { earnings_straddle_daily: t.earningsStraddleDaily } : {}),
   };
 }
 
@@ -158,7 +175,7 @@ export function fromMetrics(ticker: string, date: string, m: StoredMetrics): Tic
     vix: r.vix,
     term: r.term.map(([expiration, days, iv]) => ({ expiration, days, iv })),
     ...(m.ivPct !== null && m.ivPct !== undefined ? { ivPct: m.ivPct } : {}),
-    ...(m.earnings_straddle ? { earningsStraddle: m.earnings_straddle } : {}),
+    ...straddlesOf(m),
   };
 }
 
