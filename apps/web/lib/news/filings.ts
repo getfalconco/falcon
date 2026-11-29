@@ -26,11 +26,11 @@ import type pg from "pg";
  *    document for the headline and summary.
  *
  * EDGAR fair access: every request carries SEC_USER_AGENT (Falcon's generic
- * app address, never a member's) and requests are spaced at least `gapMs`
- * apart, one at a time (4 a second in production, well under SEC's 10). A 403
- * or 429 ends the batch.
+ * app address, never a member's) and requests start at least `gapMs` apart
+ * (the feeds and a few filings may be in flight at once; about 6 a second in
+ * production, under SEC's 10). A 403 or 429 ends the batch.
  *
- * Used by netlify/functions/filings-sweep.mts, scripts/filings-sweep.ts (run
+ * Used by netlify/functions/news-sweep.mts, scripts/filings-sweep.ts (run
  * by Node directly, so this file sticks to type-only TypeScript syntax),
  * lib/news/store.ts and lib/desk/tools/news.ts. The parsing helpers are pure.
  */
@@ -748,19 +748,37 @@ export type FilingSweepResult = {
   stoppedBy: "done" | "budget" | "limit" | "signal" | "lease" | "held";
 };
 
-type State = { ciks: CikMap; ciks_at: Date | null; feed_cursor: number; index_days: string[] };
+type State = { ciks_at: Date | null; feed_cursor: number; index_days: string[] };
+
+/** The CIK map last read, kept while the function instance stays warm (it is large and changes once a day). */
+let ciksCache: { at: number; map: CikMap } | null = null;
+
+async function readCiks(pool: pg.Pool, at: Date | null): Promise<CikMap> {
+  if (at && ciksCache?.at === at.getTime()) return ciksCache.map;
+  const { rows } = await pool.query<{ ciks: CikMap | null; ciks_at: Date | null }>(`select ciks, ciks_at from public.filing_sweep_state where id = 1`);
+  const map = rows[0]?.ciks ?? {};
+  if (rows[0]?.ciks_at) ciksCache = { at: rows[0].ciks_at.getTime(), map };
+  return map;
+}
 
 async function acquire(pool: pg.Pool, owner: string, leaseMs: number): Promise<{ ok: true; state: State } | { ok: false; owner: string; until: Date }> {
-  await pool.query(`insert into public.filing_sweep_state (id) values (1) on conflict (id) do nothing`);
-  const { rows } = await pool.query<State>(
-    `update public.filing_sweep_state
-        set lease_owner = $1, lease_until = now() + make_interval(secs => $2::double precision / 1000), updated_at = now()
-      where id = 1 and (lease_until is null or lease_until < now() or lease_owner = $1)
-      returning ciks, ciks_at, feed_cursor, index_days`,
-    [owner, leaseMs],
-  );
+  const take = () =>
+    pool.query<State>(
+      `update public.filing_sweep_state
+          set lease_owner = $1, lease_until = now() + make_interval(secs => $2::double precision / 1000), updated_at = now()
+        where id = 1 and (lease_until is null or lease_until < now() or lease_owner = $1)
+        returning ciks_at, feed_cursor, index_days`,
+      [owner, leaseMs],
+    );
+  let { rows } = await take();
   if (rows[0]) return { ok: true, state: rows[0] };
   const held = await pool.query<{ lease_owner: string; lease_until: Date }>(`select lease_owner, lease_until from public.filing_sweep_state where id = 1`);
+  if (!held.rows[0]) {
+    // First run ever: create the state row, then take it.
+    await pool.query(`insert into public.filing_sweep_state (id) values (1) on conflict (id) do nothing`);
+    ({ rows } = await take());
+    if (rows[0]) return { ok: true, state: rows[0] };
+  }
   return { ok: false, owner: held.rows[0]?.lease_owner ?? "unknown", until: held.rows[0]?.lease_until ?? new Date() };
 }
 
@@ -940,7 +958,7 @@ export async function sweepFilings(pool: pg.Pool, opts: FilingSweepOptions): Pro
     result.pruned = pruned.rowCount ?? 0;
 
     // CIK -> ticker map, cut to the news universe.
-    let map = state.ciks ?? {};
+    let map = await readCiks(pool, state.ciks_at);
     if (!Object.keys(map).length || !state.ciks_at || Date.now() - state.ciks_at.getTime() > CIK_MAX_AGE_MS) {
       const uni = await pool.query<{ universe: string[] }>(`select universe from public.news_sweep_state where id = 1`).catch(() => ({ rows: [] as { universe: string[] }[] }));
       const universe = new Set(uni.rows[0]?.universe ?? []);
@@ -949,7 +967,8 @@ export async function sweepFilings(pool: pg.Pool, opts: FilingSweepOptions): Pro
         const fresh = buildCikMap(JSON.parse(res.text) as { fields?: string[]; data?: unknown[][] }, universe);
         if (Object.keys(fresh).length > 1000) {
           map = fresh;
-          await pool.query(`update public.filing_sweep_state set ciks = $1::jsonb, ciks_at = now(), updated_at = now() where id = 1`, [JSON.stringify(map)]);
+          const saved = await pool.query<{ ciks_at: Date }>(`update public.filing_sweep_state set ciks = $1::jsonb, ciks_at = now(), updated_at = now() where id = 1 returning ciks_at`, [JSON.stringify(map)]);
+          if (saved.rows[0]) ciksCache = { at: saved.rows[0].ciks_at.getTime(), map };
           log(`CIK map refreshed: ${Object.keys(map).length} companies`);
         }
       }
@@ -961,22 +980,33 @@ export async function sweepFilings(pool: pg.Pool, opts: FilingSweepOptions): Pro
     if (opts.live && !stop()) {
       const per = 4;
       const rotating = opts.allFeeds ? FEEDS_ROTATING : Array.from({ length: per }, (_, i) => FEEDS_ROTATING[(state.feed_cursor + i) % FEEDS_ROTATING.length]!);
-      const found: Candidate[] = [];
-      for (const type of [...FEEDS_ALWAYS, ...rotating]) {
-        if (stop()) break;
-        const res = await edgar.get(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=${encodeURIComponent(type)}&company=&dateb=&owner=include&start=0&count=100&output=atom`, 2_000_000);
-        result.feeds++;
-        if (res.status !== 200) continue;
-        const byAcc = new Map<string, Candidate>();
-        for (const e of parseAtom(res.text)) {
-          if (!FILING_FORMS.has(e.form) || !e.acceptedAt) continue;
-          if (is13D(e.form) && !/subject/i.test(e.role)) continue;
-          const c = byAcc.get(e.accession) ?? { accession: e.accession, form: e.form, ciks: [], acceptedAt: e.acceptedAt, items: e.items };
-          c.ciks.push(e.cik);
-          byAcc.set(e.accession, c);
-        }
-        found.push(...byAcc.values());
-      }
+      // All feeds at once: EdgarClient still starts the requests gapMs apart.
+      const perFeed = await Promise.all(
+        [...FEEDS_ALWAYS, ...rotating].map(async (type): Promise<Candidate[]> => {
+          if (stop()) return [];
+          let res: EdgarResponse;
+          try {
+            res = await edgar.get(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=${encodeURIComponent(type)}&company=&dateb=&owner=include&start=0&count=100&output=atom`, 2_000_000, 5_000);
+          } catch (err) {
+            // A slow feed is polled again next batch (and the daily index heals any gap); only a rate limit ends the batch.
+            if (err instanceof EdgarLimited || opts.signal?.aborted) throw err;
+            log(`Feed ${type}: ${err instanceof Error ? err.message : String(err)}`);
+            return [];
+          }
+          result.feeds++;
+          if (res.status !== 200) return [];
+          const byAcc = new Map<string, Candidate>();
+          for (const e of parseAtom(res.text)) {
+            if (!FILING_FORMS.has(e.form) || !e.acceptedAt) continue;
+            if (is13D(e.form) && !/subject/i.test(e.role)) continue;
+            const c = byAcc.get(e.accession) ?? { accession: e.accession, form: e.form, ciks: [], acceptedAt: e.acceptedAt, items: e.items };
+            c.ciks.push(e.cik);
+            byAcc.set(e.accession, c);
+          }
+          return [...byAcc.values()];
+        }),
+      );
+      const found = perFeed.flat();
       if (!opts.allFeeds) {
         await pool.query(`update public.filing_sweep_state set feed_cursor = $1, updated_at = now() where id = 1`, [(state.feed_cursor + per) % FEEDS_ROTATING.length]);
       }

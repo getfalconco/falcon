@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
  *
  * Reads public.news_items (publishers' articles, collected from Finnhub by
  * netlify/functions/news-sweep.mts) merged with public.news_filings (SEC
- * EDGAR filings, netlify/functions/filings-sweep.mts) through
+ * EDGAR filings, also netlify/functions/news-sweep.mts) through
  * lib/news/store.ts. Newest first; `before` is the previous page's nextBefore.
  */
 

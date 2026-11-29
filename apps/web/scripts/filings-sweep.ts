@@ -13,7 +13,7 @@
  * 150 ms, under 7 a second; SEC's ceiling is 10), with Falcon's declared
  * User-Agent (SEC_EDGAR_USER_AGENT).
  *
- * The production sweeper (netlify/functions/filings-sweep.mts) uses the same
+ * The production sweeper (netlify/functions/news-sweep.mts) uses the same
  * lease: while this runs, Netlify runs skip themselves. Ctrl+C frees it.
  */
 import os from "node:os";

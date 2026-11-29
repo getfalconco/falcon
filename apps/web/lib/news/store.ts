@@ -6,8 +6,8 @@ import { headlineKey, isClickbait, relevantSymbols } from "./relevance.ts";
  * Company news for every US-listed company, kept in Postgres
  * (public.news_items, migration supabase/migrations/20261126_news_items.sql).
  *
- * The sweeper walks the Finnhub US universe one symbol at a time, calls
- * /company-news for the last few days and upserts the articles. Its cursor
+ * The sweeper walks the Finnhub US universe in short bursts of symbols,
+ * calls /company-news for the last few days and upserts the articles. Its cursor
  * and a lease live in public.news_sweep_state, so it resumes where it left off
  * and only one sweeper (the Netlify scheduled function or a local run) calls
  * Finnhub at a time.
@@ -34,6 +34,8 @@ const WINDOW_DAYS = 3;
 const KEEP_DAYS = 14;
 /** Calls left for everything else that shares the key: below this many remaining in Finnhub's minute, the sweeper pauses. */
 const RESERVE = 10;
+/** A batch that may not wait on the limit still waits this long for Finnhub's minute to reset. */
+const SHORT_WAIT_MS = 2_500;
 
 export function createNewsPool(url: string, max = 2): pg.Pool {
   const local = /@(localhost|127\.0\.0\.1)(:|\/)/.test(url);
@@ -255,14 +257,16 @@ function isoDay(ms: number): string {
 export type SweepOptions = {
   /** Who holds the lease while this runs, e.g. "netlify:ab12" or "local:host:123". */
   owner: string;
-  /** How long the lease lasts past each symbol; a crashed sweeper frees it after this. */
+  /** How long the lease lasts; renewed during a long batch. A crashed sweeper frees it after this. */
   leaseMs: number;
   /** Most Finnhub calls this batch makes (the universe refresh counts as one). */
   maxCalls: number;
   /** Stop starting calls once this much time has passed. */
   budgetMs: number;
-  /** Least time between two Finnhub calls (60000 / calls per minute). */
+  /** Least time between the starts of two Finnhub calls (60000 / calls per minute when pacing, ~50 ms for a burst). */
   intervalMs: number;
+  /** Finnhub calls in flight at once (default 1). */
+  concurrency?: number;
   /** On a 429 or a nearly spent minute: true waits for Finnhub's reset and goes on, false ends the batch. */
   waitOnLimit: boolean;
   signal?: AbortSignal;
@@ -298,16 +302,23 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 type State = { universe: string[]; universe_at: Date | null; last_symbol: string | null; lease_owner: string | null; lease_until: Date | null };
 
 async function acquire(pool: pg.Pool, owner: string, leaseMs: number): Promise<{ ok: true; state: State } | { ok: false; owner: string; until: Date }> {
-  await pool.query(`insert into public.news_sweep_state (id) values (1) on conflict (id) do nothing`);
-  const { rows } = await pool.query<State>(
-    `update public.news_sweep_state
-        set lease_owner = $1, lease_until = now() + make_interval(secs => $2::double precision / 1000), updated_at = now()
-      where id = 1 and (lease_until is null or lease_until < now() or lease_owner = $1)
-      returning universe, universe_at, last_symbol, lease_owner, lease_until`,
-    [owner, leaseMs],
-  );
+  const take = () =>
+    pool.query<State>(
+      `update public.news_sweep_state
+          set lease_owner = $1, lease_until = now() + make_interval(secs => $2::double precision / 1000), updated_at = now()
+        where id = 1 and (lease_until is null or lease_until < now() or lease_owner = $1)
+        returning universe, universe_at, last_symbol, lease_owner, lease_until`,
+      [owner, leaseMs],
+    );
+  let { rows } = await take();
   if (rows[0]) return { ok: true, state: rows[0] };
   const held = await pool.query<{ lease_owner: string; lease_until: Date }>(`select lease_owner, lease_until from public.news_sweep_state where id = 1`);
+  if (!held.rows[0]) {
+    // First run ever: create the state row, then take it.
+    await pool.query(`insert into public.news_sweep_state (id) values (1) on conflict (id) do nothing`);
+    ({ rows } = await take());
+    if (rows[0]) return { ok: true, state: rows[0] };
+  }
   return { ok: false, owner: held.rows[0]?.lease_owner ?? "unknown", until: held.rows[0]?.lease_until ?? new Date() };
 }
 
@@ -316,14 +327,27 @@ export async function releaseLease(pool: pg.Pool, owner: string): Promise<void> 
   await pool.query(`update public.news_sweep_state set lease_until = now(), updated_at = now() where id = 1 and lease_owner = $1`, [owner]);
 }
 
-async function upsertArticles(pool: pg.Pool, symbol: string, articles: FinnhubArticle[], keepAfterMs: number, names: Map<string, string>): Promise<number> {
-  const byId = new Map<number, { a: FinnhubArticle; symbols: string[] }>();
+type Tagged = { a: FinnhubArticle; symbols: string[] };
+
+/**
+ * Keeps the articles worth storing from one symbol's /company-news answer and
+ * merges them into `into` by article id (an article found under two swept
+ * symbols keeps both symbols' tickers). Pure.
+ */
+export function collectArticles(into: Map<number, Tagged>, symbol: string, articles: FinnhubArticle[], keepAfterMs: number, names: Map<string, string>): void {
   for (const a of articles) {
     if (typeof a.id !== "number" || !a.headline || !a.url || typeof a.datetime !== "number") continue;
     if (a.datetime * 1000 < keepAfterMs) continue;
     const symbols = articleSymbols(symbol, a, names);
-    if (symbols.length) byId.set(a.id, { a, symbols });
+    if (!symbols.length) continue;
+    const seen = into.get(a.id);
+    if (seen) seen.symbols = [...new Set([...seen.symbols, ...symbols])];
+    else into.set(a.id, { a, symbols });
   }
+}
+
+/** One multi-row upsert for a whole batch (ids must be unique, which collectArticles ensures). */
+async function upsertArticles(pool: pg.Pool, byId: Map<number, Tagged>): Promise<number> {
   if (!byId.size) return 0;
   const tagged = [...byId.values()];
   const list = tagged.map((t) => t.a);
@@ -355,13 +379,15 @@ async function upsertArticles(pool: pg.Pool, symbol: string, articles: FinnhubAr
 
 /**
  * One batch: takes the lease, prunes old rows, refreshes the universe when it
- * is a day old, then fetches symbols from the cursor on, paced at `intervalMs`
- * and never past Finnhub's minute (it keeps RESERVE calls free for other
- * users of the key). Leaves the lease held; call releaseLease when done.
+ * is a day old, then fetches symbols from the cursor on, `concurrency` at a
+ * time with call starts `intervalMs` apart, never past Finnhub's minute (it
+ * keeps RESERVE calls free past the calls still in flight). The articles go in with one upsert and the cursor moves once,
+ * at the end. Leaves the lease held; call releaseLease when done.
  */
 export async function sweepBatch(pool: pg.Pool, key: string, opts: SweepOptions): Promise<SweepResult> {
   const started = Date.now();
   const log = opts.log ?? (() => undefined);
+  const concurrency = Math.max(1, Math.floor(opts.concurrency ?? 1));
   const result: SweepResult = { calls: 0, symbols: 0, articles: 0, rateLimited: 0, errors: 0, lastSymbol: null, universe: 0, pruned: 0, stoppedBy: "calls" };
 
   const lease = await acquire(pool, opts.owner, opts.leaseMs);
@@ -369,45 +395,86 @@ export async function sweepBatch(pool: pg.Pool, key: string, opts: SweepOptions)
   const state = lease.state;
   result.lastSymbol = state.last_symbol;
 
-  const pruned = await pool.query(`delete from public.news_items where published_at < now() - make_interval(days => $1)`, [KEEP_DAYS]);
+  const [pruned, names] = await Promise.all([
+    pool.query(`delete from public.news_items where published_at < now() - make_interval(days => $1)`, [KEEP_DAYS]),
+    readTickerNames(pool),
+  ]);
   result.pruned = pruned.rowCount ?? 0;
 
+  let stopped = false;
+  const end = (why: SweepResult["stoppedBy"]) => {
+    if (!stopped) result.stoppedBy = why;
+    stopped = true;
+  };
   let nextCallAt = 0;
-  /** Waits for the pace and for room in Finnhub's minute. False when the batch should end instead. */
-  const ready = async (limit: Limit | null): Promise<boolean> => {
-    if (limit && limit.remaining !== null && limit.remaining < RESERVE) {
-      const waitMs = Math.max(1000, (limit.resetAt ?? Date.now() + 60_000) - Date.now() + 1000);
-      if (!opts.waitOnLimit) {
-        result.stoppedBy = "limit";
+  let pauseUntil = 0;
+  let renewedAt = Date.now();
+  /** Calls started and not answered yet: Finnhub may not have counted them in the latest reading. */
+  let inFlight = 0;
+  /** Latest rate-limit reading; below RESERVE plus the calls in flight, the batch waits for the reset or ends. */
+  let lastLimit: Limit | null = null;
+  const keepLease = async (): Promise<boolean> => {
+    // Only a long, paced batch (the local sweeper) gets here; a burst finishes well inside its lease.
+    if (Date.now() - renewedAt < opts.leaseMs / 3) return true;
+    renewedAt = Date.now();
+    const r = await pool.query(
+      `update public.news_sweep_state set lease_until = now() + make_interval(secs => $1::double precision / 1000), updated_at = now() where id = 1 and lease_owner = $2`,
+      [opts.leaseMs, opts.owner],
+    );
+    if (r.rowCount) return true;
+    log("Lease lost to another sweeper");
+    end("lease");
+    return false;
+  };
+  /** Waits for the pace and for room in Finnhub's minute, then reserves a call (the caller makes it and counts it out of inFlight). False when the batch should end instead. */
+  const ready = async (): Promise<boolean> => {
+    for (;;) {
+      if (stopped || !(await keepLease())) return false;
+      // No awaits from here to the reservation, so concurrent workers never overshoot maxCalls or the pace.
+      if (stopped) return false;
+      if (lastLimit && lastLimit.remaining !== null && lastLimit.remaining - inFlight < RESERVE) {
+        const until = (lastLimit.resetAt ?? Date.now() + 60_000) + 1000;
+        // A burst that straddles Finnhub's minute waits out a reset a few seconds off rather than ending.
+        if (!opts.waitOnLimit && until - Date.now() > SHORT_WAIT_MS) {
+          end("limit");
+          return false;
+        }
+        if (until > pauseUntil) {
+          pauseUntil = until;
+          log(`Finnhub minute nearly spent (${lastLimit.remaining} left), waiting ${Math.round(Math.max(1000, until - Date.now()) / 1000)}s`);
+        }
+        lastLimit = null;
+      }
+      const now = Date.now();
+      const at = Math.max(nextCallAt, pauseUntil);
+      if (at > now) {
+        await sleep(at - now, opts.signal);
+        if (!opts.signal?.aborted) continue;
+      }
+      if (opts.signal?.aborted) {
+        end("signal");
         return false;
       }
-      log(`Finnhub minute nearly spent (${limit.remaining} left), waiting ${Math.round(waitMs / 1000)}s`);
-      await sleep(waitMs, opts.signal);
+      if (result.calls >= opts.maxCalls) {
+        end("calls");
+        return false;
+      }
+      if (now - started >= opts.budgetMs) {
+        end("budget");
+        return false;
+      }
+      nextCallAt = now + opts.intervalMs;
+      result.calls++;
+      inFlight++;
+      return true;
     }
-    await sleep(nextCallAt - Date.now(), opts.signal);
-    if (opts.signal?.aborted) {
-      result.stoppedBy = "signal";
-      return false;
-    }
-    if (result.calls >= opts.maxCalls) {
-      result.stoppedBy = "calls";
-      return false;
-    }
-    if (Date.now() - started >= opts.budgetMs) {
-      result.stoppedBy = "budget";
-      return false;
-    }
-    nextCallAt = Date.now() + opts.intervalMs;
-    return true;
   };
 
   let universe = state.universe;
-  let lastLimit: Limit | null = null;
   if (!universe.length || !state.universe_at || Date.now() - state.universe_at.getTime() > UNIVERSE_MAX_AGE_MS) {
-    if (!(await ready(null))) return result;
-    result.calls++;
+    if (!(await ready())) return result;
     try {
-      const fresh = await fetchUniverse(key);
+      const fresh = await fetchUniverse(key).finally(() => inFlight--);
       lastLimit = fresh.limit;
       if (fresh.symbols.length > 1000) {
         universe = fresh.symbols;
@@ -427,56 +494,82 @@ export async function sweepBatch(pool: pg.Pool, key: string, opts: SweepOptions)
   if (!universe.length) return result;
 
   // First symbol after the cursor (the list is sorted), wrapping to the start.
-  let index = 0;
+  let start = 0;
   if (state.last_symbol) {
     const after = universe.findIndex((s) => s > state.last_symbol!);
-    index = after === -1 ? 0 : after;
+    start = after === -1 ? 0 : after;
   }
 
-  while (await ready(lastLimit)) {
-    const symbol = universe[index];
-    const now = Date.now();
-    const path = `/company-news?symbol=${encodeURIComponent(symbol)}&from=${isoDay(now - WINDOW_DAYS * 86_400_000)}&to=${isoDay(now)}`;
-    result.calls++;
-    try {
-      const { body, limit } = await finnhub<FinnhubArticle[]>(path, key);
-      lastLimit = limit;
-      result.articles += await upsertArticles(pool, symbol, Array.isArray(body) ? body : [], now - KEEP_DAYS * 86_400_000, await readTickerNames(pool));
-    } catch (err) {
-      if (err instanceof FinnhubError && err.status === 429) {
-        // Retry the same symbol after Finnhub's reset (or end the batch).
-        result.rateLimited++;
-        lastLimit = { remaining: 0, resetAt: err.limit.resetAt ?? Date.now() + 60_000 };
-        log(`429 on ${symbol}`);
-        continue;
-      }
-      if (err instanceof FinnhubError && err.status === 401) {
-        result.errors++;
-        result.stoppedBy = "auth";
-        log(`Finnhub refused the key (HTTP 401)`);
+  // Slot i is the i-th symbol from the cursor. The cursor later moves past the
+  // done slots before the first one a 429 left undone.
+  const done: boolean[] = [];
+  const byId = new Map<number, Tagged>();
+  const keepAfter = Date.now() - KEEP_DAYS * 86_400_000;
+  let taken = 0;
+  const worker = async () => {
+    while (taken < universe.length && (await ready())) {
+      const slot = taken++;
+      const symbol = universe[(start + slot) % universe.length]!;
+      for (;;) {
+        const now = Date.now();
+        const path = `/company-news?symbol=${encodeURIComponent(symbol)}&from=${isoDay(now - WINDOW_DAYS * 86_400_000)}&to=${isoDay(now)}`;
+        try {
+          const { body, limit } = await finnhub<FinnhubArticle[]>(path, key).finally(() => inFlight--);
+          // Responses arrive out of order: keep the lowest reading of the newest minute.
+          if (!lastLimit || limit.remaining === null || lastLimit.remaining === null || (limit.resetAt ?? 0) > (lastLimit.resetAt ?? 0) || limit.remaining < lastLimit.remaining) lastLimit = limit;
+          collectArticles(byId, symbol, Array.isArray(body) ? body : [], keepAfter, names);
+          done[slot] = true;
+        } catch (err) {
+          if (err instanceof FinnhubError && err.status === 429) {
+            result.rateLimited++;
+            lastLimit = { remaining: 0, resetAt: err.limit.resetAt ?? Date.now() + 60_000 };
+            log(`429 on ${symbol}`);
+            // Retry the same symbol after Finnhub's reset (or end the batch, leaving this slot undone).
+            if (opts.waitOnLimit && (await ready())) continue;
+            done[slot] = false;
+            end("limit");
+            break;
+          }
+          if (err instanceof FinnhubError && err.status === 401) {
+            result.errors++;
+            log(`Finnhub refused the key (HTTP 401)`);
+            done[slot] = false;
+            result.stoppedBy = "auth";
+            stopped = true;
+            break;
+          }
+          // Anything else (a bad symbol, a timeout, a 5xx): note it and move on.
+          result.errors++;
+          done[slot] = true;
+          log(`${symbol}: ${err instanceof Error ? err.message : String(err)}`);
+        }
         break;
       }
-      // Anything else (a bad symbol, a timeout, a 5xx): note it and move on.
-      result.errors++;
-      log(`${symbol}: ${err instanceof Error ? err.message : String(err)}`);
     }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
 
-    const wrapped = index === universe.length - 1;
-    const moved = await pool.query(
-      `update public.news_sweep_state
-          set last_symbol = $1, passes = passes + $2::int, lease_until = now() + make_interval(secs => $3::double precision / 1000), updated_at = now()
-        where id = 1 and lease_owner = $4`,
-      [symbol, wrapped ? 1 : 0, opts.leaseMs, opts.owner],
-    );
-    result.symbols++;
-    result.lastSymbol = symbol;
-    if (!moved.rowCount) {
-      result.stoppedBy = "lease";
-      log("Lease lost to another sweeper");
-      break;
-    }
-    if (wrapped) log(`Finished a pass over ${universe.length} symbols`);
-    index = wrapped ? 0 : index + 1;
+  result.articles = await upsertArticles(pool, byId);
+
+  let moved = 0;
+  while (moved < taken && done[moved]) moved++;
+  if (!moved) return result;
+  const last = start + moved - 1;
+  const wrapped = last >= universe.length - 1;
+  const symbol = universe[last % universe.length]!;
+  const updated = await pool.query(
+    `update public.news_sweep_state
+        set last_symbol = $1, passes = passes + $2::int, lease_until = now() + make_interval(secs => $3::double precision / 1000), updated_at = now()
+      where id = 1 and lease_owner = $4`,
+    [symbol, wrapped ? 1 : 0, opts.leaseMs, opts.owner],
+  );
+  if (!updated.rowCount) {
+    result.stoppedBy = "lease";
+    log("Lease lost to another sweeper");
+    return result;
   }
+  result.symbols = moved;
+  result.lastSymbol = symbol;
+  if (wrapped) log(`Finished a pass over ${universe.length} symbols`);
   return result;
 }

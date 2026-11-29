@@ -49,9 +49,14 @@ manual fallback.
 
 News: the Netlify scheduled function `apps/web/netlify/functions/news-sweep.mts`
 fetches Finnhub company news for the whole US universe into Supabase
-`news_items` every minute (~40 calls/min). A local `news:sweep` takes the
-shared lease, so the Netlify runs skip while it runs; never raise both rates
-past Finnhub's 60 calls/min. `NEWS_SWEEP_DISABLED=1` in Netlify pauses it.
+`news_items` every minute: one burst of ~40 calls (8 in flight, 25/s; at
+most 50 per run). The same invocation polls SEC EDGAR into `news_filings` on
+even minutes (under 7 req/s); a run takes ~3 s. Netlify bills function wall
+time (1024 MB, 10 credits per GB-hour; Personal plan has 1000 credits/month
+and cannot lower memory), so never pace calls with sleeps inside a function
+run. A local `news:sweep` takes the shared lease, so the Netlify runs skip
+while it runs; never raise both rates past Finnhub's 60 calls/min.
+`NEWS_SWEEP_DISABLED=1` / `FILINGS_SWEEP_DISABLED=1` in Netlify pause them.
 
 ## Conventions
 

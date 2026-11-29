@@ -6,9 +6,10 @@
   NODE_VERSION = "20"
   PNPM_VERSION = "10.33.0"
 
-# Netlify Functions beside the Next.js runtime: the news sweeper
-# (apps/web/netlify/functions/news-sweep.mts) and the SEC filings sweeper
-# (apps/web/netlify/functions/filings-sweep.mts) run every minute on production.
+# Netlify Functions beside the Next.js runtime: one scheduled function
+# (apps/web/netlify/functions/news-sweep.mts) runs the news sweeper every
+# minute and the SEC filings sweeper every 2 minutes on production. Netlify
+# bills its wall time, so the sweeps burst rather than sleep between calls.
 [functions]
   directory = "apps/web/netlify/functions"
 
