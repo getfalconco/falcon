@@ -127,7 +127,7 @@ describe("store: IV percentile, metrics, reuse", () => {
     assert.equal(optionsBlock(fromMetrics("KLAC", "2026-11-13", m2)).ivPct, 100);
   });
 
-  it("memory store: saves records with their percentile from earlier days, skips, and prunes", async () => {
+  it("memory store: saves records with their percentile from earlier days, skips, and never deletes", async () => {
     const s = memoryOptionsStore();
     for (let i = 0; i < 25; i++) {
       const d = new Date(Date.parse("2026-09-01T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10);
@@ -138,8 +138,8 @@ describe("store: IV percentile, metrics, reuse", () => {
     assert.equal(known.size, 2);
     assert.deepEqual(known.get("BF-B"), { skip: "poor chain: only 7 contracts with an IV" });
     assert.equal((known.get("NVDA") as TickerOptions).ivPct, 100);
-    assert.equal(await s.prune("2026-11-13", 60), 13); // before 2026-09-14
-    assert.equal(await s.prune("2026-11-13", 30), 12);
+    assert.equal("prune" in s, false); // options_daily is kept forever
+    assert.equal(s.rows.size, 27);
   });
 
   it("month bounds are UTC calendar months", () => {

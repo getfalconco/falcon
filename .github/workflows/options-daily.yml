@@ -4,7 +4,7 @@
 # for the latest completed session. Per name: ATM IV, implied moves over 5 and
 # 20 sessions (raw and beyond the market), skew, call-put spread, spot, and an
 # IV percentile against the name's own stored days once 20 exist. Stored in
-# Supabase public.options_daily (about 90 days kept); /api/options serves it,
+# Supabase public.options_daily (kept forever, never pruned); /api/options serves it,
 # and the Sightings run reads it before buying anything.
 #
 # The stored snapshot is always the session's own 15:45 New York minute

@@ -6,8 +6,10 @@
 --                   numbers the engine rebuilds blocks from, and the IV
 --                   percentile (engine store.ts StoredMetrics). A row with
 --                   `skip` set records why a chain was unusable that session
---                   (not bought again, never served). About 90 days are kept
---                   (the engine prunes older rows) for the IV percentile.
+--                   (not bought again, never served). Kept forever, never
+--                   pruned (the track record's raw material; the IV
+--                   percentile reads the last 92 days). Deletes are refused
+--                   by 20261129_track_record_no_delete.sql.
 --   options_latest: each ticker's newest usable row of the last 10 days
 --                   (what /api/options?all=1 serves).
 --   options_spend:  one row per Databento ledger line of the options jobs

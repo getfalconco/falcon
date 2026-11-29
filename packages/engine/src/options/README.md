@@ -83,7 +83,8 @@ same per-ticker record as the cards (`chains.ts`, shared with
 (`RippleOptions`, plus `ivPct`), the numbers to rebuild the block for any
 window (term structure to the first expiry past 120 days), and the IV
 percentile of today's ATM IV among the ticker's stored days (from 20 days on;
-about 90 days kept, older rows pruned). Unusable chains are stored as skips
+over the last 92 days; rows are kept forever, never pruned: they are the
+track record's raw material). Unusable chains are stored as skips
 (no quotes, poor chain) so they are not bought again that session. The
 Sightings run reads the store first: card tickers priced that session cost
 nothing, and what it prices is stored too. `/api/options` serves the store

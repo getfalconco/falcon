@@ -18,6 +18,15 @@
  * chain too thin for the card block can still have the nearest-strike
  * straddle the scoreboard reads).
  *
+ * Kept forever: these rows are the raw material of Falcon's track record
+ * (study/scoreboard.ts and public.forecast_matchups read the stored straddles
+ * and term structures), and a past session's OPRA snapshot cannot be bought
+ * again cheaply. Nothing here deletes rows; IV_LOOKBACK_DAYS only bounds what
+ * the percentile reads. A database trigger (migration
+ * 20261129_track_record_no_delete.sql) refuses deletes, and
+ * test/track-record-retention.test.ts fails on any delete in the code. If
+ * storage ever becomes a concern, move old rows to cold storage; do not prune.
+ *
  * Also the persistent spend ledger of the daily job, public.options_spend:
  * one row per Databento charge or refund line (the file ledger's lines,
  * cost.ts), so the monthly cap survives lost caches and fresh runners.
@@ -32,8 +41,8 @@ import type { SpendEntry } from "./cost.ts";
 
 /** Stored days needed before an IV percentile is given. */
 export const MIN_IV_DAYS = 20;
-/** Calendar days of history kept (and read for the percentile). */
-export const KEEP_DAYS = 92;
+/** Calendar days of stored history the IV percentile reads. Rows are never deleted (see the header). */
+export const IV_LOOKBACK_DAYS = 92;
 /** Term points kept: every expiry up to this many days, plus the first one past it (covers any window up to 60 sessions). */
 export const TERM_KEEP_DAYS = 120;
 
@@ -158,8 +167,6 @@ export interface OptionsStore {
   known(date: string, tickers: readonly string[]): Promise<Map<string, KnownEntry>>;
   /** Upserts records and skips for `date`; records get their IV percentile from the stored history. Returns rows written. */
   save(date: string, entries: ReadonlyMap<string, KnownEntry>, source: string): Promise<number>;
-  /** Deletes rows older than `keepDays` before `date`. Returns rows deleted. */
-  prune(date: string, keepDays?: number): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -209,17 +216,6 @@ export function memoryOptionsStore(): OptionsStore & SpendLedgerStore & { rows: 
           rows.set(key(t, date), { metrics: toMetrics(e, hist), skip: null, source });
         }
         n++;
-      }
-      return n;
-    },
-    async prune(date, keepDays = KEEP_DAYS) {
-      const cutoff = new Date(Date.parse(`${date}T00:00:00Z`) - keepDays * 86_400_000).toISOString().slice(0, 10);
-      let n = 0;
-      for (const k of [...rows.keys()]) {
-        if (k.split("|")[1]! < cutoff) {
-          rows.delete(k);
-          n++;
-        }
       }
       return n;
     },
@@ -315,7 +311,7 @@ export function pgOptionsStore(databaseUrl: string): OptionsStore & SpendLedgerS
         const res = await c.query<{ ticker: string; iv: number | null }>(
           `select ticker, (metrics->'raw'->>'iv')::float8 as iv from public.options_daily
             where ticker = any($1::text[]) and as_of < $2::date and as_of >= $2::date - $3::int and skip is null`,
-          [records, date, KEEP_DAYS],
+          [records, date, IV_LOOKBACK_DAYS],
         );
         for (const r of res.rows) if (r.iv !== null) hist.set(r.ticker, [...(hist.get(r.ticker) ?? []), Number(r.iv)]);
       }
@@ -339,11 +335,6 @@ export function pgOptionsStore(databaseUrl: string): OptionsStore & SpendLedgerS
       }
       const res = await c.query(UPSERT_OPTIONS_SQL, [t, d, m, s, src]);
       return res.rowCount ?? t.length;
-    },
-    async prune(date, keepDays = KEEP_DAYS) {
-      const c = await conn();
-      const res = await c.query("delete from public.options_daily where as_of < $1::date - $2::int", [date, keepDays]);
-      return res.rowCount ?? 0;
     },
     async close() {
       const c = db ?? (opening ? await opening.catch(() => null) : null);

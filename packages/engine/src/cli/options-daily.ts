@@ -95,7 +95,7 @@ async function main(): Promise<number> {
       const poor = s.skipped.filter((x) => x.why.startsWith("poor chain")).length;
       console.log(`options-daily: ${s.skipped.length} skipped (${poor} poor chains); first: ${s.skipped.slice(0, 12).map((x) => `${x.ticker} (${x.why.slice(0, 60)})`).join(", ")}`);
     }
-    console.log(`options-daily: ${s.batches} batches, ${s.pruned} old rows pruned`);
+    console.log(`options-daily: ${s.batches} batches`);
     if (inActions) {
       const msg = s.line.replace(/\r?\n/g, " ");
       if (s.accountError) console.log(`::warning title=Databento refused (billing?)::${s.accountError}. Options data stops until the Databento account has a payment method or credit. ${msg}`);

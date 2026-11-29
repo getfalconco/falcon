@@ -53,7 +53,7 @@ import type { SpendEntry } from "./cost.ts";
 import { US_TICKER, mapPool, pickSnapshot, priceChains, snapshotMinute, type KnownEntry, type Skip, type Snapshot } from "./chains.ts";
 import { releaseForSession, type EarningsRelease } from "./earnings-straddle.ts";
 import { capFromEnv, reasons } from "./sightings-options.ts";
-import { KEEP_DAYS, type OptionsStore, type SpendLedgerStore } from "./store.ts";
+import type { OptionsStore, SpendLedgerStore } from "./store.ts";
 
 export const DAILY_CALLER_PREFIX = "options-daily";
 export const DEFAULT_DAILY_RUN_CAP_USD = 7;
@@ -182,7 +182,6 @@ export type DailySummary = {
   runCapUsd: number;
   monthCapUsd: number;
   batches: number;
-  pruned: number;
   stopped: string | null;
   accountError: string | null;
   /** Per filled session (oldest first): names already stored, priced this run, straddles stored. */
@@ -216,7 +215,6 @@ export async function runDaily(opts: DailyOptions): Promise<DailySummary> {
     runCapUsd,
     monthCapUsd,
     batches: 0,
-    pruned: 0,
     stopped: null,
     accountError: null,
     sessions: [],
@@ -382,13 +380,7 @@ export async function runDaily(opts: DailyOptions): Promise<DailySummary> {
     s.accountError = out.accountError;
   }
   s.spendUsd = mine().reduce((a, e) => a + e.costUsd, 0);
-  if (store) {
-    try {
-      s.pruned = await store.prune(last.date, KEEP_DAYS);
-    } catch (err) {
-      log(`options-daily: prune failed (${errText(err)})`);
-    }
-  }
+  // No pruning: options_daily is kept forever (store.ts header).
   return finish();
 }
 
