@@ -50,7 +50,7 @@ import { DashboardGreeting, DashboardTab } from "./tabs/DashboardTab";
 import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
-import { TickerTab } from "./tabs/TickerTab";
+import { TickerTab, TickerTitle } from "./tabs/TickerTab";
 
 const IS_DEV = process.env.NODE_ENV === "development";
 
@@ -788,14 +788,14 @@ function WorkspaceScoped({
     return (
       <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
         <CardHeader
-          title={titleFor(tab)}
-          titleMono={tab.kind === "ticker"}
+          title={tab.kind === "ticker" ? <TickerTitle ticker={tab.ticker} /> : titleFor(tab)}
           hideTitle={tab.kind === "dashboard"}
           serif={tab.kind === "graph"}
           overlay={tab.kind === "graph"}
           lead={tab.kind === "dashboard" ? <DashboardGreeting /> : undefined}
+          rule={tab.kind !== "ticker"}
           actions={
-            tab.kind === "dashboard" || tab.kind === "graph" ? undefined : (
+            tab.kind === "dashboard" || tab.kind === "graph" || tab.kind === "ticker" ? undefined : (
             <>
               {role === "single" ? (
                 <TextButton icon={X} onClick={() => close(tab.id)}>

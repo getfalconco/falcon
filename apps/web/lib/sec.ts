@@ -1,6 +1,6 @@
 /**
- * Server-only SEC EDGAR helpers for the welcome flow: ticker search (from the
- * SEC's public company_tickers.json) and recent filings for a set of tickers
+ * Server-only SEC EDGAR helpers: company names for tickers (from the SEC's
+ * public company_tickers.json) and recent filings for a set of tickers
  * (data.sec.gov submissions). Both are free public sources. Requests carry
  * Falcon's own descriptive User-Agent as SEC asks; nothing about the member
  * is ever sent. Results are cached in memory per server instance.
@@ -30,7 +30,7 @@ async function secJson<T>(url: string): Promise<T> {
   }
 }
 
-type TickerIndex = { at: number; list: TickerEntry[]; byTicker: Map<string, TickerEntry> };
+type TickerIndex = { at: number; byTicker: Map<string, TickerEntry> };
 
 let tickers: TickerIndex | null = null;
 let tickersLoading: Promise<TickerIndex> | null = null;
@@ -52,17 +52,14 @@ async function loadTickers(): Promise<TickerIndex> {
       const raw = await secJson<Record<string, { cik_str: number; ticker: string; title: string }>>(
         "https://www.sec.gov/files/company_tickers.json",
       );
-      const list: TickerEntry[] = [];
       const byTicker = new Map<string, TickerEntry>();
-      // The file is ordered by market value, so earlier rows rank higher.
       for (const row of Object.values(raw)) {
         const ticker = String(row.ticker).toUpperCase().replace(/-/g, ".");
         if (byTicker.has(ticker)) continue;
         const entry = { ticker, name: displayName(row.title), cik: String(row.cik_str).padStart(10, "0") };
-        list.push(entry);
         byTicker.set(ticker, entry);
       }
-      const index: TickerIndex = { at: Date.now(), list, byTicker };
+      const index: TickerIndex = { at: Date.now(), byTicker };
       tickers = index;
       return index;
     })().finally(() => {
@@ -70,30 +67,6 @@ async function loadTickers(): Promise<TickerIndex> {
     });
   }
   return tickersLoading;
-}
-
-/**
- * Up to `limit` matches: the exact ticker first, then tickers or company
- * names that start with the query, then names containing it as a word. Ties
- * keep SEC's order (by market value), so "app" lists Apple near the top.
- */
-export async function searchTickers(query: string, limit = 8): Promise<{ ticker: string; name: string }[]> {
-  const q = query.trim().toUpperCase();
-  if (!q) return [];
-  const { list } = await loadTickers();
-  const scored: { entry: TickerEntry; tier: number; rank: number }[] = [];
-  list.forEach((entry, rank) => {
-    const name = entry.name.toUpperCase();
-    let tier = -1;
-    if (entry.ticker === q) tier = 0;
-    else if (entry.ticker.startsWith(q) || (q.length >= 2 && name.startsWith(q))) tier = 1;
-    else if (q.length >= 3 && name.includes(` ${q}`)) tier = 2;
-    if (tier >= 0) scored.push({ entry, tier, rank });
-  });
-  return scored
-    .sort((a, b) => a.tier - b.tier || a.rank - b.rank)
-    .slice(0, limit)
-    .map(({ entry }) => ({ ticker: entry.ticker, name: entry.name }));
 }
 
 /** SEC company names for the given tickers; tickers SEC doesn't list are left out. */

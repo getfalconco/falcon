@@ -16,6 +16,7 @@ import {
   prepareQuery,
   resetLookup,
   searchListings,
+  searchSymbolIndex,
   secTickerType,
   securityType,
   type RawListing,
@@ -124,6 +125,15 @@ test("ranking: common before units, warrants and preferreds of the same issuer",
   assert.deepEqual(top("Armada Acquisition"), ["AACI:name starts with", "AACIU:name starts with", "AACIW:name starts with"]);
   assert.deepEqual(top("JPMorgan").slice(0, 2), ["JPM:alias", "JPM.PC:alias"]);
   assert.deepEqual(top("AT&T").slice(0, 2), ["T:exact name", "TBB:exact name"]);
+});
+
+test("search box: ticker prefixes match, Nasdaq Trader's cased name is shown, warrants and units stay out", () => {
+  const rows = (q: string) => searchSymbolIndex(index(), q).map((m) => `${m.ticker}:${m.name}`);
+  assert.deepEqual(rows("AAC"), ["AACI:Armada Acquisition Corp. III"]);
+  assert.deepEqual(rows("aaciw"), ["AACIW:Armada Acquisition Corp. III"], "the exact ticker still finds a warrant");
+  assert.deepEqual(rows("berkshire"), ["BRK.B:Berkshire Hathaway Inc."]);
+  assert.deepEqual(rows("apple").slice(0, 2), ["AAPL:Apple Inc.", "APLE:Apple Hospitality REIT, Inc."]);
+  assert.deepEqual(rows("  "), []);
 });
 
 test("aliases and spelling: Google is Alphabet, SpaceX is Space Exploration Technologies ahead of SpaceX ETFs, a typo still finds Palantir", () => {

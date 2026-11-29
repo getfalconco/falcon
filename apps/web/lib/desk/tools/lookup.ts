@@ -51,8 +51,8 @@ export const SOURCE = {
 /** One row of one source. */
 export type RawListing = { ticker: string; name: string; exchange?: string; type?: string; ipoDate?: string; source: string };
 
-/** One ticker after the sources are merged; `keys` are its normalized names. */
-export type Listing = { ticker: string; name: string; exchange: string; type: string; ipoDate?: string; sources: string[]; keys: string[] };
+/** One ticker after the sources are merged; `keys` are its normalized names, `listedName` Nasdaq Trader's issuer name when it has one. */
+export type Listing = { ticker: string; name: string; exchange: string; type: string; ipoDate?: string; sources: string[]; keys: string[]; listedName?: string };
 
 /** Tickers in the dotted form Nasdaq Trader and Finnhub use ("BRK-B", "brk/b" -> "BRK.B"). */
 export const dotTicker = (t: string) => t.trim().toUpperCase().replace(/^\$/, "").replace(/[-/]/g, ".");
@@ -262,6 +262,7 @@ export function buildIndex(parts: RawListing[][]): Listing[] {
       set("exchange", r.exchange);
       set("type", r.type);
       if (r.ipoDate && !l.ipoDate) l.ipoDate = r.ipoDate;
+      if (!l.listedName && (r.source === SOURCE.nasdaq || r.source === SOURCE.other) && r.name) l.listedName = r.name;
       const k = normalizeName(r.name);
       if (k && !l.keys.includes(k)) l.keys.push(k);
     }
@@ -529,6 +530,64 @@ export async function lookupTool(input: { query?: unknown; limit?: number }, ctx
         : `No US listing matches "${q.raw}" in ${where} ${unlisted}`,
     source: (found ? [...new Set(matches.flatMap((m) => m.sources))] : names).join(", ") || "none",
   };
+}
+
+/* ------------------------------------------------------------------ the search box */
+
+/** A search box row: the ticker and the name to show (Nasdaq Trader's cased issuer name, else SEC's). */
+export type SymbolMatch = { ticker: string; name: string; exchange: string; type: string };
+
+/** Classes a stock search leaves out unless the ticker itself is typed. */
+const MINOR_TYPES = new Set(["warrant", "right", "unit", "note"]);
+
+const shownName = (l: Listing) => l.listedName || l.name;
+
+/**
+ * Search-as-you-type over the index: `searchListings`, plus tickers that start
+ * with the query ("ECH" finds ECHO), warrants, rights, units and notes left out
+ * unless the exact ticker is typed. Pure.
+ */
+export function searchSymbolIndex(index: Listing[], raw: string, limit = 8): SymbolMatch[] {
+  const q = prepareQuery(raw);
+  if (!q.norm && !q.ticker) return [];
+  const hits = searchListings(index, q);
+  if (q.ticker) {
+    const seen = new Set(hits.map((h) => h.listing.ticker));
+    for (const l of index) if (!seen.has(l.ticker) && l.ticker.startsWith(q.ticker)) hits.push({ listing: l, score: 65, match: "ticker starts with" });
+  }
+  return sortHits(hits)
+    .filter((h) => h.score === 100 || !MINOR_TYPES.has(h.listing.type))
+    .slice(0, limit)
+    .map(({ listing: l }) => ({ ticker: l.ticker, name: shownName(l), exchange: l.exchange, type: l.type }));
+}
+
+/** The daily lists as one index (no live Finnhub search, so typing costs no API calls); empty when no list answered. */
+async function localIndex(signal: AbortSignal): Promise<Listing[]> {
+  const now = Date.now();
+  return indexOf(await Promise.all([within(secSource(now), signal), within(nasdaqSource(now), signal), within(otherSource(now), signal), within(ipoSource(now), signal)]));
+}
+
+/** The workspace search box (GET /api/tickers?q=). Throws when no list could be loaded. */
+export async function searchSymbols(query: string, limit = 8, signal: AbortSignal = AbortSignal.timeout(LOAD_MS + 1_000)): Promise<SymbolMatch[]> {
+  const index = await localIndex(signal);
+  if (!index.length) throw new Error("no symbol list is available");
+  return searchSymbolIndex(index, query, limit);
+}
+
+const byTicker = new WeakMap<Listing[], Map<string, Listing>>();
+
+/** Names to show for tickers (GET /api/tickers?symbols=); tickers no list carries are left out. Throws when no list could be loaded. */
+export async function symbolNames(tickers: readonly string[], signal: AbortSignal = AbortSignal.timeout(LOAD_MS + 1_000)): Promise<Map<string, string>> {
+  const index = await localIndex(signal);
+  if (!index.length) throw new Error("no symbol list is available");
+  let by = byTicker.get(index);
+  if (!by) byTicker.set(index, (by = new Map(index.map((l) => [l.ticker, l] as const))));
+  const names = new Map<string, string>();
+  for (const t of tickers) {
+    const l = by.get(dotTicker(t));
+    if (l) names.set(t, shownName(l));
+  }
+  return names;
 }
 
 /** For tests. */

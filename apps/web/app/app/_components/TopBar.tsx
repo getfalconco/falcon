@@ -6,6 +6,7 @@ import { readProfile } from "@/lib/account/profile";
 import { useAuthUser, useAvatarUrl } from "@/lib/account/profile-client";
 import { Dropdown, ICON_BUTTON, SelectorLabel, selectorClass } from "./shell/ui";
 import type { NavId } from "./Sidebar";
+import { TopSearch } from "./TopSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 
 export type TopLink = "workspace" | "dashboard" | "docs";
@@ -18,7 +19,8 @@ const LINKS: { id: TopLink; label: string }[] = [
 
 /**
  * Desktop top bar on the gray page: mark, "Falcon" and the workspace
- * switcher on the left, text links, settings and the account circle on the right.
+ * switcher on the left, the stock search in the middle, text links, settings
+ * and the account circle on the right.
  */
 export function TopBar({
   email,
@@ -46,7 +48,7 @@ export function TopBar({
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-6 px-4">
+    <header className="grid h-14 shrink-0 grid-cols-[1fr_minmax(180px,380px)_1fr] items-center gap-4 px-4">
       <div className="flex min-w-0 items-center gap-1">
         <span className="mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-solid text-fs-12.5 font-medium text-solid-ink" aria-hidden>
           F
@@ -69,7 +71,9 @@ export function TopBar({
         <WorkspaceSwitcher api={workspaces} />
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <TopSearch />
+
+      <div className="flex shrink-0 items-center justify-self-end gap-1">
         <nav aria-label="Main" className="mr-2 flex items-center gap-0.5">
           {LINKS.map((l) => {
             const on = l.id === activeLink;
