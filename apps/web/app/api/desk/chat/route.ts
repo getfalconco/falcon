@@ -45,6 +45,7 @@ import { canResume, cutMessages, cutTurn, isServerResult, joinResumed, toolsStar
 import { assignSourceIds, buildRegistry, checkReply, cleanSourceBase, replyText, withSourceId, type Turn } from "@/lib/desk/citations";
 import { FINAL_NOTE, partialRunSummary, replyLanguage } from "@/lib/desk/partial";
 import { codeDraft } from "@/lib/desk/code-cards";
+import { StrayTextFilter } from "@/lib/desk/stray-text";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -449,6 +450,9 @@ export async function POST(request: Request) {
       let model = "";
       let stop: string | null = null;
       let resumeAt: string | null = null;
+      /** Leaked control text was dropped this request (lib/desk/stray-text.ts); a reply left empty by it is asked again once. */
+      let strayDropped = false;
+      let strayRetried = false;
       const usage = { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 };
       /** Spend outside the main rounds (the audit's own model calls), for the daily budget. */
       let extraUsd = 0;
@@ -774,6 +778,17 @@ export async function POST(request: Request) {
           finished = 0;
           inRound = true;
           drafts.clear();
+          // Leaked control text never reaches the member (lib/desk/stray-text.ts).
+          const stray = new StrayTextFilter();
+          const emit = (raw: string) => {
+            if (!raw) return;
+            if (firstMs === null) firstMs = Date.now() - arrived;
+            const text = lead ? joinResumed(lead, raw) : raw;
+            lead = "";
+            sent = true;
+            endsClean = /\s$/.test(text);
+            say(text);
+          };
           try {
             for (let r = first ?? (await events.next()); !r.done; r = await events.next()) {
               const event = r.value;
@@ -794,13 +809,9 @@ export async function POST(request: Request) {
                   if (Date.now() - d.last >= DRAFT_MS) sendDraft(d);
                 }
               } else if (event.type === "content_block_delta" && event.delta.type === "text_delta" && event.delta.text) {
-                if (firstMs === null) firstMs = Date.now() - arrived;
-                const text = lead ? joinResumed(lead, event.delta.text) : event.delta.text;
-                lead = "";
-                sent = true;
-                endsClean = /\s$/.test(text);
-                say(text);
+                emit(stray.push(event.delta.text));
               } else if (event.type === "content_block_stop") {
+                emit(stray.flush());
                 finished = event.index + 1;
                 const b = stream.currentMessage?.content[event.index];
                 drafts.delete(event.index);
@@ -813,6 +824,7 @@ export async function POST(request: Request) {
             // Cut off at the deadline mid-round (a long answer, a long script, long thinking): keep what was finished and
             // the text written so far, and carry on in a new request. Any reply, not only a strategy test.
             if (!(late && resumable())) throw error;
+            emit(stray.flush());
             const cut = takeCut();
             await Promise.all(pending);
             stop = "resume";
@@ -833,6 +845,16 @@ export async function POST(request: Request) {
           const lastHop = msg.content.map((b) => b.type).lastIndexOf("fallback");
           const content = lastHop >= 0 ? msg.content.slice(lastHop) : msg.content;
           lastContent = content;
+          if (stray.dropped) {
+            strayDropped = true;
+            console.warn("[api/desk/chat] stray text dropped", JSON.stringify({ round, sent, stop: msg.stop_reason, retried: strayRetried }));
+            // Nothing else said: the reply would be empty, so the round is asked again once (its turn is not kept).
+            if (!sent && msg.stop_reason === "end_turn" && !strayRetried && deadlineMs - (Date.now() - arrived) > ANSWER_RESERVE_MS) {
+              strayRetried = true;
+              await openRound(answerNow);
+              continue;
+            }
+          }
 
           // A long code execution turn paused by the API: send it back as it is and let it carry on.
           if (msg.stop_reason === "pause_turn") {
@@ -1138,6 +1160,7 @@ export async function POST(request: Request) {
         );
         if (stop === "refusal") say(`${ERROR_MARK}${sent ? "This answer was stopped. Try asking another way." : "I can't help with that one. Try asking another way."}`);
         else if (stop === "max_tokens") say(" …\n\n_The answer reached its length limit. Ask me to continue._");
+        else if (stop === "end_turn" && !sent && strayDropped) say(`${ERROR_MARK}Falcon AI could not answer that one. Try again.`);
       } catch (error) {
         // The viewer stopped it or went away: nothing to say and nowhere to say it.
         if (request.signal.aborted || (ctl.signal.aborted && !late)) {
