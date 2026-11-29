@@ -27,6 +27,15 @@
 # the row also gets metrics.earnings_straddle_daily (display only: the ticker
 # page's earnings card and falcon_options), from the chain already pulled.
 #
+# Earnings forecast lock (packages/engine/src/forecast/earnings-lock-store.ts,
+# inside the "Price the universe" step, after the snapshot): Falcon v2, the
+# number the earnings card shows, is computed for every stored straddle of the
+# filled sessions with the card's own function and inputs and inserted into
+# Supabase public.earnings_forecasts (insert-only; one scored row per report:
+# the 15:45 snapshot of the session before the reaction). Rows whose reaction
+# session has closed are then scored from prices_daily (the step before) and
+# the sector ETF's Yahoo closes. A failure there is logged, never fatal.
+#
 # Caps: OPTIONS_DAILY_RUN_CAP_USD a run and OPTIONS_DAILY_MONTH_CAP_USD a UTC
 # month, counted in Supabase public.options_spend (persistent: a lost cache
 # cannot reset it). Every pull is priced with get_cost first. A cap, or

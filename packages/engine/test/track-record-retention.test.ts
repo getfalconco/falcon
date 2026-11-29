@@ -1,10 +1,12 @@
 /**
  * The track record's raw material is kept forever: public.options_daily (daily
  * OPRA snapshots, earnings straddles, term structures) and
- * public.forecast_matchups (the scoreboard). A 92-day prune of options_daily
+ * public.forecast_matchups (the scoreboard) and public.earnings_forecasts
+ * (Falcon v2's locked earnings forecasts). A 92-day prune of options_daily
  * once lived in options/store.ts; this test fails if any code in the repo
- * deletes or truncates these tables again, and checks the database guard
- * (migration 20261129_track_record_no_delete.sql) stays in the migrate list.
+ * deletes or truncates these tables again, and checks the database guards
+ * (migrations 20261129_track_record_no_delete.sql, 20261130_earnings_forecasts.sql)
+ * stay in the migrate list.
  */
 
 import assert from "node:assert/strict";
@@ -14,12 +16,14 @@ import { describe, it } from "node:test";
 import { ENGINE_ROOT } from "../src/http.ts";
 
 const REPO = path.resolve(ENGINE_ROOT, "..", "..");
-const TABLES = ["options_daily", "forecast_matchups"];
+const TABLES = ["options_daily", "forecast_matchups", "earnings_forecasts"];
 const ROOTS = ["packages", "apps/web/lib", "apps/web/app", "apps/web/netlify", "apps/web/scripts", "research", "scripts", ".github"];
 const EXT = /\.(m?[jt]sx?|cjs|sql|ya?ml|sh|py)$/;
 const SKIP_DIR = new Set(["node_modules", ".next", ".turbo", "dist", ".cache", "data", ".netlify"]);
 const THIS_FILE = path.resolve(ENGINE_ROOT, "test", "track-record-retention.test.ts");
 const GUARD_MIGRATION = "20261129_track_record_no_delete.sql";
+/** Where each table's no-delete triggers live. */
+const GUARD_OF: Record<string, string> = { options_daily: GUARD_MIGRATION, forecast_matchups: GUARD_MIGRATION, earnings_forecasts: "20261130_earnings_forecasts.sql" };
 
 function* files(dir: string): Generator<string> {
   let entries: fs.Dirent[];
@@ -57,7 +61,7 @@ describe("track record retention", () => {
     assert.equal(trackRecordDeletes("insert into public.options_daily (ticker) values ($1)").length, 0);
   });
 
-  it("no code deletes or truncates options_daily or forecast_matchups", () => {
+  it("no code deletes or truncates options_daily, forecast_matchups or earnings_forecasts", () => {
     const found: string[] = [];
     for (const root of ROOTS) {
       for (const f of files(path.join(REPO, root))) {
@@ -65,14 +69,15 @@ describe("track record retention", () => {
         for (const hit of trackRecordDeletes(fs.readFileSync(f, "utf8"))) found.push(`${path.relative(REPO, f)}: ${hit.slice(0, 80)}`);
       }
     }
-    assert.deepEqual(found, [], "options_daily and forecast_matchups are kept forever (track record); do not prune them");
+    assert.deepEqual(found, [], "options_daily, forecast_matchups and earnings_forecasts are kept forever (track record); do not prune them");
   });
 
   it("the no-delete triggers stay in the migrate list", () => {
     const migrate = fs.readFileSync(path.join(ENGINE_ROOT, "scripts", "migrate.ts"), "utf8");
-    assert.match(migrate, new RegExp(GUARD_MIGRATION.replace(/\./g, "\\.")));
-    const sql = fs.readFileSync(path.join(REPO, "apps", "web", "supabase", "migrations", GUARD_MIGRATION), "utf8");
     for (const t of TABLES) {
+      const file = GUARD_OF[t]!;
+      assert.match(migrate, new RegExp(file.replace(/\./g, "\\.")));
+      const sql = fs.readFileSync(path.join(REPO, "apps", "web", "supabase", "migrations", file), "utf8");
       assert.match(sql, new RegExp(`before delete on public\\.${t}`));
       assert.match(sql, new RegExp(`before truncate on public\\.${t}`));
     }

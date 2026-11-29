@@ -206,3 +206,52 @@ test("earnings rows are scored apart, in raw moves, by sector", async () => {
   assert.equal(only.sample.forecasts, 4);
   assert.equal(only.direction.n, 0, "earnings carry no direction");
 });
+
+test("earnings_v2: Falcon v2's live record from earnings_forecasts, matured apart from pending", async () => {
+  const lock = (t: string, o: Record<string, unknown>) => ({
+    key: `falcon-v2:${t}:2026-12-03:2026-12-02`,
+    ticker: t,
+    report_date: "2026-12-03",
+    report_time: "before_open",
+    react_earliest: "2026-12-03",
+    react_latest: "2026-12-03",
+    snapshot_session: "2026-12-02",
+    as_of: "2026-12-02T20:45:00.000Z",
+    scored: true,
+    written_before_reaction: true,
+    forecast: 0.05,
+    lo80: 0.01,
+    hi80: 0.12,
+    lo50: 0.03,
+    hi50: 0.07,
+    event_implied: 0.04,
+    straddle_raw: 0.08,
+    naive: 0.06,
+    resolved_at: null,
+    ...o,
+  });
+  const scored = [
+    lock("AAA", { resolved_at: "2026-12-03T23:00:00Z", status: "ok", react_day: "2026-12-03", realized_abs: 0.06, abn_abs: 0.05, err_v2: 0.01, err_implied: 0.02, err_naive: 0, err_straddle: 0.02, in50: true, in80: true }),
+    lock("BBB", { react_latest: "2026-12-10", report_date: "2026-12-10" }),
+  ];
+  const store = fakeStore({ earningsLocks: async () => ({ scored, allRows: 20 }), matchups: async () => assert.fail("earnings_v2 reads only earnings_forecasts") });
+  const r = await runScoreboardTool({ kind: "earnings_v2" }, { store, nowMs: LATER });
+  assert.equal(r.ok, true);
+  const out = JSON.parse(r.content);
+  assert.equal(out.sample.scored_releases, 2);
+  assert.equal(out.sample.matured, 1);
+  assert.equal(out.sample.pending, 1);
+  assert.equal(out.sample.all_lock_rows_incl_other_days, 20);
+  assert.equal(out.matured.mean_abs_error_pct.falcon_v2, 1);
+  assert.equal(out.matured.mean_abs_error_pct.market_event_implied, 2);
+  assert.equal(out.matured.inside_80_range.rate_pct, 100);
+  assert.equal(out.pending_next[0].ticker, "BBB");
+  assert.equal(out.pending_next[0].falcon_v2_pct, 5);
+  assert.ok(out.warnings.some((w: string) => /fewer than 30/.test(w)));
+  assert.equal(parseScoreboardInput({ kind: "earnings_v2" }).kind, "earnings_v2");
+  assert.equal(scoreboardCommand({ kind: "earnings_v2" }), "/scoreboard earnings_v2");
+  // No table yet: a plain empty record, never a throw.
+  resetScoreboard();
+  const none = JSON.parse((await runScoreboardTool({ kind: "earnings_v2" }, { store: fakeStore({ earningsLocks: async () => null }), nowMs: LATER })).content);
+  assert.equal(none.sample.scored_releases, 0);
+});

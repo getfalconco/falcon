@@ -12,6 +12,12 @@
  * Every run also prices the scoreboard's names (open ripple forecasts, Sightings
  * cards not marked stale; daily.ts coverageTickers), past the liquidity gate.
  *
+ * After the snapshot (not with --price-only or --no-lock): Falcon v2's earnings
+ * forecast is locked for every stored straddle of the filled sessions, and
+ * locked rows whose reaction has closed are scored
+ * (forecast/earnings-lock-store.ts, public.earnings_forecasts). A failure
+ * there is logged and never fails the job.
+ *
  * Needs DATABENTO_API_KEY and DATABASE_URL (environment or apps/web/.env.local).
  * Exit code 0 whenever the job ran, even when a cap or Databento billing
  * stopped it (the summary says so; in Actions a warning annotation too);
@@ -21,6 +27,7 @@
 import { env } from "../env.ts";
 import { loadGraph } from "../graph.ts";
 import { backtestMarketData } from "../market.ts";
+import { lockAndResolve } from "../forecast/earnings-lock-store.ts";
 import { coverageTickers, runDaily, universeTickers } from "../options/daily.ts";
 import { pgOptionsStore, readCoverage } from "../options/store.ts";
 import { yahooEarningsReleases } from "../yahoo.ts";
@@ -96,6 +103,15 @@ async function main(): Promise<number> {
       console.log(`options-daily: ${s.skipped.length} skipped (${poor} poor chains); first: ${s.skipped.slice(0, 12).map((x) => `${x.ticker} (${x.why.slice(0, 60)})`).join(", ")}`);
     }
     console.log(`options-daily: ${s.batches} batches`);
+    let lockMsg = "";
+    if (databaseUrl && !priceOnly && args["no-lock"] !== true) {
+      try {
+        lockMsg = await lockAndResolve(databaseUrl, s.sessions.map((x) => x.date));
+      } catch (err) {
+        lockMsg = `earnings-lock: failed (${(err instanceof Error ? err.message : String(err)).replace(/postgres(ql)?:\/\/\S+/g, "postgres://***").slice(0, 200)})`;
+      }
+      console.log(lockMsg);
+    }
     if (inActions) {
       const msg = s.line.replace(/\r?\n/g, " ");
       if (s.accountError) console.log(`::warning title=Databento refused (billing?)::${s.accountError}. Options data stops until the Databento account has a payment method or credit. ${msg}`);
@@ -104,7 +120,7 @@ async function main(): Promise<number> {
       const summaryFile = process.env.GITHUB_STEP_SUMMARY;
       if (summaryFile) {
         const fs = await import("node:fs");
-        fs.appendFileSync(summaryFile, `### Options daily\n\n${msg}\n`);
+        fs.appendFileSync(summaryFile, `### Options daily\n\n${msg}\n${lockMsg ? `\n${lockMsg}\n` : ""}`);
       }
     }
     return 0;

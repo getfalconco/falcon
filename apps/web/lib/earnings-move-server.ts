@@ -16,10 +16,15 @@
  *   c, w, interval packages/engine/src/forecast/earnings-move.params.json,
  *                  refreshed by research/earnings-forecast/live_params.ts
  *
+ * The daily options job locks the same forecast from the same sources into
+ * public.earnings_forecasts (engine forecast/earnings-lock-store.ts); both go
+ * through engine forecast/earnings-lock.ts computeFalconV2 and historyInputs.
+ *
  * Server only (service role reads, Yahoo's calendar).
  */
 
-import { historyMoveOf, type HistMove, type V2LiveParams } from "../../../packages/engine/src/forecast/earnings-move.ts";
+import { PRICE_DAYS, historyInputs, type EventRowIn } from "../../../packages/engine/src/forecast/earnings-lock.ts";
+import type { HistMove, V2LiveParams } from "../../../packages/engine/src/forecast/earnings-move.ts";
 import paramsJson from "../../../packages/engine/src/forecast/earnings-move.params.json";
 import { latestStoredStraddle } from "../../../packages/engine/src/options/earnings-straddle.ts";
 import { addDays } from "../../../packages/engine/src/study/abnormal.ts";
@@ -31,15 +36,11 @@ import { getSupabaseAdmin } from "./supabase-admin";
 
 export const EARNINGS_MOVE_PARAMS: V2LiveParams = paramsJson as V2LiveParams;
 
-/** Calendar days of closes read for s^2 (20 returns plus skipped days and holidays). */
-const PRICE_DAYS = 75;
 /** Calendar days of options_daily rows read for the straddle (the 10-session window and some slack). */
 const STRADDLE_DAYS = 21;
 
 /** An options_daily row as the straddle pick reads it. */
 export type StraddleStoreRow = { as_of: string; daily: unknown; scored: unknown };
-
-type EventRow = { event_date: string; event_kind: string; flags: string[] | null; stock_return_d0: number | null };
 
 /** The next report from Yahoo's calendar, or null. */
 async function loadRelease(t: string, today: string, signal: AbortSignal): Promise<CardRelease | null> {
@@ -65,19 +66,12 @@ async function loadEvents(t: string): Promise<{ history: HistMove[]; skip: Set<s
   ]);
   if (ev.error) throw new Error(ev.error.message);
   if (sp.error) throw new Error(sp.error.message);
-  const rows = (ev.data ?? []) as EventRow[];
-  const skip = new Set<string>(rows.map((r) => r.event_date));
-  for (const r of (sp.data ?? []) as Array<{ date: string }>) skip.add(r.date);
-  // One earnings release per reaction session, the first filed (load.ts).
-  const seen = new Set<string>();
-  const history: HistMove[] = [];
-  for (const r of rows) {
-    if (r.event_kind !== "earnings" || seen.has(r.event_date)) continue;
-    seen.add(r.event_date);
-    const h = historyMoveOf({ ticker: t, event_date: r.event_date, flags: r.flags, stock_return_d0: r.stock_return_d0 });
-    if (h) history.push(h);
-  }
-  return { history, skip };
+  // The same rows-to-inputs step as the daily lock (engine forecast/earnings-lock.ts historyInputs).
+  return historyInputs(
+    t,
+    (ev.data ?? []) as EventRowIn[],
+    ((sp.data ?? []) as Array<{ date: string }>).map((r) => r.date),
+  );
 }
 
 async function loadCloses(t: string, today: string): Promise<Array<{ date: string; close: number }>> {

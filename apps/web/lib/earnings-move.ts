@@ -22,17 +22,16 @@
  * the instant is a parameter.
  */
 
-import { dailyVariance, eventImpliedB, naiveMove, sessionsTo, totalVar, v2Forecast, type V2LiveParams } from "../../../packages/engine/src/forecast/earnings-move.ts";
+import { computeFalconV2 } from "../../../packages/engine/src/forecast/earnings-lock.ts";
+import type { V2LiveParams } from "../../../packages/engine/src/forecast/earnings-move.ts";
 import { UPCOMING_SESSIONS, releaseSessions, sessionAfter, type EarningsTime } from "../../../packages/engine/src/options/earnings-straddle.ts";
-import { addDays, isNyseSession, nyInstantMs } from "../../../packages/engine/src/study/abnormal.ts";
+import { isNyseSession, nyInstantMs } from "../../../packages/engine/src/study/abnormal.ts";
 import { nyDate, prevSession } from "../../../packages/engine/src/study/earnings-events.ts";
 
 /** NYSE sessions after today the card looks for a report in (the daily job's display window, earnings-straddle.ts). */
 export const CARD_WINDOW_SESSIONS = UPCOMING_SESSIONS;
 /** Where the straddle comes from, as the card and its API say it. */
 export const STRADDLE_SOURCE = "OPRA via Databento";
-/** The price series must reach within this many calendar days of the variance window's last session. */
-const PRICE_STALE_DAYS = 7;
 const DAY_MS = 86_400_000;
 const OPEN_MIN = 9 * 60 + 30;
 
@@ -177,16 +176,11 @@ export function buildEarningsCard(i: CardInputs): CardResult {
   const p = i.params;
   if (!p) return none("no fitted parameters");
 
-  const t1 = Math.max(1, s.t1 !== undefined && Number.isInteger(s.t1) && s.t1 > 0 ? s.t1 : sessionsTo(s.session, s.expiry));
-  const lastSession = prevSession(s.session);
-  const dv = dailyVariance(i.closes, prevSession, lastSession, i.skipDays);
-  const newest = [...i.closes].reverse().find((c) => c.date <= lastSession)?.date ?? null;
-  if (!dv || !newest || newest < addDays(lastSession, -PRICE_STALE_DAYS)) return none("not enough recent daily prices");
-  const ie = eventImpliedB(s.implied, t1, dv.s2);
-  const nv = naiveMove(i.history, s.session);
-  if (nv.naive === null || !(nv.naive > 0)) return none(`only ${nv.n} past earnings reactions`);
-  const f = v2Forecast(ie.move, nv.naive, p);
-  if (!(f.v2 > 0)) return none("no forecast");
+  // The one computation the daily lock also runs (engine forecast/earnings-lock.ts), so the card and the locked row agree.
+  const got = computeFalconV2({ straddle: s, closes: i.closes, skipDays: i.skipDays, history: i.history, params: p });
+  if (!got.forecast) return none(got.reason);
+  const f = got.forecast;
+  const ie = { move: f.eventImplied };
   const trackMax = trackMaxOf(f.hi, ie.move, f.v2);
   return {
     card: {
@@ -211,16 +205,16 @@ export function buildEarningsCard(i: CardInputs): CardResult {
         strike: s.strike,
         callMid: s.callMid,
         putMid: s.putMid,
-        t1,
+        t1: f.t1,
         spot: s.spot,
         straddle: s.implied,
-        v1: totalVar(s.implied),
-        s2: dv.s2,
-        s2Returns: dv.n,
-        e2: ie.e2,
-        fallback: ie.fallback,
-        naive: nv.naive,
-        naiveN: nv.n,
+        v1: f.v1,
+        s2: f.s2,
+        s2Returns: f.s2Returns,
+        e2: f.e2,
+        fallback: f.fallback,
+        naive: f.naive,
+        naiveN: f.naiveN,
         c: p.c,
         w: p.w,
         qLo: p.qLo,

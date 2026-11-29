@@ -20,6 +20,13 @@
  * the reaction day; both in moves beyond the sector ETF): `kind` picks one; without it the main figures are
  * the forecasts' and an `earnings` section summarizes the earnings matchups.
  *
+ * kind 'earnings_v2': Falcon v2's live record, the number the ticker page's
+ * earnings card shows, from public.earnings_forecasts (migration
+ * 20261130_earnings_forecasts.sql, locked by the daily options job at the
+ * 15:45 New York snapshot of the session before the reaction and scored after
+ * it; engine forecast/earnings-lock.ts summarizeLocks). kind 'earnings' carries
+ * the same record as `falcon_v2_live`.
+ *
  * Read-only through the service client; no Databento call; never writes.
  * runScoreboardTool never throws.
  */
@@ -39,16 +46,18 @@ import {
   type RateSummary,
   type StoredOptionsIn,
 } from "../../../../../packages/engine/src/study/scoreboard.ts";
+import { LIVE_MIN_SAMPLE, summarizeLocks, type LiveRecord, type LockRead } from "../../../../../packages/engine/src/forecast/earnings-lock.ts";
 import type { DeskToolOutcome } from "./index";
 import { DEFAULT_TOOL_TIMEOUT_MS, TtlCache, ToolError, addDays, deadline, fitResult, normalizeTicker, round, type DeskToolContext } from "./util";
 
 export const SCOREBOARD_TOOL_NAME = "falcon_scoreboard";
 export const MATCHUPS_TABLE = "forecast_matchups";
+export const LOCKS_TABLE = "earnings_forecasts";
 /** Tickers priced from Yahoo at most per call (matured matchups only). */
 export const MAX_PRICED = 80;
 
 const TIERS = ["measured", "documented", "watch"] as const;
-const KINDS = ["forecast", "earnings"] as const;
+const KINDS = ["forecast", "earnings", "earnings_v2"] as const;
 /** Rows read from forecast_matchups per page, and at most. */
 const PAGE = 1000;
 const MAX_ROWS = 40_000;
@@ -75,13 +84,19 @@ export const SCOREBOARD_TOOL = {
     "Falcon's scoreboard: Falcon's own forecasts (Sightings / forecast ledger: direction, horizon, evidence label, expected size) head to head with the options market's forecast for the same stock, horizon and closes (the implied move from OPRA option prices of the forecast's creation session; for earnings, the pre-earnings ATM straddle). " +
     "Returns sample sizes (forecasts, with a market number, matured, pending and when the next ones mature), direction hit rate with a 95% interval against a coin and against always-the-majority-sign (the options market prices no direction), size errors (Falcon's expected size vs the market's implied move against the realized move: mean absolute errors, paired difference with interval, share where Falcon was closer), realized / implied (above 1: the market under-priced the moves on Falcon's events), results by evidence label and confidence, P&L proxies in implied-move units, warnings for small samples, and the method. " +
     "Earnings (kind earnings): for past earnings releases, Falcon's earnings-move estimate (the company's mean absolute reaction over its 4 to 8 earlier releases) against the options market's pre-earnings straddle and the realized reaction-day move, with sample sizes, intervals and results by sector. " +
-    "Use it for any question on whether Falcon or the market forecasts better (on earnings too), Falcon's track record against options, or how accurate Falcon's calls are. Free and read-only. The member may type /scoreboard, /scoreboard NVDA, /scoreboard documented or /scoreboard earnings.",
+    "Earnings v2 (kind earnings_v2): the live track record of Falcon v2, the earnings move forecast the ticker page's earnings card shows, locked at the 15:45 New York options snapshot of the session before each report's reaction and scored after it against the realized move and against the options market's event-only implied move: sample sizes with matured kept apart from pending, mean absolute errors, Falcon's error minus the market's with an interval, how often the 50% and 80% ranges held the move, and warnings below the minimum sample. " +
+    "Use it for any question on whether Falcon or the market forecasts better (on earnings too), Falcon's track record against options, or how accurate Falcon's calls are. Free and read-only. The member may type /scoreboard, /scoreboard NVDA, /scoreboard documented, /scoreboard earnings or /scoreboard earnings_v2.",
   input_schema: {
     type: "object",
     properties: {
       ticker: { type: "string", maxLength: 10, description: "Only this stock's matchups." },
       tier: { type: "string", enum: [...TIERS], description: "Only this evidence label (Measured, Documented or Watch)." },
-      kind: { type: "string", enum: [...KINDS], description: "forecast: Falcon's own forecasts (the default figures). earnings: past earnings releases, Falcon's earnings-move estimate vs the pre-earnings straddle." },
+      kind: {
+        type: "string",
+        enum: [...KINDS],
+        description:
+          "forecast: Falcon's own forecasts (the default figures). earnings: past earnings releases, Falcon's earnings-move estimate vs the pre-earnings straddle (plus falcon_v2_live). earnings_v2: only the live record of the earnings card's Falcon v2 forecast.",
+      },
     },
     additionalProperties: false,
   },
@@ -114,7 +129,7 @@ export function scoreboardLabel(input: unknown, phase: "running" | "done" = "don
   let what = "";
   try {
     const q = parseScoreboardInput(input);
-    what = [q.ticker, q.tier, q.kind === "earnings" ? "earnings" : null].filter(Boolean).join(" ");
+    what = [q.ticker, q.tier, q.kind === "earnings" || q.kind === "earnings_v2" ? q.kind : null].filter(Boolean).join(" ");
   } catch {
     /* label only */
   }
@@ -126,7 +141,7 @@ export function scoreboardCommand(input: Record<string, unknown>): string {
   const parts = ["/scoreboard"];
   if (typeof input.ticker === "string" && input.ticker.trim()) parts.push(input.ticker.trim().toUpperCase().slice(0, 10));
   if (typeof input.tier === "string" && input.tier.trim()) parts.push(input.tier.trim().toLowerCase().slice(0, 12));
-  if (input.kind === "earnings") parts.push("earnings");
+  if (input.kind === "earnings" || input.kind === "earnings_v2") parts.push(input.kind);
   return parts.join(" ");
 }
 
@@ -146,6 +161,8 @@ export type ScoreboardStore = {
   etfs(tickers: string[], signal: AbortSignal): Promise<Map<string, string>>;
   /** Adjusted closes by date, or null when unknown. */
   closes(ticker: string, signal: AbortSignal): Promise<Map<string, number> | null>;
+  /** earnings_forecasts: the scored rows and the count of every row, or null when the table does not exist yet. */
+  earningsLocks?(signal: AbortSignal): Promise<{ scored: LockRead[]; allRows: number } | null>;
 };
 
 /** The table does not exist yet (or PostgREST has not seen it). */
@@ -229,6 +246,23 @@ export function supabaseScoreboardStore(): ScoreboardStore {
       if (error) return out; // no benchmark map: SPY for all
       for (const r of (data ?? []) as Array<{ ticker: string; sector_etf: string }>) if (!out.has(r.ticker)) out.set(r.ticker, r.sector_etf);
       return out;
+    },
+    async earningsLocks(signal) {
+      const db = await admin();
+      const cols =
+        "key, ticker, report_date, report_time, react_earliest, react_latest, snapshot_session, as_of, scored, written_before_reaction, model_version, params_as_of, forecast, lo80, hi80, lo50, hi50, event_implied, straddle_raw, naive, status, realized_abs, abn_abs, err_v2, err_implied, err_naive, err_straddle, in50, in80, react_day, resolved_at";
+      const scored: LockRead[] = [];
+      for (let from = 0; from < MAX_ROWS; from += PAGE) {
+        const { data, error } = await db.from(LOCKS_TABLE).select(cols).eq("scored", true).order("snapshot_session", { ascending: false }).order("key", { ascending: true }).range(from, from + PAGE - 1).abortSignal(signal);
+        if (error) {
+          if (isMissingTable(error)) return null;
+          throw new Error(`earnings_forecasts: ${error.message}`);
+        }
+        scored.push(...((data ?? []) as LockRead[]));
+        if (!data || data.length < PAGE) break;
+      }
+      const all = await db.from(LOCKS_TABLE).select("key", { count: "exact", head: true }).abortSignal(signal);
+      return { scored, allRows: all.count ?? scored.length };
     },
     async closes(ticker, signal) {
       const { yahooChart } = await import("./yahoo");
@@ -417,6 +451,56 @@ export function shapeEarnings(ms: readonly Matchup[], dteOf: ReadonlyMap<string,
   };
 }
 
+/** The live record of the earnings card's Falcon v2 forecast, shaped for the model (percent units). Pure. */
+export function shapeEarningsV2(rows: readonly LockRead[], allRows: number, ticker: string | null = null) {
+  const picked = rows.filter((r) => !ticker || r.ticker === ticker || r.ticker === ticker.replace("-", "."));
+  const rec: LiveRecord = summarizeLocks(picked);
+  const p = (x: number | null | undefined, d = 2) => (x === null || x === undefined || !Number.isFinite(x) ? null : round(x * 100, d));
+  const m = rec.matured;
+  const rate = (r: { n: number; rate: number; ci: { lo: number; hi: number } | null }) => ({ n: r.n, rate_pct: share(r.rate), ci95_pct: r.ci ? [share(r.ci.lo), share(r.ci.hi)] : null });
+  const d = m?.falcon_minus_market_err ?? null;
+  const pending = picked
+    .filter((r) => r.scored === true && r.written_before_reaction !== false && (r.resolved_at === null || r.resolved_at === undefined))
+    .sort((a, b) => (String(a.react_latest) < String(b.react_latest) ? -1 : 1))
+    .slice(0, 8)
+    .map((r) => ({
+      ticker: r.ticker,
+      report_date: String(r.report_date ?? "").slice(0, 10),
+      report_time: r.report_time,
+      locked_at: r.as_of,
+      falcon_v2_pct: p(num(r.forecast), 1),
+      likely_range_50_pct: [p(num(r.lo50), 1), p(num(r.hi50), 1)],
+      range_80_pct: [p(num(r.lo80), 1), p(num(r.hi80), 1)],
+      market_event_implied_pct: p(num(r.event_implied), 1),
+    }));
+  return {
+    what: "Falcon v2's live record: the expected earnings move the ticker page's earnings card shows, locked at the 15:45 New York options snapshot (12:45 on early-close days) of the session before each report's reaction, then scored against the realized absolute move over the reaction window (AMC: report day close to next close; BMO: prior close to report day close) and against the options market's event-only implied move from the same snapshot. One scored lock per report; locks of the other days before a report are stored for analysis but not counted here.",
+    source: "Falcon earnings_forecasts table",
+    sample: { ...rec.sample, all_lock_rows_incl_other_days: allRows, min_sample: LIVE_MIN_SAMPLE },
+    matured: m
+      ? {
+          n: m.n,
+          mean_abs_error_pct: { falcon_v2: p(m.mae.falcon_v2), market_event_implied: p(m.mae.market_event_implied), naive_median_of_past_moves: p(m.mae.naive), raw_straddle: p(m.mae.raw_straddle) },
+          falcon_minus_market_err_pct: d ? { n: d.n, mean: p(d.mean), ci95: d.lo === null || d.hi === null ? null : [p(d.lo), p(d.hi)], clusters: d.clusters } : null,
+          falcon_closer: { n: m.falcon_closer.n, k: m.falcon_closer.k, rate_pct: share(m.falcon_closer.rate), ci95_pct: m.falcon_closer.ci ? [share(m.falcon_closer.ci.lo), share(m.falcon_closer.ci.hi)] : null },
+          inside_50_range: { ...rate(m.interval_50), target_pct: 50 },
+          inside_80_range: { ...rate(m.interval_80), target_pct: 80 },
+          mean_realized_abs_pct: p(m.mean_realized_abs),
+          mean_forecast_pct: p(m.mean_forecast),
+          mean_abnormal_abs_pct: p(m.mean_abnormal_abs),
+          abnormal_n: m.abnormal_n,
+        }
+      : null,
+    pending_next: pending,
+    warnings: rec.warnings,
+    caveats: [
+      "Pending locks are forecasts whose reaction has not closed (or whose closes are not stored yet); never count them as wins or losses.",
+      "Below the minimum sample, quote the validated backtest (research/earnings-forecast/report_v2.md) for how Falcon v2 compares with the market, and the live numbers only as an early read.",
+      "Releases without a confirmed time of day have no single reaction session and are excluded at scoring.",
+    ],
+  };
+}
+
 /** The tool's answer from a set of matchups (pure). */
 export function shapeScoreboard(all: readonly Matchup[], q: ScoreboardQuery, meta: { source: string; ledgerRows?: number; nowMs: number; dte?: ReadonlyMap<string, number> }) {
   const picked = all.filter((m) => (!q.ticker || m.ticker === q.ticker || m.ticker === q.ticker.replace("-", ".")) && (!q.tier || m.tier === q.tier));
@@ -504,6 +588,15 @@ export async function scoreboardTool(input: unknown, store: ScoreboardStore, sig
   const key = JSON.stringify(q);
   const hit = cache.get(key);
   if (hit) return hit;
+  if (q.kind === "earnings_v2") {
+    const locks = store.earningsLocks ? await store.earningsLocks(signal) : null;
+    const v2 = locks
+      ? shapeEarningsV2(locks.scored, locks.allRows, q.ticker)
+      : { source: "Falcon earnings_forecasts table", sample: { scored_releases: 0, matured: 0, pending: 0 }, matured: null, warnings: ["No Falcon v2 earnings forecast has been locked yet (the earnings_forecasts table is not created yet)."] };
+    const res = { as_of: new Date(nowMs).toISOString(), filters: { ticker: q.ticker, kind: q.kind }, ...v2 };
+    cache.set(key, res);
+    return res;
+  }
   const rows = await store.matchups(signal);
   let out: unknown;
   if (rows && rows.length) {
@@ -518,6 +611,14 @@ export async function scoreboardTool(input: unknown, store: ScoreboardStore, sig
     const live = await liveMatchups(store, nowMs, signal);
     out = shapeScoreboard(live.matchups, q, { source: "Computed live from Falcon's forecast ledger, Sightings cards and stored options snapshots (forecast_matchups not yet populated)", ledgerRows: live.ledgerRows, nowMs });
     if (live.unpriced) (out as { warnings: string[] }).warnings.push(`${live.unpriced} matured matchups had no closes to measure and are counted as pending.`);
+  }
+  if (q.kind === "earnings" && store.earningsLocks) {
+    try {
+      const locks = await store.earningsLocks(signal);
+      if (locks && locks.scored.length) (out as Record<string, unknown>).falcon_v2_live = shapeEarningsV2(locks.scored, locks.allRows, q.ticker);
+    } catch (err) {
+      console.error("[desk/scoreboard] earnings_forecasts", err instanceof Error ? err.message : String(err));
+    }
   }
   cache.set(key, out);
   return out;
