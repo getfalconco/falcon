@@ -10,7 +10,7 @@ import { redetectSplits, runPrices } from "../src/prices/daily.ts";
 import { RELIST_GAP_SESSIONS, cutoffsOf, detectRelistings, dropBeforeListing, isListed, relistingOf, sessionsBetween } from "../src/prices/listings.ts";
 import { memoryPricesStore, type DayBar } from "../src/prices/store.ts";
 import { nyseSessions } from "../src/study/abnormal.ts";
-import { CONFIRMED, REVIEW, matchupsUsing, pollutedEvents, type EventRow } from "../scripts/listing-cleanup.ts";
+import { ADJUST, CUT, ENTRIES, matchupsUsing, pollutedEvents, type EventRow } from "../scripts/listing-cleanup.ts";
 import { continuousAround, firstRegistration } from "../scripts/listing-audit.ts";
 
 const zstd = (zlib as unknown as { zstdCompressSync: (b: Buffer) => Buffer }).zstdCompressSync;
@@ -155,11 +155,16 @@ describe("prices job guard", () => {
 });
 
 describe("cleanup and audit helpers", () => {
-  it("the confirmed list holds SPCX and no ticker twice", () => {
-    const all = [...CONFIRMED, ...REVIEW];
-    assert.ok(CONFIRMED.some((e) => e.ticker === "SPCX" && e.listedFrom === "2026-06-12"));
-    assert.equal(new Set(all.map((e) => e.ticker)).size, all.length);
-    assert.ok(all.every((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.listedFrom) && e.detail.length > 20));
+  it("the list holds SPCX, AZUL kept with its ADS ratio, and no ticker twice", () => {
+    assert.ok(CUT.some((e) => e.ticker === "SPCX" && e.listedFrom === "2026-06-12"));
+    assert.equal(new Set(ENTRIES.map((e) => e.ticker)).size, ENTRIES.length);
+    assert.ok(ENTRIES.every((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.listedFrom) && e.evidence.length > 20 && e.cik > 0));
+    assert.ok(ENTRIES.every((e) => !/\u2014/.test(e.evidence)));
+    const azul = ADJUST.find((e) => e.ticker === "AZUL");
+    assert.ok(azul && !CUT.some((e) => e.ticker === "AZUL"));
+    // 3 preferred per old ADS, 75 common per preferred, 75:1 and 150,000:1 consolidations, 2 common per ADS today.
+    assert.ok(Math.abs(azul.ratio - 1e-5) < 1e-15);
+    assert.equal(azul.listedFrom, "2026-06-01");
   });
 
   it("finds reactions computed from the earlier holder's bars and the matchups that average them", () => {
@@ -169,7 +174,7 @@ describe("cleanup and audit helpers", () => {
       { id: "3", ticker: "CALY", event_date: "2024-11-13", price_source: "yahoo", flags: [], abn: -0.1 },
       { id: "4", ticker: "CALY", event_date: "2026-02-13", price_source: "mixed", flags: [], abn: -0.15 },
     ];
-    const bad = pollutedEvents(ev, [{ ticker: "CALY", listedFrom: "2026-01-16", detail: "" }]);
+    const bad = pollutedEvents(ev, [{ ticker: "CALY", listedFrom: "2026-01-16" }]);
     assert.deepEqual(bad.map((e) => e.id), ["2"]);
     const using = matchupsUsing(bad, ev, [
       { key: "earn:CALY:2026-02-13", ticker: "CALY", event_date: "2026-02-13", falcon_abs_pct: 8.9 },
