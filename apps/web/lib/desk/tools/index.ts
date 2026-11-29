@@ -13,6 +13,7 @@ import { fundamentalsTool } from "./fundamentals";
 import { HISTORY_RANGES, historyTool, type HistoryRange } from "./history";
 import { flowTool } from "./flow";
 import { insidersTool } from "./insiders";
+import { LOOKUP_DEFAULT, LOOKUP_MAX, lookupTool } from "./lookup";
 import { quoteTool } from "./quote";
 import { SecError } from "./sec";
 import { DEFAULT_TOOL_TIMEOUT_MS, ToolError, deadline, fitResult, normalizeTicker, type DeskToolContext } from "./util";
@@ -115,6 +116,20 @@ export const DESK_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "lookup",
+    description:
+      "Finds a company's current US listing from its name, part of its name or a ticker: ticker, name, exchange, security type (common, ADR, ETF, unit, warrant, preferred ...), IPO date for a recent IPO, and which lists carry it. Searches SEC's company tickers, Nasdaq Trader's symbol files (every Nasdaq, NYSE, NYSE American, NYSE Arca and Cboe listing, ETFs and new listings included) and Finnhub's recent IPO calendar, all refreshed daily, then Finnhub's live symbol search only when those find nothing. Legal suffixes (Inc, Corp, Holdings, Class A) are ignored; best match first (ticker, exact name, alias, prefix, contains, close spelling). With no match it says which sources were checked. Use it whenever a company is named by name and its ticker is not already certain from a tool result, and always before saying a company is private, not public or not listed.",
+    input_schema: {
+      type: "object",
+      properties: {
+        query: { type: "string", minLength: 1, maxLength: 80, description: "Company name, part of one, or a ticker, e.g. 'Palantir', 'berkshire', 'Space Exploration Technologies'. Name only, no extra words." },
+        limit: { type: "integer", minimum: 1, maximum: LOOKUP_MAX, description: `Most matches to return (default ${LOOKUP_DEFAULT}).` },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
 ] satisfies Anthropic.Beta.BetaTool[];
 
 export type DeskToolName = (typeof DESK_TOOLS)[number]["name"];
@@ -180,6 +195,10 @@ export function deskToolLabel(name: string, input: unknown, phase: "running" | "
       const n = int(i.days) ?? 1;
       return `${run ? "Measuring" : "Measured"} ${t} volume delta${n > 1 ? ` over ${n} sessions` : ""}`;
     }
+    case "lookup": {
+      const q = str(i.query)?.trim() ?? "?";
+      return `${run ? "Looking up" : "Looked up"} "${q.length > 40 ? `${q.slice(0, 40)}...` : q}" in US listings`;
+    }
     default:
       return run ? `Running ${name}` : `Ran ${name}`;
   }
@@ -224,6 +243,8 @@ async function dispatch(name: string, input: Input, ctx: DeskToolContext, signal
       return insidersTool(normalizeTicker(input.ticker), { days: int(input.days) }, ctx, signal, budgetMs);
     case "flow":
       return flowTool(normalizeTicker(input.ticker), { days: int(input.days), session: str(input.session) }, ctx, signal);
+    case "lookup":
+      return lookupTool({ query: input.query, limit: int(input.limit) }, ctx, signal);
     default:
       throw new ToolError(`Unknown tool "${name}". Available: ${DESK_TOOL_NAMES.join(", ")}.`);
   }

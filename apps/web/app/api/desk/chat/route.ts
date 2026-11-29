@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { DESK_SYSTEM, deskDateLine } from "@/lib/desk/system";
+import { recentIposBlock } from "@/lib/desk/ipos";
 import { DESK_TOOLS, deskToolLabel, runDeskTool, type DeskToolOutcome } from "@/lib/desk/tools";
 import { deskToolCommand } from "@/lib/desk/tools/command";
 import {
@@ -302,10 +303,19 @@ export async function POST(request: Request) {
   const srcBase = cleanSourceBase(g.body.srcBase);
   const appBlock = appContextText(app);
   // The member's position sizes, read here by user id and never taken from the request: whole percents only (lib/portfolio-store.ts).
-  const own = await Promise.race([
-    portfolioForAi(g.userId),
-    new Promise<{ weights: []; paper: false }>((resolve) => setTimeout(() => resolve({ weights: [], paper: false }), 2_500)),
+  // Recent US IPOs (lib/desk/ipos.ts): fetched once a day per instance, waited on alongside the portfolio; left out on failure.
+  const [own, ipoBlock] = await Promise.all([
+    Promise.race([
+      portfolioForAi(g.userId),
+      new Promise<{ weights: []; paper: false }>((resolve) => setTimeout(() => resolve({ weights: [], paper: false }), 2_500)),
+    ]),
+    recentIposBlock(Date.now(), 2_500),
   ]);
+  const dateLine = deskDateLine();
+  if (process.env.NODE_ENV !== "production") {
+    // Dev only: what the per-request system blocks after the cached prefix carry (no member data).
+    console.info("[api/desk/chat] system", JSON.stringify({ dateLine, ipoLines: ipoBlock ? ipoBlock.split("\n").length - 1 : 0, ipoChars: ipoBlock?.length ?? 0 }));
+  }
   const weightsBlock = portfolioWeightsText(own.weights, own.paper);
   const weights = new Map(own.weights.map((w) => [w.ticker, w]));
   let resumed: ResumeState | null = null;
@@ -358,7 +368,9 @@ export async function POST(request: Request) {
         tool_choice: answerNow ? { type: "none" } : { type: "auto" },
         system: [
           { type: "text", text: DESK_SYSTEM, cache_control: { type: "ephemeral" } },
-          { type: "text", text: deskDateLine() },
+          { type: "text", text: dateLine },
+          // Recent IPOs, after the breakpoint so the cached prefix stays the same; the list changes at most once a day.
+          ...(ipoBlock ? [{ type: "text" as const, text: ipoBlock }] : []),
           // After the cached prefix, so a change to memory does not invalidate it.
           ...(memoryBlock(memory) ? [{ type: "text" as const, text: memoryBlock(memory)! }] : []),
           ...(appBlock ? [{ type: "text" as const, text: appBlock }] : []),

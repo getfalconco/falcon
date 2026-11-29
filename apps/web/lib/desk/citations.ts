@@ -132,6 +132,7 @@ const DEFAULT_SOURCE: Record<string, string> = {
   filing_text: "SEC EDGAR archive",
   insiders: "SEC EDGAR Form 4 filings",
   flow: "Databento XNAS.ITCH trades",
+  lookup: "SEC company tickers, Nasdaq Trader symbol directory, Finnhub",
   falcon_options: "OPRA via Databento",
   falcon_sightings: "Falcon Sightings",
   falcon_graph: "Falcon filing graph",

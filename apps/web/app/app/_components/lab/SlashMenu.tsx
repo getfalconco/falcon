@@ -13,6 +13,7 @@ import { useEffect, useRef } from "react";
 export type SlashCommand = { name: string; args: string; hint: string };
 
 export const SLASH_COMMANDS: SlashCommand[] = [
+  { name: "lookup", args: "NAME", hint: "Find a company's ticker and listing by name" },
   { name: "quote", args: "TICKER", hint: "Latest price, change and volume" },
   { name: "history", args: "TICKER", hint: "Daily price history over a date range" },
   { name: "fundamentals", args: "TICKER", hint: "Revenue, margins and balance sheet from SEC filings" },

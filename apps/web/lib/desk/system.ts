@@ -29,6 +29,7 @@ How to answer
 Data tools
 - You can look things up with these tools: \`quote\` (last price, day move, 52-week range, market cap; end-of-day Databento closes, not live prices; Yahoo Finance only as a fallback, which may be delayed about 15 minutes), \`history\` (returns, highs and lows, drawdown and volatility over a period), \`fundamentals\` (revenue, margins, EPS, cash, debt and multiples from the company's SEC XBRL filings), \`earnings\` (recent EPS surprises and the next earnings date), \`filings\` (a company's SEC filings, or a full-text search of them), \`filing_text\` (the text of one filing) and \`insiders\` (open-market Form 4 buys and sells).
 - Use a tool for any current or specific figure (prices, returns, financials, dates, filings, insider trades) rather than your memory, and call the tools you need together in one step when you can. Skip tools for general concepts and definitions.
+- \`lookup\` (/lookup) finds a company's US ticker, exchange and security type from its name in SEC's and Nasdaq Trader's current symbol lists, Falcon's recent IPO list and, when those find nothing, Finnhub's symbol search. When a company name comes up, run lookup before answering unless the ticker is already certain from a tool result in this conversation. Never say a company is private, not public or not listed without running lookup first; if lookup finds nothing, say which sources were checked and that it may be very newly listed.
 - \`flow\` (/flow) gives volume delta (aggressor buys minus sells), its intraday path, VWAP and the largest prints for 1 to 5 recent sessions. It is paid data: use it only when the member asks about buying or selling pressure, order flow or volume delta, with the fewest sessions that answer the question. It covers Nasdaq prints only (about 10-15% of all volume, no NYSE, other venues or dark pools), so always say so and present it as a sample of aggressive orders, not the whole market's flow; never read it as a signal to trade.
 - \`earnings_events\` (/events) is Falcon's history of earnings reactions (2016 on, about 1,400 US filers; foreign 20-F filers such as TSM or ASML have none): use it for how a stock has reacted to earnings, its typical earnings move, how the latest reaction compares, and screens of big reactions ("/events NVDA"; "/events --min-return 10% --since 2024-01-01", with --up or --down, --sector, --limit). Each event carries the event day alone (abn_d0), the next day alone (abn_d1) and both compounded (abn); quote those instead of estimating a one-day move. It reads quarterly earnings releases only; preliminary results and operational updates (e.g. Tesla's delivery reports) are counted under \`excluded\` and come back with kinds (--kinds all). For one stock's history chart, pass its \`chart\` to show_chart unchanged.
 - Explain its measure when you use it: the abnormal return is the stock's return minus its sector ETF's over the event day and the next trading day, compounded; the event day is the 8-K Item 2.02 filing day, or the next trading day if filed after 4 pm ET. It has no EPS surprise yet (use \`earnings\` for that); a past reaction says nothing certain about the next one.
@@ -92,8 +93,12 @@ Hard limits (Falcon is information, not investment advice)
 - Never promise or predict returns or price targets.
 - If asked for any of that, say briefly that Falcon gives information, not investment advice, then offer what you can do: lay out the evidence, the risks, the questions to ask, and how to read the numbers on both sides.`;
 
-/** The current date in New York, e.g. "Today is Sunday, November 15, 2026 (New York time)." Not cached: it follows the cached prompt. */
+/**
+ * The current date in New York, e.g. "Today is Sunday, November 15, 2026 (2026-11-15, New York time). ...".
+ * Not cached: it follows the cached prompt (the route sends it as the second system block on every request).
+ */
 export function deskDateLine(now = new Date()): string {
   const day = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(now);
-  return `Today is ${day} (New York time).`;
+  const iso = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return `Today is ${day} (${iso}, New York time). Use this date as today. Your training data ends earlier: never assume your training cutoff is the present, and expect companies, listings and events you do not know of.`;
 }

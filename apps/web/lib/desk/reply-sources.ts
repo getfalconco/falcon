@@ -62,6 +62,7 @@ const TOOL_BY_COMMAND: Record<string, string | null> = {
   audit_run: "audit_run",
   run: "code",
   chart: null,
+  lookup: null,
   remember: null,
   forget: null,
   open: null,

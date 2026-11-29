@@ -78,6 +78,11 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
       const q = str(i.query);
       return { cmd: `/filing ${head}${q ? ` ${quoted(q)}` : ""}`, ...(url ? { ref: url.slice(0, 300) } : {}) };
     }
+    case "lookup": {
+      // lib/desk/tools/lookup.ts: "/lookup Palantir", "/lookup \"Space Exploration\""
+      const q = str(i.query) ?? "?";
+      return { cmd: `/lookup ${/\s/.test(q) ? quoted(q) : clip(q)}` };
+    }
     case "show_chart": {
       const title = str(i.title);
       return { cmd: `/chart ${clip(str(i.kind) ?? "line", 12)}${title ? ` ${quoted(title)}` : ""}` };
