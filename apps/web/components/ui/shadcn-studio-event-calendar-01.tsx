@@ -677,6 +677,8 @@ export function MonthView({ currentDate, events, onEventSelect, onEventCreate }:
 
   const handleEventClick = (event: CalendarEvent, e: React.MouseEvent) => {
     e.stopPropagation()
+    // An event picked from a "+N more" list closes that list, so it does not stay open behind the event's own card.
+    setOpenPopoverDay(null)
     onEventSelect(event)
   }
 
