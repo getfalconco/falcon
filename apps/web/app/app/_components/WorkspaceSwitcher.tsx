@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { MAIN_WORKSPACE_ID, MAX_WORKSPACES, MAX_WORKSPACE_NAME, type WorkspaceInfo, type useWorkspaceIndex } from "@/lib/workspace/workspaces";
+import { DATABASE_WORKSPACE_ID, MAIN_WORKSPACE_ID, MAX_WORKSPACES, isBuiltInWorkspace, MAX_WORKSPACE_NAME, type WorkspaceInfo, type useWorkspaceIndex } from "@/lib/workspace/workspaces";
 import { SelectorLabel, selectorClass, usePopover } from "./shell/ui";
 
 export type WorkspaceSwitcherApi = ReturnType<typeof useWorkspaceIndex>;
@@ -16,13 +16,15 @@ const INPUT =
 
 function describe(w: WorkspaceInfo): string {
   if (w.id === MAIN_WORKSPACE_ID) return "Portfolio synced with your account";
+  if (w.id === DATABASE_WORKSPACE_ID) return "Tables of the data Falcon collects";
   const d = new Date(w.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return `Created ${d}, this browser only`;
 }
 
 /**
  * The top bar's workspace selector: search, the workspaces with a check on
- * the active one, rename and delete per item (Main cannot be deleted), and
+ * the active one, rename and delete per item (Main cannot be deleted,
+ * Database can be neither renamed nor deleted), and
  * "New workspace" with an inline name.
  */
 export function WorkspaceSwitcher({ api }: { api: WorkspaceSwitcherApi }) {
@@ -110,7 +112,7 @@ function Panel({ api, onClose }: { api: WorkspaceSwitcherApi; onClose: (refocus:
     } else if (e.key === "Enter") {
       e.preventDefault();
       pick(active);
-    } else if (e.key === "F2" && shown[active]) {
+    } else if (e.key === "F2" && shown[active] && shown[active].id !== DATABASE_WORKSPACE_ID) {
       e.preventDefault();
       setDraft(shown[active].name);
       setMode({ kind: "rename", id: shown[active].id });
@@ -164,7 +166,8 @@ function Panel({ api, onClose }: { api: WorkspaceSwitcherApi; onClose: (refocus:
         </div>
         {shown.length ? null : <p className="px-2 py-1.5 text-fs-12.5 text-faint">No matches</p>}
         {shown.map((w, i) => {
-          const isMain = w.id === MAIN_WORKSPACE_ID;
+          const builtIn = isBuiltInWorkspace(w.id);
+          const fixedName = w.id === DATABASE_WORKSPACE_ID;
           const on = w.id === activeId;
           if (mode.kind === "rename" && mode.id === w.id) {
             const commit = () => {
@@ -235,20 +238,22 @@ function Panel({ api, onClose }: { api: WorkspaceSwitcherApi; onClose: (refocus:
                 <div className="truncate text-fs-12 leading-fs-16 text-quiet-2">{describe(w)}</div>
               </div>
               <span className={`flex shrink-0 items-center gap-0.5 ${highlighted ? "opacity-100" : "opacity-0"} transition-opacity focus-within:opacity-100 group-hover:opacity-100`}>
-                <button
-                  type="button"
-                  aria-label={`Rename ${w.name}`}
-                  title="Rename"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDraft(w.name);
-                    setMode({ kind: "rename", id: w.id });
-                  }}
-                  className={ROW_ICON}
-                >
-                  <Pencil width={13} height={13} strokeWidth={1.75} aria-hidden />
-                </button>
-                {isMain ? null : (
+                {fixedName ? null : (
+                  <button
+                    type="button"
+                    aria-label={`Rename ${w.name}`}
+                    title="Rename"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDraft(w.name);
+                      setMode({ kind: "rename", id: w.id });
+                    }}
+                    className={ROW_ICON}
+                  >
+                    <Pencil width={13} height={13} strokeWidth={1.75} aria-hidden />
+                  </button>
+                )}
+                {builtIn ? null : (
                   <button
                     type="button"
                     aria-label={`Delete ${w.name}`}

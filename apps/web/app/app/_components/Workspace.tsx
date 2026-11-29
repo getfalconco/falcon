@@ -20,12 +20,12 @@ import {
   type PortfolioItem,
 } from "@/lib/workspace/focus";
 import { setTokenGetter } from "@/lib/workspace/api-auth";
-import { MAX_TABS, readLayout, tabId, writeLayout, type Tab, type WorkspaceLayout } from "@/lib/workspace/layout";
+import { DASHBOARD_TAB, MAX_TABS, readLayout, tabId, writeLayout, type Tab, type WorkspaceLayout } from "@/lib/workspace/layout";
 import { markSightingOpened } from "@/lib/workspace/own-card";
 import { TEST_PORTFOLIO_ON, holdingsMode, useHoldings } from "@/lib/workspace/holdings";
 import { FIXTURE_TICKERS } from "@/lib/workspace/fixture-positions";
 import { useSightings } from "@/lib/workspace/sightings";
-import { MAIN_WORKSPACE_ID, storageScope, useWorkspaceIndex } from "@/lib/workspace/workspaces";
+import { MAIN_WORKSPACE_ID, storageScope, useWorkspaceIndex, workspaceMode, type WorkspaceMode } from "@/lib/workspace/workspaces";
 import { AppearanceContext, useAppearanceState } from "@/lib/workspace/appearance";
 import { deleteStrategy, useStrategies } from "@/lib/workspace/strategies";
 import BrandMark from "../../components/BrandMark";
@@ -36,10 +36,10 @@ import { showInGraphFilters, type AppAction } from "@/lib/desk/app-actions";
 import { pushGraphFilters, useAppBridge } from "./lab/app-bridge";
 import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
-import { NewsView } from "./NewsView";
 import { GEIST } from "./parts";
 import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton } from "./shell/ui";
-import { NAV, Sidebar, navTarget, type NavId, type OpenItem } from "./Sidebar";
+import { RAILS, Sidebar, navTarget, type DatabaseTable, type NavId, type OpenItem } from "./Sidebar";
+import { DatabaseView, describeDatabaseTable } from "./database/DatabaseView";
 import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpChat";
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
@@ -47,6 +47,7 @@ import { SettingsDialog } from "./settings/SettingsDialog";
 import { TopBar, type TopLink } from "./TopBar";
 import type { WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { DashboardGreeting, DashboardTab } from "./tabs/DashboardTab";
+import { CalendarView } from "./tabs/CalendarView";
 import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
@@ -280,14 +281,14 @@ function openIn(layout: WorkspaceLayout, tab: Tab): WorkspaceLayout {
   return { ...withTab(layout, tab), activeId: tab.id };
 }
 
-type Section = "tab" | "sightings" | "help" | "news";
-const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings", "help", "news"]);
+type Section = "tab" | "sightings" | "help";
+const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings", "help"]);
 
 /** The tab a view target names: one already open, or one built from its id. */
 function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
   const found = tabs.find((t) => t.id === target);
   if (found) return found;
-  if (target === "dashboard" || target === "graph") return { id: target, kind: target };
+  if (target === "dashboard" || target === "graph" || target === "calendar") return { id: target, kind: target };
   if (target.startsWith("ticker:")) return { id: target, kind: "ticker", ticker: target.slice(7) };
   if (target.startsWith("sighting:")) return { id: target, kind: "sighting", cardId: target.slice(9) };
   if (target.startsWith("strategy:")) return { id: target, kind: "strategy", strategyId: target.slice(9) };
@@ -296,7 +297,7 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
 
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
-  if (target === "dashboard" || target === "graph" || target === "sightings" || target === "news") return target;
+  if (target === "dashboard" || target === "graph" || target === "calendar" || target === "sightings") return target;
   return tabFromTarget(target, tabs)?.kind === "strategy" ? "strategy" : null;
 }
 
@@ -308,35 +309,77 @@ function WorkspaceReady({ viewer }: { viewer: Viewer }) {
   const id = workspaces.active.id;
   return (
     <AppearanceContext.Provider value={appearance}>
-      <WorkspaceScoped key={id} viewer={viewer} scope={storageScope(viewer.userId, id)} main={id === MAIN_WORKSPACE_ID} workspaces={workspaces} />
+      <WorkspaceScoped
+        key={id}
+        viewer={viewer}
+        scope={storageScope(viewer.userId, id)}
+        main={id === MAIN_WORKSPACE_ID}
+        mode={workspaceMode(id)}
+        workspaces={workspaces}
+      />
     </AppearanceContext.Provider>
   );
 }
 
 type PaneRole = "single" | "primary" | "other";
 
+/** The Database workspace's open table, kept in this browser. */
+const DATABASE_TABLE_KEY = "falcon.database.v1";
+
+function useDatabaseTable(scope: string) {
+  const key = `${DATABASE_TABLE_KEY}:${scope}`;
+  const [table, setTable] = useState<DatabaseTable>(() => {
+    try {
+      const saved = typeof window === "undefined" ? null : localStorage.getItem(key);
+      const known = RAILS.database.find((r) => r.id === saved);
+      if (known) return known.id;
+    } catch {
+      // Storage blocked: start on the first table.
+    }
+    return RAILS.database[0].id;
+  });
+  const choose = useCallback(
+    (next: DatabaseTable) => {
+      setTable(next);
+      try {
+        localStorage.setItem(key, next);
+      } catch {
+        // Storage blocked: the choice lasts for this visit.
+      }
+    },
+    [key],
+  );
+  return [table, choose] as const;
+}
+
 function WorkspaceScoped({
   viewer,
   scope,
   main,
+  mode,
   workspaces,
 }: {
   viewer: Viewer;
   /** Storage key for this workspace's portfolio, tabs and strategies. */
   scope: string;
   main: boolean;
+  /** "database" shows the stored tables instead of the portfolio views and tabs. */
+  mode: WorkspaceMode;
   workspaces: WorkspaceSwitcherApi;
 }) {
+  const database = mode === "database";
   const getToken = useAccessToken(viewer.client);
   const preview = viewer.userId === "preview";
   const { items: portfolio, loaded: portfolioLoaded, update: setPortfolio } = usePortfolio({ scope, server: main && !preview, sample: main && preview }, getToken);
   const portfolioTickers = useMemo(() => portfolio.map((f) => f.ticker), [portfolio]);
   const portfolioSet = useMemo(() => new Set(portfolioTickers), [portfolioTickers]);
-  const sightings = useSightings(portfolioTickers, { getToken, enabled: portfolioLoaded });
+  // The Database workspace has no portfolio views, so it loads no Sightings or prices.
+  const sightings = useSightings(portfolioTickers, { getToken, enabled: portfolioLoaded && !database });
   // Sizes and live prices: the stored portfolio for the signed-in main workspace, quotes only elsewhere (lib/workspace/holdings.ts).
-  const holdingsApi = useHoldings({ mode: holdingsMode({ main, preview, signedIn: viewer.client !== null }), tickers: portfolioTickers, enabled: portfolioLoaded }, getToken);
+  const holdingsApi = useHoldings({ mode: holdingsMode({ main, preview, signedIn: viewer.client !== null }), tickers: portfolioTickers, enabled: portfolioLoaded && !database }, getToken);
   const [layout, setLayout] = useLayout(scope);
   const strategies = useStrategies(scope);
+  const [table, setTable] = useDatabaseTable(scope);
   // Sightings and Help open in the card without being tabs; any tab action returns to the tab.
   const [section, setSection] = useState<Section>("tab");
   const [guideOpen, setGuideOpen] = useState(false);
@@ -435,7 +478,16 @@ function WorkspaceScoped({
     [goPrimary, setOther],
   );
 
-  const open = useCallback((tab: Tab) => navigate(tab.id), [navigate]);
+  /** From the Database workspace (the top search, the Dashboard link): opens the view in Main and switches there. */
+  const switchToMain = useCallback(
+    (tab: Tab) => {
+      const mainScope = storageScope(viewer.userId, MAIN_WORKSPACE_ID);
+      writeLayout(mainScope, openIn(readLayout(mainScope), tab));
+      workspaces.switchTo(MAIN_WORKSPACE_ID);
+    },
+    [viewer.userId, workspaces],
+  );
+  const open = useCallback((tab: Tab) => (database ? switchToMain(tab) : navigate(tab.id)), [database, navigate, switchToMain]);
   const openStrategy = useCallback(
     (strategyId: string) => open({ id: tabId({ kind: "strategy", strategyId }), kind: "strategy", strategyId }),
     [open],
@@ -519,6 +571,8 @@ function WorkspaceScoped({
           return "Dashboard";
         case "graph":
           return "Graph";
+        case "calendar":
+          return "Calendar";
         case "strategy":
           return "Falcon AI";
         case "ticker":
@@ -535,7 +589,6 @@ function WorkspaceScoped({
   const labelFor = useCallback(
     (target: string): string => {
       if (target === "sightings") return "Sightings";
-      if (target === "news") return "News";
       if (target === "help") return "Help";
       const tab = tabFromTarget(target, layout.tabs);
       return tab ? titleFor(tab) : target;
@@ -548,12 +601,12 @@ function WorkspaceScoped({
     (target: string | null): string => {
       if (!target) return "";
       if (target === "sightings") return "Sightings list";
-      if (target === "news") return "News (market news from Finnhub)";
       if (target === "help") return "";
       const tab = tabFromTarget(target, layout.tabs);
       if (!tab) return "";
       if (tab.kind === "dashboard") return "Dashboard (Today)";
       if (tab.kind === "graph") return "Graph";
+      if (tab.kind === "calendar") return "Calendar";
       if (tab.kind === "ticker") return `Ticker page for ${tab.ticker}`;
       if (tab.kind === "sighting") {
         const card = sightings.feed?.cards.find((c) => c.id === tab.cardId);
@@ -563,7 +616,7 @@ function WorkspaceScoped({
     },
     [layout.tabs, sightings.feed, titleFor],
   );
-  const helpView = describe(focusedTarget === "help" ? (focused === "other" ? primary : split?.other ?? null) : focusedTarget);
+  const helpView = database ? describeDatabaseTable(table) : describe(focusedTarget === "help" ? (focused === "other" ? primary : split?.other ?? null) : focusedTarget);
 
   const signOut = useMemo(() => {
     const client = viewer.client;
@@ -573,18 +626,18 @@ function WorkspaceScoped({
     };
   }, [viewer.client]);
 
-  // The old tabs, minus Dashboard and Graph which are nav items of their own.
+  // The old tabs, minus Dashboard, Graph and Calendar which are nav items of their own.
   const openItems: OpenItem[] = useMemo(
     () =>
       layout.tabs
-        .filter((t) => t.kind !== "dashboard" && t.kind !== "graph")
+        .filter((t) => t.kind !== "dashboard" && t.kind !== "graph" && t.kind !== "calendar")
         .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? titleFor(t).split(" ")[0] : undefined })),
     [layout.tabs, titleFor],
   );
 
   const current = navOf(focusedTarget, layout.tabs);
   const focusedKind = focusedTarget ? tabFromTarget(focusedTarget, layout.tabs)?.kind : undefined;
-  const activeLink: TopLink = focusedKind === "dashboard" ? "dashboard" : "workspace";
+  const activeLink: TopLink = !database && focusedKind === "dashboard" ? "dashboard" : "workspace";
 
   /** Lab (empty while it is rebuilt): an open Lab tab, else the stable "lab" one. */
   const labTarget = useCallback((): string => {
@@ -683,12 +736,13 @@ function WorkspaceScoped({
   );
   useAppBridge(bridge);
 
-  const helpOnScreen = primary === "help" || split?.other === "help";
+  const helpOnScreen = !database && (primary === "help" || split?.other === "help");
   const openHelp = useCallback(() => {
+    if (database) return setHelpFloating(true);
     if (primaryRef.current === "help") return setFocused("primary");
     if (splitRef.current?.other === "help") return setFocused("other");
     setHelpFloating(true);
-  }, []);
+  }, [database]);
   const dockHelp = useCallback(
     (side: Side = "right") => {
       if (primaryRef.current === "help") return;
@@ -706,6 +760,7 @@ function WorkspaceScoped({
 
   const onDrop = useCallback(
     ({ payload, zone }: DropResult) => {
+      if (database) return;
       const t = payload.target;
       const sp = splitRef.current;
       const prim = primaryRef.current;
@@ -742,7 +797,7 @@ function WorkspaceScoped({
         setFocused("primary");
       }
     },
-    [closePane, goPrimary, setOther, swapSides, undockHelp],
+    [closePane, database, goPrimary, setOther, swapSides, undockHelp],
   );
 
   const status = sightings.status === "loading" && !sightings.loadedAt ? "Loading sightings" : "";
@@ -773,7 +828,6 @@ function WorkspaceScoped({
     }
     const extra = paneActions(target, role);
     if (target === "sightings") return <SightingsListView onGuide={() => setGuideOpen(true)} headerExtra={extra} />;
-    if (target === "news") return <NewsView headerExtra={extra} />;
     if (target === "help") {
       return (
         <>
@@ -793,9 +847,9 @@ function WorkspaceScoped({
           serif={tab.kind === "graph"}
           overlay={tab.kind === "graph"}
           lead={tab.kind === "dashboard" ? <DashboardGreeting /> : undefined}
-          rule={tab.kind !== "ticker"}
+          rule={tab.kind !== "ticker" && tab.kind !== "calendar"}
           actions={
-            tab.kind === "dashboard" || tab.kind === "graph" || tab.kind === "ticker" ? undefined : (
+            tab.kind === "dashboard" || tab.kind === "graph" || tab.kind === "calendar" || tab.kind === "ticker" ? undefined : (
             <>
               {role === "single" ? (
                 <TextButton icon={X} onClick={() => close(tab.id)}>
@@ -808,7 +862,7 @@ function WorkspaceScoped({
           }
         />
         <div className="flex min-h-0 flex-1">
-          <CardBody fill={tab.kind === "graph"} roundTop={tab.kind === "graph"}>
+          <CardBody fill={tab.kind === "graph" || tab.kind === "calendar"} roundTop={tab.kind === "graph"}>
             <TabContent tab={tab} />
           </CardBody>
         </div>
@@ -853,31 +907,44 @@ function WorkspaceScoped({
             workspaces={workspaces}
             activeLink={activeLink}
             onNav={nav}
-            onLink={(id) => (id === "docs" ? openHelp() : nav("dashboard"))}
+            onLink={(id) => (id === "docs" ? openHelp() : database ? switchToMain(DASHBOARD_TAB) : nav("dashboard"))}
             onGuide={() => setGuideOpen(true)}
             onSettings={() => openSettings()}
             onSignOut={signOut}
           />
           <div className="flex min-h-0 flex-1">
-            <Sidebar
-              current={current}
-              marked={split && primary ? new Set([primary, split.other]) : EMPTY_SET}
-              primaryTarget={primary}
-              onNav={nav}
-              onSplit={(item) => splitWith("nav" in item ? (item.nav === "strategy" ? labTarget() : item.nav) : item.target)}
-              onCloseSplit={closePane}
-              onHelp={openHelp}
-              onSignOut={signOut}
-              status={
-                <>
-                  {status}
-                  {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
-                </>
-              }
-            />
+            {database ? (
+              <Sidebar heading="Database" items={RAILS.database} current={table} onNav={setTable} onHelp={openHelp} onSignOut={signOut} status={null} />
+            ) : (
+              <Sidebar
+                items={RAILS.portfolio}
+                current={current}
+                onNav={nav}
+                split={{
+                  marked: split && primary ? new Set([primary, split.other]) : EMPTY_SET,
+                  primaryTarget: primary,
+                  targetOf: navTarget,
+                  onSplit: (id) => splitWith(id === "strategy" ? labTarget() : id),
+                  onCloseSplit: closePane,
+                }}
+                onHelp={openHelp}
+                onSignOut={signOut}
+                status={
+                  <>
+                    {status}
+                    {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
+                  </>
+                }
+              />
+            )}
 
-            <div ref={areaRef} className="mb-3 mr-3 flex min-w-0 flex-1">
-              {split ? (
+            {/* Database tables fill one card with no split view; the area ref (the drop zones) is left off. */}
+            <div ref={database ? undefined : areaRef} className="mb-3 mr-3 flex min-w-0 flex-1">
+              {database ? (
+                <section className="flex min-w-0 flex-1 flex-col rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                  <DatabaseView table={table} />
+                </section>
+              ) : split ? (
                 <SplitArea
                   ratio={split.ratio}
                   onRatio={(ratio) => setLayout((l) => (l.split ? { ...l, split: { ...l.split, ratio } } : l))}
@@ -890,7 +957,7 @@ function WorkspaceScoped({
             </div>
           </div>
         </div>
-        {help.floating && !helpOnScreen ? <FloatingHelp userId={viewer.userId} view={helpView} onClose={() => setHelpFloating(false)} onDock={() => dockHelp("right")} /> : null}
+        {help.floating && !helpOnScreen ? <FloatingHelp userId={viewer.userId} view={helpView} onClose={() => setHelpFloating(false)} onDock={database ? undefined : () => dockHelp("right")} /> : null}
       </DragDockProvider>
     </WorkspaceContext.Provider>
   );
@@ -941,6 +1008,8 @@ function TabContent({ tab }: { tab: Tab }) {
       return <DashboardTab />;
     case "graph":
       return <GraphTab />;
+    case "calendar":
+      return <CalendarView />;
     case "ticker":
       return <TickerTab ticker={tab.ticker} />;
     case "sighting":

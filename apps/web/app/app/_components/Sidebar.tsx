@@ -2,39 +2,54 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Columns2, LayoutGrid, LifeBuoy, LineChart, LogOut, Newspaper, Sparkles, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, Columns2, LayoutGrid, LifeBuoy, LineChart, LogOut, Newspaper, Sparkles, Waypoints, X, Zap } from "lucide-react";
 import type { TabKind } from "@/lib/workspace/layout";
+import type { WorkspaceMode } from "@/lib/workspace/workspaces";
 import type { Icon } from "./shell/ui";
 import { useDragDock, type DragPayload } from "./split/dnd";
 
 /**
  * Desktop left rail on the gray page. Icons only by default (56px); hovering
  * or tabbing into it grows it in place to the full sidebar (the main area
- * narrows to make room). Main views and secondary links at the bottom. Each item has a round split button on the rail's edge; the two
- * items on screen in split view keep theirs, marked in violet.
+ * narrows to make room). The workspace's views (`items`, from RAILS) and
+ * secondary links at the bottom. With `split`, each item has a round split
+ * button on the rail's edge; the two items on screen in split view keep
+ * theirs, marked in violet.
  */
 
-export type NavId = "dashboard" | "sightings" | "graph" | "strategy" | "news";
+export type NavId = "dashboard" | "sightings" | "graph" | "calendar" | "strategy";
 
 export const TAB_ICON: Record<TabKind, Icon> = {
   dashboard: LayoutGrid,
   graph: Waypoints,
+  calendar: CalendarDays,
   ticker: LineChart,
   sighting: Zap,
   strategy: Sparkles,
 };
 
-export const NAV: { id: NavId; label: string; icon: Icon }[] = [
+/** One rail button. Each workspace mode has its own list (RAILS). */
+export type RailItem<T extends string = string> = { id: T; label: string; icon: Icon };
+
+export const NAV: RailItem<NavId>[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutGrid },
   { id: "sightings", label: "Sightings", icon: Zap },
   { id: "graph", label: "Graph", icon: Waypoints },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "strategy", label: "Falcon AI", icon: Sparkles },
-  // Temporary: tests Finnhub market news.
-  { id: "news", label: "News", icon: Newspaper },
 ];
 
-/** Items shown in the rail; the Sightings list opens from See all on the Dashboard. */
-const RAIL_IDS: ReadonlySet<NavId> = new Set<NavId>(["dashboard", "graph", "strategy", "news"]);
+/** The tables the Database workspace browses; add one here and in DatabaseView. */
+export type DatabaseTable = "news";
+
+/**
+ * The rail per workspace mode (lib/workspace/workspaces.ts). Portfolio
+ * workspaces leave Sightings out: it opens from See all on the Dashboard.
+ */
+export const RAILS = {
+  portfolio: NAV.filter((n) => n.id !== "sightings"),
+  database: [{ id: "news", label: "News", icon: Newspaper }] as RailItem<DatabaseTable>[],
+} satisfies Record<WorkspaceMode, RailItem[]>;
 
 /** The view a nav item shows; Strategy Lab depends on which strategy, so it has none. */
 export function navTarget(id: NavId): string | null {
@@ -76,27 +91,36 @@ const LABEL = `min-w-0 truncate ${LABEL_FADE}`;
 
 const ROW = "flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-fs-14 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
 
-export function Sidebar({
-  current,
-  marked,
-  primaryTarget,
-  onNav,
-  onSplit,
-  onCloseSplit,
-  onHelp,
-  onSignOut,
-  status,
-}: {
-  /** The nav item with the active fill (the focused pane's view). */
-  current: NavId | null;
+/** Split view on the rail: the round buttons and dragging an item onto the main area. */
+export type RailSplit<T extends string> = {
   /** Targets on screen while split: their round buttons stay, in violet. */
   marked: ReadonlySet<string>;
   /** The view in the main card when not split; it cannot be split with itself. */
   primaryTarget: string | null;
-  onNav: (id: NavId) => void;
-  /** Opens a nav item (or any target) next to the current view. */
-  onSplit: (item: { nav: NavId } | { target: string }) => void;
+  /** The view an item shows, or null when it has none of its own. */
+  targetOf: (id: T) => string | null;
+  /** Opens an item next to the current view. */
+  onSplit: (id: T) => void;
   onCloseSplit: (target: string) => void;
+};
+
+export function Sidebar<T extends string>({
+  heading = "Workspace",
+  items,
+  current,
+  onNav,
+  split,
+  onHelp,
+  onSignOut,
+  status,
+}: {
+  heading?: string;
+  items: readonly RailItem<T>[];
+  /** The item with the active fill (the focused pane's view). */
+  current: T | null;
+  onNav: (id: T) => void;
+  /** Absent in workspaces without split view. */
+  split?: RailSplit<T>;
   onHelp: () => void;
   onSignOut: (() => void) | null;
   status: ReactNode;
@@ -149,6 +173,8 @@ export function Sidebar({
   });
 
   const splitButton = (name: string, target: string | null, onOpen: () => void) => {
+    if (!split) return null;
+    const { marked, primaryTarget, onCloseSplit } = split;
     const isMarked = target !== null && marked.has(target);
     const hidden = !isMarked && marked.size === 0 && target !== null && target === primaryTarget;
     if (hidden) return null;
@@ -228,16 +254,16 @@ export function Sidebar({
       >
         <div className="flex h-9 shrink-0 items-center gap-1.5 pl-3">
           <span className={`${LABEL} ${wide} cursor-default select-none text-fs-11 font-medium uppercase tracking-[0.1em] text-quiet-2`} aria-hidden={!expanded || undefined}>
-            Workspace
+            {heading}
           </span>
         </div>
 
         {/* Wider than the panel by the round buttons' overhang, so the scroll box never clips them. */}
-        <nav aria-label="Workspace" className="-mr-[22px] flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden pr-[22px]">
+        <nav aria-label={heading} className="-mr-[22px] flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden pr-[22px]">
           <ul className="mt-0.5 flex flex-col gap-0.5">
-            {NAV.filter((n) => RAIL_IDS.has(n.id)).map(({ id, label, icon: I }) => {
+            {items.map(({ id, label, icon: I }) => {
               const on = current === id;
-              const target = navTarget(id);
+              const target = split ? split.targetOf(id) : null;
               return (
                 <li key={id} className="group relative">
                   <button
@@ -251,7 +277,7 @@ export function Sidebar({
                     <I width={16} height={16} strokeWidth={1.75} className={`shrink-0 ${on ? "text-fore" : "text-quiet"}`} aria-hidden />
                     <span className={`${LABEL} ${wide}`}>{label}</span>
                   </button>
-                  <span data-no-drag>{splitButton(label, target, () => onSplit({ nav: id }))}</span>
+                  <span data-no-drag>{splitButton(label, target, () => split?.onSplit(id))}</span>
                 </li>
               );
             })}

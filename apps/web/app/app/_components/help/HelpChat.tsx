@@ -206,8 +206,8 @@ function readPos(key: string): { x: number; y: number } {
   return clamp(fallback);
 }
 
-/** The floating help window: drag it by the header; drop it on the main area to dock it as a pane. */
-export function FloatingHelp({ userId, view, onClose, onDock }: { userId: string; view: string; onClose: () => void; onDock: () => void }) {
+/** The floating help window: drag it by the header; drop it on the main area to dock it as a pane (when `onDock` is given). */
+export function FloatingHelp({ userId, view, onClose, onDock }: { userId: string; view: string; onClose: () => void; onDock?: () => void }) {
   const key = `falcon.help.v1:${userId}`;
   const [pos, setPos] = useState(() => readPos(key));
   const posRef = useRef(pos);
@@ -261,9 +261,11 @@ export function FloatingHelp({ userId, view, onClose, onDock }: { userId: string
       >
         <GripHorizontal width={15} height={15} strokeWidth={1.75} className="shrink-0 text-faint-2" aria-hidden />
         <span className="flex-1 text-fs-14 font-medium">Help</span>
-        <button type="button" onClick={onDock} aria-label="Dock help to the right" title="Dock to the right" className={ICON_BUTTON}>
-          <PanelRight width={16} height={16} strokeWidth={1.75} aria-hidden />
-        </button>
+        {onDock ? (
+          <button type="button" onClick={onDock} aria-label="Dock help to the right" title="Dock to the right" className={ICON_BUTTON}>
+            <PanelRight width={16} height={16} strokeWidth={1.75} aria-hidden />
+          </button>
+        ) : null}
         <button type="button" onClick={onClose} aria-label="Close help" title="Close" className={ICON_BUTTON}>
           <X width={16} height={16} strokeWidth={1.75} aria-hidden />
         </button>

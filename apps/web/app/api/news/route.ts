@@ -3,7 +3,7 @@ import type pg from "pg";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { shortForm } from "@/lib/news/filings";
 import { newsSourceLabel } from "@/lib/news/label";
-import { createNewsPool, readNews } from "@/lib/news/store";
+import { countNews, createNewsPool, parseNewsCursor, readNewsPage, type NewsKind } from "@/lib/news/store";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -12,15 +12,21 @@ export const revalidate = 0;
  * Temporary: company news and SEC filings for every US-listed company, to
  * test pulling news into Falcon.
  *
- *   GET /api/news[?symbol=AAPL][&kind=news|filing][&limit=200][&before=ISO]
- *     ->  200 { items: NewsItem[], nextBefore, fetchedAt }
- *     ->  400 { error } on a bad symbol, kind or time
+ *   GET /api/news[?symbol=AAPL][&kind=news|filing][&limit=200][&order=desc|asc][&before=C | &after=C][&count=1]
+ *     ->  200 { items: NewsItem[], nextBefore, nextAfter, total?, fetchedAt }
+ *     ->  400 { error } on a bad symbol, kind, order or cursor
  *     ->  503 { error } when DATABASE_URL is not set or the tables cannot be read
  *
  * Reads public.news_items (publishers' articles, collected from Finnhub by
  * netlify/functions/news-sweep.mts) merged with public.news_filings (SEC
  * EDGAR filings, also netlify/functions/news-sweep.mts) through
- * lib/news/store.ts. Newest first; `before` is the previous page's nextBefore.
+ * lib/news/store.ts. `order=desc` (the default) is newest first and pages
+ * back with `before` = the previous page's nextBefore; `order=asc` starts at
+ * the oldest stored row and pages forward with `after` = nextAfter. Cursors
+ * are a row's time and id ("ISO_id"), so rows published in the same second
+ * are never skipped or repeated; a plain ISO time still works for `before`.
+ * `count=1` adds `total`, the rows stored for the filter (before the
+ * read-time clickbait and repeat checks).
  */
 
 export type NewsItem = {
@@ -59,17 +65,31 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const symbol = (params.get("symbol") ?? "").trim().toUpperCase();
   if (symbol && !/^[A-Z0-9][A-Z0-9.\-]{0,11}$/.test(symbol)) return NextResponse.json({ error: "Bad symbol" }, { status: 400, headers: noStore });
-  const before = params.get("before") ?? "";
-  if (before && Number.isNaN(Date.parse(before))) return NextResponse.json({ error: "Bad before time" }, { status: 400, headers: noStore });
+  const orderParam = params.get("order") ?? "";
+  if (orderParam && orderParam !== "asc" && orderParam !== "desc") return NextResponse.json({ error: "Bad order" }, { status: 400, headers: noStore });
+  const order = orderParam === "asc" ? "asc" : "desc";
+  // The cursor matches the order: before for newest first, after for oldest first.
+  const cursorParam = params.get(order === "asc" ? "after" : "before") ?? "";
+  const cursor = cursorParam ? parseNewsCursor(cursorParam) : null;
+  if (cursorParam && !cursor) return NextResponse.json({ error: `Bad ${order === "asc" ? "after" : "before"} cursor` }, { status: 400, headers: noStore });
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(Number(params.get("limit")) || DEFAULT_LIMIT)));
   const kindParam = params.get("kind") ?? "";
-  const kind = kindParam === "news" || kindParam === "filing" ? kindParam : "";
+  const kind: NewsKind | "" = kindParam === "news" || kindParam === "filing" ? kindParam : "";
   if (kindParam && !kind) return NextResponse.json({ error: "Bad kind" }, { status: 400, headers: noStore });
 
   pool ??= createNewsPool(url, 2);
   let rows;
+  let next: string | null;
+  let total: number | undefined;
   try {
-    rows = await readNews(pool, { symbol: symbol || undefined, limit, before: before ? new Date(before).toISOString() : undefined, kind: kind || undefined });
+    const filter = { symbol: symbol || undefined, kind: kind === "" ? undefined : kind };
+    const [page, count] = await Promise.all([
+      readNewsPage(pool, { ...filter, limit, order, cursor: cursor ?? undefined }),
+      params.get("count") === "1" ? countNews(pool, filter) : Promise.resolve(undefined),
+    ]);
+    rows = page.rows;
+    next = page.next;
+    total = count;
   } catch {
     return NextResponse.json({ error: "Could not read news" }, { status: 503, headers: noStore });
   }
@@ -90,9 +110,15 @@ export async function GET(request: Request) {
   }));
 
   return NextResponse.json(
-    { items, nextBefore: items.length === limit ? items[items.length - 1].datetime : null, fetchedAt: new Date().toISOString() },
+    {
+      items,
+      nextBefore: order === "desc" ? next : null,
+      nextAfter: order === "asc" ? next : null,
+      ...(total !== undefined ? { total } : {}),
+      fetchedAt: new Date().toISOString(),
+    },
     // Netlify's CDN keys cached responses without the query string unless told,
     // so every ?symbol= would get whichever feed was cached first.
-    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120", "Netlify-Vary": "query=symbol|kind|limit|before" } },
+    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120", "Netlify-Vary": "query=symbol|kind|limit|order|before|after|count" } },
   );
 }

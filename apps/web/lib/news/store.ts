@@ -70,54 +70,124 @@ export type NewsRow = {
 const NEWS_COLUMNS = `id, 'news'::text as kind, symbols, headline, summary, source, url, image, category, published_at, ''::text as form, '{}'::text[] as items, '[]'::jsonb as documents`;
 const FILING_COLUMNS = `id, 'filing'::text as kind, symbols, headline, summary, 'SEC EDGAR'::text as source, url, ''::text as image, 'filing'::text as category, published_at, form, items, documents`;
 
+/** Where a page starts: after this row in the page's order. `id` breaks ties between rows published in the same second. */
+export type NewsCursor = { at: string; id?: number };
+export type NewsOrder = "asc" | "desc";
+
+/** "2026-11-28T16:05:00.000Z_123456": a row's time and id, as GET /api/news hands it out. */
+export function encodeNewsCursor(row: Pick<NewsRow, "publishedAt" | "id">): string {
+  return `${row.publishedAt}_${row.id}`;
+}
+
+/** A cursor from GET /api/news, or a plain ISO time (older callers and Falcon AI's list_news). Null when unreadable. */
+export function parseNewsCursor(raw: string): NewsCursor | null {
+  const m = /^(.+)_(\d{1,19})$/.exec(raw);
+  const at = Date.parse(m ? m[1] : raw);
+  if (Number.isNaN(at)) return null;
+  return m ? { at: new Date(at).toISOString(), id: Number(m[2]) } : { at: new Date(at).toISOString() };
+}
+
+type ReadOpts = { symbol?: string; limit: number; kind?: NewsKind; order?: NewsOrder; cursor?: NewsCursor };
+
 /**
  * Articles and filings merged, newest first. `before` (ISO time) pages back,
  * `symbol` keeps rows tagged with that ticker, `kind` keeps one of the two.
+ * Falcon AI's list_news reads through this; GET /api/news uses readNewsPage.
+ */
+export async function readNews(pool: pg.Pool, opts: { symbol?: string; limit: number; before?: string; kind?: NewsKind }): Promise<NewsRow[]> {
+  const cursor = opts.before ? (parseNewsCursor(opts.before) ?? undefined) : undefined;
+  return (await readNewsPage(pool, { symbol: opts.symbol, limit: opts.limit, kind: opts.kind, cursor })).rows;
+}
+
+/**
+ * One page of articles and filings in time order (`desc`, the default, newest
+ * first; `asc` oldest first), starting after `cursor`, with ties on the same
+ * time broken by id. `next` is the cursor for the following page, null at the
+ * end.
  *
  * Ingest already skips clickbait, but rows stored before a rule was added stay
  * until scripts/news-clean.ts runs, so articles are checked again here: the
- * clickbait rules, and a headline already seen on a newer article. A few extra
- * rows are read so a filtered page still fills `limit`. Both the News view
- * (GET /api/news) and Falcon AI's list_news read through this.
+ * clickbait rules, and a headline already seen earlier on the page. Rows are
+ * read in batches until `limit` rows pass, so a filtered page is still full
+ * and `next` continues right after the last row returned.
  */
-export async function readNews(pool: pg.Pool, opts: { symbol?: string; limit: number; before?: string; kind?: NewsKind }): Promise<NewsRow[]> {
-  const rows = await readNewsRows(pool, { ...opts, limit: opts.limit + Math.min(100, Math.ceil(opts.limit / 4) + 10) });
-  return cleanNewsRows(rows).slice(0, opts.limit);
+export async function readNewsPage(pool: pg.Pool, opts: ReadOpts): Promise<{ rows: NewsRow[]; next: string | null }> {
+  const out: NewsRow[] = [];
+  const seen = new Set<string>();
+  let cursor = opts.cursor;
+  for (let round = 0; round < 4; round++) {
+    const want = opts.limit - out.length;
+    const batch = want + Math.min(100, Math.ceil(want / 4) + 10);
+    const rows = await readNewsRows(pool, { ...opts, limit: batch, cursor });
+    for (const r of rows) {
+      if (!keepRow(r, seen)) continue;
+      out.push(r);
+      if (out.length === opts.limit) return { rows: out, next: encodeNewsCursor(r) };
+    }
+    if (rows.length < batch) return { rows: out, next: null };
+    const last = rows[rows.length - 1];
+    cursor = { at: last.publishedAt, id: last.id };
+  }
+  // Almost every row filtered out: a short page, and the next one starts after the last row read.
+  return { rows: out, next: cursor?.id !== undefined ? encodeNewsCursor({ publishedAt: cursor.at, id: cursor.id }) : null };
 }
 
-/** Drops clickbait articles and articles repeating a newer article's headline. Filings pass untouched. Pure. */
+/** Rows stored for a filter (before the read-time clickbait and repeat checks). */
+export async function countNews(pool: pg.Pool, opts: { symbol?: string; kind?: NewsKind }): Promise<number> {
+  const args: unknown[] = opts.symbol ? [[opts.symbol]] : [];
+  const filter = opts.symbol ? "where symbols @> $1::text[]" : "";
+  const parts = [
+    ...(opts.kind !== "filing" ? [`(select count(*) from public.news_items ${filter})`] : []),
+    ...(opts.kind !== "news" ? [`(select count(*) from public.news_filings ${filter})`] : []),
+  ];
+  const { rows } = await pool.query<{ n: string }>(`select ${parts.join(" + ")} as n`, args);
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** Drops clickbait articles and articles repeating an earlier article's headline. Filings pass untouched. Pure. */
 export function cleanNewsRows(rows: NewsRow[]): NewsRow[] {
   const seen = new Set<string>();
-  return rows.filter((r) => {
-    if (r.kind === "filing") return true;
-    if (isClickbait(r.headline)) return false;
-    const key = headlineKey(r.headline);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return rows.filter((r) => keepRow(r, seen));
 }
 
-async function readNewsRows(pool: pg.Pool, opts: { symbol?: string; limit: number; before?: string; kind?: NewsKind }): Promise<NewsRow[]> {
+function keepRow(r: NewsRow, seen: Set<string>): boolean {
+  if (r.kind === "filing") return true;
+  if (isClickbait(r.headline)) return false;
+  const key = headlineKey(r.headline);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+}
+
+async function readNewsRows(pool: pg.Pool, opts: ReadOpts): Promise<NewsRow[]> {
   const where: string[] = [];
   const args: unknown[] = [];
+  const asc = opts.order === "asc";
   if (opts.symbol) {
     args.push([opts.symbol]);
     where.push(`symbols @> $${args.length}::text[]`);
   }
-  if (opts.before) {
-    args.push(opts.before);
-    where.push(`published_at < $${args.length}::timestamptz`);
+  if (opts.cursor) {
+    const op = asc ? ">" : "<";
+    args.push(opts.cursor.at);
+    const at = `$${args.length}::timestamptz`;
+    if (opts.cursor.id === undefined) where.push(`published_at ${op} ${at}`);
+    else {
+      args.push(opts.cursor.id);
+      // Spelled out rather than a row comparison, so the published_at index still applies.
+      where.push(`published_at ${op}= ${at} and (published_at ${op} ${at} or id ${op} $${args.length}::bigint)`);
+    }
   }
   args.push(opts.limit);
   const filter = where.length ? `where ${where.join(" and ")}` : "";
   const limit = `$${args.length}`;
-  const part = (columns: string, table: string) => `(select ${columns} from ${table} ${filter} order by published_at desc, id desc limit ${limit})`;
+  const dir = asc ? "asc" : "desc";
+  const part = (columns: string, table: string) => `(select ${columns} from ${table} ${filter} order by published_at ${dir}, id ${dir} limit ${limit})`;
   const parts = [
     ...(opts.kind !== "filing" ? [part(NEWS_COLUMNS, "public.news_items")] : []),
     ...(opts.kind !== "news" ? [part(FILING_COLUMNS, "public.news_filings")] : []),
   ];
-  const { rows } = await pool.query<DbNewsRow>(`select * from (${parts.join(" union all ")}) t order by published_at desc, id desc limit ${limit}`, args);
+  const { rows } = await pool.query<DbNewsRow>(`select * from (${parts.join(" union all ")}) t order by published_at ${dir}, id ${dir} limit ${limit}`, args);
   return rows.map(toNewsRow);
 }
 

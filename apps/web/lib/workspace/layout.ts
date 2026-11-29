@@ -8,19 +8,21 @@ import { TICKER_PATTERN } from "@/lib/onboarding";
  * the account later); in funnel test mode it lives only as long as the page.
  */
 
-export type TabKind = "dashboard" | "graph" | "ticker" | "sighting" | "strategy";
+export type TabKind = "dashboard" | "graph" | "calendar" | "ticker" | "sighting" | "strategy";
 
 export type Tab =
   | { id: string; kind: "dashboard" }
   | { id: string; kind: "graph" }
+  | { id: string; kind: "calendar" }
   | { id: string; kind: "ticker"; ticker: string }
   | { id: string; kind: "sighting"; cardId: string; title?: string }
   | { id: string; kind: "strategy"; strategyId: string };
 
 /**
  * Split view: a second pane next to the view in focus. `other` is a tab id,
- * "sightings" or "help" (a split saved with the old "focus" list view is
- * dropped on read); `side` is where that pane sits; `ratio` is
+ * "sightings" or "help" (a split saved with the old "focus" list view, or
+ * with "news" from before News moved to the Database workspace, is dropped
+ * on read); `side` is where that pane sits; `ratio` is
  * the left pane's share of the width.
  */
 export type SplitState = { other: string; side: "left" | "right"; ratio: number };
@@ -33,7 +35,7 @@ export type WorkspaceLayout = {
   split?: SplitState | null;
 };
 
-export const SPLIT_SECTIONS = ["sightings", "help", "news"] as const;
+export const SPLIT_SECTIONS = ["sightings", "help"] as const;
 export const MIN_SPLIT_RATIO = 0.2;
 export const MAX_SPLIT_RATIO = 0.8;
 
@@ -41,7 +43,7 @@ function parseSplit(raw: unknown, tabs: Tab[]): SplitState | null {
   if (!raw || typeof raw !== "object") return null;
   const s = raw as Record<string, unknown>;
   const other = typeof s.other === "string" ? s.other : "";
-  const known = (SPLIT_SECTIONS as readonly string[]).includes(other) || other === "dashboard" || other === "graph" || tabs.some((t) => t.id === other);
+  const known = (SPLIT_SECTIONS as readonly string[]).includes(other) || other === "dashboard" || other === "graph" || other === "calendar" || tabs.some((t) => t.id === other);
   if (!known) return null;
   const ratio = typeof s.ratio === "number" && Number.isFinite(s.ratio) ? Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, s.ratio)) : 0.5;
   return { other, side: s.side === "left" ? "left" : "right", ratio };
@@ -76,6 +78,7 @@ function parseTab(raw: unknown): Tab | null {
   switch (t.kind) {
     case "dashboard":
     case "graph":
+    case "calendar":
       return { id: t.kind, kind: t.kind };
     case "strategy":
       // One tab per saved strategy (lib/workspace/strategies.ts).

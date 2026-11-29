@@ -16,18 +16,36 @@ import { STRATEGIES_KEY_PREFIX } from "./strategies";
  * `<prefix>:<userId>:<workspaceId>` and its portfolio never leaves this
  * browser. The per-workspace "storage scope" passed to the portfolio, layout and
  * strategies in place of the user id is what builds those keys.
+ *
+ * "database" ("Database") is built in like Main and always listed second: a
+ * workspace of a different mode that browses Falcon's stored tables instead
+ * of the portfolio views. It cannot be renamed or deleted.
  */
 
 export type WorkspaceInfo = { id: string; name: string; createdAt: number };
 export type WorkspaceIndex = { list: WorkspaceInfo[]; activeId: string };
 
 export const MAIN_WORKSPACE_ID = "main";
+export const DATABASE_WORKSPACE_ID = "database";
+
+/** What a workspace shows: the portfolio views, or the database tables. */
+export type WorkspaceMode = "portfolio" | "database";
+
+export function workspaceMode(workspaceId: string): WorkspaceMode {
+  return workspaceId === DATABASE_WORKSPACE_ID ? "database" : "portfolio";
+}
+
+/** Built-in workspaces keep their names and cannot be deleted (Main can still be renamed). */
+export function isBuiltInWorkspace(workspaceId: string): boolean {
+  return workspaceId === MAIN_WORKSPACE_ID || workspaceId === DATABASE_WORKSPACE_ID;
+}
 export const MAX_WORKSPACES = 20;
 export const MAX_WORKSPACE_NAME = 40;
 
 const KEY_PREFIX = "falcon.workspaces.v1";
 const ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 const MAIN: WorkspaceInfo = { id: MAIN_WORKSPACE_ID, name: "Main", createdAt: 0 };
+const DATABASE: WorkspaceInfo = { id: DATABASE_WORKSPACE_ID, name: "Database", createdAt: 0 };
 
 let memory: { userId: string; index: WorkspaceIndex } | null = null;
 
@@ -42,8 +60,8 @@ function cleanName(name: string): string {
 
 function parse(raw: unknown): WorkspaceIndex {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const seen = new Set<string>([MAIN_WORKSPACE_ID]);
-  const list: WorkspaceInfo[] = [MAIN];
+  const seen = new Set<string>([MAIN_WORKSPACE_ID, DATABASE_WORKSPACE_ID]);
+  const list: WorkspaceInfo[] = [MAIN, DATABASE];
   for (const item of Array.isArray(r.list) ? r.list : []) {
     if (!item || typeof item !== "object") continue;
     const w = item as Record<string, unknown>;
@@ -53,6 +71,7 @@ function parse(raw: unknown): WorkspaceIndex {
       if (name) list[0] = { ...MAIN, name };
       continue;
     }
+    // A stored "database" entry is skipped below: Database is always the built-in second one.
     if (typeof w.id !== "string" || !ID_PATTERN.test(w.id) || seen.has(w.id)) continue;
     const name = typeof w.name === "string" ? cleanName(w.name) : "";
     if (!name) continue;
@@ -87,7 +106,7 @@ export function writeWorkspaces(userId: string, index: WorkspaceIndex): void {
 
 /** Removes a deleted workspace's portfolio, strategies and layout from this browser. Never main. */
 function removeWorkspaceData(userId: string, workspaceId: string): void {
-  if (workspaceId === MAIN_WORKSPACE_ID || FUNNEL_TEST_MODE || typeof window === "undefined") return;
+  if (isBuiltInWorkspace(workspaceId) || FUNNEL_TEST_MODE || typeof window === "undefined") return;
   const scope = storageScope(userId, workspaceId);
   for (const prefix of [FOCUS_KEY_PREFIX, LAYOUT_KEY_PREFIX, STRATEGIES_KEY_PREFIX]) {
     try {
@@ -139,16 +158,16 @@ export function useWorkspaceIndex(userId: string) {
     (id: string, name: string) => {
       const cur = readWorkspaces(userId);
       const clean = cleanName(name);
-      if (!clean) return;
+      if (!clean || id === DATABASE_WORKSPACE_ID) return;
       commit({ ...cur, list: cur.list.map((w) => (w.id === id ? { ...w, name: clean } : w)) });
     },
     [commit, userId],
   );
 
-  /** Deletes a workspace and its data in this browser; main cannot be deleted. */
+  /** Deletes a workspace and its data in this browser; the built-in ones cannot be deleted. */
   const remove = useCallback(
     (id: string) => {
-      if (id === MAIN_WORKSPACE_ID) return;
+      if (isBuiltInWorkspace(id)) return;
       const cur = readWorkspaces(userId);
       if (!cur.list.some((w) => w.id === id)) return;
       commit({ list: cur.list.filter((w) => w.id !== id), activeId: cur.activeId === id ? MAIN_WORKSPACE_ID : cur.activeId });

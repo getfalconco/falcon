@@ -103,6 +103,66 @@
   --destructive-foreground: 0 0% 98%;
 }
 
+/* shadcn tokens for the Table20 data table (components/ui/table-20.tsx), the
+   event calendar (components/ui/shadcn-studio-event-calendar-01.tsx) and
+   their menus (class `table-20` or `falcon-shadcn`), mapped onto the Workspace palette (--f-* below): surface, raised,
+   fore, quiet, solid, surface-hover and soft line borders. Scoped so nothing
+   else changes; dark follows html.dark like the rest of /app. */
+.table-20,
+.falcon-shadcn {
+  --background: 0 0% 100%; /* surface */
+  --foreground: 0 4% 11%; /* fore */
+  --card: 0 0% 100%;
+  --card-foreground: 0 4% 11%;
+  --popover: 0 0% 100%; /* raised */
+  --popover-foreground: 0 4% 11%;
+  --primary: 24 10% 10%; /* solid */
+  --primary-foreground: 0 0% 91%; /* solid-ink */
+  --secondary: 60 14% 96%; /* surface-2 */
+  --secondary-foreground: 0 4% 11%;
+  --muted: 60 14% 96%;
+  --muted-foreground: 0 0% 46%; /* quiet */
+  --accent: 60 7% 93%; /* surface-hover */
+  --accent-foreground: 0 4% 11%;
+  --destructive: 9 58% 44%; /* down */
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 92%; /* line at 0.08 on surface */
+  --input: 0 0% 89%; /* line at 0.1 */
+  --ring: 0 0% 75%;
+}
+
+html.dark .table-20,
+html.dark .falcon-shadcn {
+  --background: 0 0% 8%;
+  --foreground: 0 0% 93%;
+  --card: 0 0% 8%;
+  --card-foreground: 0 0% 93%;
+  --popover: 0 0% 11%;
+  --popover-foreground: 0 0% 93%;
+  --primary: 0 0% 93%;
+  --primary-foreground: 0 0% 5%;
+  --secondary: 0 0% 11%;
+  --secondary-foreground: 0 0% 93%;
+  --muted: 0 0% 11%;
+  --muted-foreground: 0 0% 64%;
+  --accent: 0 0% 14%;
+  --accent-foreground: 0 0% 93%;
+  --destructive: 10 78% 66%;
+  --destructive-foreground: 0 0% 5%;
+  --border: 0 0% 14%;
+  --input: 0 0% 17%;
+  --ring: 0 0% 40%;
+}
+
+@layer base {
+  .table-20,
+  .table-20 *,
+  .falcon-shadcn,
+  .falcon-shadcn * {
+    border-color: hsl(var(--border));
+  }
+}
+
 html {
   scroll-behavior: smooth;
 }
