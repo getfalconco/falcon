@@ -23,12 +23,35 @@ export async function databentoLatest(ticker: string): Promise<PriceLatest | nul
   }
 }
 
-/** All stored bars of a ticker, split-adjusted, oldest first; null when none or unreadable. */
-export async function databentoBars(ticker: string, range: PriceRange = "max"): Promise<{ bars: PriceBar[]; from: string; asOf: string } | null> {
+export type DatabentoBars = {
+  bars: PriceBar[];
+  from: string;
+  asOf: string;
+  /** Listing start of a reused ticker (bars before it are another security's and left out), else null. */
+  listedFrom: string | null;
+};
+
+/**
+ * All stored bars of a ticker, split-adjusted, oldest first, none before its
+ * listing start when the symbol was reused; null when none or unreadable.
+ */
+export async function databentoBars(ticker: string, range: PriceRange = "max"): Promise<DatabentoBars | null> {
   try {
     const h = await prices.getHistory(ticker, range);
-    return h.bars.length && h.from && h.asOf ? { bars: h.bars, from: h.from, asOf: h.asOf } : null;
+    return h.bars.length && h.from && h.asOf ? { bars: h.bars, from: h.from, asOf: h.asOf, listedFrom: h.listedFrom ?? null } : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the stored bars answer a range starting `start` (null: all
+ * history) on their own: the store starts 2024-07-01, so a longer range
+ * needs Yahoo, unless the ticker's current security listed later (its
+ * whole history is stored, and anything older under the symbol is another
+ * security's). Pure.
+ */
+export function databentoCovers(d: Pick<DatabentoBars, "from" | "listedFrom">, start: string | null): boolean {
+  if (d.listedFrom) return true;
+  return start !== null && start >= d.from;
 }

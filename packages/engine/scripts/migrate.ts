@@ -23,6 +23,7 @@ const FILES = [
   "20261120_prices_daily.sql",
   "20261122_forecast_matchups.sql",
   "20261129_track_record_no_delete.sql",
+  "20261130_prices_listings.sql",
   "20261130_earnings_forecasts.sql",
 ];
 

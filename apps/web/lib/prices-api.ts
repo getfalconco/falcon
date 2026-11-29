@@ -21,6 +21,14 @@ import { getSupabaseAdmin } from "./supabase-admin";
  * adjusted (price return, not total return). A ticker that changed symbol
  * has history only under its current symbol, from the change on.
  *
+ * Reused symbols: US symbols change hands (SPCX was an ETF until April 2026
+ * and is SpaceX since 2026-06-12), and the store keys bars by symbol. Bars
+ * before a ticker's listing start (public.prices_listings, status 'cut') are
+ * another security's and never returned: history starts at the listing,
+ * and the previous close of a first session is null. While that table is
+ * missing (migration 20261130_prices_listings.sql not applied) nothing is
+ * cut.
+ *
  * Server only (reads with the service role); the types and pure helpers are
  * safe anywhere.
  */
@@ -42,6 +50,12 @@ export type PriceHistory = {
   asOf: string | null;
   /** Date of the oldest bar returned (the range start, or the first stored day). */
   from: string | null;
+  /**
+   * First session of the security now trading under the ticker when the
+   * symbol was reused (earlier bars are another security's and left out);
+   * null when the stored history is all one security's.
+   */
+  listedFrom: string | null;
   source: typeof PRICES_SOURCE;
   /** "splits": prices divided (and volumes multiplied) by the ratios of later splits. */
   adjusted: "splits";
@@ -108,6 +122,17 @@ export function splitFactor(splits: readonly PriceSplit[], date: string): number
   return f;
 }
 
+/** Rows dated on or after `listedFrom` (all of them when null): the current security's. Pure. */
+export function sinceListing<T extends { date: string }>(rows: readonly T[], listedFrom: string | null | undefined): T[] {
+  return listedFrom ? rows.filter((r) => r.date >= listedFrom) : [...rows];
+}
+
+/** The first date to read: the range start, never before the listing start. Pure. */
+export function readStart(rangeFrom: string | null, listedFrom: string | null | undefined): string | null {
+  if (!listedFrom) return rangeFrom;
+  return rangeFrom !== null && rangeFrom > listedFrom ? rangeFrom : listedFrom;
+}
+
 /** Stored bars (any order) to split-adjusted compact bars, oldest first. Pure. */
 export function adjustBars(rows: readonly StoredBar[], splits: readonly PriceSplit[]): PriceBar[] {
   return [...rows]
@@ -118,9 +143,9 @@ export function adjustBars(rows: readonly StoredBar[], splits: readonly PriceSpl
     });
 }
 
-/** The latest-close summary from the newest two stored bars (any order). Pure. */
-export function latestOf(ticker: string, rows: readonly StoredBar[], splits: readonly PriceSplit[]): PriceLatest {
-  const sorted = [...rows].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+/** The latest-close summary from the newest two stored bars (any order), none before `listedFrom`. Pure. */
+export function latestOf(ticker: string, rows: readonly StoredBar[], splits: readonly PriceSplit[], listedFrom: string | null = null): PriceLatest {
+  const sorted = sinceListing(rows, listedFrom).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   const cur = sorted[0];
   if (!cur) return emptyLatest(ticker);
   const prev = sorted[1];
@@ -144,16 +169,16 @@ export function latestOf(ticker: string, rows: readonly StoredBar[], splits: rea
 }
 
 export function emptyHistory(ticker: string, range: PriceRange): PriceHistory {
-  return { ticker, range, asOf: null, from: null, source: PRICES_SOURCE, adjusted: "splits", splits: [], columns: ["date", "open", "high", "low", "close", "volume"], bars: [], count: 0 };
+  return { ticker, range, asOf: null, from: null, listedFrom: null, source: PRICES_SOURCE, adjusted: "splits", splits: [], columns: ["date", "open", "high", "low", "close", "volume"], bars: [], count: 0 };
 }
 
 export function emptyLatest(ticker: string): PriceLatest {
   return { ticker, date: null, open: null, high: null, low: null, close: null, volume: null, prevDate: null, prevClose: null, change: null, changePct: null, source: PRICES_SOURCE };
 }
 
-/** The history payload from stored bars and splits. Pure. */
-export function historyOf(ticker: string, range: PriceRange, rows: readonly StoredBar[], splits: readonly PriceSplit[]): PriceHistory {
-  const bars = adjustBars(rows, splits);
+/** The history payload from stored bars and splits, none before `listedFrom`. Pure. */
+export function historyOf(ticker: string, range: PriceRange, rows: readonly StoredBar[], splits: readonly PriceSplit[], listedFrom: string | null = null): PriceHistory {
+  const bars = adjustBars(sinceListing(rows, listedFrom), splits);
   if (!bars.length) return emptyHistory(ticker, range);
   const from = bars[0]![0];
   const asOf = bars[bars.length - 1]![0];
@@ -161,6 +186,7 @@ export function historyOf(ticker: string, range: PriceRange, rows: readonly Stor
     ...emptyHistory(ticker, range),
     asOf,
     from,
+    listedFrom,
     // Only the splits that changed a returned price.
     splits: splits.filter((s) => s.date > from && s.ratio !== 1).map((s) => ({ date: s.date, ratio: s.ratio })),
     bars,
@@ -181,6 +207,22 @@ async function readSplits(db: SupabaseClient, ticker: string): Promise<PriceSpli
 }
 
 /**
+ * The listing start of a reused ticker (status 'cut'), or null. Never
+ * throws: a missing table (migration not applied) or a failed read leaves
+ * the history uncut rather than failing the price read.
+ */
+export async function readListingStart(db: SupabaseClient, ticker: string): Promise<string | null> {
+  try {
+    const res = await db.from("prices_listings").select("listed_from").eq("ticker", ticker).eq("status", "cut").maybeSingle();
+    if (res.error) return null;
+    const d = (res.data as { listed_from?: unknown } | null)?.listed_from;
+    return typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Split-adjusted daily bars of `ticker` over `range`, counted back from its
  * newest bar. Throws on a database error; an unknown ticker gives the empty
  * shape (asOf null).
@@ -188,11 +230,11 @@ async function readSplits(db: SupabaseClient, ticker: string): Promise<PriceSpli
 export async function getHistory(ticker: string, range: PriceRange = "1y", db: SupabaseClient = getSupabaseAdmin()): Promise<PriceHistory> {
   const t = normalizeTicker(ticker);
   if (!t) return emptyHistory(ticker, range);
-  const newest = await db.from("prices_daily").select("date").eq("ticker", t).order("date", { ascending: false }).limit(1);
+  const [newest, listedFrom] = await Promise.all([db.from("prices_daily").select("date").eq("ticker", t).order("date", { ascending: false }).limit(1), readListingStart(db, t)]);
   if (newest.error) throw newest.error;
   const asOf = (newest.data?.[0] as { date: string } | undefined)?.date;
-  if (!asOf) return emptyHistory(t, range);
-  const start = rangeStart(range, asOf);
+  if (!asOf || (listedFrom && asOf < listedFrom)) return emptyHistory(t, range);
+  const start = readStart(rangeStart(range, asOf), listedFrom);
   const rows: StoredBar[] = [];
   // PostgREST answers at most 1000 rows a request: page through.
   for (let from = 0; from < MAX_ROWS; from += PAGE) {
@@ -204,18 +246,21 @@ export async function getHistory(ticker: string, range: PriceRange = "1y", db: S
     rows.push(...page.map(toBar));
     if (page.length < PAGE) break;
   }
-  return historyOf(t, range, rows, await readSplits(db, t));
+  return historyOf(t, range, rows, await readSplits(db, t), listedFrom);
 }
 
 /** The last close of `ticker`, its change against the session before, volume and date. Throws on a database error. */
 export async function getLatest(ticker: string, db: SupabaseClient = getSupabaseAdmin()): Promise<PriceLatest> {
   const t = normalizeTicker(ticker);
   if (!t) return emptyLatest(ticker);
-  const res = await db.from("prices_daily").select("date, open, high, low, close, volume").eq("ticker", t).order("date", { ascending: false }).limit(2);
+  const listedFrom = await readListingStart(db, t);
+  let q = db.from("prices_daily").select("date, open, high, low, close, volume").eq("ticker", t);
+  if (listedFrom) q = q.gte("date", listedFrom);
+  const res = await q.order("date", { ascending: false }).limit(2);
   if (res.error) throw res.error;
   const rows = ((res.data ?? []) as Row[]).map(toBar);
   if (!rows.length) return emptyLatest(t);
-  return latestOf(t, rows, await readSplits(db, t));
+  return latestOf(t, rows, await readSplits(db, t), listedFrom);
 }
 
 // ---------------------------------------------------------------------------

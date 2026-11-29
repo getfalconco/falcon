@@ -82,6 +82,7 @@ async function main(): Promise<number> {
       if (s.accountError) console.log(`::warning title=Databento refused (billing?)::${s.accountError}. ${msg}`);
       else if (s.stopped) console.log(`::warning title=${title} stopped early::${msg}`);
       else console.log(`::notice title=${title}::${msg}`);
+      for (const l of s.listings) console.log(`::warning title=Reused ticker? ${l.ticker}::${l.status === "cut" ? "Bars before" : "Flagged for review, bars kept before"} ${l.listedFrom}: ${l.detail}. Check and edit public.prices_listings.`);
       const summaryFile = process.env.GITHUB_STEP_SUMMARY;
       if (summaryFile) {
         const fs = await import("node:fs");

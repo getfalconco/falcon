@@ -10,7 +10,8 @@
  *                  before that field), picked by engine earnings-straddle.ts
  *                  latestStoredStraddle as falcon_options does. None stored:
  *                  no card. Nothing is priced at request time.
- *   s^2            prices_daily closes; reaction days from historical_events
+ *   s^2            prices_daily closes (none before a reused ticker's listing
+ *                  start, prices_listings); reaction days from historical_events
  *                  (any event_kind) and split days from prices_splits skipped
  *   naive          historical_events earnings reactions (stock_return_d0)
  *   c, w, interval packages/engine/src/forecast/earnings-move.params.json,
@@ -32,6 +33,7 @@ import { nyDate } from "../../../packages/engine/src/study/earnings-events.ts";
 import { nextEarnings } from "./desk/tools/earnings";
 import { yahooSummary } from "./desk/tools/yahoo";
 import { STRADDLE_SOURCE, buildEarningsCard, type CardRelease, type CardResult, type CardStraddle } from "./earnings-move";
+import { readListingStart, readStart } from "./prices-api";
 import { getSupabaseAdmin } from "./supabase-admin";
 
 export const EARNINGS_MOVE_PARAMS: V2LiveParams = paramsJson as V2LiveParams;
@@ -74,8 +76,11 @@ async function loadEvents(t: string): Promise<{ history: HistMove[]; skip: Set<s
   );
 }
 
+/** The stock's closes over the last PRICE_DAYS, none before its listing start when the symbol was reused (lib/prices-api.ts). */
 async function loadCloses(t: string, today: string): Promise<Array<{ date: string; close: number }>> {
-  const res = await getSupabaseAdmin().from("prices_daily").select("date, close").eq("ticker", t).gte("date", addDays(today, -PRICE_DAYS)).order("date").limit(1000);
+  const db = getSupabaseAdmin();
+  const start = readStart(addDays(today, -PRICE_DAYS), await readListingStart(db, t))!;
+  const res = await db.from("prices_daily").select("date, close").eq("ticker", t).gte("date", start).order("date").limit(1000);
   if (res.error) throw new Error(res.error.message);
   return ((res.data ?? []) as Array<{ date: string; close: number | string }>).map((r) => ({ date: r.date, close: Number(r.close) }));
 }

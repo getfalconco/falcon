@@ -10,7 +10,7 @@ import { htmlToText, resetSec, type XbrlFact } from "./sec";
 import { verifyCitation, type SourceEntry } from "../citations";
 import { fitResult, normalizeTicker, weekdayIndex } from "./util";
 import { resetYahoo } from "./yahoo";
-import { prices } from "./databento";
+import { databentoCovers, prices } from "./databento";
 import { emptyHistory, emptyLatest, type PriceBar } from "../../prices-api";
 
 /* ------------------------------------------------------------------ fetch mock */
@@ -224,6 +224,27 @@ test("history: Databento for a covered range, Yahoo (not mixed) for an older one
   const r2 = await runDeskTool("history", { ticker: "NVDA", range: "5y" }, ctx);
   assert.equal(r2.ok, false);
   assert.ok(calls.some((u) => u.includes("v8/finance/chart")));
+});
+
+test("history and quote: a reused symbol answers from its listing on, never Yahoo's older series", async () => {
+  mockFetch([]);
+  // SPCX listed 2026-06-12; the store returns only its bars from then on.
+  const bars: PriceBar[] = [];
+  for (let i = 0; i < 30; i++) bars.push([new Date(Date.UTC(2026, 5, 12 + i)).toISOString().slice(0, 10), 150 + i, 152 + i, 149 + i, 151 + i, 1000]);
+  prices.getHistory = async (t, r) => ({ ...emptyHistory(t, r), asOf: bars.at(-1)![0], from: bars[0]![0], listedFrom: "2026-06-12", count: bars.length, bars });
+  for (const range of ["1y", "5y", "max"]) {
+    const r = await runDeskTool("history", { ticker: "SPCX", range }, ctx);
+    assert.equal(r.ok, true, r.content);
+    const h = JSON.parse(r.content);
+    assert.equal(h.start.date, "2026-06-12");
+    assert.match(h.source, /^Databento EQUS.SUMMARY/);
+    assert.ok(h.notes.some((n: string) => /listed on 2026-06-12/.test(n)));
+  }
+  assert.equal(calls.length, 0);
+  assert.equal(databentoCovers({ from: "2026-06-12", listedFrom: "2026-06-12" }, null), true);
+  assert.equal(databentoCovers({ from: "2024-07-01", listedFrom: null }, null), false);
+  assert.equal(databentoCovers({ from: "2024-07-01", listedFrom: null }, "2025-11-28"), true);
+  assert.equal(databentoCovers({ from: "2024-07-01", listedFrom: null }, "2021-11-28"), false);
 });
 
 /* ------------------------------------------------------------------ history */

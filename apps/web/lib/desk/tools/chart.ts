@@ -12,7 +12,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { CHART_KINDS, CHART_LIMITS, COLOR_BY, describeChart, normalizeChart, type ChartCandle, type ChartPoint, type ChartSpec } from "../chart-spec";
-import { DATABENTO_LABEL, databentoBars } from "./databento";
+import { DATABENTO_LABEL, databentoBars, databentoCovers } from "./databento";
 import { HISTORY_RANGES, barsFromChart, rangeStartDate, type HistoryRange } from "./history";
 import { yahooChart } from "./yahoo";
 import { DEFAULT_TOOL_TIMEOUT_MS, ToolError, deadline, downsample, normalizeTicker, round, type DeskToolContext } from "./util";
@@ -123,9 +123,9 @@ export async function loadBars(ticker: string, range: HistoryRange, signal: Abor
   const d = await databentoBars(ticker, "max");
   if (d) {
     const start = rangeStartDate(range, d.asOf);
-    // Databento starts 2024-07-01: a longer range comes whole from Yahoo (never mixed), as in `history`.
-    if (start !== null && start >= d.from) {
-      const bars = d.bars.filter((b) => b[0] >= start).map((b) => ({ date: b[0], open: b[1], high: b[2], low: b[3], close: b[4] }));
+    // Databento starts 2024-07-01: a longer range comes whole from Yahoo (never mixed), as in `history`, unless the security listed later.
+    if (databentoCovers(d, start)) {
+      const bars = d.bars.filter((b) => start === null || b[0] >= start).map((b) => ({ date: b[0], open: b[1], high: b[2], low: b[3], close: b[4] }));
       if (bars.length >= 2) return { bars, source: `${DATABENTO_LABEL}, as of ${bars[bars.length - 1]!.date}` };
     }
   }

@@ -26,6 +26,14 @@
  * (detectSplits: an overnight jump that matches a standard split ratio while
  * dollar volume stays ordinary) and stored in public.prices_splits; the
  * website adjusts with them. Dividends are not adjusted (price return).
+ *
+ * Reused symbols: bars dated before a ticker's listing start (status 'cut'
+ * in public.prices_listings, listings.ts) belong to the symbol's earlier
+ * holder and are dropped before storing, so a backfill cannot bring them
+ * back. A ticker whose first new bar follows RELIST_GAP_SESSIONS sessions
+ * without one is recorded there as detected: cut when the level jumped,
+ * flagged for review when it did not. Split detection never looks across a
+ * listing start.
  */
 
 import { env } from "../env.ts";
@@ -35,6 +43,7 @@ import type { RangeRequest, SpendEntry } from "../options/cost.ts";
 import { accountProblem } from "../options/chains.ts";
 import { capFromEnv } from "../options/sightings-options.ts";
 import type { SpendLedgerStore } from "../options/store.ts";
+import { cutoffsOf, dropBeforeListing, isListed, relistingOf, type Listing } from "./listings.ts";
 import type { DayBar, PriceRow, PricesStore, Split } from "./store.ts";
 
 export const PRICES_DATASET = "EQUS.SUMMARY";
@@ -232,6 +241,10 @@ export type PricesSummary = {
   rows: number;
   tickers: number;
   splits: Split[];
+  /** Bars Databento sent for a ticker dated before its listing start (another security's), not stored. */
+  dropped: number;
+  /** Restarts after a long gap found among the new bars (stored in prices_listings). */
+  listings: Listing[];
   spendUsd: number;
   pricedUsd: number;
   monthUsdBefore: number;
@@ -264,6 +277,8 @@ export async function runPrices(opts: PricesOptions): Promise<PricesSummary> {
     rows: 0,
     tickers: 0,
     splits: [],
+    dropped: 0,
+    listings: [],
     spendUsd: 0,
     pricedUsd: 0,
     monthUsdBefore: 0,
@@ -364,7 +379,20 @@ export async function runPrices(opts: PricesOptions): Promise<PricesSummary> {
   const symbols = opts.tickers.map(toDatabentoSymbol);
   const tickerOf = new Map(opts.tickers.map((t) => [toDatabentoSymbol(t), t]));
   const touched = new Set<string>();
+  /** Each ticker's oldest bar stored this run (the restart check looks at the bar before it). */
+  const firstOf = new Map<string, DayBar>();
   let firstNew: string | null = null;
+  // Listing starts: bars Databento sends for a reused symbol from before its current security listed are never stored.
+  let listings: Listing[] = [];
+  if (opts.store && !opts.priceOnly) {
+    try {
+      listings = await opts.store.listings();
+    } catch (err) {
+      s.stopped = `listing starts unreadable (${errText(err)}); nothing bought`;
+      return finish();
+    }
+  }
+  let cutoffs = cutoffsOf(listings);
   try {
     for (const chunk of chunks) {
       const start = chunk[0]!;
@@ -393,16 +421,21 @@ export async function runPrices(opts: PricesOptions): Promise<PricesSummary> {
       s.requests++;
       s.bought += chunk.length;
       await syncLedger();
-      const rows = barsToRows(got, tickerOf);
+      const { kept: rows, dropped } = dropBeforeListing(barsToRows(got, tickerOf), cutoffs);
+      s.dropped += dropped.length;
       try {
         s.rows += await opts.store!.save(rows);
       } catch (err) {
         s.stopped = `price store write failed (${errText(err)})`;
         break;
       }
-      for (const r of rows) touched.add(r.ticker);
+      for (const r of rows) {
+        touched.add(r.ticker);
+        const had = firstOf.get(r.ticker);
+        if (!had || r.date < had.date) firstOf.set(r.ticker, { date: r.date, open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume });
+      }
       if (!firstNew || start < firstNew) firstNew = start;
-      log(`prices-${mode}: ${start} to ${chunk[chunk.length - 1]}: ${rows.length} bars stored (${got.size} symbols)`);
+      log(`prices-${mode}: ${start} to ${chunk[chunk.length - 1]}: ${rows.length} bars stored (${got.size} symbols)${dropped.length ? `, ${dropped.length} dated before the ticker's listing start dropped` : ""}`);
     }
   } finally {
     await syncLedger();
@@ -411,12 +444,38 @@ export async function runPrices(opts: PricesOptions): Promise<PricesSummary> {
   s.spendUsd = mine().reduce((a, e) => a + e.costUsd, 0);
   if (opts.priceOnly) s.spendUsd = 0;
 
-  // Splits among the new bars (with a month of stored bars before them as the baseline).
+  // A symbol back after a long gap is often a new security under a reused symbol (relistingOf).
+  if (opts.store && firstOf.size) {
+    try {
+      const known = new Map(listings.map((l) => [l.ticker, l]));
+      const prev = await opts.store.lastBarsBefore(new Map([...firstOf].map(([t, b]) => [t, b.date])));
+      const found: Listing[] = [];
+      for (const [t, cur] of firstOf) {
+        const l = relistingOf(t, prev.get(t), cur);
+        const had = known.get(t);
+        if (!l || had?.source === "manual" || (had && had.listedFrom >= l.listedFrom)) continue;
+        found.push(l);
+      }
+      if (found.length) {
+        await opts.store.saveListings(found);
+        s.listings = found;
+        cutoffs = cutoffsOf([...listings.filter((l) => !found.some((f) => f.ticker === l.ticker)), ...found]);
+        log(`prices-${mode}: restarts after a long gap: ${found.map((x) => `${x.ticker} from ${x.listedFrom} (${x.status}; ${x.detail})`).join(", ")}`);
+      }
+    } catch (err) {
+      log(`prices-${mode}: restart check failed (${errText(err)})`);
+    }
+  }
+
+  // Splits among the new bars (with a month of stored bars before them as the baseline), never across a listing start.
   if (opts.store && firstNew && touched.size) {
     try {
       const bars = await opts.store.bars(addDays(firstNew, -SPLIT_CONTEXT_DAYS), to, mode === "daily" ? [...touched] : undefined);
       const found: Split[] = [];
-      for (const [t, list] of bars) for (const sp of detectSplits(t, list)) if (sp.date >= firstNew) found.push(sp);
+      for (const [t, all] of bars) {
+        const list = all.filter((b) => isListed(cutoffs, t, b.date));
+        for (const sp of detectSplits(t, list)) if (sp.date >= firstNew) found.push(sp);
+      }
       if (found.length) await opts.store.saveSplits(found);
       s.splits = found;
       if (found.length) log(`prices-${mode}: splits detected: ${found.map((x) => `${x.ticker} ${x.date} x${x.ratio}`).join(", ")}`);
@@ -434,8 +493,9 @@ export async function runPrices(opts: PricesOptions): Promise<PricesSummary> {
  */
 export async function redetectSplits(store: PricesStore, nowMs = Date.now()): Promise<Split[]> {
   const bars = await store.bars(PRICES_DATA_START, new Date(nowMs).toISOString().slice(0, 10));
+  const cutoffs = cutoffsOf(await store.listings());
   const found: Split[] = [];
-  for (const [t, list] of bars) found.push(...detectSplits(t, list));
+  for (const [t, list] of bars) found.push(...detectSplits(t, list.filter((b) => isListed(cutoffs, t, b.date))));
   await store.replaceDetectedSplits(found);
   return found;
 }
@@ -448,7 +508,9 @@ export function pricesLine(s: PricesSummary, priceOnly = false): string {
     ? `prices-${s.mode} (price only): ${s.sessions - s.stored} of ${s.sessions} sessions (${range}) would cost ${usd(s.pricedUsd)}`
     : `prices-${s.mode}: ${s.bought} of ${s.sessions} sessions (${range}) bought, ${s.rows} bars for ${s.tickers} tickers; ${s.stored} already stored`;
   const sp = s.splits.length ? `; ${s.splits.length} split(s) detected` : "";
+  const dropped = s.dropped ? `; ${s.dropped} bar(s) before a listing start dropped` : "";
+  const relist = s.listings.length ? `; restart after a long gap: ${s.listings.map((l) => `${l.ticker} from ${l.listedFrom} (${l.status})`).join(", ")}` : "";
   const stop = s.stopped ? `; stopped: ${s.stopped}` : "";
   const money = priceOnly ? "" : `; ${usd(s.spendUsd)} this run (cap ${usd(s.runCapUsd)}), ${usd(s.monthUsdBefore + s.spendUsd)} this month (cap ${usd(s.monthCapUsd)})`;
-  return `${head}${sp}${stop}${money}`;
+  return `${head}${sp}${dropped}${relist}${stop}${money}`;
 }

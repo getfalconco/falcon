@@ -9,7 +9,7 @@
 
 import { yahooChart, type ChartResult } from "./yahoo";
 import { ToolError, downsample, nyParts, round, type DeskToolContext } from "./util";
-import { DATABENTO_LABEL, databentoBars } from "./databento";
+import { DATABENTO_LABEL, databentoBars, databentoCovers } from "./databento";
 
 export const HISTORY_RANGES = ["1m", "3m", "6m", "ytd", "1y", "2y", "5y", "10y", "max"] as const;
 export type HistoryRange = (typeof HISTORY_RANGES)[number];
@@ -124,12 +124,16 @@ export async function historyTool(symbol: string, range: HistoryRange, _ctx: Des
   const d = await databentoBars(symbol, "max");
   if (d) {
     const start = rangeStartDate(range, d.asOf);
-    // Databento starts 2024-07-01: a longer range comes whole from Yahoo (never mixed).
-    if (start !== null && start >= d.from) {
+    // Databento starts 2024-07-01: a longer range comes whole from Yahoo (never mixed), unless the security listed later.
+    if (databentoCovers(d, start)) {
       const bars: Bar[] = d.bars
-        .filter((b) => b[0] >= start)
+        .filter((b) => start === null || b[0] >= start)
         .map((b) => ({ date: b[0], open: b[1], high: b[2], low: b[3], close: b[4], adj: b[4], volume: b[5] }));
-      if (bars.length >= 2) return summarizeBars(symbol, range, bars, { meta: { currency: "USD" } } as ChartResult, Date.now() / 1000, true);
+      if (bars.length >= 2) {
+        const out = summarizeBars(symbol, range, bars, { meta: { currency: "USD" } } as ChartResult, Date.now() / 1000, true);
+        if (d.listedFrom && (start === null || start < d.listedFrom)) out.notes.push(`${symbol} listed on ${d.listedFrom}: history starts there. Earlier prices under this symbol belong to a different security.`);
+        return out;
+      }
     }
   }
   const { range: yr, interval } = YAHOO_RANGE[range];
