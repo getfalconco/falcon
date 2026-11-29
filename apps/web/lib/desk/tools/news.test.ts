@@ -199,6 +199,7 @@ test("get_news_article reads a filing's main document and press release from SEC
   assert.equal(body.source, "SEC EDGAR, 8-K, Nov 20, 2026");
   assert.match(body.text, /^\[8-K main document\]\n\nItem 3\.02\. Unregistered Sales of Equity Securities\./);
   assert.match(body.text, /\[EX-99\.1 \(PRESS RELEASE\)\]\n\nAbeona Announces \$30 Million Private Placement/);
+  assert.match(body.note, /^Company statement: check filings, independent news and the price reaction/);
   assert.deepEqual(
     seen.map((s) => s.url),
     [`${folder}form8-k.htm`, `${folder}ex99-1.htm`],

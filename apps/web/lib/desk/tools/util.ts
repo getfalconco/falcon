@@ -20,6 +20,13 @@ export const DEFAULT_TOOL_TIMEOUT_MS = 9_000;
 /** The error a tool returns to the model instead of throwing. */
 export class ToolError extends Error {}
 
+/** Added to get_news_article and filing_text results that carry a company's own press release (EX-99.x, a PR wire). */
+export const COMPANY_STATEMENT_NOTE = "Company statement: check filings, independent news and the price reaction for anything that contradicts it before presenting it as fact.";
+/** Press-release wires: their stories are the company's own text, not independent news. */
+export const isPressWire = (publisher: string): boolean => /globe\s?newswire|pr\s?newswire|business\s?wire|accesswire|access newswire|newsfile|prweb|einpresswire/i.test(publisher);
+/** An SEC exhibit that is a press release or other company statement (EX-99.x). */
+export const isPressExhibit = (type: string | undefined, url = ""): boolean => /^EX-99/i.test(type ?? "") || /ex-?99[^/]*$/i.test(url);
+
 /** How far a long download has come (points loaded of the total), for the member's tool row. */
 export type ToolProgress = { loaded: number; total: number };
 

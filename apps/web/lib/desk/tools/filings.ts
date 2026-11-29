@@ -7,7 +7,7 @@
  */
 
 import { archiveBase, companyForTicker, documentText, fullTextSearch, secText, submissions, type FtsHit } from "./sec";
-import { ToolError, addDays, displayName, nyParts, type DeskToolContext } from "./util";
+import { COMPANY_STATEMENT_NOTE, ToolError, addDays, displayName, isPressExhibit, nyParts, type DeskToolContext } from "./util";
 
 export const FORM_FILTERS = ["8-K", "10-K", "10-Q", "4", "SC 13D", "SC 13G", "DEF 14A", "S-1", "S-3", "6-K", "20-F", "144", "any"] as const;
 export type FormFilter = (typeof FORM_FILTERS)[number];
@@ -368,6 +368,7 @@ export async function filingTextTool(input: { url: string; query?: string; maxCh
     ...(hs.length && (!q || !matched) ? { sections: hs } : {}),
     ...(otherDocs.length && (!matched || text.length < 15_000) ? { otherDocuments: otherDocs } : {}),
     notes: [
+      isPressExhibit(others.find((d) => d.url === documentUrl)?.type, documentUrl) ? COMPANY_STATEMENT_NOTE : null,
       q && !matched ? "No paragraph matched the query; this is the start of the document. Try other words or a section name below." : null,
       !q ? "Start of the document. Pass query (e.g. a section name or topic) for the relevant passage." : null,
       otherDocs.length && (!matched || text.length < 15_000) ? "otherDocuments: the filing's exhibits (an 8-K's press release is usually EX-99.1); read one with filing_text." : null,

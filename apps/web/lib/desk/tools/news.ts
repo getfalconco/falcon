@@ -35,7 +35,7 @@ import { SEC_USER_AGENT, filingDocumentText, filingFolder, isEdgarArchiveUrl, la
 import { newsSourceLabel } from "../../news/label";
 import type { DeskToolOutcome } from "./index";
 import { secFetcher } from "./sec";
-import { DEFAULT_TOOL_TIMEOUT_MS, TtlCache, ToolError, deadline, fitResult, nyStamp, type DeskToolContext } from "./util";
+import { COMPANY_STATEMENT_NOTE, DEFAULT_TOOL_TIMEOUT_MS, TtlCache, ToolError, deadline, fitResult, isPressExhibit, isPressWire, nyStamp, type DeskToolContext } from "./util";
 
 export const NEWS_TOOL_NAME = "list_news";
 export const NEWS_ARTICLE_TOOL_NAME = "get_news_article";
@@ -602,6 +602,7 @@ export async function getNewsArticle(input: unknown, store: NewsStore, signal: A
         url: row.url,
         // Document links for filing_text when the cut text is not enough.
         documents: documents.map((d) => ({ type: d.type, url: d.url })),
+        ...(documents.some((d) => isPressExhibit(d.type, d.url)) ? { note: COMPANY_STATEMENT_NOTE } : {}),
         content: "full_text",
         chars: text.length,
         truncated: capped.truncated,
@@ -643,6 +644,7 @@ export async function getNewsArticle(input: unknown, store: NewsStore, signal: A
         chars: text.length,
         truncated: capped.truncated,
         ...(text.length < SHORT_ARTICLE_CHARS ? { note: "Short text: it may be only a teaser of a paywalled article or a video page, and can include unrelated page text. Say so if it looks incomplete." } : {}),
+        ...(isPressWire(row.source) ? { companyStatement: COMPANY_STATEMENT_NOTE } : {}),
         text: capped.text,
       };
     }
