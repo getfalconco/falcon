@@ -1,0 +1,41 @@
+# Watches that getfalcon.co is up and the news sweep is still filling
+# public.news_items. Every two hours it reads the newest article from
+# /api/news and fails when the site does not answer or that article is older
+# than MAX_AGE_HOURS. A failed scheduled run emails whoever last changed this
+# file's schedule (GitHub's default notification for scheduled workflows).
+#
+# Why: on 2026-11-24 the Netlify account ran out of credits and Netlify
+# disabled the whole site, scheduled functions included, for about 55 hours
+# with no alert. The sweep cannot report its own stop from inside Netlify, so
+# the check runs here.
+#
+# The sweep walks about 5,500 symbols at 40 a minute (a pass takes about 2.3
+# hours) and articles arrive at all hours, weekends too, so a newest article
+# older than 8 hours means the sweep has stopped.
+name: News watch
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      MAX_AGE_HOURS: "8"
+    steps:
+      - name: Newest article is recent
+        run: |
+          body=$(curl -sS --fail --max-time 30 "https://getfalcon.co/api/news?kind=news&limit=1") || {
+            echo "::error::getfalcon.co/api/news did not answer (site down or disabled? check Netlify credits)"; exit 1; }
+          newest=$(echo "$body" | jq -r '.items[0].datetime // empty')
+          if [ -z "$newest" ]; then echo "::error::/api/news returned no articles"; exit 1; fi
+          age=$(( ( $(date -u +%s) - $(date -u -d "$newest" +%s) ) / 3600 ))
+          echo "Newest article: $newest (${age}h old)"
+          if [ "$age" -ge "$MAX_AGE_HOURS" ]; then
+            echo "::error::Newest article is ${age}h old: the news sweep has stopped (check Netlify credits and function logs)"; exit 1
+          fi
