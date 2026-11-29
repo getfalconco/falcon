@@ -13,7 +13,8 @@
  * cards not marked stale; daily.ts coverageTickers), past the liquidity gate.
  *
  * After the snapshot (not with --price-only or --no-lock): Falcon v2's earnings
- * forecast is locked for every stored straddle of the filled sessions, and
+ * forecast is locked for the releases whose lock session (the last session
+ * before the reaction, its 15:45 snapshot) is one of the filled sessions, and
  * locked rows whose reaction has closed are scored
  * (forecast/earnings-lock-store.ts, public.earnings_forecasts). A failure
  * there is logged and never fails the job.

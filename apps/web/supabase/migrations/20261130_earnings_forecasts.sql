@@ -5,13 +5,14 @@
 -- session has closed. The math is packages/engine/src/forecast/
 -- earnings-lock.ts computeFalconV2, the same function the card calls.
 --
--- One row per model, ticker, report date and snapshot session: every session
--- of the 10-session window before a report that has a stored Databento
--- straddle (options_daily.metrics.earnings_straddle_daily, else
--- earnings_straddle). Exactly one row per release has scored = true: the
--- snapshot of the session before the earliest reaction session, taken at
--- that session's 15:45 New York (12:45 on early-close days). The other days
--- are kept for analysis; they are not the headline score.
+-- One row per model, ticker and report date, scored = true: written only
+-- when the session processed is the release's lock session (the last session
+-- before the earliest reaction session: AMC on D locks on D, BMO on D on the
+-- session before D) and only from that session's stored Databento straddle
+-- at 15:45 New York (12:45 on early-close days;
+-- options_daily.metrics.earnings_straddle_daily, else earnings_straddle),
+-- exactly as in the backtest. Any other session writes nothing, whenever the
+-- job runs.
 --
 -- written_before_reaction: the row was inserted before the reaction session
 -- opened. Databento publishes a session's quotes only after its close, so a
@@ -129,8 +130,9 @@ create table if not exists public.earnings_forecasts (
   unique (model, ticker, report_date, snapshot_session)
 );
 
--- One scored row per release and model.
+-- One scored row per release and model, and one row of any kind.
 create unique index if not exists earnings_forecasts_scored_uniq on public.earnings_forecasts (model, ticker, report_date) where scored;
+create unique index if not exists earnings_forecasts_release_uniq on public.earnings_forecasts (model, ticker, report_date);
 create index if not exists earnings_forecasts_open_idx on public.earnings_forecasts (react_latest) where resolved_at is null;
 create index if not exists earnings_forecasts_ticker_idx on public.earnings_forecasts (ticker, report_date desc);
 
@@ -138,7 +140,7 @@ alter table public.earnings_forecasts enable row level security;
 revoke all on table public.earnings_forecasts from anon, authenticated;
 
 comment on table public.earnings_forecasts is
-  'Falcon v2 earnings forecasts as the ticker page card shows them, locked per snapshot session (scored = the 15:45 snapshot of the session before the reaction) and scored after the reaction. Insert-only (packages/engine forecast/earnings-lock-store.ts). Internal.';
+  'Falcon v2 earnings forecasts as the ticker page card shows them, locked once per release from the 15:45 snapshot of the session before the reaction and scored after the reaction. Insert-only (packages/engine forecast/earnings-lock-store.ts). Internal.';
 
 -- Creation columns are frozen; the outcome is written once.
 create or replace function public.earnings_forecasts_immutable() returns trigger

@@ -1,6 +1,6 @@
 /**
  * The Falcon v2 earnings forecast as the ticker page's card shows it, locked
- * every session into public.earnings_forecasts and scored once the reaction
+ * once per release into public.earnings_forecasts and scored once the reaction
  * has closed (migration apps/web/supabase/migrations/20261130_earnings_forecasts.sql).
  *
  *   computeFalconV2  the one function that turns a stored straddle and the live
@@ -12,13 +12,16 @@
  *                    history and the days s^2 skips (also shared with the card);
  *                    with closesSinceListing, nothing from before a reused
  *                    ticker's listing start (prices_listings).
- *   lockRowOf        one immutable row per ticker per snapshot session. Exactly
- *                    one row per release is `scored`: the snapshot of the
- *                    session before the earliest reaction session, at that
- *                    session's 15:45 New York (12:45 on early-close days), the
- *                    same snapshot as the locked options_daily earnings_straddle.
- *                    The other sessions of the 10-session window are kept for
- *                    analysis only.
+ *   lockCandidates   one immutable row per release, written only when the
+ *   lockRowOf        session processed is the release's lock session (the
+ *                    last session before the earliest reaction session: AMC on
+ *                    D locks on D, BMO on D on the session before D) and only
+ *                    from that session's 15:45 New York snapshot (12:45 on
+ *                    early-close days), the same snapshot as the locked
+ *                    options_daily earnings_straddle and the backtest. Any
+ *                    other session or minute writes nothing, whenever the job
+ *                    runs; the daily display straddle and the card are not
+ *                    affected.
  *   resolveLock      after the reaction session closes: the realized move over
  *                    the backtest's window (research/earnings-forecast/load.ts):
  *                    close(reaction session) / close(session before) - 1 from
@@ -34,7 +37,7 @@
  * Pure: no fs, no network, no clock.
  */
 
-import { latestStoredStraddle, releaseSessions, sessionAfter, UPCOMING_SESSIONS, type EarningsStraddle, type EarningsTime } from "../options/earnings-straddle.ts";
+import { latestStoredStraddle, releaseSessions, type EarningsStraddle, type EarningsTime } from "../options/earnings-straddle.ts";
 import { meanCi, wilson, type MeanCi } from "../study/scoreboard.ts";
 import { addDays, isNyseEarlyClose, nyInstantMs, nyseSessions } from "../study/abnormal.ts";
 import { prevSession } from "../study/earnings-events.ts";
@@ -165,26 +168,36 @@ export type StoredStraddleRow = { ticker: string; as_of: string; daily: unknown;
 
 export type LockCandidate = { ticker: string; session: string; straddle: EarningsStraddle & { t1?: number } };
 
+/** The session whose 15:45 snapshot locks a release: the last session before its earliest reaction session. Pure. */
+export const lockSessionOf = (release: { date: string; time: EarningsTime }) => releaseSessions(release).snapshotSession;
+
 /**
- * The tickers to lock for session `session`: each row's stored straddle (the
- * display one, else the scored one: latestStoredStraddle, as the card) whose
- * release is within UPCOMING_SESSIONS sessions and whose reaction comes after
- * the snapshot. One per ticker. Pure.
+ * The tickers to lock for session `session`: only releases whose lock session
+ * is `session` (lockSessionOf), from a stored straddle (the display one, else
+ * the scored one) taken at that session's snapshot minute exactly (lockMinute).
+ * Depends only on the session and the stored snapshot, never on the clock, so
+ * a run on any other session (a weekend rerun of Friday included) locks
+ * nothing for a release that is not Friday's. One per ticker. Pure.
  */
 export function lockCandidates(rows: readonly StoredStraddleRow[], session: string): LockCandidate[] {
   const snapMs = nyInstantMs(session, lockMinute(session));
-  const last = sessionAfter(session, UPCOMING_SESSIONS);
   const out = new Map<string, LockCandidate>();
   for (const r of rows) {
     if (r.as_of.slice(0, 10) !== session || out.has(r.ticker)) continue;
-    const got = latestStoredStraddle([{ as_of: session, daily: r.daily, scored: r.scored }], { nowMs: snapMs });
-    if (!got || got.value.earnings_date > last) continue;
-    out.set(r.ticker, { ticker: r.ticker, session, straddle: got.value });
+    for (const v of [r.daily, r.scored]) {
+      const got = latestStoredStraddle([{ as_of: session, daily: v }], { nowMs: snapMs });
+      if (!got || Date.parse(got.value.as_of) !== snapMs) continue;
+      if (lockSessionOf({ date: got.value.earnings_date, time: timeOf(got.value.earnings_time) }) !== session) continue;
+      out.set(r.ticker, { ticker: r.ticker, session, straddle: got.value });
+      break;
+    }
   }
   return [...out.values()].sort((a, b) => (a.ticker < b.ticker ? -1 : a.ticker > b.ticker ? 1 : 0));
 }
 
-const timeOf = (t: unknown): EarningsTime => (t === "before_open" || t === "during" || t === "after_close" ? t : "unknown");
+function timeOf(t: unknown): EarningsTime {
+  return t === "before_open" || t === "during" || t === "after_close" ? t : "unknown";
+}
 
 /** The row key: one per model, ticker, report date and snapshot session. Pure. */
 export const lockKey = (ticker: string, reportDate: string, session: string) => `${FALCON_V2_MODEL}:${ticker}:${reportDate}:${session}`;
@@ -249,7 +262,8 @@ export type LockRow = {
 /**
  * One lock row. `scored` only for the snapshot of the session before the
  * earliest reaction session, taken at that session's snapshot minute (15:45
- * New York, 12:45 on early-close days). Pure.
+ * New York, 12:45 on early-close days): true for every lockCandidates
+ * candidate, and the store writes scored rows only. Pure.
  */
 export function lockRowOf(a: {
   candidate: LockCandidate;

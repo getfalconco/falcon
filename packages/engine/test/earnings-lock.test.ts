@@ -13,6 +13,7 @@ import {
   computeFalconV2,
   historyInputs,
   lockCandidates,
+  lockSessionOf,
   lockMinute,
   lockRowOf,
   resolveLock,
@@ -70,13 +71,14 @@ const EVENTS = [0.02, 0.04, 0.06, 0.08, 0.1, 0.03, 0.05, 0.07, 0.09].map((m, i) 
   stock_return_d0: i % 2 ? -m : m,
 }));
 
-describe("the lock: one scored row per release", () => {
+describe("the lock: one row per release, only from its lock session", () => {
   it("the snapshot minute is the options job's own (15:45, 12:45 on early-close days)", () => {
     for (const d of ["2026-11-25", "2026-11-27", "2026-12-24", "2026-12-02"]) assert.equal(lockMinute(d), snapshotMinute(d));
     assert.equal(iso("2026-11-27"), "2026-11-27T17:45:00.000Z");
     assert.equal(iso("2026-12-02"), "2026-12-02T20:45:00.000Z");
   });
 
+  /** The sessions of `sessions` that lock a release (a run on any other one writes nothing). */
   const scoredSessions = (date: string, time: EarningsTime, sessions: string[]) =>
     sessions.filter((s) => {
       const [c] = lockCandidates([{ ticker: "XYZ", as_of: s, daily: straddle(s, date, time), scored: null }], s);
@@ -84,32 +86,44 @@ describe("the lock: one scored row per release", () => {
       return c && f && lockRowOf({ candidate: c, computed: f, history: [], params: PARAMS, writtenAtMs: Date.parse(iso(s)) + 3 * 3600_000 }).scored;
     });
 
-  it("BMO: only the session before the report day; AMC: only the report day", () => {
+  it("BMO: only the session before the report day; AMC: only the report day; every other session locks nothing", () => {
     const window = nyseSessions("2026-11-18", "2026-12-03");
     assert.deepEqual(scoredSessions("2026-12-03", "before_open", window.filter((s) => s < "2026-12-03")), ["2026-12-02"]);
     assert.deepEqual(scoredSessions("2026-12-03", "after_close", window), ["2026-12-03"]);
+    assert.deepEqual(scoredSessions("2026-12-03", "during", window.filter((s) => s < "2026-12-03")), ["2026-12-02"]);
+    for (const t of ["before_open", "after_close", "during", "unknown"] as const) {
+      for (const s of window) {
+        if (s === lockSessionOf({ date: "2026-12-03", time: t })) continue;
+        assert.equal(lockCandidates([{ ticker: "XYZ", as_of: s, daily: straddle(s, "2026-12-03", t), scored: straddle(s, "2026-12-03", t) }], s).length, 0, `${t} on ${s}`);
+      }
+    }
     // Time unknown: the session before the earliest reaction (the locked earnings_straddle's session).
     assert.deepEqual(scoredSessions("2026-12-03", "unknown", window.filter((s) => s < "2026-12-03")), ["2026-12-02"]);
   });
 
-  it("a Monday BMO report: the Friday early close at 12:45 New York; another minute is never scored", () => {
+  it("a Monday BMO report: the Friday early close at 12:45 New York; another minute locks nothing", () => {
     const [c] = lockCandidates([{ ticker: "XYZ", as_of: "2026-11-27", daily: straddle("2026-11-27", "2026-11-30", "before_open"), scored: null }], "2026-11-27");
     const f = computeFalconV2({ straddle: { implied: 0.09, expiry: "2026-12-04", spot: 100, session: "2026-11-27" }, closes: closes("2026-11-27"), skipDays: new Set(), history: historyInputs("XYZ", EVENTS, []).history, params: PARAMS }).forecast!;
     const row = lockRowOf({ candidate: c!, computed: f, history: [], params: PARAMS, writtenAtMs: Date.parse("2026-11-27T23:00:00Z") });
     assert.equal(row.scored, true);
     assert.equal(row.as_of, "2026-11-27T17:45:00.000Z");
     assert.equal(row.written_before_reaction, true);
+    // 15:45 on an early-close day is not its snapshot minute.
     const off = lockCandidates([{ ticker: "XYZ", as_of: "2026-11-27", daily: straddle("2026-11-27", "2026-11-30", "before_open", 0.09, { as_of: "2026-11-27T20:45:00.000Z" }), scored: null }], "2026-11-27");
-    assert.equal(lockRowOf({ candidate: off[0]!, computed: f, history: [], params: PARAMS, writtenAtMs: 0 }).scored, false);
+    assert.equal(off.length, 0);
+    // And 12:45 on a full day is not either.
+    assert.equal(lockCandidates([{ ticker: "XYZ", as_of: "2026-12-02", daily: straddle("2026-12-02", "2026-12-03", "before_open", 0.09, { as_of: "2026-12-02T17:45:00.000Z" }), scored: null }], "2026-12-02").length, 0);
     // A catch-up write after the reaction opened is flagged.
     assert.equal(lockRowOf({ candidate: c!, computed: f, history: [], params: PARAMS, writtenAtMs: nyInstantMs("2026-11-30", 10 * 60) }).written_before_reaction, false);
   });
 
-  it("candidates: one per ticker, the display straddle first, releases inside the window only, reaction after the snapshot", () => {
+  it("candidates: one per ticker, the display straddle first, lock-session releases only, at the snapshot minute only", () => {
     const rows: StoredStraddleRow[] = [
       { ticker: "AAA", as_of: "2026-12-02", daily: straddle("2026-12-02", "2026-12-03", "before_open", 0.08), scored: straddle("2026-12-02", "2026-12-03", "before_open", 0.07) },
-      { ticker: "BBB", as_of: "2026-12-02", daily: null, scored: straddle("2026-12-02", "2026-12-03", "after_close", 0.05) },
-      { ticker: "CCC", as_of: "2026-12-02", daily: straddle("2026-12-02", "2026-12-31", "before_open"), scored: null }, // beyond 10 sessions
+      { ticker: "BBB", as_of: "2026-12-02", daily: null, scored: straddle("2026-12-02", "2026-12-03", "before_open", 0.05) },
+      { ticker: "BB2", as_of: "2026-12-02", daily: straddle("2026-12-02", "2026-12-03", "after_close", 0.05), scored: null }, // AMC: locks on Dec 3
+      { ticker: "FFF", as_of: "2026-12-02", daily: straddle("2026-12-02", "2026-12-03", "before_open", 0.06, { as_of: "2026-12-02T19:00:00.000Z" }), scored: straddle("2026-12-02", "2026-12-03", "before_open", 0.04) },
+      { ticker: "CCC", as_of: "2026-12-02", daily: straddle("2026-12-02", "2026-12-31", "before_open"), scored: null }, // a later release
       { ticker: "DDD", as_of: "2026-12-02", daily: straddle("2026-12-02", "2026-12-02", "before_open"), scored: null }, // reacted already
       { ticker: "EEE", as_of: "2026-12-01", daily: straddle("2026-12-01", "2026-12-03", "before_open"), scored: null }, // other session
     ];
@@ -119,6 +133,7 @@ describe("the lock: one scored row per release", () => {
       [
         ["AAA", 0.08],
         ["BBB", 0.05],
+        ["FFF", 0.04],
       ],
     );
   });
@@ -158,7 +173,7 @@ function fakeDb(data: {
       if (sql.includes("distinct on (ticker) ticker, sector_etf")) return { rows: [{ ticker: "XYZ", sector_etf: "XLK" }] };
       if (sql.includes("from public.historical_events")) return { rows: data.events.filter((r) => (p[0] as string[]).includes(r.ticker)) };
       if (sql.includes("from public.prices_splits")) return { rows: (data.splits ?? []).filter((r) => (p[0] as string[]).includes(r.ticker)) };
-      if (sql.startsWith("select event_key from public.earnings_forecasts")) return { rows: [...locks.values()].filter((r) => r.scored && (p[0] as string[]).includes(String(r.event_key))) };
+      if (sql.startsWith("select event_key from public.earnings_forecasts")) return { rows: [...locks.values()].filter((r) => (p[0] as string[]).includes(String(r.event_key))) };
       if (sql.startsWith("insert into public.earnings_forecasts")) {
         assert.match(sql, /on conflict do nothing returning key$/);
         const n = LOCK_COLUMNS.length;
@@ -166,8 +181,8 @@ function fakeDb(data: {
         for (let i = 0; i < p.length; i += n) {
           const r: Row = {};
           LOCK_COLUMNS.forEach((c, k) => (r[c] = p[i + k]));
-          // The unique key and the one-scored-row-per-release index.
-          const dupScored = r.scored && [...locks.values()].some((x) => x.scored && x.event_key === r.event_key);
+          // The unique key and the one-row-per-release index.
+          const dupScored = [...locks.values()].some((x) => x.event_key === r.event_key);
           if (locks.has(String(r.key)) || dupScored) continue;
           locks.set(String(r.key), { ...r, resolved_at: null });
           out.push({ key: r.key });
@@ -199,12 +214,16 @@ const fixture = () =>
   });
 
 describe("the store: insert-only", () => {
-  it("one row per ticker per snapshot session, exactly one scored, and a rerun changes nothing", async () => {
+  it("the earlier sessions write nothing, the lock session exactly one scored row, and a rerun changes nothing", async () => {
     const db = fixture();
     const now = Date.parse("2026-12-02T23:00:00Z");
+    const early = await lockSessions(db, SESSIONS.filter((s) => s < "2026-12-02"), { nowMs: now, params: LOCK_PARAMS });
+    assert.equal(early.reduce((a, s) => a + s.candidates + s.inserted, 0), 0);
+    assert.equal(db.locks.size, 0);
     const first = await lockSessions(db, SESSIONS, { nowMs: now, params: LOCK_PARAMS });
-    assert.equal(db.locks.size, SESSIONS.length);
-    assert.equal(first.reduce((a, s) => a + s.inserted, 0), SESSIONS.length);
+    assert.equal(db.locks.size, 1);
+    assert.equal(first.reduce((a, s) => a + s.inserted, 0), 1);
+    assert.deepEqual(first.filter((s) => s.inserted).map((s) => s.session), ["2026-12-02"]);
     const scored = [...db.locks.values()].filter((r) => r.scored);
     assert.equal(scored.length, 1);
     assert.equal(scored[0]!.snapshot_session, "2026-12-02");
@@ -216,15 +235,39 @@ describe("the store: insert-only", () => {
     assert.equal(JSON.stringify([...db.locks.values()]), before, "a stored row is never rewritten");
   });
 
-  it("a release whose time changed after its scored row keeps that one scored row", async () => {
+  it("a manual weekend run that processes Friday locks nothing for an AMC Tuesday or BMO Tuesday release", async () => {
+    const fri = "2026-11-27";
+    const d = fakeDb({
+      options: [
+        { ticker: "MRVL", as_of: fri, daily: straddle(fri, "2026-12-01", "after_close"), scored: straddle(fri, "2026-12-01", "after_close") },
+        { ticker: "BMOT", as_of: fri, daily: straddle(fri, "2026-12-01", "before_open"), scored: null },
+      ],
+      prices: ["MRVL", "BMOT"].flatMap((t) => closes(fri).map((c) => ({ ticker: t, ...c }))),
+      events: ["MRVL", "BMOT"].flatMap((t) => EVENTS.map((e) => ({ ticker: t, ...e }))),
+    });
+    const sunday = Date.parse("2026-11-29T16:00:00Z");
+    const out = await lockSessions(d, [fri], { nowMs: sunday, params: LOCK_PARAMS });
+    assert.equal(out[0]!.candidates, 0);
+    assert.equal(d.locks.size, 0);
+    // A Monday BMO release is Friday's own: its stored 12:45 snapshot locks it, whenever the run is.
+    const mon = fakeDb({ options: [{ ticker: "MON", as_of: fri, daily: straddle(fri, "2026-11-30", "before_open"), scored: null }], prices: closes(fri).map((c) => ({ ticker: "MON", ...c })), events: EVENTS.map((e) => ({ ticker: "MON", ...e })) });
+    await lockSessions(mon, [fri], { nowMs: sunday, params: LOCK_PARAMS });
+    assert.equal(mon.locks.size, 1);
+    const r = [...mon.locks.values()][0]!;
+    assert.equal(r.as_of, "2026-11-27T17:45:00.000Z");
+    assert.equal(r.scored, true);
+    assert.equal(r.written_before_reaction, true);
+  });
+
+  it("a release whose time changed after its lock keeps that one row", async () => {
     const db = fixture();
     await lockSessions(db, ["2026-12-02"], { nowMs: Date.parse("2026-12-02T23:00:00Z"), params: LOCK_PARAMS });
-    // The next session now says after the close: its row would be the scored one, but the release already has one.
+    // The next session now says after the close: it would be the lock session, but the release already has its row.
     const late = fakeDb({ options: [{ ticker: "XYZ", as_of: "2026-12-03", daily: straddle("2026-12-03", "2026-12-03", "after_close"), scored: null }], prices: closes("2026-12-03").map((c) => ({ ticker: "XYZ", ...c })), events: EVENTS.map((e) => ({ ticker: "XYZ", ...e })) });
     for (const [k, v] of db.locks) late.locks.set(k, v);
     await lockSessions(late, ["2026-12-03"], { nowMs: Date.parse("2026-12-03T23:00:00Z"), params: LOCK_PARAMS });
     assert.equal([...late.locks.values()].filter((r) => r.scored).length, 1);
-    assert.equal(late.locks.size, 2);
+    assert.equal(late.locks.size, 1);
   });
 
   it("the SQL never updates a creation column and fills the outcome once", () => {
@@ -314,7 +357,7 @@ describe("resolve: the backtest's window", () => {
     const pending = await resolveOpen(db, { nowMs: Date.parse("2026-12-03T15:00:00Z"), benchCloses: bench });
     assert.equal(pending.open, 0);
     const done = await resolveOpen(db, { nowMs: Date.parse("2026-12-03T23:00:00Z"), benchCloses: bench });
-    assert.equal(done.resolved, SESSIONS.length);
+    assert.equal(done.resolved, 1);
     const c = closes("2026-12-03");
     const y = Math.abs(c[c.length - 1]!.close / c[c.length - 2]!.close - 1);
     for (const r of db.locks.values()) {
@@ -330,15 +373,15 @@ describe("resolve: the backtest's window", () => {
 describe("the card and the lock agree", () => {
   it("the same inputs give identical numbers", async () => {
     const db = fixture();
-    await lockSessions(db, ["2026-12-01"], { nowMs: Date.parse("2026-12-01T23:00:00Z"), params: LOCK_PARAMS });
+    await lockSessions(db, ["2026-12-02"], { nowMs: Date.parse("2026-12-02T23:00:00Z"), params: LOCK_PARAMS });
     const lock = [...db.locks.values()][0]! as unknown as LockRow;
-    const s = straddle("2026-12-01", "2026-12-03", "before_open", 0.08 + 0.001 * SESSIONS.indexOf("2026-12-01"));
+    const s = straddle("2026-12-02", "2026-12-03", "before_open", 0.08 + 0.001 * SESSIONS.indexOf("2026-12-02"));
     const { history, skip } = historyInputs("XYZ", EVENTS, []);
     const input: CardInputs = {
       ticker: "XYZ",
-      nowMs: Date.parse("2026-12-02T01:00:00Z"),
+      nowMs: Date.parse("2026-12-03T01:00:00Z"),
       release: { date: "2026-12-03", time: "before_open", estimated: false },
-      straddle: { implied: s.implied_move, expiry: s.expiry, strike: s.strike, callMid: s.call_mid, putMid: s.put_mid, spot: s.spot, session: "2026-12-01", asOf: s.as_of, t1: s.t1, earningsDate: "2026-12-03", source: "OPRA via Databento" },
+      straddle: { implied: s.implied_move, expiry: s.expiry, strike: s.strike, callMid: s.call_mid, putMid: s.put_mid, spot: s.spot, session: "2026-12-02", asOf: s.as_of, t1: s.t1, earningsDate: "2026-12-03", source: "OPRA via Databento" },
       closes: closes("2026-12-03"),
       skipDays: skip,
       history,
@@ -388,27 +431,27 @@ describe("a reused ticker (prices_listings)", () => {
 
   it("the lock reads s^2 and the naive from the listing on, and the card gives identical numbers", async () => {
     const d = db([{ ticker: "XYZ", d: LISTED }]);
-    await lockSessions(d, ["2026-12-01"], { nowMs: Date.parse("2026-12-01T23:00:00Z"), params: LOCK_PARAMS });
+    await lockSessions(d, ["2026-12-02"], { nowMs: Date.parse("2026-12-02T23:00:00Z"), params: LOCK_PARAMS });
     const lock = [...d.locks.values()][0]! as unknown as LockRow;
-    // 17 sessions from Nov 5 to Nov 30: 16 returns, none across the listing; the four own reactions only.
-    assert.equal(lock.s2_returns, 16);
+    // 18 sessions from Nov 5 to Dec 1: 17 returns, none across the listing; the four own reactions only.
+    assert.equal(lock.s2_returns, 17);
     assert.equal(lock.naive_n, 4);
     assert.ok(Math.abs(lock.naive - 0.125) < 1e-12);
     // The table missing: as before the listing cut.
     const plain = db();
-    await lockSessions(plain, ["2026-12-01"], { nowMs: Date.parse("2026-12-01T23:00:00Z"), params: LOCK_PARAMS });
+    await lockSessions(plain, ["2026-12-02"], { nowMs: Date.parse("2026-12-02T23:00:00Z"), params: LOCK_PARAMS });
     const uncut = [...plain.locks.values()][0]! as unknown as LockRow;
     assert.equal(uncut.s2_returns, 20);
     assert.equal(uncut.naive_n, 8);
     assert.notEqual(uncut.s2, lock.s2);
     // The card's path (apps/web/lib/earnings-move-server.ts): the same rows through the same helpers.
-    const s = straddle("2026-12-01", "2026-12-03", "before_open", 0.08 + 0.001 * SESSIONS.indexOf("2026-12-01"));
+    const s = straddle("2026-12-02", "2026-12-03", "before_open", 0.08 + 0.001 * SESSIONS.indexOf("2026-12-02"));
     const { history, skip } = historyInputs("XYZ", rawEvents, [], LISTED);
     const card = buildEarningsCard({
       ticker: "XYZ",
-      nowMs: Date.parse("2026-12-02T01:00:00Z"),
+      nowMs: Date.parse("2026-12-03T01:00:00Z"),
       release: { date: "2026-12-03", time: "before_open", estimated: false },
-      straddle: { implied: s.implied_move, expiry: s.expiry, strike: s.strike, callMid: s.call_mid, putMid: s.put_mid, spot: s.spot, session: "2026-12-01", asOf: s.as_of, t1: s.t1, earningsDate: "2026-12-03", source: "OPRA via Databento" },
+      straddle: { implied: s.implied_move, expiry: s.expiry, strike: s.strike, callMid: s.call_mid, putMid: s.put_mid, spot: s.spot, session: "2026-12-02", asOf: s.as_of, t1: s.t1, earningsDate: "2026-12-03", source: "OPRA via Databento" },
       closes: closesSinceListing(rawCloses, LISTED),
       skipDays: skip,
       history,
@@ -426,12 +469,12 @@ describe("a reused ticker (prices_listings)", () => {
     const listings: Array<{ ticker: string; d: string }> = [];
     const d = db(listings);
     await lockSessions(d, ["2026-12-01", "2026-12-02"], { nowMs: Date.parse("2026-12-02T23:00:00Z"), params: LOCK_PARAMS });
-    assert.equal(d.locks.size, 2);
+    assert.equal(d.locks.size, 1);
     // A listing start found later, on the reaction day: the base day's close is another security's.
     listings.push({ ticker: "XYZ", d: "2026-12-03" });
     const bench = async () => new Map([["2026-12-02", 100], ["2026-12-03", 100]]);
     const res = await resolveOpen(d, { nowMs: Date.parse("2026-12-18T23:00:00Z"), benchCloses: bench });
-    assert.equal(res.excluded, 2);
+    assert.equal(res.excluded, 1);
     for (const r of d.locks.values()) assert.equal(r.status, "excluded: missing price in window");
   });
 });

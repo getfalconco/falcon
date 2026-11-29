@@ -5,13 +5,17 @@
  * the snapshot (cli/options-daily.ts).
  *
  *   lockSessions    for each filled session: the stored straddles of that
- *                   snapshot (options_daily), the same live inputs the card
+ *                   snapshot (options_daily) of the releases it is the lock
+ *                   session of (lockCandidates: 15:45 of the last session
+ *                   before the reaction, nothing on any other session), the
+ *                   same live inputs the card
  *                   reads (prices_daily closes, historical_events reactions and
  *                   event days, prices_splits, none from before a reused
  *                   ticker's listing start in prices_listings), the committed
  *                   params file;
- *                   computeFalconV2; one row per ticker inserted with
- *                   `on conflict do nothing` (never rewritten).
+ *                   computeFalconV2; one row per release inserted with
+ *                   `on conflict do nothing` (never rewritten, never a second
+ *                   one for a release that already has a row).
  *   resolveOpen     rows whose reaction session has closed: raw closes from
  *                   prices_daily (the backtest's source; from the listing start
  *                   on, as for the lock), the sector ETF's
@@ -185,7 +189,7 @@ async function inputsFor(db: Queryable, tickers: readonly string[], from: string
 
 export type LockSummary = { session: string; candidates: number; computed: number; inserted: number; scored: number; reasons: Record<string, number> };
 
-/** Locks Falcon v2 for every stored straddle of each session. Idempotent: rows already stored stay as they are. */
+/** Locks Falcon v2 for the releases whose lock session is one of `sessions` (lockCandidates). Idempotent: rows already stored stay as they are. */
 export async function lockSessions(db: Queryable, sessions: readonly string[], opts: { nowMs?: number; params?: { params: LockParams; sha256: string } } = {}): Promise<LockSummary[]> {
   const { params, sha256 } = opts.params ?? readLockParams();
   const out: LockSummary[] = [];
@@ -224,13 +228,13 @@ export async function lockSessions(db: Queryable, sessions: readonly string[], o
       sum.computed++;
       rows.push(lockRowOf({ candidate: k, computed: got.forecast, history, params, paramsSha256: sha256, writtenAtMs }));
     }
-    // A release already has its scored row (its time of day changed since): the new row is kept for analysis only.
-    const have = await db.query(`select event_key from public.earnings_forecasts where scored and event_key = any($1::text[])`, [rows.filter((r) => r.scored).map((r) => r.event_key)]);
-    const scoredAlready = new Set(have.rows.map((x) => String(x.event_key)));
-    for (const r of rows) if (r.scored && scoredAlready.has(r.event_key)) r.scored = false;
-    const inserted = new Set(await insertLocks(db, rows));
+    // One row per release: none for a release that already has one (its time of day changed after it was locked).
+    const fresh = rows.filter((r) => r.scored);
+    const have = fresh.length ? await db.query(`select event_key from public.earnings_forecasts where event_key = any($1::text[])`, [fresh.map((r) => r.event_key)]) : { rows: [] };
+    const locked = new Set(have.rows.map((x) => String(x.event_key)));
+    const inserted = new Set(await insertLocks(db, fresh.filter((r) => !locked.has(r.event_key))));
     sum.inserted = inserted.size;
-    sum.scored = rows.filter((r) => r.scored && inserted.has(r.key)).length;
+    sum.scored = inserted.size;
   }
   return out;
 }
@@ -325,7 +329,7 @@ export function lockLine(locks: readonly LockSummary[], res: ResolveSummary | nu
   const why = Object.entries(reasons)
     .map(([r, n]) => `${n} ${r}`)
     .join(", ");
-  const head = `earnings-lock: ${locks.map((l) => l.session).join(", ") || "no session"}: ${k} of ${c} stored straddles forecast, ${ins} new rows (${sc} scored)${why ? `; none for ${why}` : ""}`;
+  const head = `earnings-lock: ${locks.map((l) => l.session).join(", ") || "no session"}: ${k} of ${c} releases at their lock session forecast, ${ins} new rows (${sc} scored)${why ? `; none for ${why}` : ""}`;
   return res ? `${head}; resolved ${res.resolved}, excluded ${res.excluded}, still pending ${res.pending} of ${res.open} due` : head;
 }
 

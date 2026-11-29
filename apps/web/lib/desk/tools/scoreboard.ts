@@ -474,9 +474,9 @@ export function shapeEarningsV2(rows: readonly LockRead[], allRows: number, tick
       market_event_implied_pct: p(num(r.event_implied), 1),
     }));
   return {
-    what: "Falcon v2's live record: the expected earnings move the ticker page's earnings card shows, locked at the 15:45 New York options snapshot (12:45 on early-close days) of the session before each report's reaction, then scored against the realized absolute move over the reaction window (AMC: report day close to next close; BMO: prior close to report day close) and against the options market's event-only implied move from the same snapshot. One scored lock per report; locks of the other days before a report are stored for analysis but not counted here.",
+    what: "Falcon v2's live record: the expected earnings move the ticker page's earnings card shows, locked at the 15:45 New York options snapshot (12:45 on early-close days) of the session before each report's reaction, then scored against the realized absolute move over the reaction window (AMC: report day close to next close; BMO: prior close to report day close) and against the options market's event-only implied move from the same snapshot. One lock per report, written only from that snapshot.",
     source: "Falcon earnings_forecasts table",
-    sample: { ...rec.sample, all_lock_rows_incl_other_days: allRows, min_sample: LIVE_MIN_SAMPLE },
+    sample: { ...rec.sample, all_lock_rows: allRows, min_sample: LIVE_MIN_SAMPLE },
     matured: m
       ? {
           n: m.n,

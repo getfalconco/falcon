@@ -241,7 +241,7 @@ test("earnings_v2: Falcon v2's live record from earnings_forecasts, matured apar
   assert.equal(out.sample.scored_releases, 2);
   assert.equal(out.sample.matured, 1);
   assert.equal(out.sample.pending, 1);
-  assert.equal(out.sample.all_lock_rows_incl_other_days, 20);
+  assert.equal(out.sample.all_lock_rows, 20);
   assert.equal(out.matured.mean_abs_error_pct.falcon_v2, 1);
   assert.equal(out.matured.mean_abs_error_pct.market_event_implied, 2);
   assert.equal(out.matured.inside_80_range.rate_pct, 100);
