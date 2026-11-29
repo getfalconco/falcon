@@ -361,22 +361,24 @@ export function rangeCoverage(firstAt: number | null, nowMs: number): Record<Equ
 /* ------------------------------------------------------------------ the time axis */
 
 /**
- * The chart's x axis is time, never a point's index, so 18 days are 18 times
- * as wide as one.
+ * The chart's x axis is time, never a point's index, and only the time the
+ * market is open takes width: a closed stretch (a night, a weekend, a
+ * holiday) is zero wide, so no line is ever drawn across one.
  *
- *   calendar   1M and longer (daily bars): wall-clock time. A weekend is two
- *              days wide; a stretch without data is as wide as it lasted and
- *              drawn as one straight segment.
  *   trading    1D and 1W (intraday bars): NYSE regular-session time, as
- *              trading charts draw it. Session minutes keep their width; each
- *              closed stretch (a night, a weekend, a holiday) shrinks to at
- *              most CLOSED_MS, so a week is five sessions side by side
- *              instead of mostly nights. Points inside a closed stretch (a
- *              snapshot at 8 PM, the live total on a Saturday) keep their
- *              order inside it. A curve mostly priced outside the session
- *              (crypto only, 24/7) stays on calendar time.
+ *              trading charts draw it. Session minutes keep their width
+ *              (an early close is a shorter session); the last bar of a
+ *              session meets the next session's first. Points inside a
+ *              closed stretch (a snapshot at 8 PM, the live total on a
+ *              Saturday) sit on the session's close.
+ *   daily      1M and longer: one point per session at its close
+ *              (dailyCloses), each session the same width, weekends and
+ *              holidays left out. A start or a live total inside a session
+ *              keeps its place inside that session's width.
+ *   calendar   a curve mostly priced outside the session (crypto only,
+ *              24/7, which has no closed stretches): wall-clock time.
  */
-export type TimeScaleKind = "trading" | "calendar";
+export type TimeScaleKind = "trading" | "daily" | "calendar";
 export type TimeScale = {
   kind: TimeScaleKind;
   t0: number;
@@ -387,13 +389,13 @@ export type TimeScale = {
   invert(f: number): number;
 };
 
-/** The width a closed stretch keeps on the trading scale: half an hour of session. */
-export const CLOSED_MS = 30 * 60_000;
 const HOUR_MS = 3_600_000;
 
+type Session = { day: string; open: number; close: number };
+
 /** Pure: the NYSE regular sessions that overlap [t0, t1], oldest first, with their New York date. */
-export function sessionsBetween(t0: number, t1: number): { day: string; open: number; close: number }[] {
-  const out: { day: string; open: number; close: number }[] = [];
+export function sessionsBetween(t0: number, t1: number): Session[] {
+  const out: Session[] = [];
   if (!(t1 >= t0)) return out;
   const last = nyDate(t1);
   for (let d = addDays(nyDate(t0), -1), n = 0; d <= last && n < 4000; d = addDays(d, 1), n++) {
@@ -405,7 +407,40 @@ export function sessionsBetween(t0: number, t1: number): { day: string; open: nu
   return out;
 }
 
-/** A piecewise-linear scale through knots (times ascending, units ascending). */
+/** The index of the last session opened at or before `t` (sessions oldest first); -1 before the first. */
+function sessionIndex(sessions: readonly Session[], t: number): number {
+  let lo = 0;
+  let hi = sessions.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (sessions[mid]!.open <= t) {
+      found = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return found;
+}
+
+/** The session `t` falls inside (the close included: bars are stamped at their start, the live total may sit on the bell); null when closed. */
+function sessionOf(sessions: readonly Session[], t: number): Session | null {
+  const i = sessionIndex(sessions, t);
+  return i >= 0 && t <= sessions[i]!.close ? sessions[i]! : null;
+}
+
+/**
+ * Whether most points (60%) fall inside a session: a curve priced by the
+ * exchange, not 24/7. The two ends (the start and the live total, which may
+ * sit on a night or a weekend) are left out of the count; two points alone
+ * need one inside.
+ */
+function sessionPriced(sessions: readonly Session[], times: readonly number[]): boolean {
+  if (!sessions.length) return false;
+  const inside = (ts: readonly number[]) => ts.filter((t) => sessionOf(sessions, t) !== null).length;
+  return times.length > 2 ? inside(times.slice(1, -1)) >= (times.length - 2) * 0.6 : inside(times) >= 1;
+}
+
+/** A piecewise-linear scale through knots (times ascending, units non-decreasing). */
 function knotScale(kind: TimeScaleKind, ts: number[], us: number[]): TimeScale {
   const t0 = ts[0]!;
   const t1 = ts[ts.length - 1]!;
@@ -440,25 +475,25 @@ function knotScale(kind: TimeScaleKind, ts: number[], us: number[]): TimeScale {
   };
 }
 
-/** Whether a time falls inside a regular session (the close included: bars are stamped at their start, the live total may sit on the bell). */
-function inSession(sessions: readonly { open: number; close: number }[], t: number): boolean {
-  return sessions.some((s) => t >= s.open && t <= s.close);
+/** Whether a timeframe is drawn from daily closes (1M and longer). */
+export function isDailyRange(range: EquityRange): boolean {
+  return range !== "1D" && range !== "1W";
 }
 
 /**
- * Pure: the x scale for a timeframe's points (their times, ascending): trading
- * time for 1D and 1W when at least 60% of the points fall inside a session,
- * else calendar time (see TimeScale).
+ * Pure: the x scale for a timeframe's points (their times, ascending; for
+ * the daily timeframes, dailyCloses' points): trading time for 1D and 1W,
+ * one equal step per session from 1M on, when at least 60% of the points
+ * fall inside a session; else calendar time (see TimeScale).
  */
 export function timeScale(range: EquityRange, times: readonly number[]): TimeScale {
   const t0 = times[0] ?? 0;
   const t1 = Math.max(t0, times[times.length - 1] ?? t0);
   if (t1 === t0) return knotScale("calendar", [t0, t0 + 1], [0, 1]);
   const calendar = () => knotScale("calendar", [t0, t1], [0, t1 - t0]);
-  if (range !== "1D" && range !== "1W") return calendar();
   const sessions = sessionsBetween(t0, t1);
-  const inside = times.filter((t) => inSession(sessions, t)).length;
-  if (!sessions.length || inside < times.length * 0.6) return calendar();
+  if (!sessionPriced(sessions, times)) return calendar();
+  const daily = isDailyRange(range);
   const cuts = new Set<number>([t0, t1]);
   for (const s of sessions) for (const b of [s.open, s.close]) if (b > t0 && b < t1) cuts.add(b);
   const ts = [...cuts].sort((a, b) => a - b);
@@ -466,9 +501,56 @@ export function timeScale(range: EquityRange, times: readonly number[]): TimeSca
   for (let i = 1; i < ts.length; i++) {
     const a = ts[i - 1]!;
     const b = ts[i]!;
-    us.push(us[i - 1]! + (inSession(sessions, (a + b) / 2) ? b - a : Math.min(b - a, CLOSED_MS)));
+    const s = sessionOf(sessions, (a + b) / 2);
+    // Closed: no width. Open: its minutes (trading), or its share of one session (daily).
+    us.push(us[i - 1]! + (s ? (daily ? (b - a) / (s.close - s.open) : b - a) : 0));
   }
-  return knotScale("trading", ts, us);
+  if (!us[us.length - 1]) return calendar();
+  return knotScale(daily ? "daily" : "trading", ts, us);
+}
+
+/**
+ * Pure: the curve as one point per NYSE session at its close, for the daily
+ * timeframes (1M and longer), so no intraday or after-hours point is drawn
+ * and the portfolio and SPY read the same closes. Each session keeps the
+ * last point before the next session's open (a snapshot after the bell
+ * counts for that day), placed on the close. The curve's first point (its
+ * start, the value the change counts from) keeps its own time, so the
+ * tooltip never dates it before the account; on a night or a weekend that
+ * is the same place on the axis as the close before it. The live total
+ * keeps its time while its session is open, else sits on the close.
+ * Unchanged when the curve is not priced by the exchange (crypto only,
+ * 24/7) or spans a single session.
+ */
+export function dailyCloses(points: readonly EquityPoint[]): EquityPoint[] {
+  const n = points.length;
+  if (n < 2) return [...points];
+  // A week back, so a start on a weekend or a holiday finds the session before it.
+  const sessions = sessionsBetween(points[0]!.t - 7 * DAY_MS, points[n - 1]!.t);
+  if (!sessionPriced(sessions, points.map((p) => p.t))) return [...points];
+  const buckets: { k: number; from: number; to: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const k = sessionIndex(sessions, points[i]!.t);
+    const b = buckets[buckets.length - 1];
+    if (b && b.k === k) b.to = i;
+    else buckets.push({ k, from: i, to: i });
+  }
+  if (buckets.length < 2) return [...points];
+  const out: EquityPoint[] = [points[0]!];
+  for (const b of buckets) {
+    if (b.to === 0) continue;
+    const p = points[b.to]!;
+    const close = sessions[b.k]?.close ?? p.t;
+    // On the close (the live total only once its session is over), never before the point already kept (a start after the bell).
+    const t = b.to < n - 1 ? close : Math.min(p.t, close);
+    out.push(t === p.t || t < out[out.length - 1]!.t ? p : { ...p, t });
+  }
+  return out;
+}
+
+/** Pure: the New York date ("2026-11-21") of the session that closes exactly at `t`; null when `t` is not a close. */
+export function closeDay(t: number): string | null {
+  return sessionsBetween(t, t).find((s) => s.close === t)?.day ?? null;
 }
 
 export type TimeTick = { t: number; label: string };
@@ -520,8 +602,10 @@ function hourTicks(t0: number, t1: number, keep: (t: number) => boolean): TimeTi
  * moments (whole hours, midnights, Mondays, the 1st and 15th, month starts,
  * years), the finest step that fits. On the trading scale: one tick per
  * session open (labelled with its New York date) when the span holds two
- * sessions or more, else whole hours inside the session. Hours and calendar
- * dates are local time. A span with no round moment in it (an account opened
+ * sessions or more, else whole hours inside the session. On the daily scale:
+ * on session closes (where the points are), every session, else the first
+ * session of each week, half month, month, quarter or year, by New York
+ * date. Elsewhere hours and calendar dates are local time. A span with no round moment in it (an account opened
  * minutes ago) gets one tick at its start, "10:32 AM".
  */
 export function timeTicks(scale: TimeScale, target = 5): TimeTick[] {
@@ -542,7 +626,40 @@ export function timeTicks(scale: TimeScale, target = 5): TimeTick[] {
           return { t: s.open, label: `${MONTH_NAMES[m - 1]} ${d}` };
         });
     }
-    return pick(hourTicks(t0, t1, (t) => inSession(sessions, t)));
+    return pick(hourTicks(t0, t1, (t) => sessionOf(sessions, t) !== null));
+  }
+  if (scale.kind === "daily") {
+    // Each session's tick sits on its close, where its point is (the live one's, at the end).
+    const sessions = sessionsBetween(t0, t1);
+    if (sessions.length < 2) return pick(hourTicks(t0, t1, (t) => sessionOf(sessions, t) !== null));
+    const ymd = (day: string) => day.split("-").map(Number) as [number, number, number];
+    const monday = (day: string) => addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+    const before = (day: string) => {
+      let d = addDays(day, -1);
+      for (let n = 0; n < 10 && !isNyseSession(d); n++) d = addDays(d, -1);
+      return d;
+    };
+    const rows = sessions.map((s, i) => ({ s, prev: i ? sessions[i - 1]!.day : before(s.day) }));
+    // The sessions that open a new period (week, half month, k months, k years), against the session before.
+    const firsts = (key: (day: string) => string, label: (day: string) => string) =>
+      rows.filter((r) => key(r.s.day) !== key(r.prev)).map((r) => ({ t: Math.min(r.s.close, t1), label: label(r.s.day) }));
+    const dayText = (day: string) => `${MONTH_NAMES[ymd(day)[1] - 1]} ${ymd(day)[2]}`;
+    const monthText = (day: string) => (ymd(day)[1] === 1 ? String(ymd(day)[0]) : MONTH_NAMES[ymd(day)[1] - 1]!);
+    const months = (k: number) => firsts((d) => `${ymd(d)[0]}-${Math.floor((ymd(d)[1] - 1) / k)}`, monthText);
+    const years = (k: number) => firsts((d) => String(Math.floor(ymd(d)[0] / k)), (d) => String(ymd(d)[0]));
+    return pick([
+      rows.map((r) => ({ t: Math.min(r.s.close, t1), label: dayText(r.s.day) })),
+      firsts(monday, dayText),
+      firsts((d) => `${d.slice(0, 7)}-${ymd(d)[2] < 15 ? 0 : 1}`, dayText),
+      months(1),
+      months(2),
+      months(3),
+      months(6),
+      years(1),
+      years(2),
+      years(5),
+      years(10),
+    ]);
   }
   const days = t1 - t0 <= 120 * 86_400_000 ? midnights(t0, t1) : [];
   const months = monthStarts(t0, t1);

@@ -7,8 +7,9 @@ import { seriesFromChart } from "../portfolio-history";
 import {
   EQUITY_RANGES,
   chooseInterval,
+  closeDay,
+  dailyCloses,
   downsample,
-  CLOSED_MS,
   finishCurve,
   historyStart,
   nearestIndex,
@@ -22,6 +23,7 @@ import {
   snapshotsInRange,
   timeScale,
   timeTicks,
+  type EquityPoint,
   type HoldingsSnapshot,
   type PriceSeries,
   type SnapshotPosition,
@@ -184,51 +186,110 @@ test("timeframes before the account: the shortest that covers it says Since, lon
   assert.deepEqual(Object.values(rangeCoverage(null, now)), Array(7).fill("full"), "no history yet: nothing to mark");
 });
 
-test("x by time, not by index: calendar time for daily timeframes, 18 days 18 times as wide as one", () => {
-  const ts = [Date.UTC(2026, 9, 22), Date.UTC(2026, 10, 9), Date.UTC(2026, 10, 18), Date.UTC(2026, 10, 19)];
+// Late November 2026: Fri Nov 20, the weekend, Mon 23 to Wed 25, Thanksgiving (Thu 26) closed, Fri 27 closes at 13:00.
+// New York is UTC-5 then: a session is 14:30 to 21:00 UTC (18:00 on the early close).
+const nyAt = (d: number, h: number, m = 0) => Date.UTC(2026, 10, d, h, m);
+const close = (d: number) => nyAt(d, d === 27 ? 18 : 21);
+const hourly = (d: number) => Array.from({ length: d === 27 ? 4 : 7 }, (_, i) => nyAt(d, 14, 30) + i * H);
+const pt = (t: number, v: number, spy: number | null = v / 10): EquityPoint => ({ t, v, spy });
+
+test("1M and longer: one equal step per session, the weekend and Thanksgiving left out, a 24/7 curve on calendar time", () => {
+  const ts = [close(20), close(23), close(24), close(25), close(27)];
   for (const range of ["1M", "3M", "YTD", "1Y", "5Y"] as const) {
     const x = timeScale(range, ts);
-    assert.equal(x.kind, "calendar");
-    const w = (a: number, b: number) => x.at(ts[b]!) - x.at(ts[a]!);
-    assert.ok(Math.abs(w(0, 1) / w(2, 3) - 18) < 1e-9, `${range}: Oct 22 to Nov 9 is 18 times Nov 18 to Nov 19`);
+    assert.equal(x.kind, "daily");
+    assert.deepEqual(ts.map((t) => Math.round(x.at(t) * 1e9) / 1e9), [0, 0.25, 0.5, 0.75, 1], `${range}: each session the same width, the early close too`);
+    assert.equal(x.at(nyAt(21, 12)), x.at(close(20)), "Saturday has no width: no segment across the weekend");
+    assert.equal(x.at(nyAt(26, 15)), x.at(close(25)), "Thanksgiving has no width");
+    assert.equal(x.at(nyAt(23, 14, 30)), x.at(close(20)), "Monday's open meets Friday's close");
   }
   const x = timeScale("1M", ts);
-  assert.deepEqual([x.at(ts[0]!), x.at(ts[3]!), x.at(ts[0]! - H), x.at(ts[3]! + H)], [0, 1, 0, 1], "the ends, clamped");
-  assert.equal(x.invert(x.at(ts[2]!)), ts[2], "invert undoes at");
+  assert.ok(Math.abs(x.invert(x.at(nyAt(24, 17))) - nyAt(24, 17)) < 1, "invert undoes at inside a session");
+  assert.deepEqual([x.at(ts[0]! - H), x.at(ts[4]! + H)], [0, 1], "the ends, clamped");
   assert.equal(timeScale("1M", [ts[0]!]).at(ts[0]!), 0, "one point: no division by zero");
+  // Crypto only: daily bars at midnight UTC, all outside the session, 24/7: wall-clock time.
+  const crypto = [Date.UTC(2026, 9, 22), Date.UTC(2026, 10, 9), Date.UTC(2026, 10, 18), Date.UTC(2026, 10, 19)];
+  const c = timeScale("1M", crypto);
+  assert.equal(c.kind, "calendar");
+  assert.ok(Math.abs((c.at(crypto[1]!) - c.at(crypto[0]!)) / (c.at(crypto[3]!) - c.at(crypto[2]!)) - 18) < 1e-9, "18 days 18 times as wide as one");
 });
 
-test("trading time for 1D and 1W: sessions at full width, a night or a weekend shrunk to half an hour, holidays left out", () => {
+test("daily closes: one point per session at its close for the curve and SPY, an after-hours snapshot counted that day, the start and the live total kept", () => {
+  const start = nyAt(19, 15); // Thu Nov 19, 10 AM in New York: the account opens mid-session.
+  const snapAt = nyAt(20, 23); // Fri Nov 20, 6 PM in New York: holdings changed after the bell.
+  const raw: EquityPoint[] = [pt(start, 1000)];
+  let v = 1000;
+  for (const d of [19, 20, 23, 24, 25, 27]) {
+    for (const t of hourly(d)) if (t > start) raw.push(pt(t, (v += 1)));
+    if (d === 20) raw.push(pt(snapAt - 1, v), pt(snapAt, 5000, null));
+  }
+  raw.push(pt(nyAt(29, 20), 1234, 99)); // The live total, Sunday Nov 29.
+  const out = dailyCloses(raw);
+  assert.deepEqual(out.map((p) => p.t), [start, close(19), close(20), close(23), close(24), close(25), close(27)], "the start, then each session's close; nothing on a night or the weekend");
+  assert.equal(out[0]!.v, 1000, "the start keeps its value: the change counts from it");
+  assert.equal(out[2]!.v, 5000, "Friday's close: the snapshot after the bell counts for that day");
+  assert.equal(out[1]!.v, raw.filter((p) => p.t <= close(19)).pop()!.v, "Thursday: its last bar");
+  assert.deepEqual([out[6]!.v, out[6]!.spy], [1234, 99], "the live total on Sunday: on Friday's close, with SPY's value there");
+  for (const p of out.slice(1)) assert.equal(p.spy, raw.find((r) => r.v === p.v)!.spy, "SPY from the same point as the curve");
+  assert.deepEqual(out.slice(1).map((p) => closeDay(p.t)), ["2026-11-19", "2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-27"], "one point per session, the tooltip's New York date");
+  const x = timeScale("1M", out.map((p) => p.t));
+  assert.equal(x.kind, "daily");
+  const step = x.at(close(23)) - x.at(close(20));
+  assert.ok(Math.abs(x.at(close(27)) - x.at(close(25)) - step) < 1e-9, "Wednesday to Friday across Thanksgiving: one step, like Friday to Monday");
+
+  // Opened on a Saturday, live on Monday mid-session: both keep their time; the start sits where Friday's close does.
+  const sat = dailyCloses([pt(nyAt(21, 12), 500), ...hourly(23).slice(0, 3).map((t) => pt(t, 500)), pt(nyAt(23, 17), 510)]);
+  assert.deepEqual(sat.map((p) => [p.t, p.v]), [[nyAt(21, 12), 500], [nyAt(23, 17), 510]], "never dated before the account");
+  const satX = timeScale("1M", sat.map((p) => p.t));
+  assert.equal(satX.kind, "daily");
+  assert.equal(satX.at(nyAt(23, 14, 30)), 0, "the weekend has no width: Monday starts at the left edge");
+  // Opened after the bell with a change that evening: the start, that evening's value, then the next closes, in order.
+  const eve = dailyCloses([pt(nyAt(24, 23), 700), pt(nyAt(24, 23, 30), 800), ...hourly(25).map((t) => pt(t, 810)), pt(nyAt(27, 15), 820)]);
+  assert.deepEqual(eve.map((p) => [p.t, p.v]), [[nyAt(24, 23), 700], [nyAt(24, 23, 30), 800], [close(25), 810], [nyAt(27, 15), 820]]);
+  // One session only (opened Sunday, live Sunday) and 24/7 curves stay as they are.
+  const sunday = [pt(nyAt(29, 10), 500), pt(nyAt(29, 20), 500)];
+  assert.deepEqual(dailyCloses(sunday), sunday);
+  const crypto = Array.from({ length: 14 * 24 }, (_, i) => pt(Date.UTC(2026, 10, 9) + i * H, i));
+  assert.deepEqual(dailyCloses(crypto), crypto);
+  assert.equal(closeDay(close(20) - M), null, "not a close");
+});
+
+test("trading time for 1D and 1W: sessions at full width, a night or a weekend no width at all, holidays left out", () => {
   // Fri Nov 13 and Mon Nov 16 2026, New York 9:30 to 16:00 (14:30 to 21:00 UTC).
   const fri = Date.UTC(2026, 10, 13, 14, 30);
   const mon = Date.UTC(2026, 10, 16, 14, 30);
   const ts = [fri, fri + 6 * H, mon, mon + 6 * H];
   const x = timeScale("1W", ts);
   assert.equal(x.kind, "trading");
-  const unit = 1 / (6.5 * H + CLOSED_MS + 6 * H);
+  const unit = 1 / (6.5 * H + 6 * H);
   assert.ok(Math.abs(x.at(fri + 6.5 * H) - 6.5 * H * unit) < 1e-9, "Friday's session at full width");
-  assert.ok(Math.abs(x.at(mon) - (6.5 * H + CLOSED_MS) * unit) < 1e-9, "the weekend: half an hour wide");
+  assert.equal(x.at(mon), x.at(fri + 6.5 * H), "the weekend: no width, Monday's open meets Friday's close");
   const sat = Date.UTC(2026, 10, 14, 12);
-  assert.ok(x.at(sat) > x.at(fri + 6.5 * H) && x.at(sat) < x.at(mon), "a point on the weekend keeps its place inside the gap");
-  for (const t of [fri + H, sat, mon + 3 * H]) assert.ok(Math.abs(x.invert(x.at(t)) - t) < 1, "invert undoes at");
+  assert.equal(x.at(sat), x.at(mon), "a point on the weekend sits on the close");
+  const night = timeScale("1W", [fri, fri + 6 * H, Date.UTC(2026, 10, 17, 14, 30), Date.UTC(2026, 10, 17, 20)]);
+  assert.equal(night.at(Date.UTC(2026, 10, 17, 3)), night.at(Date.UTC(2026, 10, 16, 21)), "a night: no width");
+  for (const t of [fri + H, mon + 3 * H]) assert.ok(Math.abs(x.invert(x.at(t)) - t) < 1, "invert undoes at");
   // Thanksgiving week: Thursday Nov 26 closed, Friday Nov 27 closes at 13:00.
   const days = sessionsBetween(Date.UTC(2026, 10, 23), Date.UTC(2026, 10, 28)).map((d) => d.day);
   assert.deepEqual(days, ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-27"]);
   const early = sessionsBetween(Date.UTC(2026, 10, 27), Date.UTC(2026, 10, 28))[0]!;
   assert.equal(early.close - early.open, 3.5 * H, "the early close");
   // A 24/7 curve (crypto only) stays on calendar time.
-  const hourly = Array.from({ length: 7 * 24 }, (_, i) => Date.UTC(2026, 10, 13) + i * H);
-  assert.equal(timeScale("1W", hourly).kind, "calendar");
+  const allHours = Array.from({ length: 7 * 24 }, (_, i) => Date.UTC(2026, 10, 13) + i * H);
+  assert.equal(timeScale("1W", allHours).kind, "calendar");
   assert.equal(timeScale("1D", [Date.UTC(2026, 10, 17, 14, 29, 59, 999), ...Array.from({ length: 78 }, (_, i) => Date.UTC(2026, 10, 17, 14, 30) + i * 5 * M)]).kind, "trading");
 });
 
-test("date ticks by time: round moments, the finest step that fits, sessions for 1W, hours inside the session for 1D", () => {
-  const label = (range: Parameters<typeof timeScale>[0], a: number, b: number) => timeTicks(timeScale(range, [a, b]), 5).map((k) => k.label);
-  assert.deepEqual(label("1M", new Date(2026, 9, 23, 10).getTime(), new Date(2026, 10, 22, 15).getTime()), ["Oct 26", "Nov 2", "Nov 9", "Nov 16"], "a month: Mondays");
-  assert.deepEqual(label("1M", new Date(2026, 10, 18, 10).getTime(), new Date(2026, 10, 22, 15).getTime()), ["Nov 19", "Nov 20", "Nov 21", "Nov 22"], "since Nov 18: days");
-  assert.deepEqual(label("1Y", new Date(2025, 10, 22).getTime(), new Date(2026, 10, 22).getTime()), ["2026", "Apr", "Jul", "Oct"], "a year: quarters, January as the year");
-  assert.deepEqual(label("5Y", new Date(2021, 10, 22).getTime(), new Date(2026, 10, 22).getTime()), ["2022", "2023", "2024", "2025", "2026"]);
-  assert.deepEqual(label("1M", new Date(2026, 10, 22, 10, 32).getTime(), new Date(2026, 10, 22, 10, 50).getTime()), ["10:32 AM"], "opened minutes ago: its start");
+test("date ticks: sessions by their New York date from 1M on, the finest step that fits, sessions for 1W, hours inside the session for 1D", () => {
+  const closes = (a: number, b: number) => sessionsBetween(a, b).map((x) => x.close).filter((t) => t >= a && t <= b);
+  const label = (range: Parameters<typeof timeScale>[0], ts: number[]) => timeTicks(timeScale(range, ts), 5).map((k) => k.label);
+  assert.deepEqual(label("1M", closes(Date.UTC(2026, 9, 23), Date.UTC(2026, 10, 21))), ["Oct 26", "Nov 2", "Nov 9", "Nov 16"], "a month: the week's first session");
+  assert.deepEqual(label("1M", closes(Date.UTC(2026, 10, 18), Date.UTC(2026, 10, 24))), ["Nov 18", "Nov 19", "Nov 20", "Nov 23"], "since Nov 18: each session, the weekend left out");
+  const month = closes(Date.UTC(2026, 9, 23), Date.UTC(2026, 10, 21));
+  assert.ok(timeTicks(timeScale("1M", month), 5).every((k) => month.includes(k.t)), "on the closes, where the points are");
+  assert.deepEqual(label("1Y", closes(Date.UTC(2025, 10, 22), Date.UTC(2026, 10, 22))), ["2026", "Apr", "Jul", "Oct"], "a year: quarters, January as the year");
+  assert.deepEqual(label("5Y", closes(Date.UTC(2021, 10, 22), Date.UTC(2026, 10, 22))), ["2022", "2023", "2024", "2025", "2026"]);
+  assert.deepEqual(label("1M", [new Date(2026, 10, 22, 10, 32).getTime(), new Date(2026, 10, 22, 10, 50).getTime()]), ["10:32 AM"], "opened minutes ago on a weekend: its start");
   const week = timeTicks(timeScale("1W", [Date.UTC(2026, 10, 23, 14, 30), Date.UTC(2026, 10, 27, 18)]), 5);
   assert.deepEqual(week.map((k) => k.label), ["Nov 23", "Nov 24", "Nov 25", "Nov 27"], "one per session, Thanksgiving left out");
   assert.equal(week[0]!.t, Date.UTC(2026, 10, 23, 14, 30), "at the session's open");
@@ -240,9 +301,10 @@ test("date ticks by time: round moments, the finest step that fits, sessions for
   for (let i = 1; i < day.length; i++) assert.ok(x.at(day[i]!.t) > x.at(day[i - 1]!.t), "in order on the axis");
 });
 
-test("hover snaps to the point nearest in time", () => {
-  const ts = [0, 10, 11, 100];
-  assert.deepEqual([nearestIndex(ts, -5), nearestIndex(ts, 4), nearestIndex(ts, 6), nearestIndex(ts, 10.6), nearestIndex(ts, 60), nearestIndex(ts, 500)], [0, 0, 1, 2, 3, 3]);
+test("hover snaps to the point nearest the pointer on the axis (ties: the later point)", () => {
+  const xs = [0, 10, 11, 100];
+  assert.deepEqual([nearestIndex(xs, -5), nearestIndex(xs, 4), nearestIndex(xs, 6), nearestIndex(xs, 10.6), nearestIndex(xs, 60), nearestIndex(xs, 500)], [0, 0, 1, 2, 3, 3]);
+  assert.equal(nearestIndex([0, 50, 50, 100], 50), 2, "two points on one x (a close and the live total after it): the later");
   assert.equal(nearestIndex([], 3), -1);
 });
 

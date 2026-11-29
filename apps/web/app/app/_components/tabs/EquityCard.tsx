@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { fetchEquity, fetchHistory, type EquityAnswer } from "@/lib/portfolio-client";
-import { DEFAULT_RANGE, EQUITY_RANGES, finishCurve, historyStart, nearestIndex, niceTicks, nominalStart, rangeCoverage, snapshotOf, snapshotPoints, timeScale, timeTicks, type EquityPoint, type EquityRange } from "@/lib/workspace/equity";
+import { DEFAULT_RANGE, EQUITY_RANGES, closeDay, dailyCloses, finishCurve, historyStart, isDailyRange, nearestIndex, niceTicks, nominalStart, rangeCoverage, snapshotOf, snapshotPoints, timeScale, timeTicks, type EquityPoint, type EquityRange } from "@/lib/workspace/equity";
 import { compactMoney, money, pctText, signedMoney, tone } from "@/lib/workspace/positions-view";
 import { useWorkspace } from "../context";
 import { FlatMark } from "./FlatMark";
@@ -19,7 +19,9 @@ import { FlatMark } from "./FlatMark";
  * rebased to the account's value that day): a timeframe that begins earlier
  * is drawn from that day and labelled "Since Nov 18" beside the change, and
  * the longer ones that would draw the same thing are disabled. The x axis is
- * time (calendar time from 1M on, trading time for 1D and 1W: timeScale).
+ * market time, closed hours left out (trading time for 1D and 1W; from 1M on
+ * one point per session at its close, sessions equally spaced: timeScale,
+ * dailyCloses), the portfolio and SPY on the same points.
  * The curve ends at the live total, the Positions card's.
  *
  * A paper account kept in this browser only (the preview) has no server
@@ -232,6 +234,12 @@ function sinceText(t: number, range: EquityRange): string {
 }
 
 function tipDate(t: number, range: EquityRange): string {
+  // A daily close: its New York session date (east of New York the close falls after midnight).
+  const close = isDailyRange(range) ? closeDay(t) : null;
+  if (close) {
+    const [y, m, day] = close.split("-").map(Number) as [number, number, number];
+    return range === "1M" ? `${MONTHS[m - 1]} ${day}` : `${MONTHS[m - 1]} ${day}, ${y}`;
+  }
   const d = new Date(t);
   const day = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
   if (range === "1D" || range === "1W" || range === "1M") return `${day}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
@@ -275,8 +283,8 @@ const PAD = { top: 8, right: 52, bottom: 20, left: 2 };
 
 /**
  * The line's runs: smooth inside a run, one straight segment across a gap
- * (a step wider than 4 times the typical one: missing days, a weekend on the
- * calendar scale), so nothing is invented where there is no data.
+ * (a step wider than 4 times the typical one: missing days, thinned points),
+ * so nothing is invented where there is no data.
  */
 function linePath(xs: readonly number[], ys: readonly number[]): string {
   const steps = xs.slice(1).map((x, i) => x - xs[i]!).filter((d) => d > 0).sort((a, b) => a - b);
@@ -292,14 +300,15 @@ function linePath(xs: readonly number[], ys: readonly number[]): string {
   return out;
 }
 
-function Plot({ points, start, range, currency, color, showSpy }: { points: EquityPoint[]; start: number; range: EquityRange; currency: string; color: string; showSpy: boolean }) {
+function Plot({ points: raw, start, range, currency, color, showSpy }: { points: EquityPoint[]; start: number; range: EquityRange; currency: string; color: string; showSpy: boolean }) {
   const { ref, size } = useSize();
   const gradient = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  // x from the points' times (calendar time, or trading time for 1D and 1W: lib/workspace/equity.ts timeScale).
-  const times = useMemo(() => points.map((p) => p.t), [points]);
-  const scale = useMemo(() => timeScale(range, times), [range, times]);
+  // 1M and longer: one point per session at its close, for the curve and SPY alike (lib/workspace/equity.ts dailyCloses).
+  const points = useMemo(() => (isDailyRange(range) ? dailyCloses(raw) : raw), [range, raw]);
+  // x from the points' times, closed hours left out (timeScale); both lines are drawn on these same xs.
+  const scale = useMemo(() => timeScale(range, points.map((p) => p.t)), [range, points]);
 
   const w = size?.w ?? 0;
   const h = size?.h ?? 0;
@@ -329,7 +338,9 @@ function Plot({ points, start, range, currency, color, showSpy }: { points: Equi
   });
   const ticks = niceTicks(lo, hi, 4).filter((v) => v >= lo && v <= hi);
   // Date labels placed by time, each at least 44px from the last one kept.
-  const dates = timeTicks(scale, Math.max(2, Math.min(6, Math.floor(plotW / 90)))).reduce<{ x: number; label: string }[]>((kept, k) => {
+  // Kept across hover renders: 5Y walks every session.
+  const dateTicks = useMemo(() => timeTicks(scale, Math.max(2, Math.min(6, Math.floor(plotW / 90)))), [scale, plotW]);
+  const dates = dateTicks.reduce<{ x: number; label: string }[]>((kept, k) => {
     const x = xAt(k.t);
     if (!kept.length || x - kept[kept.length - 1]!.x >= 44) kept.push({ x, label: k.label });
     return kept;
@@ -338,8 +349,8 @@ function Plot({ points, start, range, currency, color, showSpy }: { points: Equi
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = svgRef.current?.getBoundingClientRect();
     if (!r) return;
-    // The pointer's time, then the point nearest to it in time.
-    const i = nearestIndex(times, scale.invert((e.clientX - r.left - PAD.left) / plotW));
+    // The point nearest to the pointer on the axis, where closed hours have no width.
+    const i = nearestIndex(xs, e.clientX - r.left);
     setHover(i < 0 ? null : i);
   };
   const hp = hover !== null ? points[hover] : null;
