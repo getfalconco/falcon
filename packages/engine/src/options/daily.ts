@@ -206,13 +206,71 @@ export type DailySummary = {
   batches: number;
   stopped: string | null;
   accountError: string | null;
-  /**
-   * Per filled session (oldest first): names already stored, priced this run, scored straddles stored of those due
-   * (`earnings`), display straddles stored of the names reporting within the window (`upcoming`).
-   */
-  sessions: Array<{ date: string; stored: number; priced: number; straddles: number; earnings: number; display: number; upcoming: number }>;
+  /** Per filled session, oldest first. */
+  sessions: DailySession[];
   line: string;
 };
+
+/**
+ * One filled session of a run. Straddle counts are what the session has after the run, stored by an earlier run or
+ * priced by this one, so a later run of a session already filled does not report its straddles as missing.
+ */
+export type DailySession = {
+  date: string;
+  /** Names already stored (not bought again) and names priced this run. */
+  stored: number;
+  priced: number;
+  /** Releases whose scored straddle belongs to this session, and how many have it. */
+  earnings: number;
+  straddles: number;
+  /** The due releases without their scored straddle, and why (straddleCoverage). */
+  missed?: Skip[];
+  /** Names reporting within UPCOMING_SESSIONS, how many have a display straddle, and how many of those are new. */
+  upcoming: number;
+  display: number;
+  displayNew?: number;
+  /** The reporting names without a display straddle, and why. */
+  displayMissed?: Skip[];
+};
+
+/**
+ * Which reporting names have a straddle (`field`) at a session, stored earlier or priced this run, and why each
+ * of the others has none: "not liquid" (the liquidity gate), the chain's own skip (poor chain, no quotes at the
+ * snapshot, no options listed), "no straddle in the chain" (a record with no expiry covering the reaction or no
+ * strike with a two-sided call and put), why it was not pulled (cap, time limit, a failed request), "stored
+ * without one" (a row stored before the release was in its window: a display straddle is never bought again), or
+ * "not pulled". Pure.
+ */
+export function straddleCoverage(
+  names: Iterable<string>,
+  field: "earningsStraddle" | "earningsStraddleDaily",
+  at: { known: ReadonlyMap<string, KnownEntry>; fresh: ReadonlyMap<string, KnownEntry>; notLiquid: ReadonlySet<string>; skipped: readonly Skip[] },
+): { have: number; fresh: number; missed: Skip[] } {
+  const pullWhy = new Map(at.skipped.map((x) => [x.ticker, x.why]));
+  const out = { have: 0, fresh: 0, missed: [] as Skip[] };
+  for (const t of names) {
+    const f = at.fresh.get(t);
+    const k = at.known.get(t);
+    if (f?.[field]) {
+      out.have++;
+      out.fresh++;
+      continue;
+    }
+    if (!f && k?.[field]) {
+      out.have++;
+      continue;
+    }
+    const why = at.notLiquid.has(t)
+      ? "not liquid"
+      : f
+        ? "skip" in f
+          ? f.skip
+          : "no straddle in the chain"
+        : (pullWhy.get(t) ?? (k ? ("skip" in k ? k.skip : "stored without one") : "not pulled"));
+    out.missed.push({ ticker: t, why });
+  }
+  return out;
+}
 
 const usd = (x: number) => `$${x.toFixed(2)}`;
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/postgres(ql)?:\/\/\S+/g, "postgres://***").slice(0, 160);
@@ -330,83 +388,92 @@ export async function runDaily(opts: DailyOptions): Promise<DailySummary> {
     const due = straddlesDue(releases, snap.date);
     const upcoming = straddlesUpcoming(releases, snap.date);
     const extra = [...new Set([...due.keys(), ...upcoming.keys()])].filter((t) => !universe.has(t) && !always.has(t) && US_TICKER.test(t));
-    const row = { date: snap.date, stored: 0, priced: 0, straddles: 0, earnings: due.size, display: 0, upcoming: upcoming.size };
+    const row: DailySession = { date: snap.date, stored: 0, priced: 0, earnings: due.size, straddles: 0, upcoming: upcoming.size, display: 0 };
     s.sessions.push(row);
+    let known: ReadonlyMap<string, KnownEntry> = new Map();
+    let thin: ReadonlySet<string> = new Set();
+    let out: Awaited<ReturnType<typeof priceChains>> | null = null;
+    // However the session ends (filled, nothing to price, a cap): which reporting names have their straddles, and why not.
+    const settle = () => {
+      const at = { known, fresh: out?.fresh ?? new Map<string, KnownEntry>(), notLiquid: thin, skipped: out?.skipped ?? [] };
+      const scored = straddleCoverage(due.keys(), "earningsStraddle", at);
+      const display = straddleCoverage(upcoming.keys(), "earningsStraddleDaily", at);
+      Object.assign(row, { straddles: scored.have, missed: scored.missed, display: display.have, displayNew: display.fresh, displayMissed: display.missed });
+    };
+    try {
+      // What the store already has for this session; a reporting name without its scored straddle is priced again
+      // (a missing display straddle never is: it is not worth a second pull).
+      // The scoreboard's names go first, so a cap cuts the universe rather than them.
+      let todo = [...always, ...opts.tickers.filter((t) => !always.has(t)), ...extra];
+      if (opts.store) {
+        try {
+          known = await opts.store.known(snap.date, todo);
+          const done = (t: string) => {
+            const k = known.get(t);
+            if (!k) return false;
+            if (!due.has(t) || "skip" in k) return true;
+            return !!k.earningsStraddle;
+          };
+          row.stored = [...known.keys()].filter(done).length;
+          todo = todo.filter((t) => !done(t));
+        } catch (err) {
+          s.stopped = `options store unreadable (${errText(err)})`;
+          break;
+        }
+      }
+      s.stored += row.stored;
+      log(`options-daily: ${s.universe} tickers${s.alwaysOutside ? ` + ${s.alwaysOutside} scoreboard names outside the universe` : ""}${extra.length ? ` + ${extra.length} reporting outside the universe` : ""}, ${row.stored} already stored for ${snap.label}, ${todo.length} to check, ${due.size} straddles due`);
 
-    // What the store already has for this session; a reporting name without its scored straddle is priced again
-    // (a missing display straddle never is: it is not worth a second pull).
-    // The scoreboard's names go first, so a cap cuts the universe rather than them.
-    let todo = [...always, ...opts.tickers.filter((t) => !always.has(t)), ...extra];
-    if (opts.store) {
-      try {
-        const known = await opts.store.known(snap.date, todo);
-        const done = (t: string) => {
-          const k = known.get(t);
-          if (!k) return false;
-          if (!due.has(t) || "skip" in k) return true;
-          return !!k.earningsStraddle;
-        };
-        row.stored = [...known.keys()].filter(done).length;
-        todo = todo.filter((t) => !done(t));
-      } catch (err) {
-        s.stopped = `options store unreadable (${errText(err)})`;
+      // Liquidity gate as of the snapshot session (also warms the closes cache the beta reads); the scoreboard's names pass.
+      const gated = todo.filter((t) => !always.has(t));
+      if (opts.market && !opts.noLiquidity && gated.length) {
+        const from = addDays(snap.date, -420);
+        const market = opts.market;
+        const ok = await mapPool(gated, opts.concurrency ?? 6, async (t) => isLiquid(liquidityOf(await market.dailyCloses(t, from, snap.date).catch(() => []))));
+        thin = new Set(gated.filter((_, i) => !ok[i]));
+        s.notLiquid += thin.size;
+        todo = todo.filter((t) => !thin.has(t));
+        log(`options-daily: ${todo.length} to price (${todo.filter((t) => always.has(t)).length} scoreboard names past the gate), ${thin.size} left out (price <= $5, thin volume or no Yahoo history)`);
+      }
+      s.wanted += todo.length;
+      if (!todo.length) continue;
+      if (s.monthUsdBefore >= monthCapUsd) {
+        s.stopped = `monthly cap reached (${usd(s.monthUsdBefore)} of ${usd(monthCapUsd)})`;
         break;
       }
-    }
-    s.stored += row.stored;
-    log(`options-daily: ${s.universe} tickers${s.alwaysOutside ? ` + ${s.alwaysOutside} scoreboard names outside the universe` : ""}${extra.length ? ` + ${extra.length} reporting outside the universe` : ""}, ${row.stored} already stored for ${snap.label}, ${todo.length} to check, ${due.size} straddles due`);
 
-    // Liquidity gate as of the snapshot session (also warms the closes cache the beta reads); the scoreboard's names pass.
-    const gated = todo.filter((t) => !always.has(t));
-    if (opts.market && !opts.noLiquidity && gated.length) {
-      const from = addDays(snap.date, -420);
-      const market = opts.market;
-      const ok = await mapPool(gated, opts.concurrency ?? 6, async (t) => isLiquid(liquidityOf(await market.dailyCloses(t, from, snap.date).catch(() => []))));
-      const thin = new Set(gated.filter((_, i) => !ok[i]));
-      s.notLiquid += thin.size;
-      todo = todo.filter((t) => !thin.has(t));
-      log(`options-daily: ${todo.length} to price (${todo.filter((t) => always.has(t)).length} scoreboard names past the gate), ${thin.size} left out (price <= $5, thin volume or no Yahoo history)`);
-    }
-    s.wanted += todo.length;
-    if (!todo.length) continue;
-    if (s.monthUsdBefore >= monthCapUsd) {
-      s.stopped = `monthly cap reached (${usd(s.monthUsdBefore)} of ${usd(monthCapUsd)})`;
-      break;
-    }
-
-    let out;
-    try {
-      out = await priceChains(todo, {
-        client,
-        market: opts.market,
-        log,
-        pull,
-        snapshot: snap,
-        earnings: due,
-        upcoming,
-        batchSize: opts.batchSize ?? capFromEnv("OPTIONS_DAILY_BATCH", DEFAULT_DAILY_BATCH),
-        pullConcurrency: opts.pullConcurrency ?? capFromEnv("OPTIONS_DAILY_PARALLEL", DEFAULT_DAILY_PARALLEL),
-        concurrency: opts.concurrency,
-        deadlineMs,
-        progressEvery: 25,
-        onBatch: async (entries: ReadonlyMap<string, KnownEntry>) => {
-          await syncLedger();
-          if (store) await store.save(snap.date, entries, "daily");
-        },
-      });
+      try {
+        out = await priceChains(todo, {
+          client,
+          market: opts.market,
+          log,
+          pull,
+          snapshot: snap,
+          earnings: due,
+          upcoming,
+          batchSize: opts.batchSize ?? capFromEnv("OPTIONS_DAILY_BATCH", DEFAULT_DAILY_BATCH),
+          pullConcurrency: opts.pullConcurrency ?? capFromEnv("OPTIONS_DAILY_PARALLEL", DEFAULT_DAILY_PARALLEL),
+          concurrency: opts.concurrency,
+          deadlineMs,
+          progressEvery: 25,
+          onBatch: async (entries: ReadonlyMap<string, KnownEntry>) => {
+            await syncLedger();
+            if (store) await store.save(snap.date, entries, "daily");
+          },
+        });
+      } finally {
+        await syncLedger();
+      }
+      row.priced = out.priced;
+      s.priced += out.priced;
+      s.pricedUsd += out.pricedUsd;
+      s.batches += out.batches;
+      s.skipped.push(...out.skipped);
+      s.stopped = out.stopped;
+      s.accountError = out.accountError;
     } finally {
-      await syncLedger();
+      settle();
     }
-    row.priced = out.priced;
-    // Records with their straddle, and thin chains that kept one.
-    row.straddles = [...out.result.values()].filter((r) => r.earningsStraddle).length + [...out.fresh.values()].filter((e) => "skip" in e && e.earningsStraddle).length;
-    row.display = [...out.fresh.values()].filter((e) => e.earningsStraddleDaily).length;
-    s.priced += out.priced;
-    s.pricedUsd += out.pricedUsd;
-    s.batches += out.batches;
-    s.skipped.push(...out.skipped);
-    s.stopped = out.stopped;
-    s.accountError = out.accountError;
   }
   s.spendUsd = mine().reduce((a, e) => a + e.costUsd, 0);
   // No pruning: options_daily is kept forever (store.ts header).
@@ -423,10 +490,16 @@ export function dailyLine(s: DailySummary, priceOnly = false): string {
   const left = s.skipped.length ? `; left out ${s.skipped.length}: ${reasons(s.skipped)}` : "";
   const stop = s.stopped ? `; stopped: ${s.stopped}` : "";
   const filled = s.sessions.length > 1 ? `; sessions ${s.sessions.map((x) => `${x.date} +${x.priced}`).join(", ")}` : "";
+  // Scored straddles over every filled session (stored earlier or priced now), with the misses named.
   const st = s.sessions.reduce((a, x) => a + x.straddles, 0);
   const due = s.sessions.reduce((a, x) => a + x.earnings, 0);
-  const up = s.sessions.reduce((a, x) => a + (x.upcoming ?? 0), 0);
-  const disp = s.sessions.reduce((a, x) => a + (x.display ?? 0), 0);
-  const straddles = `${due ? `; earnings straddles ${st} of ${due} due` : ""}${up ? `; display straddles ${disp} new (${up} names reporting within ${UPCOMING_SESSIONS} sessions)` : ""}`;
+  const missed = s.sessions.flatMap((x) => x.missed ?? []);
+  // Display straddles: new this run, and the latest session's coverage (each filled session counts the same names again).
+  const latest = s.sessions[s.sessions.length - 1];
+  const dispNew = s.sessions.reduce((a, x) => a + (x.displayNew ?? 0), 0);
+  const gaps = latest?.displayMissed ?? [];
+  const straddles = `${due ? `; earnings straddles ${st} of ${due} due${missed.length ? ` (none for ${reasons(missed)})` : ""}` : ""}${
+    latest?.upcoming ? `; display straddles ${dispNew} new, ${latest.display} of ${latest.upcoming} names reporting within ${UPCOMING_SESSIONS} sessions have one at ${latest.date}${gaps.length ? ` (none for ${reasons(gaps)})` : ""}` : ""
+  }`;
   return `${head}${ctx}${filled}${straddles}${left}${stop}; ${usd(s.spendUsd)} this run (cap ${usd(s.runCapUsd)}), ${usd(s.monthUsdBefore + s.spendUsd)} this month (cap ${usd(s.monthCapUsd)})`;
 }

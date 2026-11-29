@@ -198,7 +198,7 @@ describe("runDaily: display straddles every session, the scored one locked at th
       ["2026-11-12", 1, 1, 0, 0],
       ["2026-11-13", 1, 1, 1, 1],
     ]);
-    assert.match(s.line, /display straddles 3 new \(3 names reporting within 10 sessions\)/);
+    assert.match(s.line, /earnings straddles 1 of 1 due; display straddles 3 new, 1 of 1 names reporting within 10 sessions have one at 2026-11-13/);
     for (const d of ["2026-11-11", "2026-11-12"]) {
       const m = metricsOf(store, d);
       assert.equal(m.earnings_straddle, undefined, `${d}: no scored straddle`);
@@ -230,6 +230,7 @@ describe("runDaily: display straddles every session, the scored one locked at th
     const before = JSON.stringify(metricsOf(withDisplay, "2026-11-13"));
     const again = await run(withDisplay, 3);
     assert.equal(again.wanted, 0);
+    assert.match(again.line, /earnings straddles 1 of 1 due; display straddles 0 new, 1 of 1 names/, "the stored straddles are not reported missing");
     assert.equal(JSON.stringify(metricsOf(withDisplay, "2026-11-13")), before);
   });
 });
