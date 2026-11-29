@@ -376,3 +376,102 @@ test("a scaled figure matches the table's thousands at its precision", () => {
   assert.equal(verifyCitation({ label: "$9.2 million", ref: "t2", field: "excerpts" }, statement).status, "verified");
   assert.equal(verifyCitation({ label: "$35.8M", ref: "t2", field: "excerpts" }, statement).status, "mismatch");
 });
+
+/* Negatives: a sign, a minus, the word, or accounting parentheses. */
+const ebitda = entry(
+  {
+    url: "https://www.sec.gov/Archives/edgar/data/1760689/000162828026072310/ex991.htm",
+    excerpts: [
+      "Net loss of $76.8 million included $35.7 million of non-cash impairment charges; revenues were $45.8 million.\nRECONCILIATION OF NET LOSS TO ADJUSTED EBITDA\n(in thousands)\n| | Three Months Ended September 30, | |\n| | 2026 | 2025 |\n| Net loss (GAAP) | (76,791) | (1,512) |\n| Adjusted EBITDA (non-GAAP) | (60,798) | 14,206 |",
+    ],
+    source: "SEC EDGAR archive",
+  },
+  { name: "filing_text", cmd: "/filing_text" },
+);
+
+test("negatives: a minus, a unicode minus, the word and accounting parentheses read as negative", () => {
+  for (const [label, v] of [["-$60.8M", -60.8e6], ["−60.8", -60.8], ["negative $60.8 million", -60.8e6], ["$(60.8) million", -60.8e6], ["($0.24)", -0.24], ["(60,798)", -60798], ["eksi %2,5", -2.5]] as const) {
+    const s = shown(label);
+    assert.ok(s.signed, `${label} is signed`);
+    assert.ok(s.values.some((x) => Math.abs(x.v - v) < 1e-9), `${label}: ${JSON.stringify(s.values)}`);
+  }
+  assert.equal(shown("$(60.8) million").cur, true);
+  // "(2025)" is a year and "EBITDA(1)" a footnote mark, not negatives.
+  assert.equal(shown("(2025)").signed, false);
+  assert.equal(parseShown("EBITDA(1)"), null);
+});
+
+test("negatives: a negative citation verifies against the table's (60,798) in thousands", () => {
+  for (const label of ["-$60.8M", "negative $60.8 million", "$(60.8) million", "−$60.8M", "-60,8 milyon $", "(60,798)"]) {
+    const c = verifyCitation({ label, ref: "t2", field: "excerpts" }, ebitda);
+    assert.equal(c.status, "verified", `${label}: ${c.note ?? ""}`);
+  }
+  assert.equal(verifyCitation({ label: "-$60.8M", ref: "t2", field: "excerpts" }, ebitda).value, "60,798 (in thousands)");
+  // The sign must agree: +$14.2M is the prior year's positive EBITDA, -$14.2M is not in the source.
+  assert.equal(verifyCitation({ label: "+$14.2M", ref: "t2", field: "excerpts" }, ebitda).status, "verified");
+  assert.equal(verifyCitation({ label: "-$14.2M", ref: "t2", field: "excerpts" }, ebitda).status, "mismatch");
+  assert.equal(verifyCitation({ label: "+$60.8M", ref: "t2", field: "excerpts" }, ebitda).status, "mismatch");
+  // A loss the source writes as a positive figure ("Net loss of $76.8 million") is the negative figure too; revenue is not.
+  assert.equal(verifyCitation({ label: "-$76.8M", ref: "t2", field: "excerpts" }, ebitda).status, "verified");
+  assert.equal(verifyCitation({ label: "-$45.8M", ref: "t2", field: "excerpts" }, ebitda).status, "mismatch");
+});
+
+test("negatives: an unsigned figure matches a negative one only when the reply says loss or negative", () => {
+  const reg = new Map([["t2", ebitda]]);
+  const status = (text: string) => checkReply(text, reg).checks.map((c) => c.status);
+  // No loss wording: "$60.8M" reads as positive EBITDA, which the source does not have.
+  assert.deepEqual(status('Adjusted EBITDA was [$60.8M](src:t2 "excerpts") in Q3.'), ["mismatch"]);
+  assert.deepEqual(status('| Metric | Q3 2026 |\n|---|---|\n| Adjusted EBITDA | [$60.8M](src:t2 "excerpts") |'), ["mismatch"]);
+  // Said in words: verified.
+  assert.deepEqual(status('Adjusted EBITDA was negative [$60.8M](src:t2 "excerpts") in Q3.'), ["verified"]);
+  assert.deepEqual(status('Adjusted EBITDA showed a loss of [$60.8M](src:t2 "excerpts").'), ["verified"]);
+  assert.deepEqual(status('Düzeltilmiş FAVÖK [$60,8 milyon](src:t2 "excerpts") zarar oldu.'), ["verified"]);
+  assert.deepEqual(status('| Quarter | Net loss |\n|---|---|\n| Q3 2025 | [$1.5M](src:t2 "excerpts") |'), ["verified"]);
+  assert.deepEqual(status('Net loss was [$76.79M](src:t2 "excerpts") and revenue [$45.8M](src:t2 "excerpts").'), ["verified", "verified"]);
+  // Signed figures need no words.
+  assert.deepEqual(status('Adjusted EBITDA was [-$60.8M](src:t2 "excerpts").'), ["verified"]);
+  // Without the reply's text (a stored check re-run in the client), the size still matches.
+  assert.equal(verifyCitation({ label: "$60.8M", ref: "t2", field: "excerpts" }, ebitda).status, "verified");
+  assert.equal(verifyCitation({ label: "$60.8M", ref: "t2", field: "excerpts", negOk: false }, ebitda).status, "mismatch");
+});
+
+const ids = [
+  "[8-K main document]",
+  "Pursuant to Rule 424B4, the prospectus on Form S-1 (File No. 333-271234) and the 10-K; CIK 0001760689; accession 0001628280-26-072310.",
+  "Item 1.01 Entry into a Material Definitive Agreement. Items 2.02 and 9.01. Section 3.1 of the agreement; Note 7; Exhibit 10.2; Exhibits 99.1, 99.2 and 99.3.",
+  "Microvast Holdings, Inc. (Commission File Number 001-38826; IRS Employer No. 83-2530539).",
+].join("\n");
+
+test("identifiers are not figures: form, exhibit, item and section numbers, CIKs, accession and file numbers", () => {
+  const text = `Microvast filed a 424B4 and a Form S-1 (Exhibit 99.1, Exhibits 10.2 and 10.3), Items 2.02 and 9.01, Section 3.1, an 8-K and a 10-K; CIK 0001760689, accession 0001628280-26-072310. Revenue was $45.8M and gross margin 20.4%.`;
+  assert.deepEqual(dataNumbers(text).map((n) => n.text), ["$45.8M", "20.4%"]);
+  for (const label of ["Item 2.02", "424B", "424B4", "10-K", "8-K", "S-1", "Exhibit 99.1"]) assert.equal(parseShown(label), null, label);
+  const e = filing(ids);
+  for (const label of ["99.1", "10.2", "2.02", "1.01", "3.1", "$424B", "424", "1", "8", "10", "0001760689", "1,760,689", "333", "38,826", "83", "$7"]) {
+    const c = verifyCitation({ label, ref: "t2", field: "text" }, e);
+    assert.notEqual(c.status, "verified", `${label} matched ${String(c.value ?? "")}`);
+  }
+  // An identifier field is no match for a figure that does not name it: the filing's id 812 is not "$812M".
+  assert.equal(verifyCitation({ label: "$812M", ref: "t2" }, filing(ids)).status, "mismatch");
+  assert.equal(verifyCitation({ label: "812", ref: "t2", field: "id" }, filing(ids)).status, "verified");
+});
+
+test("a stray $1: par values, per-share figures and one-digit cells are not scaled by the table's unit", () => {
+  const sheet = entry({
+    excerpts: [
+      "CONDENSED CONSOLIDATED BALANCE SHEETS\n(In thousands of U.S. dollars, except share and per share data)\n| Common stock, $0.001 par value; 750,000,000 shares authorized | 32 | 31 |\n| Other assets | 1 | 2 |\n| Total assets | 412,904 | 455,210 |\n| Net loss per share | $ (0.24) | $ (0.00) |",
+      "Preferred stock (in millions)\n| Series A, $1 per share liquidation preference | — |",
+    ],
+  });
+  for (const label of ["$1K", "$1 thousand", "$1M", "$1.0 million", "1.0x", "$240K", "$2K"]) {
+    const c = verifyCitation({ label, ref: "t2", field: "excerpts" }, sheet);
+    assert.equal(c.status, "mismatch", `${label} matched ${String(c.value ?? "")}`);
+  }
+  // As written they are still figures: the par value, the loss per share, the table's thousands.
+  assert.equal(verifyCitation({ label: "$0.001", ref: "t2", field: "excerpts" }, sheet).status, "verified");
+  assert.equal(verifyCitation({ label: "-$0.24", ref: "t2", field: "excerpts" }, sheet).status, "verified");
+  assert.equal(verifyCitation({ label: "$412.9M", ref: "t2", field: "excerpts" }, sheet).status, "verified");
+  // A reply table "in thousands, except per share" cites the loss per share in dollars.
+  const r = checkReply('Balance sheet (in thousands, except per share):\n\n| | Q3 |\n|---|---|\n| Total assets | [412,904](src:t2 "excerpts") |\n| Net loss per share | [(0.24)](src:t2 "excerpts") |', new Map([["t2", sheet]]));
+  assert.deepEqual(r.checks.map((c) => c.status), ["verified", "verified"]);
+});

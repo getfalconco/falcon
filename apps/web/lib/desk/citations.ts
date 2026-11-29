@@ -19,6 +19,17 @@
  *    each figure in its own units or its table's declared unit ("in thousands"); a cited figure without a
  *    unit matches only the same figure as written, unless the reply declares a unit for it ("(in millions)");
  *    a figure missing from a copy stored cut short is "unchecked", not a mismatch.
+ *  - Signs: "-$60.8M", "−60.8", "negative $60.8 million", "$(60.8) million" and a table's "(60,798)" are
+ *    negative. A signed citation must agree in sign. An unsigned one ("$60.8M") matches a negative source
+ *    figure only when the reply's wording around it says so ("net loss of", "negative", "fell", "zarar",
+ *    checkReply); otherwise "$60.8M" against "(60,798)" is a mismatch. A caller with no reply text
+ *    (negOk unset) still matches the size, as before. A negative citation matches a positive figure the
+ *    source itself calls a loss ("net loss of $76.8 million").
+ *  - Not numbers: identifiers are neither cited figures nor source figures: form names ("10-K", "8-K",
+ *    "S-1", "424B4"), exhibit, item, section and note numbers ("Exhibit 99.1", "Items 2.02 and 9.01"),
+ *    CIKs, accession and file numbers, footnote marks ("EBITDA(1)"), and identifier fields (`id`, `cik`).
+ *    Per-share and par-value figures ("$0.001 par value", "$1 per share") and one-digit figures are never
+ *    scaled by a table's declared unit, so a stray "$1" verifies nothing but "$1" itself.
  *    Data-like numbers left uncited (%, currency, multiples, decimals; not
  *    dates or plain counts) are listed as unverified; one the reply calls
  *    computed lists the citations near it as its inputs.
@@ -367,6 +378,16 @@ export type Shown = {
   signed: boolean;
   /** No unit: not a rate, multiple or scaled amount ("(36)", "35,741", "$45,812"). */
   bare: boolean;
+  /** Written with a currency sign ("$45.8M", "$(0.24)"). */
+  cur?: boolean;
+  /** A multiple ("2.5x"). */
+  mult?: boolean;
+  /**
+   * For an unsigned cited figure: whether it may match a negative source figure by its size. checkReply sets it
+   * from the reply's wording (true when it says loss, negative, fell ...); unset (a caller without the reply's
+   * text) it may.
+   */
+  negOk?: boolean;
 };
 
 const SCALE: Record<string, number> = {
@@ -400,30 +421,108 @@ export function readDigits(s: string): { v: number; decimals: number }[] {
   return b.length === 3 && a !== "0" && a !== "-0" ? [{ v: plain(a + b), decimals: 0 }, decimal] : [decimal];
 }
 
-type Token = { text: string; start: number; end: number; shown: Shown; decorated: boolean; separators: boolean };
+type Token = { text: string; start: number; end: number; shown: Shown; decorated: boolean; separators: boolean; digits: string };
 
+/** A scale or unit right after an accounting negative's closing parenthesis ("$(60.8) million"). */
+const AFTER_PAREN = new RegExp(`^\\s?\\)(?:\\s?(${SUFFIX})(?![\\p{L}\\p{N}]))?`, "iu");
+/** A sign in words right before the figure ("negative $60.8 million", "eksi %2"). */
+const NEG_WORD = /(?:^|[^\p{L}])(?:negative|minus|negatif|eksi)\s+$/iu;
+/**
+ * The words that make the number after them a name, not a figure ("Item 2.02", "Exhibit 99.1", "Section 3.1",
+ * "Note 5", "Rule 424", "CIK 1760689", "File No. 001-38000"), including the rest of a list ("Items 2.02 and 9.01").
+ */
+const ID_WORD = /(?:^|[^\p{L}])(?:items?|exhibits?|ex|sections?|§+|rules?|notes?|parts?|schedules?|forms?|articles?|chapters?|regulations?|reg|cik|asc|asu|topics?|subtopics?|cusip|isin|pages?|pp?\.|footnotes?|suite|level|tier|phase|series|no\.|nos\.|numbers?|madde|bölüm)\s*[.:#-]?\s*(?:\d[\dA-Za-z.()-]{0,11}\s*(?:,|and|or|&|through|ve|veya)\s*)*$/iu;
+
+/** Significant digits of a figure as written ("0.001" and "1,000" have one). */
+const sigDigits = (s: string) => s.replace(/[.,]/g, "").replace(/^0+/, "").replace(/0+$/, "").length;
+
+/**
+ * A number as written, or null when it is not a figure: an identifier (a form name such as "10-K", "S-1" or
+ * "424B4", an item, exhibit or section number, a CIK, an accession or file number, a date's parts, a footnote
+ * mark). Reads accounting negatives ("(60,798)", "$(60.8) million", "($0.24)") and a sign in words.
+ */
 function tokenAt(m: RegExpExecArray): Token | null {
   const [whole, lead, cur, pre, innerSign, inner, suf, post] = m;
-  const unit = (suf ?? "").toLowerCase();
+  const input = m.input;
+  const start = m.index + (whole.length - whole.trimStart().length);
+  const end = m.index + whole.trimEnd().length;
+  const lineStart = input.lastIndexOf("\n", start - 1) + 1;
+  const before = input.slice(Math.max(lineStart, start - 48), start);
+  const after = input.slice(end, end + 24);
+  let unit = (suf ?? "").toLowerCase();
+  let curr = !!cur;
+  let textStart = start;
+  let textEnd = end;
+  // Accounting negatives: the figure alone inside parentheses, a currency sign and a scale word outside them.
+  // "($45.8 million)" with its scale inside is an aside in prose, not a negative.
+  let paren = false;
+  const open = !lead && !innerSign && !pre && !post && !unit ? /(?:([$€£₺])\s?)?\(\s?$/u.exec(before) : null;
+  const close = open ? AFTER_PAREN.exec(after) : null;
+  if (open && close) {
+    const outsideCur = !!open[1];
+    // "EBITDA(1)": a footnote mark, not minus one.
+    if (!curr && !outsideCur && /^\d$/.test(inner!) && /[\p{L})]\(\s?$/u.test(before)) return null;
+    // "(2025)" is a year.
+    if (!(!curr && !outsideCur && !unit && /^(19|20)\d\d$/.test(inner!))) {
+      paren = true;
+      if (outsideCur && !curr) {
+        curr = true;
+        textStart = start - before.length + open.index + (open[0].length - open[0].trimStart().length);
+      }
+      if (close[1] && !unit) {
+        unit = close[1].toLowerCase();
+        textEnd = end + close[0].length;
+      }
+    }
+  }
   const pct = !!pre || unit === "%" || !!post;
+  // Form names "424B" and "497K" read as billions and thousands otherwise.
+  if (!curr && !pct && /^(424|497|485)$/.test(inner!) && (/^[bk]$/.test(unit) || /^\p{L}/u.test(after))) return null;
+  const plain = !curr && !pct && !unit && !lead && !innerSign && !paren;
+  if (plain) {
+    // "424B4", "14A", "10b5-1": letters attached to the digits.
+    if (/^\p{L}/u.test(after)) return null;
+    // "10-K", "8-K", "20-F"; "S-1", "EX-99.1"; dates, accession, file and EIN numbers ("0001628280-26-072310").
+    if (/^[-–]\p{L}{1,3}(?!\p{L})/u.test(after) || /[\p{L}\p{N}][-–]$/u.test(before) || /^[-–]\d/.test(after)) return null;
+    // A leading zero: a CIK, an accession number, a code, not a figure ("0001760689", "09").
+    if (/^0\d/.test(inner!)) return null;
+    if (ID_WORD.test(before)) return null;
+  }
   const pts = /^(puan|pts|pp)$/.test(unit) || unit === "baz puan";
   const bps = unit === "bps" || unit === "bp" || unit === "baz puan";
   const scale = SCALE[unit] ?? 1;
-  const neg = /[-−–]/.test(lead ?? "") || /[-−]/.test(innerSign ?? "");
+  const negWord = !lead && !innerSign && !paren && NEG_WORD.test(before);
+  const neg = /[-−–]/.test(lead ?? "") || /[-−]/.test(innerSign ?? "") || paren || negWord;
   const digits = readDigits(inner!);
   if (!digits.length) return null;
   const values = digits.map((d) => ({ v: (neg ? -1 : 1) * d.v * scale, tol: 0.5 * 10 ** -d.decimals * scale * 1.0001 + 1e-12, d: d.decimals }));
-  const signed = !!lead || !!innerSign;
-  const decorated = pct || pts || bps || !!cur || scale !== 1 || unit === "x" || unit === "×" || unit === "usd" || unit === "tl";
-  return { text: whole.trim(), start: m.index + (whole.length - whole.trimStart().length), end: m.index + whole.trimEnd().length, shown: { values, pct, pts: pts && !bps, bps, scale, signed, bare: !pct && !pts && !bps && scale === 1 && unit !== "x" && unit !== "×" }, decorated, separators: /[.,]/.test(inner!) };
+  const signed = !!lead || !!innerSign || paren || negWord;
+  const mult = unit === "x" || unit === "×";
+  const decorated = pct || pts || bps || curr || scale !== 1 || mult || unit === "usd" || unit === "tl";
+  const text = textStart !== start || textEnd !== end ? input.slice(textStart, textEnd) : whole.trim();
+  return {
+    text,
+    start: textStart,
+    end: textEnd,
+    shown: { values, pct, pts: pts && !bps, bps, scale, signed, bare: !pct && !pts && !bps && scale === 1 && !mult, ...(curr ? { cur: true } : {}), ...(mult ? { mult: true } : {}) },
+    decorated,
+    separators: /[.,]/.test(inner!),
+    digits: inner!,
+  };
 }
 
-/** The first number in a citation label ("%58,9", "$1,2 mlr", "-0,8 puan"), or null. */
+/** The first figure in a citation label ("%58,9", "$1,2 mlr", "-0,8 puan", "negative $60.8 million"), or null (an identifier such as "Item 2.02" is none). */
 export function parseShown(label: string): Shown | null {
   const re = new RegExp(NUMBER_RE.source, NUMBER_RE.flags);
-  const m = re.exec(label);
-  return m ? (tokenAt(m)?.shown ?? null) : null;
+  for (let m = re.exec(label); m; m = re.exec(label)) {
+    const t = tokenAt(m);
+    if (t) return t.shown;
+  }
+  return null;
 }
+
+/** Whether source value `c` is the shown `w` (within `tol`) by size alone, its sign aside: an unsigned figure whose reply allows it (negOk), or a negative one the source calls a loss. */
+const sizeMatch = (c: number, w: number, tol: number, b: Shown, loss = false): boolean => Math.abs(Math.abs(c) - Math.abs(w)) <= tol && ((!b.signed && b.negOk !== false) || (b.signed && w < 0 && c > 0 && loss));
 
 /** Whether a raw value is the shown figure at its precision (fractions vs percents, raw vs scaled units, sign in words). */
 export function sameNumber(raw: number, shown: Shown): boolean {
@@ -432,11 +531,16 @@ export function sameNumber(raw: number, shown: Shown): boolean {
   if (shown.pct || shown.pts) cands.push(raw * 100);
   if (shown.bps) cands.push(raw * 1e4, raw * 100);
   if (shown.scale !== 1) cands.push(raw * shown.scale);
-  return shown.values.some(({ v, tol }) => cands.some((c) => Math.abs(c - v) <= tol || (!shown.signed && Math.abs(Math.abs(c) - Math.abs(v)) <= tol)));
+  return shown.values.some(({ v, tol }) => cands.some((c) => Math.abs(c - v) <= tol || sizeMatch(c, v, tol, shown)));
 }
 
-/** A number found in a string value: its figure, where it starts, and the table unit declared before it (1 when none). */
-type InText = Shown & { at: number; unit: number; text: string };
+/** A number found in a string value: its figure, where it starts, the table unit declared before it (1 when none), and whether the source's own words call it a loss ("net loss of $76.8 million"). */
+type InText = Shown & { at: number; unit: number; text: string; loss?: boolean; asWritten?: boolean };
+
+/** A per-share or par-value line: its figures are dollars, not the table's thousands ("$0.001 par value", "Net loss per share | $ (0.24)"). */
+const PER_SHARE = /per\s+(?:share|unit|ADS)|par\s+value|hisse\s+başına/i;
+/** The source's own words before a figure that make it a loss ("Net loss of", "| Net loss |", "cash used in"). */
+const SOURCE_LOSS = /\b(?:loss(?:es)?|deficit|outflows?|used\s+in)\b[^.;\n]{0,60}$/i;
 
 /** A table's declared unit ("in thousands", "(000s)", "$000"): its bare figures are in that unit. */
 const TABLE_UNIT = /\bin\s+(thousands|millions|billions)\b|\(\s*(?:in\s+)?(?:US)?\$?\s?000'?s?\s*\)|\$\s?000s?\b/gi;
@@ -463,13 +567,21 @@ function numbersIn(s: string, carry = 1): InText[] {
   for (let m = re.exec(s); m && out.length < 20_000; m = re.exec(s)) {
     while (u < units.length && units[u]!.at < m.index) unit = units[u++]!.unit;
     const t = tokenAt(m);
+    if (!t) continue;
+    const a = s.lastIndexOf("\n", t.start - 1) + 1;
+    const e = s.indexOf("\n", t.end);
+    const line = s.slice(a, e < 0 ? s.length : e);
+    // A par value or a per-share figure is in dollars, and a one-digit "$1" or "5" is never scaled: neither stands for the table's thousands.
+    const lone = /^\d$/.test(t.digits) || /^0[.,]00+\d$/.test(t.digits);
+    const asWritten = unit !== 1 && (lone || PER_SHARE.test(line));
+    const at = asWritten ? 1 : unit;
     // Under a declared unit "35,741" is thirty-five thousand units, never 35.741.
-    const values = unit !== 1 && t && t.shown.values.length > 1 ? t.shown.values.filter((x) => x.d === 0) : t?.shown.values;
-    if (t && values?.length) out.push({ ...t.shown, values, at: t.start, unit, text: t.text });
+    const values = at !== 1 && t.shown.values.length > 1 ? t.shown.values.filter((x) => x.d === 0) : t.shown.values;
+    const loss = SOURCE_LOSS.test(s.slice(Math.max(a, t.start - 80), t.start));
+    if (values.length) out.push({ ...t.shown, values, at: t.start, unit: at, text: t.text, ...(loss ? { loss } : {}), ...(asWritten ? { asWritten } : {}) });
   }
   return out;
 }
-
 /** A string this long (or with line breaks) is document text: a filing, an article, an excerpt. */
 const isDocText = (s: string) => s.length > 160 || s.includes("\n");
 
@@ -486,12 +598,16 @@ function sameInText(a: InText, b: Shown): number {
   const aRate = a.pct || a.pts || a.bps;
   if (aRate && !(b.pct || b.pts || b.bps)) return 0;
   if (aRate) return sameShown(a, b) ? 1 : 0;
+  // "$1 per share" is not "1.0x", nor a multiple a dollar amount.
+  if ((a.cur && b.mult) || (a.mult && b.cur)) return 0;
+  // A par value, a per-share figure or a one-digit cell in a table with a declared unit matches only a citation written the same way.
+  if (a.asWritten && !b.bare) return 0;
   if (b.bare) {
     if (a.scale !== 1) return 0;
-    const same = a.values.some((x) => b.values.some((y) => x.d === y.d && (Math.abs(x.v - y.v) <= y.tol || (!b.signed && Math.abs(Math.abs(x.v) - Math.abs(y.v)) <= y.tol))));
+    const same = a.values.some((x) => b.values.some((y) => x.d === y.d && (Math.abs(x.v - y.v) <= y.tol || sizeMatch(x.v, y.v, y.tol, b, a.loss))));
     return same ? 1 : 0;
   }
-  const near = (c: number) => b.values.some(({ v: w, tol }) => Math.abs(c - w) <= tol || (!b.signed && Math.abs(Math.abs(c) - Math.abs(w)) <= tol));
+  const near = (c: number) => b.values.some(({ v: w, tol }) => Math.abs(c - w) <= tol || sizeMatch(c, w, tol, b, a.loss));
   // A bare table figure under a declared unit is an amount in that unit only: "35,741" in thousands is not $36K.
   if (a.scale === 1 && a.unit !== 1 && !(b.pct || b.pts || b.bps)) return a.values.some(({ v }) => near(v * a.unit)) ? a.unit : 0;
   return a.values.some(({ v }) => near(v)) ? 1 : 0;
@@ -509,7 +625,10 @@ function sameShown(a: Shown, b: Shown): boolean {
 /* ------------------------------------------------------------------ leaves */
 
 /** `unit`: the table unit an earlier string of the result declared (a filing excerpt's table under an "in thousands" heading). */
-type Leaf = { path: string; key: string; value: number | string; parent: unknown; context?: string; unit?: number };
+type Leaf = { path: string; key: string; value: number | string; parent: unknown; context?: string; unit?: number; ident?: boolean };
+
+/** Fields that hold identifiers, not figures (`id: 812`, `cik`, `accessionNumber`, `items`): matched only when a citation names them. */
+const ID_KEY = /^(?:id|ids|cik|accession\w*|file_?(?:no|num|number)|sic(?:_?code)?|naics|cusip|isin|figi|lei|ein|zip|phone|items?|exhibits?|form|section)$|(?:_id|Id|ID)$/;
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -542,9 +661,10 @@ function leaves(data: unknown, max = 6_000): Leaf[] {
   let unit = 1;
   const walk = (v: unknown, path: string, key: string, parent: unknown) => {
     if (out.length >= max) return;
-    if (typeof v === "number") out.push({ path, key, value: v, parent });
+    const ident = ID_KEY.test(key) ? { ident: true } : {};
+    if (typeof v === "number") out.push({ path, key, value: v, parent, ...ident });
     else if (typeof v === "string") {
-      out.push({ path, key, value: v, parent, ...(unit !== 1 ? { unit } : {}) });
+      out.push({ path, key, value: v, parent, ...(unit !== 1 ? { unit } : {}), ...ident });
       // The model's own query declares nothing about the document.
       if (isDocText(v) && key !== "query") unit = lastUnit(v) || unit;
     } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, key, v));
@@ -691,15 +811,17 @@ const inUnit = (s: Shown, unit: number): Shown => ({ ...s, values: s.values.map(
 
 /**
  * Checks one citation against its source. `unit`: the unit the reply declares for it (replyUnitAt); a figure
- * written without a unit and without one declared matches only a source figure written the same way.
+ * written without a unit and without one declared matches only a source figure written the same way. `negOk`:
+ * whether the reply's wording lets an unsigned figure stand for a negative one (negWording); unset, it may.
  */
-export function verifyCitation(c: { label: string; ref: string; field?: string; unit?: number }, entry: SourceEntry | undefined): CiteCheck {
+export function verifyCitation(c: { label: string; ref: string; field?: string; unit?: number; negOk?: boolean }, entry: SourceEntry | undefined): CiteCheck {
   const base: CiteCheck = { ref: c.ref, ...(c.field ? { field: c.field } : {}), label: c.label, status: "unresolved" };
   if (!entry) return { ...base, note: c.ref === "audit" ? "No audit of a strategy test in this reply." : `No tool result ${c.ref} in this reply.` };
   const withSource: CiteCheck = { ...base, tool: entry.name, ...(entry.cmd ? { cmd: entry.cmd } : {}), source: entry.source };
   if (!entry.ok) return { ...withSource, status: "mismatch", note: "That tool call failed, so it holds no figures." };
   const parsed = parseShown(c.label);
-  const shown = parsed && parsed.bare && c.unit && c.unit > 1 ? inUnit(parsed, c.unit) : parsed;
+  const scaled = parsed && parsed.bare && c.unit && c.unit > 1 ? inUnit(parsed, c.unit) : parsed;
+  const shown = scaled && c.negOk !== undefined ? { ...scaled, negOk: c.negOk } : scaled;
   const all = leaves(entry.data);
   const prose = typeof entry.data === "string";
   // A date ("2026-11-09" reads as numbers too) or a word: matched as text in its field first, else shown with its source, not checked.
@@ -729,7 +851,8 @@ export function verifyCitation(c: { label: string; ref: string; field?: string; 
   if (hit) return done(hit.l, hit.m);
   // Anywhere in the result only for a figure precise enough not to match by chance ("%2" could be many values).
   const digits = (/[\d.,]+/.exec(c.label)?.[0] ?? "").replace(/[.,]/g, "").replace(/^0+/, "").length;
-  const any = digits >= 2 ? found(all) : undefined;
+  // An identifier field (`id: 812`) is no match for a figure that does not name it.
+  const any = digits >= 2 ? found(all.filter((l) => !l.ident)) : undefined;
   if (digits < 2 && !named.length) return { ...withSource, status: "unchecked", note: "Too few digits to check without its exact field." };
   if (any) return done(any.l, any.m, c.field ? (named.length ? `The cited field "${c.field}" holds another value; this figure is at ${any.l.path}.` : `No field "${c.field}"; this figure is at ${any.l.path}.`) : undefined);
   // Only part of the result was kept (a long one in session storage): what is missing could be in the rest.
@@ -804,18 +927,42 @@ function inputsAt(text: string, start: number, end: number, cites: Citation[]): 
   return [];
 }
 
+/** Reply wording that makes an unsigned figure a loss or a fall ("net loss of", "negative", "fell", "zarar", "%3 düştü"). */
+const LOSS_WORDS = /\b(?:loss(?:es)?|lost|negative|deficit|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|drop(?:s|ped)?|fell|falls?|down|lower|shr[aiu]nk|outflows?|burn(?:ed|t|s)?|used\s+in|impairments?|write-?(?:downs?|offs?)|charges?|expenses?|costs?|minus|below)\b|zarar|kay[ıi]p|kayb|negatif|eksi|düş|geril|azal|gider|maliyet|çıkış|daral|erid|yakt/iu;
+
+/**
+ * Whether the reply calls the cited figure a loss or a fall: in its sentence (or table row, with the table's
+ * header row) up to it, or in the few words after it before the next citation.
+ */
+function negWording(text: string, c: Citation, next: Citation | undefined): boolean {
+  const [a, b] = spanAt(text, c.start, c.end);
+  const right = text.slice(c.end, Math.min(b, next?.start ?? b, c.end + 40));
+  let head = "";
+  if (text.slice(a, c.start).trimStart().startsWith("|")) {
+    // A table row: its header row names the columns ("| Quarter | Net loss |").
+    const lines = text.slice(0, a).split("\n");
+    let i = lines.length - 1;
+    while (i > 0 && lines[i - 1]!.trimStart().startsWith("|")) i--;
+    head = lines[i]!.trimStart().startsWith("|") ? lines[i]! : "";
+  }
+  return LOSS_WORDS.test(`${head}\n${text.slice(a, c.start)} ${c.label} ${right}`);
+}
+
 /** The whole reply checked: every citation, then the data-like numbers left uncited. */
 export function checkReply(text: string, registry: Map<string, SourceEntry>): CiteReport {
   const checks: CiteCheck[] = [];
   const seen = new Set<string>();
   const cites = parseCitations(text);
-  for (const c of cites) {
+  cites.forEach((c, i) => {
     const k = citeKey(c);
-    if (seen.has(k)) continue;
+    if (seen.has(k)) return;
     seen.add(k);
-    const unit = replyUnitAt(text, c.start, c.end);
-    checks.push(verifyCitation({ label: c.label, ref: c.ref, ...(c.field ? { field: c.field } : {}), ...(unit ? { unit } : {}) }, registry.get(c.ref)));
-  }
+    // A per-share figure in a table "in millions, except per share" is in dollars.
+    const [a, b] = spanAt(text, c.start, c.end, true);
+    const unit = /per\s+share|\bEPS\b|hisse\s+başı/i.test(text.slice(a, b)) ? 0 : replyUnitAt(text, c.start, c.end);
+    const negOk = negWording(text, c, cites[i + 1]);
+    checks.push(verifyCitation({ label: c.label, ref: c.ref, ...(c.field ? { field: c.field } : {}), ...(unit ? { unit } : {}), negOk }, registry.get(c.ref)));
+  });
   const uncited: UncitedNumber[] = [];
   const known = new Set<string>();
   for (const n of dataNumbers(text)) {

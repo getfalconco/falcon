@@ -175,3 +175,72 @@ test("read time drops clickbait and repeated headlines, never filings", () => {
   assert.deepEqual(out.map((r) => r.id), [1, 4, 5, 6]);
   assert.equal(headlineKey("Alvotech’s  Rollout"), "alvotech's rollout");
 });
+
+test("comparison, who's-right and what-if teasers", () => {
+  for (const h of [
+    "Accenture vs. Intuit: Which Technology Stock Is a Better Buy for 2027?",
+    "HST or PSA: Which Is the Better Value Stock Right Now?",
+    "Better Buy: Nvidia vs. Broadcom",
+    "Better Dividend Stock for Retirees: AT&T vs. Sirius XM",
+    "Walmart vs. Target: One Has Triple the Dividend, and It's the Better Buy",
+    "Walmart and Costco Are Beating the S&P 500 and Nasdaq This Year. Here's the Better Buy for 2027.",
+    "AEP or OGE Energy: Only One Gets My Dividend Dollars for the Next 10 Years",
+    "Which Gives You More Power Demand, Exelon Or Vistra?",
+    "NVDL Vs. NVDX: Choosing The Better Leveraged Nvidia Bet",
+    "12 Big Funds Bought Costco Wholesale Last Quarter, While 7 Sold. Who’s Right?",
+    "If You Invested $1000 In Walmart Stock 5 Years Ago, You Would Have This Much Today",
+    "Here’s How Much You Would Have Made Owning Mastercard Stock In The Last 15 Years",
+    "Got $1,400? This 17%-Yielding Dividend Stock Could Pay for Your Netflix Subscription.",
+    "Could $5,000 in NuScale Power Stock Set You Up for Life? (Hint: Yes, But There's a Catch)",
+    "This Dividend Stock Could Turn a $100,000 Investment Into a $458 Paycheck Every Month",
+    "Anthropic Stock Is Now Trading as ANT. Should You Buy Today or Wait?",
+  ]) {
+    assert.equal(isClickbait(h), true, h);
+  }
+  for (const h of [
+    "AMD Versus NVDA Stock: AMD Is Coming For Nvidia’s AI Crown In 2027, Says Beth Kindig",
+    "Merck vs. Pfizer: Court Rules in Keytruda Patent Fight",
+    "Which Banks Are Most Exposed to Private Credit?",
+    "Walmart Beats Target on Holiday Traffic",
+  ]) {
+    assert.equal(isClickbait(h), false, h);
+  }
+});
+
+test("personal-finance stories are dropped, company news that shares their words is not", () => {
+  for (const h of [
+    "I'm 62 With $1.2 Million Saved. Can I Retire Next Year?",
+    "Here's How Much You Need to Retire Comfortably in Every State",
+    "My Wife and I Have $800,000 in Our 401(k)s. Are We on Track?",
+    "Retirees: Is Now the Time to Ditch S&P 500 Funds?",
+    "She Moves $200,000 of Her $900,000 IRA Into a Roth as Morgan Stanley Sees S&P 500 Hitting 8,700",
+    "She Picks a Medicare Advantage Plan With Costco’s Name on It, Expecting Familiar Prices to Reach Her Medical Bills",
+    "He Lets His Tesla Drive at 93, Trusting the Brand. A $400,000 Crash Judgment Could Reach His Savings",
+    "Hold $500,000 of Apple in an IRA and Your Kids Inherit a Tax Bill on Every Dollar",
+    "Nvidia's new China threat could reach your 401(k)",
+    "When Should You Claim Social Security?",
+    "If I Had To Retire Tomorrow, I'd Live Off These 8% Yields",
+    "What To Do When You Receive a Student Loan Refinance Offer — The Reddit Solution",
+    "Dear Deere Stock Fans, Mark Your Calendars for November 25",
+    "‘You Can Tell They’re Lying If Their Mouth Is Moving’: Ramsey Tells Amazon Driver to Settle $24,000 in Debt for Pennies",
+    "Amazon may owe you money. Some Arizonans need to act soon",
+  ]) {
+    assert.equal(isClickbait(h), true, h);
+  }
+  for (const h of [
+    "PHINIA CFO CHRIS GROPP TO RETIRE; GORDON MUIR APPOINTED AS SUCCESSOR",
+    "Beachbody Co-Founder And CEO Carl Daikeler Reinstated As Board Chairman; Mark Goldston To Retire November 25",
+    "American Express (AXP) Names Sarah Dodds Brown As Legal Chief After Laureen Seeger Retirement",
+    "FirstEnergy Corp. Contributes 6,334,459 Common Shares Valued at $299,999,978.24 to Retirement Trust",
+    "Weight Watchers Announces Results of Discounted Term Loan Prepayment Solicitation, Retiring $16.3 Million in Debt for $10 Million",
+    "Nvidia's $950 billion comeback hides a 2028 retirement test",
+    "Roth Capital Maintains Buy on Fluence Energy, Lowers Price Target to $9",
+    "UnitedHealth Sinks 14% in a Month on a Medicare Advantage Audit Plan",
+    "First Solar Rises as Inflation Reduction Act (IRA) Credits Hold",
+    "Needham Maintains Buy on Reddit, Lowers Price Target to $110",
+    "Reddit’s Ad Sales Grew 54% as U.S. Daily Users Fell. What’s Doing the Work?",
+    "He survived a $10B market cap crash then reinvented his company",
+  ]) {
+    assert.equal(isClickbait(h), false, h);
+  }
+});

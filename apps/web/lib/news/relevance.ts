@@ -185,6 +185,38 @@ const CLICKBAIT: RegExp[] = [
   /\$[\d,.]+k?\s+(a|per)\s+(year|month)\s+in\s+(dividends|dividend income|passive income)\b/i,
   /\bpassive income\b/i,
   /\bmonthly income from\b/i,
+  /\bturn (a |your )?\$[\d,.]+\s*(k|thousand|million)?(\s+investment)?\s+into\b/i,
+  /\bpaycheck every month\b|\bmonthly paycheck\b|\bset you up for life\b/i,
+  // "Got $1,400? This 17%-Yielding Dividend Stock ..."
+  /^\s*got \$[\d,.]+\s*(k|thousand|million)?\?/i,
+  // "Anthropic Stock Is Now Trading as ANT. Should You Buy Today or Wait?"
+  /(^|[.:!?]\s+)should (i|you|investors) (still |now )?(buy|sell|hold|pick|add)\b[^?]{0,60}\?\s*$/i,
+  // Comparison teasers: "Accenture vs. Intuit: Which Technology Stock Is a Better Buy for 2027?", "Better Buy: X vs. Y",
+  // "HST or PSA: Which Is the Better Value Stock Right Now?", "Walmart vs. Target: One Has Triple the Dividend, and It's the Better Buy"
+  /\bwhich\b[^?]{0,100}\b(better|smarter|best)\s+(buy|bet|pick|investment|value|option|choice|stock)\b/i,
+  /\bthe better\s+(?:[\w'’-]+\s+){0,3}(buy|bet|pick|investment|choice)\b/i,
+  /^\s*(the\s+)?better\s+(?:[\w'’-]+\s+){0,3}(buy|stocks?|bet|pick)\b/i,
+  /\b(vs\.?|versus|or)\s[^:?]{1,60}:\s*(which|only one|one (has|is|looks|gets|stands))\b/i,
+  /^\s*which\b[^?]{0,80}\b(or|vs\.?|versus)\b[^?]{0,60}\?\s*$/i,
+  // "12 Big Funds Bought Costco Wholesale Last Quarter, While 7 Sold. Who's Right?"
+  /\bwho(['’]s| is) right\b/i,
+  // "If You Invested $1000 In Walmart Stock 5 Years Ago, You Would Have This Much Today", "Here's How Much You Would Have Made Owning ..."
+  /^\s*if you(['’]d| had)? invest(ed)?\s+\$[\d,.]+/i,
+  /\bhere['’]?s how much you(['’]d| would| need)\b/i,
+  /\bhow much (do )?you need to retire\b/i,
+  // Personal finance: retirees, retirement saving, Social Security, IRAs and 401(k)s, "I'm 62 with $1.2 million", "my wife and I".
+  /\bretirees?\b|\b(for|in|into) retirement\b|\bretirement (stocks?|investors?|income|portfolios?|savings|accounts?|plan(ning)?|nest egg|goals?)\b/i,
+  /\b(if i|when i|can i|could i|you can|you could|help you|you)\s+(had to\s+|finally\s+)?retire\b|\bretire (early|tomorrow|rich|comfortably|on|with|at \d\d)\b/i,
+  /\bsocial security\b|\b401\(?k\)?s?\b|\broth (ira|conversion|401)|\binto a roth\b|\b(an|her|his|my|your|their|our) (roth )?ira\b|\bira (holding|account|withdrawal|distribution)s?\b|\brequired minimum distributions?\b|\bnest egg\b/i,
+  /\b(i['’]m|i am|we['’]re|we are)\s+(\d\d|in (my|our) \d0s)\b|\bmy (wife|husband|spouse|kids|son|daughter|parents|mom|dad)\b|\b(wife|husband) and i\b/i,
+  // "She Moves $200,000 of Her $900,000 IRA Into a Roth ...", "He Lets His Tesla Drive at 93, ..."
+  /^\s*(she|he)\s.{0,160}\b(her|his)\s+(\$[\d,.]+|medical|savings|copays?|ira|401|social|retirement|pension|estate|ex-wife|kids|husband|wife|mortgage|paycheck)/i,
+  /^\s*(she|he)\s+[\w'’-]+\s+\$[\d,.]+/i,
+  // Reddit and advice-column framing: "... — The Reddit Solution", "Dear Deere Stock Fans, Mark Your Calendars", "Ramsey Tells ..."
+  /\breddit (solution|user|thread|post|poster)\b|\bredditors?\b|\br\/[a-z]\w+|\b(asks?|asked|told) reddit\b/i,
+  /^\s*dear\s/i,
+  /\b(dave )?ramsey (tells|says|warns|slams|explains|reveals)\b|\bsuze orman\b|\b(robert )?kiyosaki\b|\bgrant cardone\b|\bcaleb hammer\b/i,
+  /\bmay owe you( money)?\b/i,
 ];
 
 /**
@@ -219,9 +251,14 @@ export function isRoundup(headline: string): boolean {
 }
 
 /**
- * True for listicle, "should you buy", teaser, income-teaser and market-mover
- * roundup headlines, with or without a company label in front: none is
- * stored, and readNews (lib/news/store.ts) drops any still in the table.
+ * True for listicle, "should you buy", teaser, income-teaser, comparison
+ * ("X vs. Y: Which Is a Better Buy?"), "Who's Right?", what-if ("If You
+ * Invested $1000 ..."), personal-finance (retirees, Social Security, IRAs,
+ * "I'm 62 with ...", "my wife and I", Reddit and advice columns) and
+ * market-mover roundup headlines, with or without a company label in front:
+ * none is stored, and readNews (lib/news/store.ts) drops any still in the
+ * table. Executive retirements, Roth Capital notes and Medicare policy news
+ * are company news and stay.
  */
 export function isClickbait(headline: string): boolean {
   const h = headline.replace(/\s+/g, " ").trim();
