@@ -57,7 +57,7 @@ const EVENTS = [0.02, 0.04, 0.06, 0.08, 0.1, 0.03, 0.05, 0.07, 0.09].map((m, i) 
   stock_return_d0: i % 2 ? m : -m,
 }));
 
-function mock(straddleRows: StraddleStoreRow[]) {
+function mock(straddleRows: StraddleStoreRow[], listedFrom?: string) {
   calls = [];
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -66,6 +66,7 @@ function mock(straddleRows: StraddleStoreRow[]) {
     if (/sb\.test\/rest\/v1\/historical_events/.test(url)) return json(EVENTS);
     if (/sb\.test\/rest\/v1\/prices_splits/.test(url)) return json([]);
     if (/sb\.test\/rest\/v1\/prices_daily/.test(url)) return json(closes());
+    if (/sb\.test\/rest\/v1\/prices_listings/.test(url)) return listedFrom ? json([{ listed_from: listedFrom }]) : new Response("not found", { status: 404 });
     if (/fc\.yahoo\.com/.test(url)) return new Response("", { status: 404 });
     if (/getcrumb/.test(url)) return new Response("crumb123");
     if (/quoteSummary\/XYZ\?modules=calendarEvents/.test(url)) return json({ quoteSummary: { result: [{ calendarEvents: { earnings: { earningsDate: [{ raw: RELEASE_EPOCH }], isEarningsDateEstimate: false } } }] } });
@@ -120,4 +121,24 @@ test("no stored straddle yet (the job has not run since the change): no card", a
   assert.equal(r.card, null);
   assert.equal(r.reason, "no straddle");
   assert.ok(!calls.some((u) => /finance\/options/.test(u)));
+});
+
+test("a reused ticker: the card counts no reaction and no close from before the listing start, as the daily lock", async () => {
+  mock(ROWS);
+  const all = (await loadEarningsMoveCard("XYZ", NOW, AbortSignal.timeout(10_000))).card!;
+  assert.equal(all.inputs.naiveN, 8);
+  resetYahoo();
+  // Listed 2025-03-01: only the four reactions after it count; the closes all follow it.
+  mock(ROWS, "2025-03-01");
+  const cut = (await loadEarningsMoveCard("XYZ", NOW, AbortSignal.timeout(10_000))).card!;
+  assert.equal(cut.inputs.naiveN, 4);
+  assert.equal(cut.inputs.s2Returns, all.inputs.s2Returns);
+  assert.ok(calls.some((u) => /rest\/v1\/prices_listings\?.*ticker=eq\.XYZ/.test(u)));
+  resetYahoo();
+  mock(ROWS, "2026-11-10");
+  const late = await loadEarningsMoveCard("XYZ", NOW, AbortSignal.timeout(10_000));
+  assert.ok(calls.some((u) => /rest\/v1\/prices_daily\?.*date=gte\.2026-11-10/.test(u)));
+  // Nov 10 to Nov 25: 11 returns, under the 15 s^2 needs, so no card rather than a mixed history.
+  assert.equal(late.card, null);
+  assert.equal(late.reason, "not enough recent daily prices");
 });

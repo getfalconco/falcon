@@ -7,11 +7,14 @@
  *   lockSessions    for each filled session: the stored straddles of that
  *                   snapshot (options_daily), the same live inputs the card
  *                   reads (prices_daily closes, historical_events reactions and
- *                   event days, prices_splits), the committed params file;
+ *                   event days, prices_splits, none from before a reused
+ *                   ticker's listing start in prices_listings), the committed
+ *                   params file;
  *                   computeFalconV2; one row per ticker inserted with
  *                   `on conflict do nothing` (never rewritten).
  *   resolveOpen     rows whose reaction session has closed: raw closes from
- *                   prices_daily (the backtest's source), the sector ETF's
+ *                   prices_daily (the backtest's source; from the listing start
+ *                   on, as for the lock), the sector ETF's
  *                   closes from Yahoo (scripts/scoreboard.ts's benchmark
  *                   source; prices_daily has no ETFs); outcome columns only,
  *                   only while resolved_at is null.
@@ -23,6 +26,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { HOUR_MS, plainGet } from "../http.ts";
+import { readCutoffs } from "../prices/listings.ts";
 import { addDays } from "../study/abnormal.ts";
 import { MARKET_ETF } from "../study/earnings-events.ts";
 import { parseChart } from "../study/forward.ts";
@@ -30,6 +34,7 @@ import { lastClosedSession } from "../study/scoreboard.ts";
 import {
   OUTCOME_COLUMNS,
   PRICE_DAYS,
+  closesSinceListing,
   computeFalconV2,
   historyInputs,
   lockCandidates,
@@ -151,18 +156,29 @@ const ymd = (v: unknown): string => {
   return String(v ?? "").slice(0, 10);
 };
 
+/**
+ * The live inputs of `tickers`. `listed` holds the listing starts of reused
+ * tickers (prices_listings, empty while that migration is not applied):
+ * closes and splits are cut here, events in historyInputs, as on the card.
+ */
 async function inputsFor(db: Queryable, tickers: readonly string[], from: string, to: string) {
   // One connection: one query at a time.
+  const listed = await readCutoffs(db, tickers);
   const px = await db.query(`select ticker, date::text as date, close, volume from public.prices_daily where ticker = any($1::text[]) and date >= $2 and date <= $3 order by ticker, date`, [tickers, from, to]);
   const ev = await db.query(`select ticker, event_date::text as event_date, event_kind, flags, stock_return_d0 from public.historical_events where ticker = any($1::text[]) order by ticker, event_date, filed_at, accession`, [tickers]);
   const sp = await db.query(`select ticker, date::text as date from public.prices_splits where ticker = any($1::text[]) and ratio <> 1`, [tickers]);
   const closes = new Map<string, Array<{ date: string; close: number; volume: number | null }>>();
   for (const r of px.rows) closes.set(r.ticker, [...(closes.get(r.ticker) ?? []), { date: ymd(r.date), close: Number(r.close), volume: r.volume === null ? null : Number(r.volume) }]);
+  for (const [t, list] of closes) closes.set(t, closesSinceListing(list, listed.get(t)));
   const events = new Map<string, EventRowIn[]>();
   for (const r of ev.rows) events.set(r.ticker, [...(events.get(r.ticker) ?? []), { event_date: ymd(r.event_date), event_kind: r.event_kind, flags: r.flags, stock_return_d0: r.stock_return_d0 === null ? null : Number(r.stock_return_d0) }]);
   const splits = new Map<string, string[]>();
-  for (const r of sp.rows) splits.set(r.ticker, [...(splits.get(r.ticker) ?? []), ymd(r.date)]);
-  return { closes, events, splits };
+  for (const r of sp.rows) {
+    const d = ymd(r.date);
+    const from = listed.get(r.ticker);
+    if (!from || d >= from) splits.set(r.ticker, [...(splits.get(r.ticker) ?? []), d]);
+  }
+  return { closes, events, splits, listed };
 }
 
 /* ------------------------------------------------------------------ lock */
@@ -191,7 +207,7 @@ export async function lockSessions(db: Queryable, sessions: readonly string[], o
     const rows: LockRow[] = [];
     const writtenAtMs = opts.nowMs ?? Date.now();
     for (const k of cands) {
-      const { history, skip } = historyInputs(k.ticker, inp.events.get(k.ticker) ?? [], inp.splits.get(k.ticker) ?? []);
+      const { history, skip } = historyInputs(k.ticker, inp.events.get(k.ticker) ?? [], inp.splits.get(k.ticker) ?? [], inp.listed.get(k.ticker));
       const s = k.straddle;
       const got = computeFalconV2({
         straddle: { implied: s.implied_move, expiry: s.expiry, spot: s.spot, session, ...(typeof s.t1 === "number" ? { t1: s.t1 } : {}) },

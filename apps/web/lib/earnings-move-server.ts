@@ -13,18 +13,20 @@
  *   s^2            prices_daily closes (none before a reused ticker's listing
  *                  start, prices_listings); reaction days from historical_events
  *                  (any event_kind) and split days from prices_splits skipped
- *   naive          historical_events earnings reactions (stock_return_d0)
+ *   naive          historical_events earnings reactions (stock_return_d0),
+ *                  none on or before a reused ticker's listing start
  *   c, w, interval packages/engine/src/forecast/earnings-move.params.json,
  *                  refreshed by research/earnings-forecast/live_params.ts
  *
  * The daily options job locks the same forecast from the same sources into
  * public.earnings_forecasts (engine forecast/earnings-lock-store.ts); both go
- * through engine forecast/earnings-lock.ts computeFalconV2 and historyInputs.
+ * through engine forecast/earnings-lock.ts computeFalconV2, historyInputs and
+ * closesSinceListing.
  *
  * Server only (service role reads, Yahoo's calendar).
  */
 
-import { PRICE_DAYS, historyInputs, type EventRowIn } from "../../../packages/engine/src/forecast/earnings-lock.ts";
+import { PRICE_DAYS, closesSinceListing, historyInputs, type EventRowIn } from "../../../packages/engine/src/forecast/earnings-lock.ts";
 import type { HistMove, V2LiveParams } from "../../../packages/engine/src/forecast/earnings-move.ts";
 import paramsJson from "../../../packages/engine/src/forecast/earnings-move.params.json";
 import { latestStoredStraddle } from "../../../packages/engine/src/options/earnings-straddle.ts";
@@ -52,8 +54,8 @@ async function loadRelease(t: string, today: string, signal: AbortSignal): Promi
   return { date: next.date, time: next.time, estimated: next.estimated };
 }
 
-/** Past reactions and the days s^2 skips, from historical_events and prices_splits. */
-async function loadEvents(t: string): Promise<{ history: HistMove[]; skip: Set<string> }> {
+/** Past reactions and the days s^2 skips, from historical_events and prices_splits, none from before the listing start. */
+async function loadEvents(t: string, listing: Promise<string | null>): Promise<{ history: HistMove[]; skip: Set<string> }> {
   const db = getSupabaseAdmin();
   const [ev, sp] = await Promise.all([
     db
@@ -66,6 +68,7 @@ async function loadEvents(t: string): Promise<{ history: HistMove[]; skip: Set<s
       .limit(1000),
     db.from("prices_splits").select("date").eq("ticker", t).neq("ratio", 1),
   ]);
+  const listedFrom = await listing;
   if (ev.error) throw new Error(ev.error.message);
   if (sp.error) throw new Error(sp.error.message);
   // The same rows-to-inputs step as the daily lock (engine forecast/earnings-lock.ts historyInputs).
@@ -73,16 +76,17 @@ async function loadEvents(t: string): Promise<{ history: HistMove[]; skip: Set<s
     t,
     (ev.data ?? []) as EventRowIn[],
     ((sp.data ?? []) as Array<{ date: string }>).map((r) => r.date),
+    listedFrom,
   );
 }
 
 /** The stock's closes over the last PRICE_DAYS, none before its listing start when the symbol was reused (lib/prices-api.ts). */
-async function loadCloses(t: string, today: string): Promise<Array<{ date: string; close: number }>> {
-  const db = getSupabaseAdmin();
-  const start = readStart(addDays(today, -PRICE_DAYS), await readListingStart(db, t))!;
-  const res = await db.from("prices_daily").select("date, close").eq("ticker", t).gte("date", start).order("date").limit(1000);
+async function loadCloses(t: string, today: string, listing: Promise<string | null>): Promise<Array<{ date: string; close: number }>> {
+  const listedFrom = await listing;
+  const res = await getSupabaseAdmin().from("prices_daily").select("date, close").eq("ticker", t).gte("date", readStart(addDays(today, -PRICE_DAYS), listedFrom)!).order("date").limit(1000);
   if (res.error) throw new Error(res.error.message);
-  return ((res.data ?? []) as Array<{ date: string; close: number | string }>).map((r) => ({ date: r.date, close: Number(r.close) }));
+  // The same cut as the daily lock (engine forecast/earnings-lock.ts closesSinceListing).
+  return closesSinceListing(((res.data ?? []) as Array<{ date: string; close: number | string }>).map((r) => ({ date: r.date, close: Number(r.close) })), listedFrom);
 }
 
 /** The card's straddle from stored rows: the latest one for this report (latestStoredStraddle), or null. Pure. */
@@ -126,6 +130,8 @@ export async function loadEarningsMoveCard(ticker: string, nowMs: number, signal
   // Nothing else is read unless the report is near.
   const early = buildEarningsCard(base);
   if (!release || early.reason !== "no straddle") return early;
-  const [rows, ev, closes] = await Promise.all([readStraddleRows(ticker, today), loadEvents(ticker), loadCloses(ticker, today)]);
+  // One read of the listing start (prices_listings; null when none or the table is missing) for both inputs.
+  const listing = readListingStart(getSupabaseAdmin(), ticker);
+  const [rows, ev, closes] = await Promise.all([readStraddleRows(ticker, today), loadEvents(ticker, listing), loadCloses(ticker, today, listing)]);
   return buildEarningsCard({ ...base, straddle: cardStraddleFrom(rows, release, nowMs), closes, skipDays: ev.skip, history: ev.history });
 }

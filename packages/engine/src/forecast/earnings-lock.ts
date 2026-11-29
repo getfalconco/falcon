@@ -9,7 +9,9 @@
  *                    (earnings-lock-store.ts, the daily options job) both call
  *                    it, so they cannot differ.
  *   historyInputs    historical_events and prices_splits rows into the naive's
- *                    history and the days s^2 skips (also shared with the card).
+ *                    history and the days s^2 skips (also shared with the card);
+ *                    with closesSinceListing, nothing from before a reused
+ *                    ticker's listing start (prices_listings).
  *   lockRowOf        one immutable row per ticker per snapshot session. Exactly
  *                    one row per release is `scored`: the snapshot of the
  *                    session before the earliest reaction session, at that
@@ -121,20 +123,39 @@ export type EventRowIn = { event_date: string; event_kind: string; flags: string
  * The naive's history and the days s^2 skips, from one stock's
  * historical_events rows (ordered by event_date, filed_at, accession) and its
  * split days: every event day (any kind) and split day is skipped; one
- * earnings release per reaction session, the first filed (research load.ts). Pure.
+ * earnings release per reaction session, the first filed (research load.ts).
+ * `listedFrom` (prices_listings, a reused ticker's listing start; null or
+ * absent for most) drops the earlier security's events and splits: a reaction
+ * on or before the listing day is measured from its closes. Pure.
  */
-export function historyInputs(ticker: string, rows: readonly EventRowIn[], splitDays: readonly string[]): { history: HistMove[]; skip: Set<string> } {
-  const skip = new Set<string>(rows.map((r) => r.event_date));
-  for (const d of splitDays) skip.add(d);
+export function historyInputs(
+  ticker: string,
+  rows: readonly EventRowIn[],
+  splitDays: readonly string[],
+  listedFrom?: string | null,
+): { history: HistMove[]; skip: Set<string> } {
+  const own = listedFrom ? rows.filter((r) => r.event_date > listedFrom) : rows;
+  const skip = new Set<string>(own.map((r) => r.event_date));
+  for (const d of splitDays) if (!listedFrom || d >= listedFrom) skip.add(d);
   const seen = new Set<string>();
   const history: HistMove[] = [];
-  for (const r of rows) {
+  for (const r of own) {
     if (r.event_kind !== "earnings" || seen.has(r.event_date)) continue;
     seen.add(r.event_date);
     const h = historyMoveOf({ ticker, event_date: r.event_date, flags: r.flags, stock_return_d0: r.stock_return_d0 });
     if (h) history.push(h);
   }
   return { history, skip };
+}
+
+/**
+ * A stock's closes from its listing start on (all of them when `listedFrom` is
+ * null or absent): bars before it are another security's under a reused
+ * ticker (prices_listings). The card and the lock both pass their closes
+ * through this. Pure.
+ */
+export function closesSinceListing<T extends { date: string }>(closes: readonly T[], listedFrom?: string | null): T[] {
+  return listedFrom ? closes.filter((c) => c.date >= listedFrom) : [...closes];
 }
 
 /* ------------------------------------------------------------------ the lock */

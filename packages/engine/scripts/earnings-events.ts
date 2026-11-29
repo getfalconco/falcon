@@ -44,6 +44,7 @@ import pg from "pg";
 import { edgarAcceptanceMs, edgarIndexConvention, edgarStampState, type EdgarIndexConvention } from "../src/edgar-time.ts";
 import { env } from "../src/env.ts";
 import { ENGINE_ROOT, SEC_USER_AGENT } from "../src/http.ts";
+import { isListed, readCutoffs } from "../src/prices/listings.ts";
 import { parseFilingIndex } from "../src/sec.ts";
 import { htmlToText } from "../src/text.ts";
 import {
@@ -525,6 +526,8 @@ async function pricesPhase(universe: UniverseEntry[]): Promise<void> {
       splits: {},
     };
     const list = universe.map((u) => u.ticker);
+    // A reused ticker's bars before its listing start are another security's (prices_listings): left to Yahoo.
+    const cutoffs = await readCutoffs(db, list);
     for (let i = 0; i < list.length; i += 150) {
       const chunk = list.slice(i, i + 150);
       const r = await db.query<{ ticker: string; d: string; close: number }>(
@@ -532,13 +535,14 @@ async function pricesPhase(universe: UniverseEntry[]): Promise<void> {
         [chunk],
       );
       for (const row of r.rows) {
+        if (!isListed(cutoffs, row.ticker, row.d)) continue;
         const e = (out.closes[row.ticker] ??= [[], []]);
         e[0].push(row.d);
         e[1].push(Number(row.close));
       }
     }
     const s = await db.query<{ ticker: string; d: string; ratio: number }>("select ticker, date::text as d, ratio from public.prices_splits order by ticker, date");
-    for (const row of s.rows) (out.splits[row.ticker] ??= []).push({ date: row.d, ratio: Number(row.ratio) });
+    for (const row of s.rows) if (isListed(cutoffs, row.ticker, row.d)) (out.splits[row.ticker] ??= []).push({ date: row.d, ratio: Number(row.ratio) });
     writeJson(DATABENTO_FILE, out);
     log(`prices: Databento closes for ${Object.keys(out.closes).length} tickers, ${s.rows.length} splits`);
   } finally {

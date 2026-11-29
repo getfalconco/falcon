@@ -9,6 +9,7 @@ import { buildEarningsCard, type CardInputs } from "../../../apps/web/lib/earnin
 import {
   FALCON_V2_MODEL,
   OUTCOME_COLUMNS,
+  closesSinceListing,
   computeFalconV2,
   historyInputs,
   lockCandidates,
@@ -127,8 +128,17 @@ describe("the lock: one scored row per release", () => {
 
 type Row = Record<string, unknown>;
 
-/** Enough of Postgres for the lock store: options_daily, prices_daily, historical_events, prices_splits, earnings_forecasts. */
-function fakeDb(data: { options: Array<StoredStraddleRow>; prices: Array<{ ticker: string; date: string; close: number; volume: number }>; events: Array<Row & { ticker: string }>; splits?: Array<{ ticker: string; date: string }> }) {
+/**
+ * Enough of Postgres for the lock store: options_daily, prices_daily, historical_events, prices_splits,
+ * earnings_forecasts, and prices_listings (missing, 42P01, unless `listings` is given).
+ */
+function fakeDb(data: {
+  options: Array<StoredStraddleRow>;
+  prices: Array<{ ticker: string; date: string; close: number; volume: number }>;
+  events: Array<Row & { ticker: string }>;
+  splits?: Array<{ ticker: string; date: string }>;
+  listings?: Array<{ ticker: string; d: string }>;
+}) {
   const locks = new Map<string, Row>();
   const sqls: string[] = [];
   const db: Queryable & { locks: Map<string, Row>; sqls: string[] } = {
@@ -136,6 +146,10 @@ function fakeDb(data: { options: Array<StoredStraddleRow>; prices: Array<{ ticke
     sqls,
     async query(sql: string, p: unknown[] = []) {
       sqls.push(sql);
+      if (sql.includes("from public.prices_listings")) {
+        if (!data.listings) throw Object.assign(new Error('relation "public.prices_listings" does not exist'), { code: "42P01" });
+        return { rows: data.listings.filter((r) => (p[0] as string[]).includes(r.ticker)) };
+      }
       if (sql.includes("from public.options_daily")) return { rows: data.options.filter((r) => r.as_of === p[0]) };
       if (sql.includes("from public.prices_daily")) {
         const ts = p[0] as string[];
@@ -343,6 +357,82 @@ describe("the card and the lock agree", () => {
       [i.straddle, i.t1, i.v1, i.s2, i.s2Returns, i.e2, i.fallback, i.naive, i.naiveN, i.c, i.w, i.qLo, i.qHi, i.qLo50, i.qHi50, i.paramsAsOf, i.expiry, i.strike, i.spot, i.snapshot, i.optionsAsOf],
       [lock.straddle_raw, lock.t1, lock.v1, lock.s2, lock.s2_returns, lock.e2, lock.fallback, lock.naive, lock.naive_n, lock.c, lock.w, lock.q_lo, lock.q_hi, lock.q_lo50, lock.q_hi50, lock.params_as_of, lock.expiry, lock.strike, lock.spot, lock.snapshot_session, lock.as_of],
     );
+  });
+});
+
+describe("a reused ticker (prices_listings)", () => {
+  // XYZ lists on 2026-11-05: the earlier holder's bars (another level, 8% swings) and reactions are not its own.
+  const LISTED = "2026-11-05";
+  const own = closes("2026-12-03");
+  const oldBars = own.filter((c) => c.date < LISTED).map((c, i) => ({ ...c, close: 20 * (i % 2 ? 1.08 : 1) }));
+  const rawCloses = [...oldBars, ...own.filter((c) => c.date >= LISTED)];
+  // Four reactions of the current security, dated on weekends so no s^2 return is skipped for them.
+  const ownEvents = ["2026-11-07", "2026-11-08", "2026-11-14", "2026-11-15"].map((event_date, i) => ({ event_date, event_kind: "earnings", flags: [] as string[], stock_return_d0: 0.11 + 0.01 * i }));
+  const rawEvents = [...EVENTS, ...ownEvents];
+  const db = (listings?: Array<{ ticker: string; d: string }>) =>
+    fakeDb({
+      options: SESSIONS.map((s, i) => ({ ticker: "XYZ", as_of: s, daily: straddle(s, "2026-12-03", "before_open", 0.08 + 0.001 * i), scored: null })),
+      prices: rawCloses.map((c) => ({ ticker: "XYZ", ...c })),
+      events: rawEvents.map((e) => ({ ticker: "XYZ", ...e })),
+      ...(listings ? { listings } : {}),
+    });
+
+  it("historyInputs and closesSinceListing drop what is dated before the listing start, and nothing without one", () => {
+    const cut = historyInputs("XYZ", rawEvents, ["2026-06-01", "2026-11-20"], LISTED);
+    assert.deepEqual(cut.history.map((h) => h.eventDate), ["2026-11-07", "2026-11-08", "2026-11-14", "2026-11-15"]);
+    assert.deepEqual([...cut.skip].sort(), ["2026-11-07", "2026-11-08", "2026-11-14", "2026-11-15", "2026-11-20"]);
+    assert.equal(historyInputs("XYZ", rawEvents, [], null).history.length, rawEvents.length);
+    assert.equal(closesSinceListing(rawCloses, LISTED)[0]!.date, LISTED);
+    assert.equal(closesSinceListing(rawCloses, null).length, rawCloses.length);
+  });
+
+  it("the lock reads s^2 and the naive from the listing on, and the card gives identical numbers", async () => {
+    const d = db([{ ticker: "XYZ", d: LISTED }]);
+    await lockSessions(d, ["2026-12-01"], { nowMs: Date.parse("2026-12-01T23:00:00Z"), params: LOCK_PARAMS });
+    const lock = [...d.locks.values()][0]! as unknown as LockRow;
+    // 17 sessions from Nov 5 to Nov 30: 16 returns, none across the listing; the four own reactions only.
+    assert.equal(lock.s2_returns, 16);
+    assert.equal(lock.naive_n, 4);
+    assert.ok(Math.abs(lock.naive - 0.125) < 1e-12);
+    // The table missing: as before the listing cut.
+    const plain = db();
+    await lockSessions(plain, ["2026-12-01"], { nowMs: Date.parse("2026-12-01T23:00:00Z"), params: LOCK_PARAMS });
+    const uncut = [...plain.locks.values()][0]! as unknown as LockRow;
+    assert.equal(uncut.s2_returns, 20);
+    assert.equal(uncut.naive_n, 8);
+    assert.notEqual(uncut.s2, lock.s2);
+    // The card's path (apps/web/lib/earnings-move-server.ts): the same rows through the same helpers.
+    const s = straddle("2026-12-01", "2026-12-03", "before_open", 0.08 + 0.001 * SESSIONS.indexOf("2026-12-01"));
+    const { history, skip } = historyInputs("XYZ", rawEvents, [], LISTED);
+    const card = buildEarningsCard({
+      ticker: "XYZ",
+      nowMs: Date.parse("2026-12-02T01:00:00Z"),
+      release: { date: "2026-12-03", time: "before_open", estimated: false },
+      straddle: { implied: s.implied_move, expiry: s.expiry, strike: s.strike, callMid: s.call_mid, putMid: s.put_mid, spot: s.spot, session: "2026-12-01", asOf: s.as_of, t1: s.t1, earningsDate: "2026-12-03", source: "OPRA via Databento" },
+      closes: closesSinceListing(rawCloses, LISTED),
+      skipDays: skip,
+      history,
+      params: PARAMS,
+    }).card!;
+    assert.ok(card);
+    const i = card.inputs;
+    assert.deepEqual(
+      [card.expected, card.low, card.high, card.low50, card.high50, card.traders, i.s2, i.s2Returns, i.e2, i.naive, i.naiveN],
+      [lock.forecast, lock.lo80, lock.hi80, lock.lo50, lock.hi50, lock.event_implied, lock.s2, lock.s2_returns, lock.e2, lock.naive, lock.naive_n],
+    );
+  });
+
+  it("the resolver never measures the realized move from the earlier holder's close", async () => {
+    const listings: Array<{ ticker: string; d: string }> = [];
+    const d = db(listings);
+    await lockSessions(d, ["2026-12-01", "2026-12-02"], { nowMs: Date.parse("2026-12-02T23:00:00Z"), params: LOCK_PARAMS });
+    assert.equal(d.locks.size, 2);
+    // A listing start found later, on the reaction day: the base day's close is another security's.
+    listings.push({ ticker: "XYZ", d: "2026-12-03" });
+    const bench = async () => new Map([["2026-12-02", 100], ["2026-12-03", 100]]);
+    const res = await resolveOpen(d, { nowMs: Date.parse("2026-12-18T23:00:00Z"), benchCloses: bench });
+    assert.equal(res.excluded, 2);
+    for (const r of d.locks.values()) assert.equal(r.status, "excluded: missing price in window");
   });
 });
 
