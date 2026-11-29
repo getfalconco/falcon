@@ -24,8 +24,8 @@ const TIMEOUT_MS = 12_000;
 let last = 0;
 let chain: Promise<unknown> = Promise.resolve();
 
-/** One spaced GET of Nasdaq JSON; null when it fails. */
-async function getJson(url: string): Promise<{ json: unknown } | { error: string }> {
+/** One spaced GET of Nasdaq JSON (the calendar refresh reads the dividend calendar through it too); an error instead of throwing. */
+export async function nasdaqGetJson(url: string): Promise<{ json: unknown } | { error: string }> {
   const turn = chain.then(async () => {
     const wait = last + NASDAQ_SPACING_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -47,7 +47,7 @@ export async function nasdaqCalendar(dates: readonly string[]): Promise<{ reads:
   const reads: Array<SourceRead & { ticker: string }> = [];
   const problems: string[] = [];
   for (const d of dates) {
-    const got = await getJson(`https://api.nasdaq.com/api/calendar/earnings?date=${d}`);
+    const got = await nasdaqGetJson(`https://api.nasdaq.com/api/calendar/earnings?date=${d}`);
     if ("error" in got) problems.push(`nasdaq calendar ${d}: ${got.error}`);
     else reads.push(...nasdaqCalendarReads(d, got.json));
   }
@@ -65,7 +65,7 @@ export async function nasdaqCompanies(tickers: readonly string[], concurrency = 
       const t = tickers[i++]!;
       // Many failures in a row: Nasdaq is refusing this client; stop asking.
       if (failed >= 8 && reads.size === 0) return;
-      const got = await getJson(`https://api.nasdaq.com/api/analyst/${encodeURIComponent(t.replace(/-/g, "."))}/earnings-date`);
+      const got = await nasdaqGetJson(`https://api.nasdaq.com/api/analyst/${encodeURIComponent(t.replace(/-/g, "."))}/earnings-date`);
       if ("error" in got) {
         failed++;
         if (problems.length < 5) problems.push(`nasdaq ${t}: ${got.error}`);

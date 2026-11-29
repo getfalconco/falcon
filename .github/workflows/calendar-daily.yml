@@ -1,0 +1,107 @@
+# The market calendar's daily refresh (packages/engine/src/cli/calendar-refresh.ts):
+# reads every source that needs scraping or parsing and stores the events in
+# Supabase public.calendar_events (one public.calendar_refresh record per
+# type), which GET /api/calendar serves. Options expirations are computed by
+# the API and never stored.
+#
+#   earnings  Yahoo + Nasdaq, reconciled (the options job's calendar code), 75 days ahead
+#   macro     federalreserve.gov FOMC calendar, bls.gov release-schedule ICS (CPI, jobs)
+#   lockup    final IPO prospectuses (424B4/424B1) of the last 380 days on EDGAR
+#             (+ Finnhub's IPO calendar when FINNHUB_API_KEY is set)
+#   fda       company-disclosed PDUFA dates: EDGAR full-text search of 8-K, 10-Q, 10-K, 6-K
+#   dividend  Nasdaq's dividend calendar, 60 days ahead
+#   index     S&P 500/400/600 changes from the stored news (public.news_items)
+#
+# Runs here, not as a Netlify function (Netlify credits are tight). Once a day
+# before the US open (10:15 UTC), and on demand (Actions > Calendar daily >
+# Run workflow). EDGAR documents are cached between runs, so a day's run only
+# downloads new filings. A source failure is logged and leaves that type's
+# stored rows as they were.
+#
+# Repo secrets: DATABASE_URL (the Supabase Postgres URL); FINNHUB_API_KEY optional.
+name: Calendar daily
+
+on:
+  schedule:
+    - cron: "15 10 * * *"
+  workflow_dispatch:
+    inputs:
+      types:
+        description: "Types to refresh (comma list; empty: all)"
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calendar-daily
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TYPES: ${{ inputs.types || '' }}
+    steps:
+      - name: Check secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning title=DATABASE_URL missing::The calendar lives in Supabase (repo secret DATABASE_URL)."
+            echo "skip=1" >> "$GITHUB_ENV"
+          else
+            echo "skip=0" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.skip == '0'
+
+      - uses: pnpm/action-setup@v4
+        if: env.skip == '0'
+
+      - uses: actions/setup-node@v4
+        if: env.skip == '0'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        if: env.skip == '0'
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      # EDGAR prospectuses and filings (archived documents never change) and SEC's ticker list.
+      - name: Restore the HTTP cache
+        if: env.skip == '0'
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/engine/.cache/http
+          key: calendar-daily-cache-${{ github.run_id }}
+          restore-keys: |
+            calendar-daily-cache-
+
+      - name: Apply migrations
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm --filter @falcon/engine run migrate
+
+      - name: Refresh the calendar
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+        run: |
+          args=()
+          if [ -n "$TYPES" ]; then args+=(--types "$TYPES"); fi
+          pnpm --filter @falcon/engine run calendar-refresh -- "${args[@]}"
+
+      - name: Save the HTTP cache
+        if: always() && env.skip == '0'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: packages/engine/.cache/http
+          key: calendar-daily-cache-${{ github.run_id }}
