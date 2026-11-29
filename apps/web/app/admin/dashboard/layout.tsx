@@ -7,6 +7,7 @@ import TalentScopeGuard from "../components/TalentScopeGuard";
 import { ADMIN_BG, ADMIN_MONO, ADMIN_TEXT } from "../admin-theme";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function AdminDashboardLayout({
   children,

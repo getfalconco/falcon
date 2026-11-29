@@ -6,6 +6,8 @@ import {
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
+export const revalidate = 0;
+
 /**
  * Bridge: Falcon product login → limited admin cookie for Talent Managers.
  * Founder admin still uses ADMIN_EMAIL / ADMIN_PASSWORD via /api/admin/login.

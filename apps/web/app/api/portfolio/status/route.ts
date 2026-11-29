@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { portfolioSources } from "@/lib/portfolio-server";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * Which ways of connecting a portfolio this deployment can offer, so the

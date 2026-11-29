@@ -23,6 +23,8 @@ import { sendEmail } from "@/lib/email";
 import type { ApplicationStage } from "@/lib/internship";
 import { departmentLabel } from "@/lib/internship-copy";
 
+export const revalidate = 0;
+
 export async function GET(request: Request) {
   const session = await requireJobsAdmin();
   if (!session) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });

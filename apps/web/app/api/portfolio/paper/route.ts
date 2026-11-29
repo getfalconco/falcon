@@ -5,6 +5,7 @@ import { PAPER_MAX, PAPER_MIN, paperAccount } from "@/lib/paper-account";
 import { StoreError, clearPaperAccount, savePaperAccount } from "@/lib/portfolio-store";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 

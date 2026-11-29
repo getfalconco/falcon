@@ -9,6 +9,8 @@ import {
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { sendEmail } from "@/lib/email";
 
+export const revalidate = 0;
+
 // Careers roles ride the internship application pipeline; each role maps onto
 // one of its departments (the table's check constraint only allows these).
 const ROLE_DEPARTMENTS: Record<string, Department> = {

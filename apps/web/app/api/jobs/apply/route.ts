@@ -12,6 +12,8 @@ import {
 } from "@/lib/internship";
 import { sendEmail } from "@/lib/email";
 
+export const revalidate = 0;
+
 function isDepartment(v: string): v is Department {
   return DEPARTMENTS.some((d) => d.key === v);
 }

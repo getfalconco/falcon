@@ -4,6 +4,7 @@ import { MARKET_SOURCE, STRIP_KEYS, YAHOO_SYMBOL, stripQuoteFromYahoo, type Mark
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * The Dashboard's market strip (lib/workspace/market-strip.ts):

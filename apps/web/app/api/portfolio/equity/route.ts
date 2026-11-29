@@ -6,6 +6,7 @@ import { readSnapshots, recordSnapshot } from "@/lib/portfolio-store";
 import { chooseInterval, downsample, nominalStart, seriesSymbol, snapshotPoints, snapshotsInRange, type HoldingsSnapshot, type PriceSeries } from "@/lib/workspace/equity";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const BENCH = "SPY";

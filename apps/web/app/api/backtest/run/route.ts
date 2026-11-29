@@ -4,6 +4,7 @@ import { backtest } from "@falcon/backtest/data";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 
 /**

@@ -3,6 +3,7 @@ import { getInvite, type InviteRole, type InviteStatus } from "@/lib/admin-invit
 import InviteClaimView from "@/app/components/InviteClaimView";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export const metadata: Metadata = {
   title: "Your invitation · Falcon",

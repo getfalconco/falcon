@@ -6,6 +6,7 @@ import { cleanImport, quoteSymbol, valuePortfolio, type PortfolioAccount, type P
 import { StoreError, benchmarkFor, clearPortfolio, quotesFor, readPortfolio, saveImport } from "@/lib/portfolio-store";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const MAX_BODY_CHARS = 512 * 1024;

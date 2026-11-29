@@ -2,6 +2,7 @@ import { json, preflight } from "@/lib/strategy/guard";
 import { SESSIONS_TABLE, deskDb, isMissingTable, sessionId, unavailable } from "@/lib/desk/sessions-db";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 
 /** One Falcon AI session of the signed-in member: GET loads it with its messages, DELETE removes it. */

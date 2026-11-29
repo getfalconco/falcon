@@ -2,6 +2,7 @@ import { json, preflight } from "@/lib/strategy/guard";
 import { MAX_SESSIONS, MAX_SESSION_CHARS, SESSIONS_TABLE, bodyOf, deskDb, isMissingTable, sessionId, unavailable } from "@/lib/desk/sessions-db";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 
 /**

@@ -4,6 +4,7 @@ import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
 import { SCREENSHOT_TYPES, portfolioSources, readScreenshot, type ScreenshotType } from "@/lib/portfolio-server";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 /** The browser shrinks images first; this is the ceiling for what still arrives. */

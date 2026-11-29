@@ -48,6 +48,7 @@ import { codeDraft } from "@/lib/desk/code-cards";
 import { StrayTextFilter } from "@/lib/desk/stray-text";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 /** Netlify's synchronous function limit (60 s, fixed; docs.netlify.com/build/functions/configuration). */
 export const maxDuration = 60;

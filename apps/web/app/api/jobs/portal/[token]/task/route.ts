@@ -6,6 +6,8 @@ import {
   InternshipTableMissingError,
 } from "@/lib/internship";
 
+export const revalidate = 0;
+
 type Ctx = { params: { token: string } };
 
 /** Candidate downloads the .docx for the department they applied to. */

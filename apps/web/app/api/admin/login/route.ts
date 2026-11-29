@@ -5,6 +5,8 @@ import {
 } from "@/lib/admin-session";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
+export const revalidate = 0;
+
 export async function POST(request: Request) {
   try {
     // Throttle password guessing: the admin credential is a single shared

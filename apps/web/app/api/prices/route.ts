@@ -3,6 +3,7 @@ import { emptyHistory, emptyLatest, getHistory, getLatest, isPriceRange, normali
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * Daily stock prices for the universe (shapes, units and adjustment:

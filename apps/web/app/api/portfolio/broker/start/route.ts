@@ -5,6 +5,7 @@ import { brokerAuthorizeUrl, portfolioSources } from "@/lib/portfolio-server";
 import { isAllowedReturnOrigin, writeBrokerCookie } from "../session";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 

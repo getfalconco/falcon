@@ -8,6 +8,7 @@ import { optionsDisplayMode, optionsForViewer } from "@/lib/sightings-options";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * The Ripple Engine's Sightings feed (packages/engine writes it, daily from

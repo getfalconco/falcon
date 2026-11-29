@@ -4,6 +4,7 @@ import { TITLE_MODEL, TITLE_SYSTEM, cleanTitle, titlePrompt } from "@/lib/desk/t
 import { guard, json, preflight } from "@/lib/strategy/guard";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 export const maxDuration = 15;
 

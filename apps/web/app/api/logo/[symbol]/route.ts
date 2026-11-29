@@ -3,6 +3,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { logoSources, logoSymbol } from "@/lib/logo";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * A company's (or a coin's) logo, served from Falcon's own host so the

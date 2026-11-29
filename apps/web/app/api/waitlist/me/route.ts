@@ -7,6 +7,7 @@ import {
 } from "@/lib/waitlist-membership";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * The signed-in member's own ticket: name, member number, join date and

@@ -6,6 +6,7 @@ import { newsSourceLabel } from "@/lib/news/label";
 import { createNewsPool, readNews } from "@/lib/news/store";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * Temporary: company news and SEC filings for every US-listed company, to

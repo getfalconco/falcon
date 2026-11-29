@@ -3,6 +3,7 @@ import type { StrategySpecV2 } from "@falcon/backtest";
 import { guard, json, preflight } from "@/lib/strategy/guard";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 /** Netlify's synchronous function limit (60 s, fixed; docs.netlify.com/build/functions/configuration). */
 export const maxDuration = 60;

@@ -1,6 +1,8 @@
 import { isAppHost } from "@/lib/app-host";
 import { webManifest } from "@/lib/pwa";
 
+export const revalidate = 0;
+
 /** The install manifest exists only on the app host; getfalcon.co gets a 404. */
 export function GET(request: Request) {
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");

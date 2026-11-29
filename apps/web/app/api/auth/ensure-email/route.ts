@@ -4,6 +4,8 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { handleEnsureEmail, type EnsureEmailDeps } from "@/lib/ensure-email";
 import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
 
+export const revalidate = 0;
+
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /** The real Supabase admin calls behind lib/ensure-email.ts. */

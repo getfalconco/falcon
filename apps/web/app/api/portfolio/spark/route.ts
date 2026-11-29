@@ -3,6 +3,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { sparkSymbols, sparksFor } from "@/lib/portfolio-spark";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * The Dashboard's "Last 7 Days" lines (lib/portfolio-spark.ts):

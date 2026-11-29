@@ -8,6 +8,8 @@ import {
   userFromAccessToken,
 } from "@/lib/waitlist-membership";
 
+export const revalidate = 0;
+
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /**

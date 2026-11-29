@@ -6,6 +6,8 @@ import {
   InviteTableMissingError,
 } from "@/lib/admin-invites";
 
+export const revalidate = 0;
+
 const CLAIM_MESSAGES: Record<string, string> = {
   not_found: "This invite link is not valid.",
   already_used: "This invite link has already been used.",

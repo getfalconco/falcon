@@ -14,6 +14,7 @@ import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
  */
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const TTL_MS = 60_000;

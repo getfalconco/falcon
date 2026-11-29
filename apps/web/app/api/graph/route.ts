@@ -8,6 +8,7 @@ import type { GraphAll, GraphNeighborhood } from "@/lib/workspace/graph";
 import { knownAsOf, parseAsOf, type PitAll, type PitShardEdge } from "@/lib/workspace/graph-pit";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 
 /**

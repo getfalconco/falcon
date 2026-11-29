@@ -1,6 +1,8 @@
 import { isAppHost } from "@/lib/app-host";
 import { SERVICE_WORKER_SOURCE } from "@/lib/sw-source";
 
+export const revalidate = 0;
+
 /**
  * The service worker script, served at the root so its scope is the whole app
  * host. Only the app host gets it; `no-cache` makes browsers check for a new

@@ -22,6 +22,7 @@ import { optionsDisplayMode } from "@/lib/sightings-options";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * Options data for the whole universe (shapes and units: lib/options-api.ts).

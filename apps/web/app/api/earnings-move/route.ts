@@ -6,6 +6,7 @@ import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { canSeeOptions, optionsDisplayMode } from "@/lib/sightings-options";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * The ticker page's earnings card (lib/earnings-move.ts):
@@ -14,13 +15,15 @@ export const dynamic = "force-dynamic";
  *
  * `card` is null (and `reason` says why) unless the next report is within two
  * weeks and every input is there. Options-derived, so the OPTIONS_DISPLAY
- * rule of /api/options applies. The CDN keeps one answer per ticker for 15
- * minutes (the straddle moves with the market; the rest changes daily).
+ * rule of /api/options applies. The CDN keeps a card per ticker for 15
+ * minutes (the straddle moves with the market; the rest changes daily), but a
+ * "no card" answer for only a minute, so a card shows up soon after the daily
+ * options job writes its straddle.
  */
 
 const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/;
 const CACHE_CARD = "public, max-age=300, s-maxage=900, stale-while-revalidate=3600";
-const CACHE_NONE = "public, max-age=300, s-maxage=1800, stale-while-revalidate=3600";
+const CACHE_NONE = "public, max-age=0, s-maxage=60";
 const CACHE_ERROR = "public, max-age=0, s-maxage=60";
 
 async function isFounderAdmin(): Promise<boolean> {

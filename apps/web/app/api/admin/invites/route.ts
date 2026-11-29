@@ -7,6 +7,8 @@ import {
   type InviteRole,
 } from "@/lib/admin-invites";
 
+export const revalidate = 0;
+
 const MISSING_TABLE_MSG =
   "The admin_invites table does not exist yet. Run apps/web/supabase/admin_invites.sql in the Supabase SQL editor.";
 

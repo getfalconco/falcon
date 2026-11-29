@@ -4,6 +4,7 @@ import { sparkSymbols } from "@/lib/portfolio-spark";
 import { MAX_HISTORY_SYMBOLS, historyFor, isEquityRange } from "@/lib/portfolio-history";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * Price history for the Equity card (lib/portfolio-history.ts):

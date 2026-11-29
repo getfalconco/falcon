@@ -7,6 +7,8 @@ import {
 import type { Department } from "@/lib/internship-copy";
 import { DEPARTMENTS } from "@/lib/internship-copy";
 
+export const revalidate = 0;
+
 const MAX_BYTES = 10 * 1024 * 1024;
 const DEPT_KEYS = new Set(DEPARTMENTS.map((d) => d.key));
 

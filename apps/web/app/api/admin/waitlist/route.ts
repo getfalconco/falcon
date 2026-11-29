@@ -6,6 +6,8 @@ import {
   removeWaitlistUser,
 } from "@/lib/waitlist-users";
 
+export const revalidate = 0;
+
 async function requireAdmin() {
   return requireFounderAdmin();
 }

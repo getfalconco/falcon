@@ -22,6 +22,7 @@ import { logIdentity, scrubLogText, scrubLogUrl } from "@/lib/log-identity";
  */
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 
 const CORS = {

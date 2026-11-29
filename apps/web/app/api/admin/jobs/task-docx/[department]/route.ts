@@ -9,6 +9,8 @@ import {
 import type { Department } from "@/lib/internship-copy";
 import { DEPARTMENTS } from "@/lib/internship-copy";
 
+export const revalidate = 0;
+
 type Ctx = { params: { department: string } };
 
 const DEPT_KEYS = new Set(DEPARTMENTS.map((d) => d.key));

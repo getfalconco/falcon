@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { requireFounderAdmin } from "@/lib/admin-session";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
+export const revalidate = 0;
+
 async function findUserIdByEmail(email: string): Promise<string | null> {
   const admin = getSupabaseAdmin();
   const normalized = email.trim().toLowerCase();

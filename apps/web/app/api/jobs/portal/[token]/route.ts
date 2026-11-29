@@ -14,6 +14,8 @@ import {
 } from "@/lib/internship";
 import { sendEmail } from "@/lib/email";
 
+export const revalidate = 0;
+
 type Ctx = { params: { token: string } };
 
 export async function GET(_request: Request, ctx: Ctx) {

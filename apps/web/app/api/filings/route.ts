@@ -4,6 +4,7 @@ import { recentFilings } from "@/lib/sec";
 import { TICKER_PATTERN } from "@/lib/onboarding";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * Real SEC filings from the last 24 hours for up to 30 tickers, for the

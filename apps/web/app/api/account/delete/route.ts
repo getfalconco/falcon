@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
+export const revalidate = 0;
+
 /**
  * Deletes the signed-in user. The JWT identifies who; the service role
  * performs the delete (client keys cannot call admin.deleteUser).

@@ -2,6 +2,15 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 let adminClient: SupabaseClient | null = null;
 
+/**
+ * Every database and auth call skips Next's fetch Data Cache. In Next 14 a
+ * plain GET fetch is cached with no expiry unless the route opts out, and
+ * `dynamic = "force-dynamic"` does not opt out (it only stops the route being
+ * prerendered). On Netlify that cache is deploy-wide (Netlify Blobs), so one
+ * early empty read would be served to every request until the next deploy.
+ */
+export const noStoreFetch: typeof fetch = (input, init) => fetch(input, { ...init, cache: "no-store" });
+
 export function getSupabaseAdmin(): SupabaseClient {
   if (adminClient) return adminClient;
 
@@ -19,6 +28,7 @@ export function getSupabaseAdmin(): SupabaseClient {
       autoRefreshToken: false,
       persistSession: false,
     },
+    global: { fetch: noStoreFetch },
   });
 
   return adminClient;
