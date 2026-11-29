@@ -16,7 +16,8 @@
  *    a value somewhere in the result) at the precision shown, tolerant to
  *    Turkish and English formats ("%58,9", "$1,2 mlr", "-0,8 puan", "1,234.5").
  *    Document text (a filing with its exhibits, an article) is read to its end,
- *    each figure in its own units or its table's declared unit ("in thousands");
+ *    each figure in its own units or its table's declared unit ("in thousands"); a cited figure without a
+ *    unit matches only the same figure as written, unless the reply declares a unit for it ("(in millions)");
  *    a figure missing from a copy stored cut short is "unchecked", not a mismatch.
  *    Data-like numbers left uncited (%, currency, multiples, decimals; not
  *    dates or plain counts) are listed as unverified; one the reply calls
@@ -356,13 +357,15 @@ export function buildRegistry(prior: readonly Turn[], tail: readonly Turn[], bas
 /* ------------------------------------------------------------------ numbers */
 
 export type Shown = {
-  /** Candidate values (an ambiguous "1,234" is 1234 or 1.234), each with its rounding tolerance. */
-  values: { v: number; tol: number }[];
+  /** Candidate values (an ambiguous "1,234" is 1234 or 1.234), each with its rounding tolerance and the decimals it is written to. */
+  values: { v: number; tol: number; d: number }[];
   pct: boolean;
   pts: boolean;
   bps: boolean;
   scale: number;
   signed: boolean;
+  /** No unit: not a rate, multiple or scaled amount ("(36)", "35,741", "$45,812"). */
+  bare: boolean;
 };
 
 const SCALE: Record<string, number> = {
@@ -408,10 +411,10 @@ function tokenAt(m: RegExpExecArray): Token | null {
   const neg = /[-−–]/.test(lead ?? "") || /[-−]/.test(innerSign ?? "");
   const digits = readDigits(inner!);
   if (!digits.length) return null;
-  const values = digits.map((d) => ({ v: (neg ? -1 : 1) * d.v * scale, tol: 0.5 * 10 ** -d.decimals * scale * 1.0001 + 1e-12 }));
+  const values = digits.map((d) => ({ v: (neg ? -1 : 1) * d.v * scale, tol: 0.5 * 10 ** -d.decimals * scale * 1.0001 + 1e-12, d: d.decimals }));
   const signed = !!lead || !!innerSign;
   const decorated = pct || pts || bps || !!cur || scale !== 1 || unit === "x" || unit === "×" || unit === "usd" || unit === "tl";
-  return { text: whole.trim(), start: m.index + (whole.length - whole.trimStart().length), end: m.index + whole.trimEnd().length, shown: { values, pct, pts: pts && !bps, bps, scale, signed }, decorated, separators: /[.,]/.test(inner!) };
+  return { text: whole.trim(), start: m.index + (whole.length - whole.trimStart().length), end: m.index + whole.trimEnd().length, shown: { values, pct, pts: pts && !bps, bps, scale, signed, bare: !pct && !pts && !bps && scale === 1 && unit !== "x" && unit !== "×" }, decorated, separators: /[.,]/.test(inner!) };
 }
 
 /** The first number in a citation label ("%58,9", "$1,2 mlr", "-0,8 puan"), or null. */
@@ -459,7 +462,9 @@ function numbersIn(s: string, carry = 1): InText[] {
   for (let m = re.exec(s); m && out.length < 20_000; m = re.exec(s)) {
     while (u < units.length && units[u]!.at < m.index) unit = units[u++]!.unit;
     const t = tokenAt(m);
-    if (t) out.push({ ...t.shown, at: t.start, unit, text: t.text });
+    // Under a declared unit "35,741" is thirty-five thousand units, never 35.741.
+    const values = unit !== 1 && t && t.shown.values.length > 1 ? t.shown.values.filter((x) => x.d === 0) : t?.shown.values;
+    if (t && values?.length) out.push({ ...t.shown, values, at: t.start, unit, text: t.text });
   }
   return out;
 }
@@ -470,16 +475,25 @@ const isDocText = (s: string) => s.length > 160 || s.includes("\n");
 /**
  * A figure in document text against the cited label, read strictly: in its own units ("$35.7 million",
  * "$35,712,000"), or a bare table figure in the unit its table declares ("35,712" under "in thousands"). A bare
- * "9.3" in prose is not "$9.3 million", and a rate ("9.3%") is never an amount. Returns the factor the text's
- * figure was read with (1, or its table's unit), 0 when it is not the shown figure.
+ * "9.3" in prose is not "$9.3 million", and a rate ("9.3%") is never an amount. A cited figure with no unit
+ * ("(36)", "35,712") matches only a figure the text writes the same way, to the same decimals: "(36)" is not
+ * "35,741" read as 35.741, nor that figure's thousands rounded. A bare figure under a declared unit is read only
+ * in that unit ("35,741" in thousands is $35.7M, never $36K). Returns the factor the text's figure was read
+ * with (1, or its table's unit), 0 when it is not the shown figure.
  */
 function sameInText(a: InText, b: Shown): number {
   const aRate = a.pct || a.pts || a.bps;
   if (aRate && !(b.pct || b.pts || b.bps)) return 0;
   if (aRate) return sameShown(a, b) ? 1 : 0;
+  if (b.bare) {
+    if (a.scale !== 1) return 0;
+    const same = a.values.some((x) => b.values.some((y) => x.d === y.d && (Math.abs(x.v - y.v) <= y.tol || (!b.signed && Math.abs(Math.abs(x.v) - Math.abs(y.v)) <= y.tol))));
+    return same ? 1 : 0;
+  }
   const near = (c: number) => b.values.some(({ v: w, tol }) => Math.abs(c - w) <= tol || (!b.signed && Math.abs(Math.abs(c) - Math.abs(w)) <= tol));
-  if (a.values.some(({ v }) => near(v))) return 1;
-  return a.scale === 1 && a.unit !== 1 && a.values.some(({ v }) => near(v * a.unit)) ? a.unit : 0;
+  // A bare table figure under a declared unit is an amount in that unit only: "35,741" in thousands is not $36K.
+  if (a.scale === 1 && a.unit !== 1 && !(b.pct || b.pts || b.bps)) return a.values.some(({ v }) => near(v * a.unit)) ? a.unit : 0;
+  return a.values.some(({ v }) => near(v)) ? 1 : 0;
 }
 
 /** Two shown figures agree (a number in a string value against the cited label). */
@@ -644,13 +658,47 @@ function sourceAt(entry: SourceEntry, l: Leaf): { source: SourceBlock; url?: str
   return { source, ...(url ? { url } : {}) };
 }
 
-/** Checks one citation against its source. */
-export function verifyCitation(c: { label: string; ref: string; field?: string }, entry: SourceEntry | undefined): CiteCheck {
+/** A unit word ("M", "mn", "millions", "milyon", "000s") as a factor. */
+const unitWord = (w: string): number => (/^(k|bin|thousands?|000s?)$/i.test(w) ? 1e3 : /^(b|bn|billions?|milyar)$/i.test(w) ? 1e9 : 1e6);
+
+/** A unit the reply declares for its bare figures: "(in millions)", "($M)", "(USD mn)", "$ millions", "(milyon $)". A single letter counts only beside a currency, so a footnote "(b)" is not billions. */
+const REPLY_UNIT = /\bin\s+(thousands|millions|billions)\b|\(\s*(?:in\s+)?(?:US\$|USD|\$)\s*(k|mm|mn|m|bn|b|000s?|thousands|millions|billions)\s*\)|\(\s*(?:in\s+)?(thousands|millions|billions|000s)\s*\)|\$\s?(000s?|thousands|millions|billions)\b|\bUSD\s?(mm|mn|bn|thousands|millions|billions)\b|\b(bin|milyon|milyar)\s*(?:\$|dolar\b|USD\b)/giu;
+
+/**
+ * The unit the reply gives a cited figure written without one, 0 when none: a scale word right after the
+ * citation ("[35.7](src:t3) million"), else the last unit its block declares before it (the table's caption or
+ * header row, the list's or paragraph's lead-in, or the short line just above it: a heading). Pure.
+ */
+export function replyUnitAt(text: string, start: number, end: number): number {
+  const after = /^\s?(k|mm|mn|m|bn|b|thousands?|millions?|billions?|bin|milyon|milyar)(?![\p{L}\p{N}])/iu.exec(text.slice(end, end + 14));
+  if (after) return unitWord(after[1]!);
+  const lines = text.slice(0, start).split("\n");
+  let i = lines.length - 1;
+  while (i > 0 && lines[i - 1]!.trim()) i--;
+  let j = i - 1;
+  while (j >= 0 && !lines[j]!.trim()) j--;
+  const above = j >= 0 && lines[j]!.trim().length <= 120 && !/[.!?]\s*$/.test(lines[j]!) ? [lines[j]!] : [];
+  const scope = blankMarkup([...above, ...lines.slice(i)].join("\n"));
+  let unit = 0;
+  const re = new RegExp(REPLY_UNIT.source, REPLY_UNIT.flags);
+  for (let m = re.exec(scope); m; m = re.exec(scope)) unit = unitWord(m.slice(1).find(Boolean)!);
+  return unit;
+}
+
+/** A bare shown figure read in a declared unit ("(36)" in a table "in millions" is 36 million, to the million). */
+const inUnit = (s: Shown, unit: number): Shown => ({ ...s, values: s.values.map((x) => ({ v: x.v * unit, tol: x.tol * unit, d: x.d })), scale: unit, bare: false });
+
+/**
+ * Checks one citation against its source. `unit`: the unit the reply declares for it (replyUnitAt); a figure
+ * written without a unit and without one declared matches only a source figure written the same way.
+ */
+export function verifyCitation(c: { label: string; ref: string; field?: string; unit?: number }, entry: SourceEntry | undefined): CiteCheck {
   const base: CiteCheck = { ref: c.ref, ...(c.field ? { field: c.field } : {}), label: c.label, status: "unresolved" };
   if (!entry) return { ...base, note: c.ref === "audit" ? "No audit of a strategy test in this reply." : `No tool result ${c.ref} in this reply.` };
   const withSource: CiteCheck = { ...base, tool: entry.name, ...(entry.cmd ? { cmd: entry.cmd } : {}), source: entry.source };
   if (!entry.ok) return { ...withSource, status: "mismatch", note: "That tool call failed, so it holds no figures." };
-  const shown = parseShown(c.label);
+  const parsed = parseShown(c.label);
+  const shown = parsed && parsed.bare && c.unit && c.unit > 1 ? inUnit(parsed, c.unit) : parsed;
   const all = leaves(entry.data);
   const prose = typeof entry.data === "string";
   // A date ("2026-11-09" reads as numbers too) or a word: matched as text in its field first, else shown with its source, not checked.
@@ -764,7 +812,8 @@ export function checkReply(text: string, registry: Map<string, SourceEntry>): Ci
     const k = citeKey(c);
     if (seen.has(k)) continue;
     seen.add(k);
-    checks.push(verifyCitation(c, registry.get(c.ref)));
+    const unit = replyUnitAt(text, c.start, c.end);
+    checks.push(verifyCitation({ label: c.label, ref: c.ref, ...(c.field ? { field: c.field } : {}), ...(unit ? { unit } : {}) }, registry.get(c.ref)));
   }
   const uncited: UncitedNumber[] = [];
   const known = new Set<string>();

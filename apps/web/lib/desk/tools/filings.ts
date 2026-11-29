@@ -206,6 +206,9 @@ const STATEMENTS: [query: RegExp, title: RegExp][] = [
   [/reconciliation|non-?gaap/i, /reconciliation|non-?gaap/i],
 ];
 
+/** Forward-looking-statements and safe-harbor boilerplate, by its heading or its own words. */
+const BOILERPLATE = /forward[-\s]looking\s+statements?|safe\s+harbou?r|cautionary\s+(note|statement)|private\s+securities\s+litigation\s+reform\s+act/i;
+
 /** A table block: lines [start, end); start to rows are its title and unit lines, rows to end its rows. */
 export type TableBlock = { start: number; rows: number; end: number };
 
@@ -257,7 +260,8 @@ function tocLike(paras: string[], b: TableBlock): boolean {
 /**
  * Up to `max` characters of `text` around the paragraphs that best match `query` (word hits, an exact
  * phrase counts extra), in document order. Each hit brings its whole section when it fits, else whole
- * paragraphs around it. A table is one unit, scored by the query words in its title and row labels; a
+ * paragraphs around it. A section whose heading names the query comes first; forward-looking-statements
+ * and safe-harbor boilerplate comes last unless the query asks for it. A table is one unit, scored by the query words in its title and row labels; a
  * query naming a financial statement ("statements of operations", "balance sheet", "cash flows",
  * "non-GAAP reconciliation") puts that statement's table first, title and unit line included. A table
  * bigger than the budget gives its rows from the top, marked [table continues]. Without a query (or no
@@ -281,13 +285,30 @@ export function excerpt(text: string, query: string | undefined, max = EXCERPT_C
   for (const b of blocks) for (let j = b.start; j < b.end; j++) blockOf[j] = b;
   const scored: { i: number; score: number }[] = [];
   if (terms.length) {
+    // Each paragraph's section heading (the last heading line at or above it, table rows never one).
+    const headingOf: number[] = new Array(paras.length);
+    let h = -1;
+    paras.forEach((p, i) => {
+      const b = blockOf[i];
+      if (!(b && i >= b.rows) && isHeading(p)) h = i;
+      headingOf[i] = h;
+    });
+    const wantsBoilerplate = BOILERPLATE.test(q);
     paras.forEach((p, i) => {
       if (blockOf[i]) return;
       const low = p.toLowerCase();
       let score = 0;
       for (const t of terms) if (low.includes(t)) score += 1;
-      if (phrase.length >= 6 && low.includes(phrase)) score += terms.length + 2;
-      if (score > 0) scored.push({ i, score: score + Math.min(1, p.length / 800) });
+      const hasPhrase = phrase.length >= 6 && low.includes(phrase);
+      if (hasPhrase) score += terms.length + 2;
+      if (score <= 0) return;
+      score += Math.min(1, p.length / 800);
+      // A heading that names the query ("Going Concern" for "going concern") brings its whole section first.
+      if (headingOf[i] === i && (hasPhrase || terms.every((t) => low.includes(t)))) score += 10;
+      // Forward-looking-statements and safe-harbor boilerplate names every risk without saying anything about it.
+      const head = headingOf[i]! >= 0 ? paras[headingOf[i]!]! : "";
+      if (!wantsBoilerplate && (BOILERPLATE.test(head) || BOILERPLATE.test(p))) score /= 4;
+      scored.push({ i, score });
     });
     const named = STATEMENTS.filter(([re]) => re.test(q)).map(([, title]) => title);
     const wantsTable = /\btables?\b/i.test(q);

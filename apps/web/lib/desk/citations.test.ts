@@ -333,3 +333,46 @@ test("a result stored cut short: a figure past the cut is not checked, one befor
   // A complete result has no such excuse.
   assert.equal(verifyCitation({ label: "$77.9M", ref: "t2", field: "text" }, filing(`${mainDoc}\n\n${pressRelease}`)).status, "mismatch");
 });
+
+/* filing_text's income statement, as an MVST reply cited it: a net loss of 35,741 under "in thousands". */
+const statement = entry(
+  {
+    url: "https://www.sec.gov/Archives/edgar/data/1760689/000176068926000045/mvst-20260930.htm",
+    excerpts: ["CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS\n(In thousands of U.S. dollars, except share and per share data)\n| | Three Months Ended September 30, | |\n| | 2026 | 2025 |\n| Revenues | 45,812 | 123,301 |\n| Gross profit | 9,204 | 45,107 |\n| Net loss | (35,741) | (1,512) |"],
+    source: "SEC EDGAR archive",
+  },
+  { name: "filing_text", cmd: "/filing_text" },
+);
+
+test("a bare cited figure is not matched by scaling it to the table's thousands", () => {
+  // "(36)" with no unit is not "(35,741)" in thousands, nor 35,741 read as 35.741 and rounded.
+  for (const label of ["(36)", "36", "$36", "(35.7)"]) {
+    const c = verifyCitation({ label, ref: "t2", field: "excerpts" }, statement);
+    assert.equal(c.status, "mismatch", `${label}: ${String(c.value ?? "")}`);
+  }
+  // Written the same way as the table, it is the table's figure.
+  assert.equal(verifyCitation({ label: "(35,741)", ref: "t2", field: "excerpts" }, statement).status, "verified");
+  // In a reply that declares millions, "(36)" is the net loss to the million; with no unit declared it is not.
+  const reg = new Map([["t2", statement]]);
+  const inMillions = checkReply('Q3 2026 income statement (in millions):\n\n| | Q3 2026 |\n|---|---|\n| Revenue | [45.8](src:t2 "excerpts") |\n| Net loss | [(36)](src:t2 "excerpts") |', reg);
+  assert.deepEqual(inMillions.checks.map((c) => [c.label, c.status]), [["45.8", "verified"], ["(36)", "verified"]]);
+  assert.equal(inMillions.checks[1]?.value, "35,741 (in thousands)");
+  const noUnit = checkReply('| | Q3 2026 |\n|---|---|\n| Net loss | [(36)](src:t2 "excerpts") |', reg);
+  assert.equal(noUnit.checks[0]?.status, "mismatch");
+  assert.equal(checkReply('Net loss was [(36)](src:t2 "excerpts") million.', reg).checks[0]?.status, "verified");
+  // A table cell that is (36) in thousands: "(36)" under "($ thousands)" is that cell, not 35,741 rounded.
+  const withCell = entry({ excerpts: [String((statement.data as { excerpts: string[] }).excerpts[0]).replace("| Net loss |", "| Impairment loss of long-lived assets | (35,741) | (36) |\n| Net loss |")] }, { name: "filing_text" });
+  const reg2 = new Map([["t2", withCell]]);
+  const inThousands = checkReply('| Line item | Q3 2025 ($ thousands) |\n|---|---|\n| Impairment | [(36)](src:t2 "excerpts") |', reg2);
+  assert.equal(inThousands.checks[0]?.status, "verified");
+  assert.equal(inThousands.checks[0]?.value, "36 (in thousands)");
+  assert.equal(verifyCitation({ label: "(36)", ref: "t2", field: "excerpts" }, withCell).value, "36");
+});
+
+test("a scaled figure matches the table's thousands at its precision", () => {
+  const c = verifyCitation({ label: "$35.7M", ref: "t2", field: "excerpts" }, statement);
+  assert.equal(c.status, "verified");
+  assert.equal(c.value, "35,741 (in thousands)");
+  assert.equal(verifyCitation({ label: "$9.2 million", ref: "t2", field: "excerpts" }, statement).status, "verified");
+  assert.equal(verifyCitation({ label: "$35.8M", ref: "t2", field: "excerpts" }, statement).status, "mismatch");
+});

@@ -585,6 +585,29 @@ test("excerpt returns the whole section around a hit, never half a sentence", ()
   assert.equal(sentenceCut("One. Two three. Four five six", 20), "One. Two three. [paragraph continues]");
 });
 
+test("excerpt: a heading that names the query comes ahead of forward-looking-statements boilerplate", () => {
+  const risks = Array.from({ length: 12 }, (_, i) => `risk ${i} about our customers, suppliers, financing and our ability to continue as a going concern`).join("; ");
+  const doc = [
+    "Cautionary Note Regarding Forward-Looking Statements",
+    `This report contains forward-looking statements within the meaning of the Private Securities Litigation Reform Act of 1995, including ${risks}.`,
+    "Item 2. Management's Discussion and Analysis",
+    "Revenue fell on lower volumes.",
+    "Going Concern",
+    "Our recurring losses and the term loan maturing in June 2027 raise substantial doubt about our ability to continue as a going concern.",
+    "Management plans to refinance the term loan.",
+    "Liquidity and Capital Resources",
+    "Cash was $84.8 million.",
+  ].join("\n");
+  assert.ok(doc.split("\n")[1]!.length > 1_200, "the boilerplate alone fills the budget");
+  const { excerpts } = excerpt(doc, "going concern", 1_200);
+  const text = excerpts.join("\n");
+  assert.match(text, /^Going Concern\nOur recurring losses/);
+  assert.match(text, /Management plans to refinance the term loan\./);
+  assert.doesNotMatch(text, /Private Securities Litigation Reform Act|Liquidity and Capital Resources/);
+  // Asked for, the boilerplate is what comes back.
+  assert.match(excerpt(doc, "forward-looking statements", 1_200).excerpts[0]!, /^Cautionary Note Regarding Forward-Looking Statements/);
+});
+
 /* ------------------------------------------------------------------ filing_text: statement tables */
 
 /** A Workiva-style table: a header cell broken with <br>, labels wrapped in <div>, "$" in its own cell. */
