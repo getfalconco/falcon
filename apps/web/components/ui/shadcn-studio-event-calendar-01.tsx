@@ -8,13 +8,17 @@
  * `ring-[3px]`, `!` prefixes); colors come from the scoped shadcn tokens of
  * the `falcon-shadcn` class in app/globals.css, which the root and every
  * portaled popup carry; the root fills its parent instead of 100dvh and the
- * views scroll inside it; "New event" only shows with `onEventCreate`; the
- * M, W and D shortcuts skip modifier keys, menus and dialogs; `toolbar`
- * adds a slot next to the view menu. Animations use tailwindcss-animate.
+ * views scroll inside it, with no outline around the card; "New event"
+ * only shows with `onEventCreate`; the M, W and D shortcuts skip modifier
+ * keys, menus and dialogs; `toolbar` adds a slot next to the view menu; the
+ * date and view can be controlled (`currentDate`/`onCurrentDateChange`,
+ * `view`/`onViewChange`) so a side panel stays in sync; two more event
+ * colors (indigo, orange) and a solid swatch per color for legends.
+ * Animations use tailwindcss-animate.
  */
 
 // React Imports
-import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 // Third-party Imports
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
@@ -353,7 +357,7 @@ export const StartHour = 0
 export const EndHour = 24
 export const DefaultStartHour = 9
 
-export type EventColor = 'family' | 'business' | 'personal' | 'holiday' | 'etc'
+export type EventColor = 'family' | 'business' | 'personal' | 'holiday' | 'etc' | 'indigo' | 'orange'
 
 export type CalendarEvent = {
   id: string
@@ -364,6 +368,8 @@ export type CalendarEvent = {
   allDay?: boolean
   color?: EventColor
   location?: string
+  /** The layer the event belongs to (Falcon's calendar types: earnings, macro and so on). */
+  type?: string
 }
 
 export type CalendarView = 'month' | 'week' | 'day'
@@ -378,9 +384,55 @@ export function getEventColorClasses(color: CalendarEvent['color']): string {
       return 'bg-rose-200/50 text-rose-950/80 dark:bg-rose-400/25 dark:text-rose-200 shadow-rose-700/[0.08]'
     case 'holiday':
       return 'bg-emerald-200/50 text-emerald-950/80 dark:bg-emerald-400/25 dark:text-emerald-200 shadow-emerald-700/[0.08]'
+    case 'indigo':
+      return 'bg-indigo-200/50 text-indigo-950/80 dark:bg-indigo-400/25 dark:text-indigo-200 shadow-indigo-700/[0.08]'
+    case 'orange':
+      return 'bg-orange-200/50 text-orange-950/80 dark:bg-orange-400/25 dark:text-orange-200 shadow-orange-700/[0.08]'
     case 'etc':
     default:
       return 'bg-sky-200/50 text-sky-950/80 dark:bg-sky-400/25 dark:text-sky-200 shadow-sky-700/[0.08]'
+  }
+}
+
+/** A solid square in an event color, for legends and layer lists. */
+export function getEventSwatchClasses(color: CalendarEvent['color']): string {
+  switch (color) {
+    case 'family':
+      return 'bg-amber-400 border-amber-500 dark:bg-amber-400/80'
+    case 'business':
+      return 'bg-violet-400 border-violet-500 dark:bg-violet-400/80'
+    case 'personal':
+      return 'bg-rose-400 border-rose-500 dark:bg-rose-400/80'
+    case 'holiday':
+      return 'bg-emerald-400 border-emerald-500 dark:bg-emerald-400/80'
+    case 'indigo':
+      return 'bg-indigo-400 border-indigo-500 dark:bg-indigo-400/80'
+    case 'orange':
+      return 'bg-orange-400 border-orange-500 dark:bg-orange-400/80'
+    case 'etc':
+    default:
+      return 'bg-sky-400 border-sky-500 dark:bg-sky-400/80'
+  }
+}
+
+/** Ring and text in an event color, for a layer that is switched off. */
+export function getEventOutlineClasses(color: CalendarEvent['color']): string {
+  switch (color) {
+    case 'family':
+      return 'border-amber-500'
+    case 'business':
+      return 'border-violet-500'
+    case 'personal':
+      return 'border-rose-500'
+    case 'holiday':
+      return 'border-emerald-500'
+    case 'indigo':
+      return 'border-indigo-500'
+    case 'orange':
+      return 'border-orange-500'
+    case 'etc':
+    default:
+      return 'border-sky-500'
   }
 }
 
@@ -1261,6 +1313,12 @@ export interface EventCalendar01Props {
   onEventCreate?: (startTime: Date) => void
   /** Next to the view menu (filters, for one). */
   toolbar?: React.ReactNode
+  /** Controlled date; pair with onCurrentDateChange. */
+  currentDate?: Date
+  onCurrentDateChange?: (date: Date) => void
+  /** Controlled view; pair with onViewChange. */
+  view?: CalendarView
+  onViewChange?: (view: CalendarView) => void
 }
 
 const EventCalendar01 = ({
@@ -1269,11 +1327,34 @@ const EventCalendar01 = ({
   className,
   onEventSelect = () => {},
   onEventCreate,
-  toolbar
+  toolbar,
+  currentDate: dateProp,
+  onCurrentDateChange,
+  view: viewProp,
+  onViewChange
 }: EventCalendar01Props) => {
   const createEvent = onEventCreate ?? (() => {})
-  const [currentDate, setCurrentDate] = useState(() => new Date())
-  const [view, setView] = useState<CalendarView>(initialView)
+  const [ownDate, setOwnDate] = useState(() => new Date())
+  const [ownView, setOwnView] = useState<CalendarView>(initialView)
+  const currentDate = dateProp ?? ownDate
+  const view = viewProp ?? ownView
+  const dateRef = useRef(currentDate)
+  dateRef.current = currentDate
+  const setCurrentDate = (next: Date | ((current: Date) => Date)) => {
+    const value = typeof next === 'function' ? next(dateRef.current) : next
+    if (dateProp === undefined) setOwnDate(value)
+    onCurrentDateChange?.(value)
+  }
+  const viewChange = useRef(onViewChange)
+  viewChange.current = onViewChange
+  const controlledView = viewProp !== undefined
+  const setView = useCallback(
+    (next: CalendarView) => {
+      if (!controlledView) setOwnView(next)
+      viewChange.current?.(next)
+    },
+    [controlledView]
+  )
 
   const goToToday = () => setCurrentDate(new Date())
 
@@ -1325,7 +1406,7 @@ const EventCalendar01 = ({
     window.addEventListener('keydown', handleKeyDown)
 
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [setView])
 
   const viewTitle = useMemo(() => {
     if (view === 'month') return format(currentDate, 'MMMM yyyy')
@@ -1345,7 +1426,7 @@ const EventCalendar01 = ({
   return (
     <section className={cn('falcon-shadcn flex h-full min-h-0 flex-col text-foreground', className)}>
       <div className='flex min-h-0 flex-1 flex-col'>
-        <div className='bg-card flex min-h-0 flex-1 flex-col rounded-lg border'>
+        <div className='flex min-h-0 flex-1 flex-col'>
           <div
             className='flex min-h-0 flex-1 flex-col'
             style={
@@ -1356,7 +1437,7 @@ const EventCalendar01 = ({
               } as React.CSSProperties
             }
           >
-            <div className='flex items-center justify-between gap-1 p-2 sm:p-4'>
+            <div className='flex items-center justify-between gap-1 pb-3'>
               <div className='flex items-center gap-1 max-sm:justify-between sm:gap-4'>
                 <div className='flex items-center gap-1'>
                   {onEventCreate ? (
