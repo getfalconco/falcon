@@ -21,7 +21,8 @@ import { env } from "../../packages/engine/src/env.ts";
 import { secGet } from "../../packages/engine/src/http.ts";
 import { addDays, isNyseSession, isNyseEarlyClose } from "../../packages/engine/src/study/abnormal.ts";
 import { SECTOR_ETF, nextSession, prevSession } from "../../packages/engine/src/study/earnings-events.ts";
-import type { HistMove, Target } from "./model.ts";
+import { historyMoveOf, type HistMove } from "../../packages/engine/src/forecast/earnings-move.ts";
+import type { Target } from "./model.ts";
 
 const require = createRequire(new URL("../../packages/engine/package.json", import.meta.url));
 const pg = require("pg") as typeof import("pg");
@@ -167,9 +168,7 @@ export async function loadDataset(opts: { includeIntraday?: boolean; log?: (s: s
     });
 
     // Naive history: every earnings release with a usable reaction-day move.
-    const history: HistMove[] = rel
-      .filter((r) => r.stock_return_d0 !== null && !r.flags.some((f) => BAD_FLAGS.includes(f) || f === "missing_price"))
-      .map((r) => ({ ticker: r.ticker, eventDate: r.event_date, move: Math.abs(r.stock_return_d0!) }));
+    const history: HistMove[] = rel.map(historyMoveOf).filter((h): h is HistMove => h !== null);
 
     // Straddles by ticker:reaction session (options_daily first, as the spec asks).
     type Str = { implied: number; expiry: string; dte: number; strike: number; spot: number; snap: string; src: "options_daily" | "backfill" };

@@ -8,6 +8,8 @@
  * session closes at 16:00, after the snapshot, so it is not used.
  */
 
+import { NAIVE_PARAMS, median, naiveMove, quantileSorted, type HistMove } from "../../packages/engine/src/forecast/earnings-move.ts";
+
 /** One earnings event that has (or may have) an options snapshot. */
 export type Target = {
   id: string;
@@ -26,7 +28,7 @@ export type Target = {
 };
 
 /** A past absolute reaction of a stock, for the naive model (any earnings release with a valid move). */
-export type HistMove = { ticker: string; eventDate: string; move: number };
+export type { HistMove } from "../../packages/engine/src/forecast/earnings-move.ts";
 
 export type Prediction = {
   id: string;
@@ -48,23 +50,10 @@ export type Prediction = {
   warm: boolean;
 };
 
-export const PARAMS = { naiveLast: 8, naiveMin: 4, m: 8, sectorMin: 20, warmup: 100, qLo: 0.1, qHi: 0.9 } as const;
+export const PARAMS = { naiveLast: NAIVE_PARAMS.last, naiveMin: NAIVE_PARAMS.min, m: 8, sectorMin: 20, warmup: 100, qLo: 0.1, qHi: 0.9 } as const;
 
-/** Sample quantile with linear interpolation between order statistics (R type 7) of a sorted array. Pure. */
-export function quantileSorted(s: readonly number[], p: number): number | null {
-  if (s.length === 0) return null;
-  const h = (s.length - 1) * p;
-  const lo = Math.floor(h);
-  const hi = Math.ceil(h);
-  const a = s[lo]!;
-  const b = s[hi]!;
-  if (lo === hi || a === b) return a;
-  return a + (h - lo) * (b - a);
-}
-
-export function median(xs: readonly number[]): number | null {
-  return quantileSorted([...xs].sort((a, b) => a - b), 0.5);
-}
+// Quantiles, the median and the naive rule: the shared copy (packages/engine/src/forecast/earnings-move.ts).
+export { median, quantileSorted };
 
 type Pool = { r: number[]; logr: number[] };
 
@@ -112,8 +101,7 @@ export function predict(targets: readonly Target[], history: readonly HistMove[]
     for (const t of targets) {
       if (t.snapshot !== snap || t.implied === null) continue;
       // Naive: median of the stock's previous 8 moves, at least 4.
-      const hs = (histBy.get(t.ticker) ?? []).filter((h) => h.eventDate < snap).slice(-PARAMS.naiveLast);
-      const naive = hs.length >= PARAMS.naiveMin ? median(hs.map((h) => h.move)) : null;
+      const { naive, n: naiveN } = naiveMove(histBy.get(t.ticker) ?? [], snap);
       // Falcon v1.
       if (!sectorStats.has(t.sector)) sectorStats.set(t.sector, stats(bySector.get(t.sector) ?? { r: [], logr: [] }));
       const sec = sectorStats.get(t.sector)!;
@@ -129,7 +117,7 @@ export function predict(targets: readonly Target[], history: readonly HistMove[]
         id: t.id,
         implied: t.implied,
         naive,
-        naiveN: hs.length,
+        naiveN,
         falcon: k === null ? null : t.implied * k,
         k,
         kStock,

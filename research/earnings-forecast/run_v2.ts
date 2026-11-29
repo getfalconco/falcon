@@ -14,11 +14,10 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { env } from "../../packages/engine/src/env.ts";
-import { nyseSessions } from "../../packages/engine/src/study/abnormal.ts";
-import { nextSession, prevSession } from "../../packages/engine/src/study/earnings-events.ts";
+import { prevSession } from "../../packages/engine/src/study/earnings-events.ts";
 import { loadDataset, type Event } from "./load.ts";
 import { clusterBootstrapMean, clusterBootstrapMedian, mean, median, predict, truncateAt, wilson, type Prediction } from "./model.ts";
-import { V2_PARAMS, dailyVariance, eventImpliedA, eventImpliedB, predictV2, totalVar, type MonthFit, type V2In, type V2Out } from "./model_v2.ts";
+import { V2_PARAMS, dailyVariance, eventImpliedA, eventImpliedB, predictV2, sessionsTo, totalVar, type MonthFit, type V2In, type V2Out } from "./model_v2.ts";
 
 const require = createRequire(new URL("../../packages/engine/package.json", import.meta.url));
 const pg = require("pg") as typeof import("pg");
@@ -38,13 +37,13 @@ const ci = (b: { est: number; lo: number; hi: number }) => `${pp(b.est)} [${pp(b
 
 /* ------------------------------------------------------------ extra data (read only) */
 
-type Extra = {
+export type Extra = {
   closes: Map<string, Array<{ date: string; close: number }>>;
   skipDays: Map<string, Set<string>>;
   term: Map<string, Array<[string, number, number]>>;
 };
 
-async function loadExtra(events: readonly Event[]): Promise<Extra> {
+export async function loadExtra(events: readonly Event[]): Promise<Extra> {
   const url = env("DATABASE_URL");
   if (!url) throw new Error("DATABASE_URL is not set");
   const db = new pg.Client({ connectionString: url, ssl: /@(localhost|127\.0\.0\.1)/.test(url) ? false : { rejectUnauthorized: false } });
@@ -90,7 +89,7 @@ async function loadExtra(events: readonly Event[]): Promise<Extra> {
 
 /* ------------------------------------------------------------ per-event implied measures */
 
-type Imp = {
+export type Imp = {
   t1: number | null;
   s2: number | null;
   s2n: number | null;
@@ -107,12 +106,7 @@ type Imp = {
   fallbackA: boolean;
 };
 
-/** Trading sessions after the snapshot session up to and including the expiry. Pure. */
-function sessionsTo(snapshot: string, expiry: string): number {
-  return expiry <= snapshot ? 0 : nyseSessions(nextSession(snapshot), expiry).length;
-}
-
-function implieds(e: Event, x: Extra): Imp {
+export function implieds(e: Event, x: Extra): Imp {
   const out: Imp = { t1: null, s2: null, s2n: null, v1: null, e2B: null, ieB: null, fallbackB: false, aExpiry: null, t2: null, v2A: null, e2A: null, s2A: null, ieA: null, fallbackA: false };
   if (e.implied === null || !e.expiry) return out;
   const t1 = Math.max(1, sessionsTo(e.snapshot, e.expiry));
@@ -218,7 +212,7 @@ function csvCell(v: unknown): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-function v2Inputs(events: readonly Event[], p1: Map<string, Prediction>, imp: Map<string, Imp>, method: "B" | "A"): V2In[] {
+export function v2Inputs(events: readonly Event[], p1: Map<string, Prediction>, imp: Map<string, Imp>, method: "B" | "A"): V2In[] {
   return events
     .filter((e) => e.implied !== null)
     .map((e) => {
@@ -540,7 +534,10 @@ async function main() {
   console.log(JSON.stringify({ verdict: go ? "GO" : "NO-GO", n: S.n, mae: S.mae, v2ie: S.v2ie, v2ieRep: S.v2ieRep, v2n: S.v2n, v2nRep: S.v2nRep, v2v1: S.v2v1, ieRaw: S.ieRaw, cov: S.cov, medIe, fbB: [fbB.length, withB.length, fbBScored], withA: withA.length, rowsA: rowsA.length, fbA: fbA.length, lost: [lostNoSigma.length, lostNoFit.length, lostNoInterval.length], c: [Math.min(...cs), Math.max(...cs)], w: [Math.min(...ws), Math.max(...ws)], last: fitted.at(-1), look: [lookN, lookBad] }, null, 1));
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// Run only as a script (live_params.ts imports the loaders above).
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

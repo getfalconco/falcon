@@ -1,0 +1,13 @@
+{
+  "asOf": "2026-11-29",
+  "fitMonth": "2026-11",
+  "c": 0.6,
+  "w": 0.55,
+  "nFit": 8396,
+  "qLo": -1.700226,
+  "qHi": 1.049119,
+  "nResid": 8617,
+  "model": "Falcon v2, Method B event-only implied move (research/earnings-forecast/report_v2.md)",
+  "generated": "2026-11-29T13:23:25.764Z",
+  "command": "pnpm --dir packages/engine exec node --import tsx ../../research/earnings-forecast/live_params.ts"
+}

@@ -3,6 +3,7 @@
 import { companyNameFor } from "@/lib/workspace/feed";
 import { useSymbolName } from "@/lib/workspace/symbols";
 import { useWorkspace } from "../context";
+import { EarningsCard, useEarningsMove } from "./EarningsCard";
 
 /**
  * Company name for a ticker: the symbol lists first (the same data as the top
@@ -22,7 +23,16 @@ export function TickerTitle({ ticker }: { ticker: string }) {
   return <span title={ticker}>{name ?? ""}</span>;
 }
 
-/** The ticker page body. Empty for now; sections go in this column. */
+/** The ticker page body: the earnings card top right when a report is near (loaded after the page); other sections go in this column. */
 export function TickerTab({ ticker }: { ticker: string }) {
-  return <div className="mx-auto flex w-full max-w-[var(--f-w-ticker)] flex-col gap-6 px-7 py-6" data-ticker={ticker} />;
+  const earnings = useEarningsMove(ticker);
+  return (
+    <div className="mx-auto flex w-full max-w-[var(--f-w-ticker)] flex-col gap-6 px-7 py-6" data-ticker={ticker}>
+      {earnings ? (
+        <div className="flex justify-end">
+          <EarningsCard card={earnings} />
+        </div>
+      ) : null}
+    </div>
+  );
 }
