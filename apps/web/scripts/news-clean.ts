@@ -1,6 +1,7 @@
 /**
  * One-off pass over public.news_items with the ingest rules of
- * lib/news/relevance.ts: deletes listicle and clickbait headlines, removes
+ * lib/news/relevance.ts: deletes listicle and clickbait headlines and
+ * repeats of a newer article's headline, removes
  * tickers an article only mentions in passing, and deletes articles left with
  * no ticker. Prints before and after counts and examples of what it drops.
  *
@@ -10,7 +11,7 @@
  * Needs DATABASE_URL in apps/web/.env.local, and the SEC company names the
  * filings sweeper keeps in public.filing_sweep_state (run filings:sweep once).
  */
-import { isClickbait, relevantSymbols } from "../lib/news/relevance.ts";
+import { headlineKey, isClickbait, relevantSymbols } from "../lib/news/relevance.ts";
 import { createNewsPool, readTickerNames } from "../lib/news/store.ts";
 
 const url = process.env.DATABASE_URL;
@@ -25,9 +26,11 @@ try {
   const names = await readTickerNames(pool);
   if (names.size < 1000) throw new Error(`Only ${names.size} company names known; run the filings sweeper first.`);
   const { rows } = await pool.query<{ id: string; symbols: string[]; headline: string; summary: string; source: string }>(
-    `select id, symbols, headline, summary, source from public.news_items`,
+    `select id, symbols, headline, summary, source from public.news_items order by published_at desc, id desc`,
   );
   const clickbait: typeof rows = [];
+  const duplicate: typeof rows = [];
+  const seen = new Set<string>();
   const untagged: (typeof rows[number] & { dropped: string[] })[] = [];
   const retag: { id: string; headline: string; keep: string[]; dropped: string[] }[] = [];
   let tagsBefore = 0;
@@ -38,6 +41,12 @@ try {
       clickbait.push(r);
       continue;
     }
+    const key = headlineKey(r.headline);
+    if (seen.has(key)) {
+      duplicate.push(r);
+      continue;
+    }
+    seen.add(key);
     const keep = relevantSymbols(r.symbols, r.headline, r.summary, names);
     const dropped = r.symbols.filter((s) => !keep.includes(s));
     if (!keep.length) untagged.push({ ...r, dropped });
@@ -46,18 +55,20 @@ try {
       if (dropped.length) retag.push({ id: r.id, headline: r.headline, keep, dropped });
     }
   }
-  const after = rows.length - clickbait.length - untagged.length;
-  console.log(`Rows: ${rows.length} before, ${after} after (${clickbait.length} clickbait, ${untagged.length} with no ticker left). Ticker tags: ${tagsBefore} before, ${tagsAfter} after; ${retag.length} rows keep some tickers and lose others.`);
+  const after = rows.length - clickbait.length - duplicate.length - untagged.length;
+  console.log(`Rows: ${rows.length} before, ${after} after (${clickbait.length} clickbait, ${duplicate.length} repeated headlines, ${untagged.length} with no ticker left). Ticker tags: ${tagsBefore} before, ${tagsAfter} after; ${retag.length} rows keep some tickers and lose others.`);
   const sample = <T,>(list: T[], n: number) => list.filter((_, i) => i % Math.max(1, Math.floor(list.length / n)) === 0).slice(0, n);
   console.log("\nClickbait examples:");
   for (const r of sample(clickbait, 15)) console.log(`  [${r.symbols.join(",")}] ${r.source}: ${r.headline}`);
+  console.log("\nRepeated headlines:");
+  for (const r of sample(duplicate, 10)) console.log(`  [${r.symbols.join(",")}] ${r.source}: ${r.headline}`);
   console.log("\nDropped for not being about any of its tickers:");
   for (const r of sample(untagged, 15)) console.log(`  [${r.dropped.join(",")}] ${r.source}: ${r.headline}`);
   console.log("\nKept with fewer tickers:");
   for (const r of sample(retag, 10)) console.log(`  keep [${r.keep.join(",")}] drop [${r.dropped.join(",")}]: ${r.headline}`);
 
   if (apply) {
-    const del = [...clickbait, ...untagged].map((r) => r.id);
+    const del = [...clickbait, ...duplicate, ...untagged].map((r) => r.id);
     if (del.length) await pool.query(`delete from public.news_items where id = any($1::bigint[])`, [del]);
     if (retag.length) {
       await pool.query(

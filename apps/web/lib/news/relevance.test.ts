@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { firstSentence, isClickbait, isRoundup, nameAliases, relevantSymbols } from "./relevance";
+import { firstSentence, headlineKey, isClickbait, isRoundup, nameAliases, relevantSymbols } from "./relevance";
+import { cleanNewsRows, type NewsRow } from "./store";
 
 const names = new Map([
   ["AMZN", "AMAZON COM INC"],
@@ -129,4 +130,48 @@ test("a unit or brand stands for its parent, and a company name is not a listicl
   assert.deepEqual(relevantSymbols(["AMZN"], "SpaceX launches 30 satellites", "", names), []);
   assert.equal(isClickbait("Six Flags and 4 More Stocks See Action From Activist Investors"), false);
   assert.equal(isClickbait("Three Great Robotics Stocks To Own"), true);
+});
+
+test("labelled listicles, income teasers and sponsor plugs", () => {
+  for (const h of [
+    "Diana Shipping: 3 Key Takeaways for Long-Term Investors",
+    "WEX: 3 Key Takeaways for Long-Term Investors",
+    "Jensen Is Back: 5 AI Stocks Poised to Soar After Nvidia's Shocking Reversal",
+    "A $600,000 Portfolio in Extra Space Storage, Simon Property and Dominion Pays $23,687 a Year in Dividends. Here's What Happens if One Cuts",
+    "How Many Shares of Wells Fargo or Bank of America Pay $1,000 a Month in Dividends?",
+    "Skip the Doorbusters, Collect the Dividends: $90,000 in Target, Macy's, and Best Buy Pays $2,885 a Year",
+    "How to Build Passive Income With REITs",
+    "Monthly Income From These Dividend Payers",
+    "Wall Street Bulls Look Optimistic About Prologis (PLD): Should You Buy?",
+  ]) {
+    assert.equal(isClickbait(h), true, h);
+  }
+  for (const h of [
+    "Diana Shipping Reports Third-Quarter Results",
+    "Apple Pays Google $20 Billion a Year for Search Default, Court Hears",
+    "Nvidia: Revenue Rises 62% on Data Center Demand",
+    "Fed Minutes: Officials Split on December Cut",
+  ]) {
+    assert.equal(isClickbait(h), false, h);
+  }
+  const hubs = new Map([["HUBS", "HubSpot, Inc."]]);
+  const plug = "No more small boy spreadsheets, build your business on the free HubSpot CRM: https://mfmpod.link/hrd For more quality videos subscribe here";
+  assert.deepEqual(relevantSymbols(["HUBS"], "Story Of The World's FIRST Self Made Female Billionaire.", plug, hubs), []);
+  assert.deepEqual(relevantSymbols(["HUBS"], "Markets wobble", "HubSpot raised its outlook on Tuesday.", hubs), ["HUBS"]);
+});
+
+test("read time drops clickbait and repeated headlines, never filings", () => {
+  const row = (id: number, headline: string, kind: "news" | "filing" = "news"): NewsRow => ({
+    id, kind, symbols: ["X"], headline, summary: "", source: "", url: "", image: "", category: "", publishedAt: "", form: "", items: [], documents: [],
+  });
+  const out = cleanNewsRows([
+    row(1, "New Pacific Announces 2026 AGM Results"),
+    row(2, "WEX: 3 Key Takeaways for Long-Term Investors"),
+    row(3, "NEW PACIFIC ANNOUNCES  2026 AGM RESULTS"),
+    row(4, "8-K: Current report", "filing"),
+    row(5, "8-K: Current report", "filing"),
+    row(6, "WEX Raises Guidance"),
+  ]);
+  assert.deepEqual(out.map((r) => r.id), [1, 4, 5, 6]);
+  assert.equal(headlineKey("Alvotech’s  Rollout"), "alvotech's rollout");
 });

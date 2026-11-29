@@ -6,7 +6,8 @@
  * (when the headline names none of them) the summary's first sentence, names
  * the company or its ticker, and drops listicle, teaser and market-mover
  * roundup headlines outright. scripts/news-clean.ts applies the
- * same rules to rows already stored.
+ * same rules to rows already stored, and readNews drops clickbait and
+ * repeated headlines at read time as a safety net.
  *
  * Company names come from SEC company_tickers_exchange.json (kept by the
  * filings sweeper in public.filing_sweep_state.ciks). A symbol with no known
@@ -144,6 +145,8 @@ export function relevantSymbols(symbols: string[], headline: string, summary: st
   let keep = new Set(known.filter((k) => mentions(headline, k.s, k.aliases)).map((k) => k.s));
   if (!keep.size) {
     const lead = firstSentence(summary);
+    // A lead with a link or "subscribe" is a video or podcast sponsor plug ("build your business on the free HubSpot CRM: https://..."), not the story.
+    if (/https?:\/\/|\bsubscribe\b/i.test(lead)) return symbols.filter((s) => !names.get(s));
     const hits = known.map((k) => ({ s: k.s, at: mentionAt(lead, k.s, k.aliases) })).filter((h) => h.at >= 0);
     keep = new Set(hits.sort((a, b) => a.at - b.at).slice(0, MAX_LEAD_SYMBOLS).map((h) => h.s));
   }
@@ -153,7 +156,7 @@ export function relevantSymbols(symbols: string[], headline: string, summary: st
 const NUM = "(\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)";
 const CLICKBAIT: RegExp[] = [
   // "5 Stocks to Buy in 2027", "3 Reasons to ...", "2 Top Growth Stocks ...", "10 Dividend Stocks ..."
-  new RegExp(`^\\s*${NUM}(?!\\s+flags\\b)\\s+(?:[\\w'’-]+\\s+){0,4}(stocks?|reasons?|things|etfs?|picks|ways|shares|companies|names|charts?|lessons|mistakes|signs|moves|questions|millionaire)\\b`, "i"),
+  new RegExp(`^\\s*${NUM}(?!\\s+flags\\b)\\s+(?:[\\w'’-]+\\s+){0,4}(stocks?|reasons?|things|etfs?|picks|ways|shares|companies|names|charts?|lessons|mistakes|signs|moves|questions|millionaire|takeaways|facts)\\b`, "i"),
   new RegExp(`^\\s*${NUM}\\s+(magnificent|unstoppable|brilliant|incredible|spectacular|no-brainer|monster|surefire|top|best|cheap|ultra|high-yield|dirt-cheap|beaten-down|phenomenal|genius|smart|stellar|explosive|elite|wonderful|safe)\\b`, "i"),
   /^\s*top\s+\d+\b/i,
   /\btop\s+\d+\s+(?:[\w'-]+\s+){0,2}(stocks?|picks|etfs?)\b/i,
@@ -176,7 +179,22 @@ const CLICKBAIT: RegExp[] = [
   /^\s*why\s+(?:[\w.'’&-]+\s+){1,4}(stock|shares)\s+(could|is|are|might)\s+(a|the|soar|double|be)\b/i,
   /\bwall street (thinks|says)\b.*\bcould\b/i,
   /^\s*(want|looking) (to|for)\b.*\?\s/i,
+  // Income teasers: "A $600,000 Portfolio in ... Pays $23,687 a Year in Dividends"
+  /\$[\d,.]+\s*(k|thousand|million)?\s+portfolio\b/i,
+  /\bpays?\s+(you\s+)?(about\s+)?\$[\d,.]+k?\s+(a|per|every)\s+(year|month|week|quarter)\b/i,
+  /\$[\d,.]+k?\s+(a|per)\s+(year|month)\s+in\s+(dividends|dividend income|passive income)\b/i,
+  /\bpassive income\b/i,
+  /\bmonthly income from\b/i,
 ];
+
+/**
+ * The headline without a leading "Company:" label or a trailing "| Source"
+ * tail, so "Diana Shipping: 3 Key Takeaways for Long-Term Investors" is
+ * checked as "3 Key Takeaways for Long-Term Investors".
+ */
+function headlineCore(h: string): string {
+  return h.replace(/^[^:?!|]{2,60}:\s+/, "").replace(/\s+\|\s+[^|]{2,40}$/, "");
+}
 
 /**
  * Market-mover roundups ("Most Active US Stocks by Volume ...", "After-Hours
@@ -200,8 +218,18 @@ export function isRoundup(headline: string): boolean {
   return ROUNDUP.some((r) => r.test(h));
 }
 
-/** True for listicle, "should you buy", teaser and market-mover roundup headlines: none is stored. */
+/**
+ * True for listicle, "should you buy", teaser, income-teaser and market-mover
+ * roundup headlines, with or without a company label in front: none is
+ * stored, and readNews (lib/news/store.ts) drops any still in the table.
+ */
 export function isClickbait(headline: string): boolean {
   const h = headline.replace(/\s+/g, " ").trim();
-  return CLICKBAIT.some((r) => r.test(h)) || isRoundup(h);
+  const core = headlineCore(h);
+  return CLICKBAIT.some((r) => r.test(h) || (core !== h && r.test(core))) || isRoundup(h);
+}
+
+/** A headline normalized for spotting the same headline on different articles. */
+export function headlineKey(headline: string): string {
+  return headline.toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
 }

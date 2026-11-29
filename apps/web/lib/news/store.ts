@@ -1,6 +1,6 @@
 import pg from "pg";
 import { isFilingId, tickerNames, type CikMap, type StoredDoc } from "./filings.ts";
-import { isClickbait, relevantSymbols } from "./relevance.ts";
+import { headlineKey, isClickbait, relevantSymbols } from "./relevance.ts";
 
 /**
  * Company news for every US-listed company, kept in Postgres
@@ -71,8 +71,32 @@ const FILING_COLUMNS = `id, 'filing'::text as kind, symbols, headline, summary, 
 /**
  * Articles and filings merged, newest first. `before` (ISO time) pages back,
  * `symbol` keeps rows tagged with that ticker, `kind` keeps one of the two.
+ *
+ * Ingest already skips clickbait, but rows stored before a rule was added stay
+ * until scripts/news-clean.ts runs, so articles are checked again here: the
+ * clickbait rules, and a headline already seen on a newer article. A few extra
+ * rows are read so a filtered page still fills `limit`. Both the News view
+ * (GET /api/news) and Falcon AI's list_news read through this.
  */
 export async function readNews(pool: pg.Pool, opts: { symbol?: string; limit: number; before?: string; kind?: NewsKind }): Promise<NewsRow[]> {
+  const rows = await readNewsRows(pool, { ...opts, limit: opts.limit + Math.min(100, Math.ceil(opts.limit / 4) + 10) });
+  return cleanNewsRows(rows).slice(0, opts.limit);
+}
+
+/** Drops clickbait articles and articles repeating a newer article's headline. Filings pass untouched. Pure. */
+export function cleanNewsRows(rows: NewsRow[]): NewsRow[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    if (r.kind === "filing") return true;
+    if (isClickbait(r.headline)) return false;
+    const key = headlineKey(r.headline);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function readNewsRows(pool: pg.Pool, opts: { symbol?: string; limit: number; before?: string; kind?: NewsKind }): Promise<NewsRow[]> {
   const where: string[] = [];
   const args: unknown[] = [];
   if (opts.symbol) {
