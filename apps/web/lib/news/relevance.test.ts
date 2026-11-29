@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { firstSentence, isClickbait, nameAliases, relevantSymbols } from "./relevance";
+import { firstSentence, isClickbait, isRoundup, nameAliases, relevantSymbols } from "./relevance";
 
 const names = new Map([
   ["AMZN", "AMAZON COM INC"],
@@ -59,6 +59,67 @@ test("clickbait and listicle headlines", () => {
   ]) {
     assert.equal(isClickbait(h), false, h);
   }
+});
+
+test("question-style buy and sell teasers", () => {
+  for (const h of [
+    "Should I Buy DraftKings Stock After Its Fall?",
+    "Is It Time To Sell Your Transocean Stock?",
+    "Should Investors Hold CSX Stock Despite Its Higher Valuation?",
+    "Should Invesco Large Cap Value ETF (PWV) Be on Your Investing Radar?",
+    "Should You Still Buy Apple Stock?",
+  ]) {
+    assert.equal(isClickbait(h), true, h);
+  }
+  for (const h of ["Should the Fed Cut Rates Again? Powell Weighs In", "CSX Holds Investor Day, Reaffirms Margin Target"]) {
+    assert.equal(isClickbait(h), false, h);
+  }
+});
+
+test("market-mover roundups are dropped", () => {
+  for (const h of [
+    "Most Active US Stocks by Volume on November 27, 2026",
+    "After-Hours Market Movers for Nov. 27, 2026",
+    "S&P 500 Gap Movers: Upside and Downside Stocks on November 27, 2026",
+    "US Top Gainers and Losers for Nov. 27, 2026 Session",
+    "Premarket Movers on Nov. 27: Gainers and Losers",
+    "Dow Jones Top Gainers: Amazon, Caterpillar, Cisco Lead Today's US Session",
+    "Why Kinetik Shares Are Trading Higher By Over 7%; Here Are 20 Stocks Moving Premarket",
+    "Stocks making the biggest moves midday: XP, Newmont, Sandisk & more",
+    "New Strong Buy Stocks for November 27th",
+  ]) {
+    assert.equal(isRoundup(h), true, h);
+    assert.equal(isClickbait(h), true, h);
+  }
+  for (const h of ["Nvidia Shares Move Higher After Earnings", "Caterpillar Gains After Raising Outlook", "Amazon Most Active Buyer of Nuclear Power"]) {
+    assert.equal(isRoundup(h), false, h);
+  }
+});
+
+test("the lead sentence adds tickers only when the headline names none, at most 3", () => {
+  const names = new Map([
+    ["NVDA", "NVIDIA CORP"],
+    ["AMZN", "AMAZON COM INC"],
+    ["MSFT", "MICROSOFT CORP"],
+    ["GOOGL", "Alphabet Inc."],
+    ["GOOG", "Alphabet Inc."],
+    ["META", "Meta Platforms, Inc."],
+  ]);
+  const all = ["AMZN", "GOOG", "GOOGL", "MSFT", "NVDA"];
+  assert.deepEqual(
+    relevantSymbols(
+      all,
+      "SpaceX Could Make $50 Billion a Year From AI Data Centers. Nvidia's Biggest Customers Should Pay Attention",
+      "Microsoft, Amazon and Alphabet's Google are Nvidia's biggest customers.",
+      names,
+    ),
+    ["NVDA"],
+  );
+  // No company in the headline: the three the lead names first (output keeps the tag order).
+  assert.deepEqual(relevantSymbols([...all, "META"], "Cloud spending keeps climbing", "Meta, Microsoft, Amazon and Alphabet's Google all raised capex.", names), ["AMZN", "MSFT", "META"]);
+  assert.deepEqual(relevantSymbols(all, "Cloud spending keeps climbing", "Microsoft raised capex again.", names), ["MSFT"]);
+  // Unknown names stay either way.
+  assert.deepEqual(relevantSymbols(["NVDA", "AMZN", "ZZZZ"], "Nvidia rallies", "Amazon too.", names), ["NVDA", "ZZZZ"]);
 });
 
 test("a unit or brand stands for its parent, and a company name is not a listicle", () => {

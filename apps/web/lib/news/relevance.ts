@@ -3,8 +3,9 @@
  * listicles or clickbait. Finnhub's /company-news returns any article that
  * merely mentions a ticker (SpaceX or Sam's Club stories under AMZN), so the
  * news sweeper (lib/news/store.ts) keeps a symbol only when the headline, or
- * the summary's first sentence, names the company or its ticker, and drops
- * listicle and teaser headlines outright. scripts/news-clean.ts applies the
+ * (when the headline names none of them) the summary's first sentence, names
+ * the company or its ticker, and drops listicle, teaser and market-mover
+ * roundup headlines outright. scripts/news-clean.ts applies the
  * same rules to rows already stored.
  *
  * Company names come from SEC company_tickers_exchange.json (kept by the
@@ -72,20 +73,32 @@ export function firstSentence(s: string): string {
   return (m ? m[1]! : t.slice(0, 400)).trim();
 }
 
-/** True when `text` names the company (one of its aliases) or its ticker. */
-export function mentions(text: string, symbol: string, aliases: string[]): boolean {
-  if (!text) return false;
+/**
+ * Where `text` first names the company (one of its aliases) or its ticker, or
+ * -1. Alias positions are taken in the lowercased text with possessives
+ * removed, so they are close to, not exactly, positions in `text`.
+ */
+export function mentionAt(text: string, symbol: string, aliases: string[]): number {
+  if (!text) return -1;
   const base = symbol.toUpperCase();
   const forms = [...new Set([base, base.replace(".", "-"), base.replace(".", "")])].map(escape).join("|");
+  const hits: number[] = [];
+  // Each pattern's group 1 is the boundary before the name, skipped in the position.
+  const at = (m: RegExpExecArray | null) => {
+    if (m) hits.push(m.index + (m[1] ?? "").length);
+  };
   // $TICKER, (TICKER), "Nasdaq: TICKER", "NYSE:TICKER" always count.
-  if (new RegExp(`(\\$(${forms})\\b|\\((${forms})\\)|\\b(nasdaq|nyse|amex|nyse american|otc)\\s*:\\s*(${forms})\\b)`, "i").test(text)) return true;
+  at(new RegExp(`()(\\$(${forms})\\b|\\((${forms})\\)|\\b(nasdaq|nyse|amex|nyse american|otc)\\s*:\\s*(${forms})\\b)`, "i").exec(text));
   // A bare ticker counts when it is 3+ letters, written in capitals and not an ordinary word.
-  if (base.replace(/\W/g, "").length >= 3 && !AMBIGUOUS_TICKERS.has(base) && new RegExp(`(^|[^A-Za-z0-9$])(${forms})(?![A-Za-z0-9])`).test(text)) return true;
+  if (base.replace(/\W/g, "").length >= 3 && !AMBIGUOUS_TICKERS.has(base)) at(new RegExp(`(^|[^A-Za-z0-9$])(${forms})(?![A-Za-z0-9])`).exec(text));
   const lower = text.toLowerCase().replace(/[’']s\b/g, "");
-  for (const a of aliases) {
-    if (new RegExp(`(^|[^a-z0-9])${escape(a).replace(/ /g, "[\\s.,-]+")}(?![a-z0-9])`).test(lower)) return true;
-  }
-  return false;
+  for (const a of aliases) at(new RegExp(`(^|[^a-z0-9])${escape(a).replace(/ /g, "[\\s.,-]+")}(?![a-z0-9])`).exec(lower));
+  return hits.length ? Math.min(...hits) : -1;
+}
+
+/** True when `text` names the company (one of its aliases) or its ticker. */
+export function mentions(text: string, symbol: string, aliases: string[]): boolean {
+  return mentionAt(text, symbol, aliases) >= 0;
 }
 
 /** Well-known units and brands that stand for their parent in a headline ("Waymo recall" is Alphabet news). */
@@ -113,18 +126,28 @@ const BRANDS: Record<string, string[]> = {
   NVDA: ["nvidia"],
 };
 
+/** At most this many symbols come from the summary's first sentence. */
+const MAX_LEAD_SYMBOLS = 3;
+
 /**
- * The symbols an article is mainly about: those named in the headline or the
- * summary's first sentence. Symbols with no known company name are kept.
+ * The symbols an article is mainly about. When the headline names any of the
+ * tagged companies, only those it names; otherwise those the summary's first
+ * sentence names, at most MAX_LEAD_SYMBOLS of them, earliest mentioned first.
+ * Symbols with no known company name are always kept.
  */
 export function relevantSymbols(symbols: string[], headline: string, summary: string, names: Map<string, string>): string[] {
-  const lead = firstSentence(summary);
-  return symbols.filter((s) => {
+  const known = symbols.flatMap((s) => {
     const name = names.get(s);
-    if (!name) return true;
-    const aliases = [...nameAliases(name), ...(BRANDS[s.toUpperCase()] ?? []).map((b) => b.toLowerCase().replace(/[’']s\b/g, ""))];
-    return mentions(headline, s, aliases) || mentions(lead, s, aliases);
+    if (!name) return [];
+    return [{ s, aliases: [...nameAliases(name), ...(BRANDS[s.toUpperCase()] ?? []).map((b) => b.toLowerCase().replace(/[’']s\b/g, ""))] }];
   });
+  let keep = new Set(known.filter((k) => mentions(headline, k.s, k.aliases)).map((k) => k.s));
+  if (!keep.size) {
+    const lead = firstSentence(summary);
+    const hits = known.map((k) => ({ s: k.s, at: mentionAt(lead, k.s, k.aliases) })).filter((h) => h.at >= 0);
+    keep = new Set(hits.sort((a, b) => a.at - b.at).slice(0, MAX_LEAD_SYMBOLS).map((h) => h.s));
+  }
+  return symbols.filter((s) => !names.get(s) || keep.has(s));
 }
 
 const NUM = "(\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)";
@@ -134,7 +157,12 @@ const CLICKBAIT: RegExp[] = [
   new RegExp(`^\\s*${NUM}\\s+(magnificent|unstoppable|brilliant|incredible|spectacular|no-brainer|monster|surefire|top|best|cheap|ultra|high-yield|dirt-cheap|beaten-down|phenomenal|genius|smart|stellar|explosive|elite|wonderful|safe)\\b`, "i"),
   /^\s*top\s+\d+\b/i,
   /\btop\s+\d+\s+(?:[\w'-]+\s+){0,2}(stocks?|picks|etfs?)\b/i,
-  /^\s*should you (buy|sell|hold|invest|worry|be worried)\b/i,
+  // "Should I Buy DraftKings Stock After Its Fall?", "Should Investors Hold CSX Stock ...?"
+  /^\s*should (i|you|investors|we|traders|shareholders)\s+(still\s+|now\s+|really\s+)?(buy|sell|hold|invest|worry|be worried|keep|dump|avoid|own|retain|add|bet|trim|consider)\b/i,
+  // "Is It Time To Sell Your Transocean Stock?"
+  /\bis (it|now) (the |a good )?time to (buy|sell)\b/i,
+  // "Should Invesco Large Cap Value ETF (PWV) Be on Your Investing Radar?"
+  /\bbe on your (investing )?radar\b/i,
   /^\s*(is|are)\b[^?]{0,80}\b(a|still a|now a)\s+(buy|sell|bargain|steal)\b/i,
   /^\s*(is|are)\b[^?]{0,80}\b(too late to buy|a smart buy|worth buying|a good buy)\b/i,
   /\b(buy|sell) (it )?(now|right now|today)\?\s*$/i,
@@ -150,8 +178,30 @@ const CLICKBAIT: RegExp[] = [
   /^\s*(want|looking) (to|for)\b.*\?\s/i,
 ];
 
-/** True for listicle, "should you buy" and teaser headlines. */
+/**
+ * Market-mover roundups ("Most Active US Stocks by Volume ...", "After-Hours
+ * Market Movers ...") list many tickers in passing and are about none of
+ * them, so they are dropped whatever their ticker count.
+ */
+const ROUNDUP: RegExp[] = [
+  /\bmost active\b.{0,30}\bstocks\b/i,
+  /\b(market|gap|top|premarket|pre-market|after-hours|after hours|midday|unusual volume|stock)\s+movers\b/i,
+  /\btop\s+(us\s+|u\.s\.\s+)?(stock\s+)?(gainers|losers|decliners)\b/i,
+  /\bgainers\s*(and|&|,)\s*(losers|decliners)\b/i,
+  /\b\d+\s+stocks\s+moving\b/i,
+  /\bstocks making the biggest moves\b/i,
+  // Zacks' daily "New Strong Buy Stocks for November 27th"
+  /^\s*new strong (buy|sell) stocks\b/i,
+];
+
+/** True for market-mover roundup headlines. */
+export function isRoundup(headline: string): boolean {
+  const h = headline.replace(/\s+/g, " ").trim();
+  return ROUNDUP.some((r) => r.test(h));
+}
+
+/** True for listicle, "should you buy", teaser and market-mover roundup headlines: none is stored. */
 export function isClickbait(headline: string): boolean {
   const h = headline.replace(/\s+/g, " ").trim();
-  return CLICKBAIT.some((r) => r.test(h));
+  return CLICKBAIT.some((r) => r.test(h)) || isRoundup(h);
 }

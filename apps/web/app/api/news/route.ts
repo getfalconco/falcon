@@ -90,6 +90,8 @@ export async function GET(request: Request) {
 
   return NextResponse.json(
     { items, nextBefore: items.length === limit ? items[items.length - 1].datetime : null, fetchedAt: new Date().toISOString() },
-    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120" } },
+    // Netlify's CDN keys cached responses without the query string unless told,
+    // so every ?symbol= would get whichever feed was cached first.
+    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120", "Netlify-Vary": "query=symbol|kind|limit|before" } },
   );
 }
