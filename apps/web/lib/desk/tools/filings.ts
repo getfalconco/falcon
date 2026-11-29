@@ -191,31 +191,133 @@ export function filingIndexUrl(documentUrl: string): string | null {
 
 const STOP = new Set(["the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "its", "our", "their", "what", "how", "about", "any", "has", "have", "into"]);
 
+/** A table's unit line ("(In thousands, except per share data)", "(in millions)", "$000s"). */
+const UNIT_LINE = /\bin\s+(thousands|millions|billions)\b|\(\s*(?:in\s+)?(?:US)?\$?\s?000'?s?\s*\)|\$\s?000s?\b/i;
+
+/** Financial statements a query can name, and the table titles that are that statement. */
+const STATEMENTS: [query: RegExp, title: RegExp][] = [
+  [
+    /statements?\s+of\s+(\w+\s+)?(operations|income|earnings|comprehensive)|income\s+statements?|profit\s+(and|&)\s+loss|\bp&l\b/i,
+    /statements?\s+of\s+(\w+\s+)?(operations|income|earnings|comprehensive\s+(loss|income))|income\s+statements?|profit\s+(and|&)\s+loss/i,
+  ],
+  [/balance\s+sheets?|financial\s+(position|condition)/i, /balance\s+sheets?|statements?\s+of\s+financial\s+(position|condition)/i],
+  [/cash\s+flows?/i, /statements?\s+of\s+(\w+\s+)?cash\s+flows?/i],
+  [/statements?\s+of\s+(changes\s+in\s+)?(stockholders|shareholders|equity)|equity\s+statement/i, /statements?\s+of\s+(changes\s+in\s+)?(stockholders|shareholders|equity)/i],
+  [/reconciliation|non-?gaap/i, /reconciliation|non-?gaap/i],
+];
+
+/** A table block: lines [start, end); start to rows are its title and unit lines, rows to end its rows. */
+export type TableBlock = { start: number; rows: number; end: number };
+
+const isRow = (p: string) => p.includes("|");
+const allCaps = (t: string) => /[A-Z]{2}/.test(t) && !/[a-z]/.test(t);
+const tableTitle = (t: string) => UNIT_LINE.test(t) || STATEMENTS.some(([, title]) => title.test(t));
+
+/** A line just above a table that names it: a title, an all-caps company or statement name, a unit line, "(unaudited)". */
+function isCaption(p: string): boolean {
+  const t = p.trim();
+  if (!t || t.length > 160 || t.includes("|") || !/[a-z]/i.test(t)) return false;
+  return tableTitle(t) || /^\(.*\)$/.test(t) || allCaps(t) || isHeading(t);
+}
+
 /**
- * Up to `max` characters of `text` around the paragraphs that best match
- * `query` (word hits, an exact phrase counts extra), each with a paragraph
- * of context before and after, in document order. Without a query (or no
+ * The tables in a document's text (rows are lines with " | " cells, as htmlToText writes them): each a run
+ * of consecutive rows, a label wrapped onto its own line or a footnote between two parts kept in, with the
+ * few title and unit lines just above it. Pure.
+ */
+export function tableBlocks(paras: string[]): TableBlock[] {
+  const out: TableBlock[] = [];
+  for (let i = 0; i < paras.length; ) {
+    if (!isRow(paras[i]!)) {
+      i++;
+      continue;
+    }
+    let e = i + 1;
+    for (;;) {
+      if (e < paras.length && isRow(paras[e]!)) e++;
+      else if (e + 1 < paras.length && /^\|/.test(paras[e + 1]!) && paras[e]!.length <= 400 && !allCaps(paras[e]!) && !tableTitle(paras[e]!)) e += 2;
+      else break;
+    }
+    let s = i;
+    const floor = out.at(-1)?.end ?? 0;
+    while (s > floor && i - s < 5 && isCaption(paras[s - 1]!)) s--;
+    out.push({ start: s, rows: i, end: e });
+    i = e;
+  }
+  return out;
+}
+
+/** A table of contents: most rows are a short label and a page number. */
+function tocLike(paras: string[], b: TableBlock): boolean {
+  let n = 0;
+  for (let j = b.rows; j < b.end; j++) if (paras[j]!.length < 100 && /\|\s*\d{1,3}\s*\|?\s*$/.test(paras[j]!)) n++;
+  return n >= Math.max(2, (b.end - b.rows) * 0.6);
+}
+
+/**
+ * Up to `max` characters of `text` around the paragraphs that best match `query` (word hits, an exact
+ * phrase counts extra), in document order. Each hit brings its whole section when it fits, else whole
+ * paragraphs around it. A table is one unit, scored by the query words in its title and row labels; a
+ * query naming a financial statement ("statements of operations", "balance sheet", "cash flows",
+ * "non-GAAP reconciliation") puts that statement's table first, title and unit line included. A table
+ * bigger than the budget gives its rows from the top, marked [table continues]. Without a query (or no
  * match): the start of the document. Pure.
  */
 export function excerpt(text: string, query: string | undefined, max = EXCERPT_CHARS): { excerpts: string[]; matched: boolean } {
   const paras = text.split("\n");
-  const terms = (query ?? "")
-    .toLowerCase()
-    .replace(/["']/g, " ")
-    .split(/[^a-z0-9.%$-]+/)
-    .filter((w) => w.length >= 3 && !STOP.has(w));
-  const phrase = (query ?? "").toLowerCase().replace(/["']/g, "").trim();
+  const q = query ?? "";
+  const terms = Array.from(
+    new Set(
+      q
+        .toLowerCase()
+        .replace(/["']/g, " ")
+        .split(/[^a-z0-9.%$&-]+/)
+        .filter((w) => w.length >= 3 && !STOP.has(w)),
+    ),
+  );
+  const phrase = q.toLowerCase().replace(/["']/g, "").trim();
+  const blocks = tableBlocks(paras);
+  const blockOf: (TableBlock | undefined)[] = new Array(paras.length);
+  for (const b of blocks) for (let j = b.start; j < b.end; j++) blockOf[j] = b;
   const scored: { i: number; score: number }[] = [];
   if (terms.length) {
     paras.forEach((p, i) => {
+      if (blockOf[i]) return;
       const low = p.toLowerCase();
       let score = 0;
-      for (const t of Array.from(new Set(terms))) if (low.includes(t)) score += 1;
+      for (const t of terms) if (low.includes(t)) score += 1;
       if (phrase.length >= 6 && low.includes(phrase)) score += terms.length + 2;
-      // A table-of-contents line matches words without saying anything.
-      if (score > 0 && p.length < 60 && /\|\s*\d+\s*\|?$/.test(p)) score -= 1;
       if (score > 0) scored.push({ i, score: score + Math.min(1, p.length / 800) });
     });
+    const named = STATEMENTS.filter(([re]) => re.test(q)).map(([, title]) => title);
+    const wantsTable = /\btables?\b/i.test(q);
+    for (const b of blocks) {
+      const title = paras.slice(b.start, b.rows).join(" ");
+      const lowTitle = title.toLowerCase();
+      // A row's label is its text before the first cell; a title can also sit in the first rows.
+      const labels = paras
+        .slice(b.rows, b.end)
+        .map((p) => p.split("|")[0]!)
+        .join("\n")
+        .toLowerCase();
+      const head = `${title}\n${paras.slice(b.rows, Math.min(b.end, b.rows + 2)).join("\n")}`;
+      let score = 0;
+      let rowHits = 0;
+      for (const t of terms) {
+        if (lowTitle.includes(t)) score += 1.5;
+        else if (labels.includes(t)) {
+          score += 1;
+          rowHits++;
+        }
+      }
+      if (phrase.length >= 6 && lowTitle.includes(phrase)) score += terms.length + 2;
+      if (named.some((re) => re.test(head))) score += 10;
+      if (wantsTable) score += 2;
+      // A table of contents matches words without saying anything; any other table is the figures
+      // themselves, ahead of prose that names the same line items.
+      if (score > 0) score = tocLike(paras, b) ? score / 2 - 1 : score + (rowHits >= 2 ? 2 : 1);
+      if (score > 0) scored.push({ i: b.start, score });
+    }
   }
   if (!scored.length) {
     let out = "";
@@ -229,44 +331,78 @@ export function excerpt(text: string, query: string | undefined, max = EXCERPT_C
     return { excerpts: [out], matched: false };
   }
   scored.sort((a, b) => b.score - a.score || a.i - b.i);
-  // Each hit brings its whole section (heading to next heading) when it fits;
-  // otherwise whole paragraphs around it, reading forward first, never part of one.
   const chosen = new Set<number>();
-  const continues = new Set<number>();
+  const continues = new Map<number, string>();
   const len = (j: number) => paras[j]!.length + 1;
   let used = 0;
+  /** Characters lines [s, e) would add. */
+  const cost = (s: number, e: number) => {
+    let n = 0;
+    for (let j = s; j < e; j++) if (!chosen.has(j)) n += len(j);
+    return n;
+  };
+  const take = (s: number, e: number) => {
+    for (let j = s; j < e; j++) {
+      if (chosen.has(j)) continue;
+      chosen.add(j);
+      used += len(j);
+    }
+  };
+  /** The lines that go in together with line j: its whole table, or the line alone. */
+  const unitOf = (j: number): [number, number] => {
+    const b = blockOf[j];
+    return b ? [b.start, b.end] : [j, j + 1];
+  };
   for (const { i } of scored) {
     if (chosen.has(i)) continue;
     if (used >= max * 0.9) break;
-    const [s, e] = sectionOf(paras, i);
-    let sectionChars = 0;
-    for (let j = s; j < e; j++) if (!chosen.has(j)) sectionChars += len(j);
-    if (used + sectionChars <= max) {
-      for (let j = s; j < e; j++) chosen.add(j);
-      used += sectionChars;
+    const b = blockOf[i];
+    if (b) {
+      // A table: whole, or its title and as many whole rows from the top as fit.
+      if (used + cost(b.start, b.end) <= max) {
+        take(b.start, b.end);
+        continue;
+      }
+      if (used > 0 && max - used < 1_500) continue;
+      let j = b.start;
+      while (j < b.end && (chosen.has(j) || used + len(j) <= max)) {
+        take(j, j + 1);
+        j++;
+      }
+      if (j < b.end) continues.set(j - 1, "[table continues]");
+      continue;
+    }
+    // A paragraph: its whole section (heading to next heading, tables in it whole) when it fits;
+    // otherwise whole paragraphs and tables around it, reading forward first, never part of one.
+    let [s, e] = sectionOf(paras, i, blockOf);
+    if (blockOf[s]) s = blockOf[s]!.start;
+    // A section that ends at a table's title (the next heading) stops before that table's caption lines.
+    const tail = blockOf[e - 1];
+    if (tail && e < tail.end) e = tail.start;
+    if (used + cost(s, e) <= max) {
+      take(s, e);
       continue;
     }
     if (used > 0 && used + len(i) > max) continue;
-    chosen.add(i);
-    used += len(i);
+    take(i, i + 1);
     let lo = i - 1;
     let hi = i + 1;
     for (;;) {
-      const canHi = hi < e && !chosen.has(hi) && used + len(hi) <= max;
+      const [hs, he] = hi < e ? unitOf(hi) : [hi, hi];
+      const canHi = hi < e && !chosen.has(hi) && used + cost(hs, he) <= max;
       if (canHi) {
-        chosen.add(hi);
-        used += len(hi);
-        hi++;
+        take(hs, he);
+        hi = he;
       }
-      const canLo = lo >= s && !chosen.has(lo) && used + len(lo) <= max;
+      const [ls] = lo >= s ? unitOf(lo) : [lo];
+      const canLo = lo >= s && !chosen.has(lo) && used + cost(ls, lo + 1) <= max;
       if (canLo) {
-        chosen.add(lo);
-        used += len(lo);
-        lo--;
+        take(ls, lo + 1);
+        lo = ls - 1;
       }
       if (!canHi && !canLo) break;
     }
-    if (hi < e && !chosen.has(hi)) continues.add(hi - 1);
+    if (hi < e && !chosen.has(hi)) continues.set(hi - 1, "[section continues]");
   }
   const order = Array.from(chosen).sort((a, b) => a - b);
   const excerpts: string[] = [];
@@ -274,7 +410,8 @@ export function excerpt(text: string, query: string | undefined, max = EXCERPT_C
   let last = -2;
   const flush = () => {
     if (!cur.length) return;
-    excerpts.push(continues.has(last) ? `${cur.join("\n")}\n[section continues]` : cur.join("\n"));
+    const mark = continues.get(last);
+    excerpts.push(mark ? `${cur.join("\n")}\n${mark}` : cur.join("\n"));
     cur = [];
   };
   for (const j of order) {
@@ -308,12 +445,16 @@ export function isHeading(p: string): boolean {
   return t.length <= 80 && /^[A-Z]/.test(t) && !/[.;,:]$/.test(t) && t.split(/\s+/).length <= 10;
 }
 
-/** The section around paragraph `i`: [start, end) from its heading to the next heading. Pure. */
-export function sectionOf(paras: string[], i: number): [number, number] {
+/**
+ * The section around paragraph `i`: [start, end) from its heading to the next heading. With `tables`
+ * (each line's table block), a line among a table's rows (a wrapped row label) is never a heading. Pure.
+ */
+export function sectionOf(paras: string[], i: number, tables?: readonly (TableBlock | undefined)[]): [number, number] {
+  const heading = (j: number) => isHeading(paras[j]!) && !(tables?.[j] && j >= tables[j]!.rows);
   let s = i;
-  while (s > 0 && !isHeading(paras[s]!)) s--;
+  while (s > 0 && !heading(s)) s--;
   let e = i + 1;
-  while (e < paras.length && !isHeading(paras[e]!)) e++;
+  while (e < paras.length && !heading(e)) e++;
   return [s, e];
 }
 
@@ -373,8 +514,8 @@ export async function filingTextTool(input: { url: string; query?: string; maxCh
       !q ? "Start of the document. Pass query (e.g. a section name or topic) for the relevant passage." : null,
       otherDocs.length && (!matched || text.length < 15_000) ? "otherDocuments: the filing's exhibits (an 8-K's press release is usually EX-99.1); read one with filing_text." : null,
       "Quote only text that appears in excerpts; tables read as cells joined by |.",
-      excerpts.some((x) => /\[(section|paragraph|document) continues\]/.test(x))
-        ? "An excerpt marked [section continues] or [paragraph continues] stops before its section ends: call filing_text again with a query on its last words to read on before quoting or concluding."
+      excerpts.some((x) => /\[(section|paragraph|document|table) continues\]/.test(x))
+        ? "An excerpt marked [section continues], [table continues] or [paragraph continues] stops before its section or table ends: call filing_text again with a query on its last words (for a table, the same query with maxChars up to 20000) to read on before quoting or concluding."
         : null,
     ].filter(Boolean),
     source: "SEC EDGAR archive",

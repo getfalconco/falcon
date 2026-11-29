@@ -209,12 +209,17 @@ export function decodeEntities(s: string): string {
 
 const BLOCK = /<\/?(p|div|br|tr|li|ul|ol|table|h[1-6]|section|article|header|footer|blockquote|center|hr)\b[^>]*>/gi;
 
-/** Readable text from an HTML document: one paragraph per line, table cells joined with " | ". Pure. */
+/** One table cell (no nested cell, row or table inside, at most 4,000 characters). */
+const CELL = /<t([dh])\b[^>]*>(?:(?!<\/?(?:td|th|tr|table)\b)[\s\S]){0,4000}?<\/t\1>/gi;
+
+/** Readable text from an HTML document: one paragraph per line, one table row per line with cells joined by " | ". Pure. */
 export function htmlToText(html: string): string {
   let s = html;
   s = s.replace(/<ix:header[\s\S]*?<\/ix:header>/gi, " ");
   s = s.replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, " ");
   s = s.replace(/<!--[\s\S]*?-->/g, " ");
+  // A cell's own line breaks ("Three Months Ended<br>September 30,", a row label in a <div>) stay on its row's line.
+  s = s.replace(CELL, (cell) => cell.replace(BLOCK, " "));
   s = s.replace(/<\/t[dh]>/gi, " | ");
   s = s.replace(BLOCK, "\n");
   s = s.replace(/<[^>]+>/g, " ");

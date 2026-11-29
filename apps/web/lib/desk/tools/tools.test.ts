@@ -6,7 +6,8 @@ import { DESK_TOOLS, deskToolLabel, runDeskTool } from "./index";
 import { durationSeries, ttm } from "./fundamentals";
 import { excerpt, filingIndexUrl, sentenceCut } from "./filings";
 import { isRoutine } from "./form4";
-import { resetSec, type XbrlFact } from "./sec";
+import { htmlToText, resetSec, type XbrlFact } from "./sec";
+import { verifyCitation, type SourceEntry } from "../citations";
 import { fitResult, normalizeTicker, weekdayIndex } from "./util";
 import { resetYahoo } from "./yahoo";
 import { prices } from "./databento";
@@ -582,6 +583,117 @@ test("excerpt returns the whole section around a hit, never half a sentence", ()
   assert.match(small.excerpts[0]!, /\[section continues\]$/);
 
   assert.equal(sentenceCut("One. Two three. Four five six", 20), "One. Two three. [paragraph continues]");
+});
+
+/* ------------------------------------------------------------------ filing_text: statement tables */
+
+/** A Workiva-style table: a header cell broken with <br>, labels wrapped in <div>, "$" in its own cell. */
+function htmlTable(company: string, title: string, unit: string, header: string, rows: [string, ...string[]][]): string {
+  const cell = (v: string) => `<td style="text-align:right"><font>${v}</font></td><td></td>`;
+  const body = rows.map(([label, ...vals]) => `<tr><td><div style="padding-left:9pt"><font>${label}</font></div></td>${vals.map(cell).join("")}</tr>`).join("");
+  return `<div><font>${company}</font></div><div><font>${title}</font></div><div><font>${unit}</font></div>
+<table><tr><td></td><td colspan="4"><font>${header}</font></td></tr><tr><td></td>${cell("2026")}${cell("2025")}</tr>${body}</table><div><font>9</font></div>`;
+}
+
+/** An earnings press release: long prose naming revenue, gross profit and net loss, then the statements in thousands. */
+function pressReleaseHtml(): string {
+  const prose = Array.from(
+    { length: 24 },
+    (_, i) =>
+      `<p>• Revenue, gross profit, net loss and cash flows in period ${i} are discussed in the condensed consolidated statements of operations, the balance sheet and the non-GAAP reconciliation below; revenue of $45.8 million and a net loss of $76.8 million reflected lower volumes, pricing pressure, consolidated operations in Europe and APAC, and the statements of management about gross profit, which are forward-looking statements subject to risks.</p>`,
+  ).join("");
+  const ops = htmlTable("ACME BATTERY HOLDINGS, INC.", "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS", "(In thousands, except per share data, unaudited)", "Three Months Ended<br>September 30,", [
+    ["Revenues", "$ 45,805", "$ 123,287"],
+    ["Cost of revenues", "(34,092)", "(72,151)"],
+    ["Write-down for obsolete inventories", "(9,346)", "(4,724)"],
+    ["Gross profit", "2,367", "46,412"],
+    ["Impairment loss of long-lived assets", "(35,741)", "(36)"],
+    ["Changes in fair value of warrant liability<br>and convertible loan", "-", "(12,641)"],
+    ["Total operating expenses", "(69,043)", "(31,559)"],
+    ["Net loss", "$ (76,800)", "$ (1,489)"],
+    ["Net loss per share - Basic and diluted", "$ (0.20)", "$ -"],
+  ]);
+  const bs = htmlTable("ACME BATTERY HOLDINGS, INC.", "CONSOLIDATED BALANCE SHEETS", "(In thousands, unaudited)", "September 30,<br>2026", [
+    ["Cash and cash equivalents", "$ 84,833", "$ 104,963"],
+    ["Inventories, net", "95,043", "89,411"],
+    ["Total Assets", "$ 892,919", "$ 1,005,448"],
+    ["Total Liabilities", "$ 420,079", "$ 594,935"],
+  ]);
+  const cf = htmlTable("ACME BATTERY HOLDINGS, INC.", "CONSOLIDATED STATEMENTS OF CASH FLOWS", "(In thousands, unaudited)", "Nine Months Ended<br>September 30,", [
+    ["Net loss", "$ (40,577)", "$ (45,757)"],
+    ["Net cash (used in) generated from operating activities", "(65,441)", "59,486"],
+    ["Net cash used in investing activities", "(5,637)", "(15,455)"],
+  ]);
+  const recon = htmlTable("ACME BATTERY HOLDINGS, INC.", "RECONCILIATION OF NET LOSS TO EBITDA AND ADJUSTED EBITDA", "(In thousands, unaudited)", "Three Months Ended<br>September 30,", [
+    ["Net loss (GAAP)", "$ (76,800)", "$ (1,489)"],
+    ["Depreciation and amortization", "8,815", "8,272"],
+    ["Adjusted EBITDA (non-GAAP)", "$ (60,798)", "$ 21,910"],
+  ]);
+  return `<html><body><p>Exhibit 99.1</p><p>Acme Battery Reports Third Quarter 2026 Financial Results</p>${prose}<p>Non-GAAP Financial Measures</p>${prose}${bs}${ops}${cf}${recon}</body></html>`;
+}
+
+test("htmlToText: a table row stays on one line, its cells' own line breaks included", () => {
+  const t = htmlToText(pressReleaseHtml());
+  assert.match(t, /^\| Three Months Ended September 30, \|/m);
+  assert.match(t, /^Changes in fair value of warrant liability and convertible loan \| - \|/m);
+  assert.match(t, /^Revenues \| \$ 45,805 \|/m);
+});
+
+test("excerpt: a query naming a statement returns that statement's whole table, unit line first", () => {
+  const t = htmlToText(pressReleaseHtml());
+  assert.ok(t.length > 20_000, "the prose alone is over the budget");
+  const whole = (q: string, title: string, first: string, last: string) => {
+    const { excerpts, matched } = excerpt(t, q);
+    assert.equal(matched, true, q);
+    assert.ok(excerpts.join("\n").length <= 10_000, q);
+    const x = excerpts.find((e) => e.includes(title));
+    assert.ok(x, `${q}: ${title} missing`);
+    // Title, unit line, column headers and every row, in order, in one excerpt.
+    const at = (s: string) => x.indexOf(s);
+    assert.ok(at("ACME BATTERY HOLDINGS, INC.") >= 0 && at("ACME BATTERY HOLDINGS, INC.") < at(title), q);
+    assert.ok(at(title) < at("(In thousands") && at("(In thousands") < at("| 2026 |") && at("| 2026 |") < at(first) && at(first) < at(last), q);
+    assert.doesNotMatch(x, /\[(table|section) continues\]/, q);
+    return x;
+  };
+  for (const q of ["condensed consolidated statements of operations", "revenue gross profit net loss", "income statement", "statements of operations table"]) {
+    const x = whole(q, "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS", "Revenues | $ 45,805", "Net loss per share - Basic and diluted |");
+    assert.match(x, /Changes in fair value of warrant liability and convertible loan \| - \|/);
+  }
+  whole("balance sheet", "CONSOLIDATED BALANCE SHEETS", "Cash and cash equivalents |", "Total Liabilities |");
+  whole("cash flows", "CONSOLIDATED STATEMENTS OF CASH FLOWS", "Net loss |", "Net cash used in investing activities |");
+  whole("non-GAAP reconciliation", "RECONCILIATION OF NET LOSS TO EBITDA AND ADJUSTED EBITDA", "Net loss (GAAP) |", "Adjusted EBITDA (non-GAAP) |");
+  // The statement comes ahead of the prose that names its line items.
+  const ops = excerpt(t, "condensed consolidated statements of operations").excerpts;
+  assert.ok(!ops.some((e) => e.includes("CONSOLIDATED BALANCE SHEETS")), "a section ending at a table's title does not pull the table in");
+});
+
+test("excerpt: a table bigger than the budget gives whole rows from the top, marked [table continues]", () => {
+  const rows = Array.from({ length: 80 }, (_, i) => `Line item number ${i} of the statement | ${1_000 + i} | | ${2_000 + i} |`);
+  const doc = ["Prose about revenue and the statements of operations.", "CONSOLIDATED STATEMENTS OF OPERATIONS", "(In thousands)", "| | 2026 | | 2025 |", ...rows, "Unrelated text."].join("\n");
+  const { excerpts } = excerpt(doc, "statements of operations", 1_500);
+  const x = excerpts.find((e) => e.includes("CONSOLIDATED STATEMENTS OF OPERATIONS"))!;
+  assert.ok(excerpts.join("\n").length <= 1_500 + 20);
+  assert.match(x, /(^|\n)CONSOLIDATED STATEMENTS OF OPERATIONS\n\(In thousands\)\n\| \| 2026 \| \| 2025 \|\nLine item number 0 of/);
+  assert.match(x, /\| \d{4} \|\n\[table continues\]$/);
+  assert.doesNotMatch(excerpts.join("\n"), /Line item number 79/);
+});
+
+test("filing_text: income statement figures quoted from the table verify in thousands", async () => {
+  const url = "https://www.sec.gov/Archives/edgar/data/1760689/000162828026072310/ex991.htm";
+  mockFetch([
+    [/ex991\.htm$/, () => text(pressReleaseHtml())],
+    [/-index\.htm$/, () => text("", 404)],
+  ]);
+  const r = await runDeskTool("filing_text", { url, query: "condensed consolidated statements of operations" }, ctx);
+  assert.equal(r.ok, true, r.content);
+  const out = JSON.parse(r.content);
+  const e: SourceEntry = { id: "t2", name: "filing_text", input: { url }, ok: true, data: out, source: { label: "SEC EDGAR archive" } };
+  for (const label of ["$45.8 million", "$2.4M", "$76.8 million", "$35.7M"]) {
+    const c = verifyCitation({ label, ref: "t2", field: "excerpts" }, e);
+    assert.equal(c.status, "verified", `${label}: ${c.note ?? ""}`);
+  }
+  assert.equal(verifyCitation({ label: "$2.37M", ref: "t2", field: "excerpts" }, e).value, "2,367 (in thousands)");
+  assert.equal(verifyCitation({ label: "$46.9M", ref: "t2", field: "excerpts" }, e).status, "mismatch");
 });
 
 /* ------------------------------------------------------------------ insiders */

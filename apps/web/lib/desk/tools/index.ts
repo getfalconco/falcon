@@ -77,13 +77,13 @@ export const DESK_TOOLS = [
   {
     name: "filing_text",
     description:
-      "Reads one SEC filing document (a URL from the filings tool, https://www.sec.gov/Archives/edgar/data/...) and returns a bounded excerpt: the passages that best match query, with a paragraph of context, or the start of the document and its section headings without one. Use it before quoting or describing what a filing says; quote only text in the excerpts.",
+      "Reads one SEC filing document (a URL from the filings tool, https://www.sec.gov/Archives/edgar/data/...) and returns a bounded excerpt: the passages that best match query, each with its whole section, or the start of the document and its section headings without one. Tables come whole (title, unit line such as 'in thousands', column headers, every row); a query naming a statement ('statements of operations', 'balance sheet', 'cash flows', 'non-GAAP reconciliation') returns that table first. Use it before quoting or describing what a filing says; quote only text in the excerpts.",
     input_schema: {
       type: "object",
       properties: {
         url: { type: "string", maxLength: 300, description: "SEC archive document or filing index URL from the filings tool." },
-        query: { type: "string", maxLength: 200, description: "What to find, e.g. 'risk factors China', 'guidance', 'Item 2.02'." },
-        maxChars: { type: "integer", minimum: 1000, maximum: 9000, description: "Excerpt length (default 6000)." },
+        query: { type: "string", maxLength: 200, description: "What to find, e.g. 'risk factors China', 'guidance', 'Item 2.02', 'statements of operations'." },
+        maxChars: { type: "integer", minimum: 1000, maximum: 20000, description: "Excerpt length (default 10000)." },
       },
       required: ["url"],
       additionalProperties: false,
