@@ -11,6 +11,7 @@ import {
   isOAuthReturn,
   requestPasswordReset,
   startOAuthSignIn,
+  startSsoSignIn,
   type OAuthProvider,
   type VerifyOtpResult,
 } from "@/lib/auth";
@@ -49,7 +50,8 @@ type Step =
   | { name: "login" }
   | { name: "otp"; email: string; otpType: EmailOtpType; title: string; subtitle: string }
   | { name: "set_password" }
-  | { name: "forgot" };
+  | { name: "forgot" }
+  | { name: "sso" };
 
 type Props = {
   onSuccess: () => void;
@@ -255,6 +257,92 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleSso() {
+    if (!email.trim() || loading) return;
+    setError(null);
+    if (!isSupabaseConfigured) {
+      setError("Supabase is not configured.");
+      return;
+    }
+    setLoading(true);
+    try {
+      await startSsoSignIn(requireSupabase(), email, oauthRedirectUrl());
+      // Leaving for the identity provider: keep the spinner until the page unloads.
+    } catch (err) {
+      setError(authMessage(err));
+      setLoading(false);
+    }
+  }
+
+  if (step.name === "sso") {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex flex-1 flex-col items-center justify-center px-8">
+          <div className="w-full max-w-[420px]">
+            <header className="text-left">
+              <h1
+                className="text-[2.5rem] font-[550] leading-[1.1] tracking-[-0.025em] text-[#1d1b1b]"
+                style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+              >
+                Single sign-on
+              </h1>
+              <p className="mt-3 text-[17px] leading-[1.6] text-[#6f6f6f]">
+                Enter your work email and we will send you to your company&apos;s sign-in.
+              </p>
+            </header>
+
+            <form
+              className="mt-8"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSso();
+              }}
+            >
+              <input
+                id="email-sso"
+                name="email"
+                type="email"
+                autoComplete="email"
+                autoFocus
+                placeholder="user@getfalcon.co"
+                aria-label="Work email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={inputClass}
+              />
+
+              {error ? <p className="mt-3 text-center text-xs text-red-600">{error}</p> : null}
+
+              <GetStartedButton
+                type="submit"
+                disabled={loading}
+                className="mt-3 h-11 w-full !rounded-none px-4 !text-[16px] !font-[450] !leading-6 disabled:!cursor-wait disabled:!opacity-100"
+                showArrow={false}
+                label={
+                  <>
+                    {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                    Continue
+                  </>
+                }
+              />
+            </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setStep({ name: "login" });
+              }}
+              className="mt-6 w-full text-center text-[16px] text-[#6f6f6f] transition hover:text-[#1d1b1b]"
+            >
+              Back
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (step.name === "otp") {
@@ -479,6 +567,17 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
               </>
             }
           />
+
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setStep({ name: "sso" });
+            }}
+            className="mt-6 w-full text-center text-[16px] font-[450] text-[#6f6f6f] transition hover:text-[#1d1b1b]"
+          >
+            Sign in with single sign-on
+          </button>
 
           <div className="mt-4 flex flex-col items-center gap-2 text-xs">
             {showForgotPassword ? (

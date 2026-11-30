@@ -687,6 +687,31 @@ export async function startOAuthSignIn(
   window.location.assign(data.url);
 }
 
+/**
+ * Sends the visitor to their company's identity provider (SAML SSO through
+ * Supabase), found from the domain of their work email. The return is
+ * finished by finishOAuthSignIn, like Google.
+ */
+export async function startSsoSignIn(
+  client: SupabaseClient,
+  email: string,
+  redirectTo: string,
+): Promise<void> {
+  const domain = email.trim().toLowerCase().split("@")[1] ?? "";
+  if (!domain || !domain.includes(".")) throw new Error("Enter your work email.");
+  const { data, error } = await client.auth.signInWithSSO({ domain, options: { redirectTo } });
+  if (error) {
+    const lower = error.message.toLowerCase();
+    if (lower.includes("no sso provider") || lower.includes("not found") || lower.includes("not enabled")) {
+      throw new Error(`Single sign-on is not set up for ${domain}. Use Google or your email instead.`);
+    }
+    throw new Error(error.message || "Something went wrong. Please try again.");
+  }
+  if (!data?.url) throw new Error("Something went wrong. Please try again.");
+  setOAuthPending(true);
+  window.location.assign(data.url);
+}
+
 /** True when this page load is the provider sending the visitor back. */
 export function isOAuthReturn(): boolean {
   if (typeof window === "undefined") return false;
