@@ -3,7 +3,8 @@
  * this folder). Each returns its events and the problems it met; none throws.
  *
  *   macro     federalreserve.gov FOMC calendar (+ the latest statement for
- *             its release time) and the BLS release-schedule ICS. BLS refuses
+ *             its release time), the BLS release-schedule ICS and the CPI and
+ *             jobs-report schedule pages (the ICS ends with the year). BLS refuses
  *             anonymous bots: it is asked with Falcon's declared User-Agent
  *             (the SEC one, a contact address), as its usage policy asks.
  *   dividend  Nasdaq's dividend calendar, one call per day (ex-dates).
@@ -33,7 +34,7 @@ import { earningsEvent } from "./earnings.ts";
 import type { MarketEvent } from "./events.ts";
 import { indexEvent, mergeIndexChanges, parseIndexNews, type IndexNews } from "./index-changes.ts";
 import { lockupEvents, parseLockup, type LockupFiling } from "./lockup.ts";
-import { BLS_ICS_URL, blsEvents, fomcEvents, FOMC_URL, latestStatementUrl, parseBlsIcs, parseFedReleaseTime, parseFomcCalendar } from "./macro.ts";
+import { BLS_ICS_URL, BLS_RELEASES, blsEvents, fomcEvents, FOMC_URL, latestStatementUrl, parseBlsIcs, parseBlsSchedulePage, parseFedReleaseTime, parseFomcCalendar, type BlsRelease } from "./macro.ts";
 import { currentPdufaDates, extractPdufa, pdufaEvent, type PdufaDate, type PdufaFiling } from "./pdufa.ts";
 import type { Queryable } from "./store.ts";
 
@@ -66,14 +67,27 @@ export async function fetchMacro(): Promise<SourceResult> {
   } catch (err) {
     problems.push(`fomc: ${msg(err)}`);
   }
+  // The ICS first (it wins a date both list), then each release's schedule page, which already lists next year.
+  const releases: BlsRelease[] = [];
+  const blsGet = (url: string) => plainGet(url, { maxAgeMs: 6 * HOUR_MS, headers: { "User-Agent": SEC_USER_AGENT } });
   try {
-    const ev = blsEvents(parseBlsIcs(await plainGet(BLS_ICS_URL, { maxAgeMs: 6 * HOUR_MS, headers: { "User-Agent": SEC_USER_AGENT } })));
-    if (!ev.length) problems.push("bls: no CPI or jobs releases in the schedule");
-    bls = ev.length;
-    events.push(...ev);
+    releases.push(...parseBlsIcs(await blsGet(BLS_ICS_URL)));
   } catch (err) {
     problems.push(`bls: ${msg(err)}`);
   }
+  for (const [summary, kind] of Object.entries(BLS_RELEASES)) {
+    try {
+      const rows = parseBlsSchedulePage(await blsGet(kind.url), summary);
+      if (!rows.length) problems.push(`bls ${kind.key}: no release dates on its schedule page`);
+      releases.push(...rows);
+    } catch (err) {
+      problems.push(`bls ${kind.key}: ${msg(err)}`);
+    }
+  }
+  const ev = blsEvents(releases);
+  if (!ev.length) problems.push("bls: no CPI or jobs releases in the schedule");
+  bls = ev.length;
+  events.push(...ev);
   return { events, problems, counts: { fomc, bls } };
 }
 

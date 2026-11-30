@@ -8,7 +8,7 @@ import { earningsEvent } from "../src/calendar/earnings.ts";
 import { compareEvents, etLabel, eventOfRow, rowOfEvent, TYPE_COLOR } from "../src/calendar/events.ts";
 import { effectiveDate, indexEvent, mergeIndexChanges, parseIndexNews } from "../src/calendar/index-changes.ts";
 import { lockupEvents, parseLockup, prospectusDate } from "../src/calendar/lockup.ts";
-import { blsEvents, fomcEvents, parseBlsIcs, parseFedReleaseTime, parseFomcCalendar } from "../src/calendar/macro.ts";
+import { blsEvents, fomcEvents, parseBlsIcs, parseBlsSchedulePage, parseFedReleaseTime, parseFomcCalendar } from "../src/calendar/macro.ts";
 import { expirations, opexEvents, thirdFriday } from "../src/calendar/opex.ts";
 import { cleanDrug, currentPdufaDates, extractPdufa, pdufaEvent, type PdufaDate } from "../src/calendar/pdufa.ts";
 import { inScope, sp500 } from "../src/calendar/scope.ts";
@@ -135,6 +135,32 @@ describe("BLS schedule", () => {
     assert.equal(ev[1]!.start, "2026-12-10T13:30:00.000Z");
     assert.equal(etLabel(14 * 60), "2:00 PM ET");
     assert.equal(etLabel(0), "12:00 AM ET");
+  });
+  // bls.gov/schedule/news_release/cpi.htm on 2026-11-29: the ICS above ends on 2026-12-30, the page runs through 2027.
+  const CPI_PAGE = `<h2>Schedule of Releases for the Consumer Price Index</h2>
+<table class="release-list"><thead><tr><th>Reference Month</th><th>Release Date</th><th>Release Time</th></tr></thead><tbody>
+<tr class="release-list-odd-row">
+<td>November 2026</td>
+<td>Dec. 10, 2026</td>
+<td>08:30 AM</td>
+</tr>
+<tr class="release-list-even-row">
+<td>December 2026</td>
+<td>Jan. 13, 2027</td>
+<td>08:30 AM</td>
+</tr>
+<tr class="release-list-odd-row"><td>August 2027</td><td>Sept. 14, 2027</td><td>08:30 AM</td></tr>
+</tbody></table>`;
+  it("reads next year's dates from a release's schedule page", () => {
+    assert.deepEqual(parseBlsSchedulePage(CPI_PAGE, "Consumer Price Index"), [
+      { summary: "Consumer Price Index", date: "2026-12-10", minutes: 510 },
+      { summary: "Consumer Price Index", date: "2027-01-13", minutes: 510 },
+      { summary: "Consumer Price Index", date: "2027-09-14", minutes: 510 },
+    ]);
+  });
+  it("merges the ICS and the schedule pages, one event per release and date", () => {
+    const ev = blsEvents([...parseBlsIcs(BLS_ICS), ...parseBlsSchedulePage(CPI_PAGE, "Consumer Price Index")]);
+    assert.deepEqual(ev.map((e) => e.id), ["macro:jobs:2026-12-04", "macro:cpi:2026-12-10", "macro:cpi:2027-01-13", "macro:cpi:2027-09-14"]);
   });
 });
 

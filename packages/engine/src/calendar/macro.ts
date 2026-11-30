@@ -10,6 +10,10 @@
  *   BLS    bls.gov/schedule/news_release/bls.ics: every BLS news release with
  *          its Eastern time (DTSTART;TZID=US-Eastern). Kept: the Consumer
  *          Price Index and the Employment Situation (the jobs report).
+ *          The ICS stops at the end of the current year, so each release's
+ *          own schedule page (cpi.htm, empsit.htm: a "release-list" table that
+ *          already runs through next year) is read too; the ICS wins a date
+ *          both list.
  *
  * Pure: no fs, no network, no clock.
  */
@@ -146,18 +150,40 @@ export function parseBlsIcs(ics: string): BlsRelease[] {
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
+/**
+ * The rows of a BLS release's schedule page ("Reference Month | Release Date |
+ * Release Time": "November 2026 | Dec. 10, 2026 | 08:30 AM"), as releases
+ * named `summary` (the ICS summary), oldest first. Pure.
+ */
+export function parseBlsSchedulePage(html: string, summary: string): BlsRelease[] {
+  const out: BlsRelease[] = [];
+  for (const table of html.match(/<table[^>]*class="[^"]*\brelease-list\b[^"]*"[^>]*>[\s\S]*?<\/table>/gi) ?? []) {
+    for (const row of table.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) ?? []) {
+      const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => decode(c[1]!));
+      const d = /^([A-Za-z]+)\.?\s+(\d{1,2}),\s*(\d{4})$/.exec(cells[1] ?? "");
+      if (!d || monthOf(d[1]!) < 1) continue;
+      const t = /^(\d{1,2}):(\d{2})\s*([AP])\.?\s*M\.?$/i.exec(cells[2] ?? "");
+      const minutes = t ? (Number(t[1]) % 12 + (t[3]!.toUpperCase() === "P" ? 12 : 0)) * 60 + Number(t[2]) : null;
+      out.push({ summary, date: ymd(Number(d[3]), monthOf(d[1]!), Number(d[2])), minutes });
+    }
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
 /** The BLS releases the calendar shows, by their ICS summary. */
 export const BLS_RELEASES: Record<string, { key: string; title: string; url: string }> = {
   "Consumer Price Index": { key: "cpi", title: "CPI inflation report", url: "https://www.bls.gov/schedule/news_release/cpi.htm" },
   "Employment Situation": { key: "jobs", title: "Jobs report (Employment Situation)", url: "https://www.bls.gov/schedule/news_release/empsit.htm" },
 };
 
-/** The CPI and jobs-report events of parsed BLS releases. Pure. */
+/** The CPI and jobs-report events of parsed BLS releases, one per release and date (the first listed wins). Pure. */
 export function blsEvents(releases: readonly BlsRelease[]): MarketEvent[] {
   const out: MarketEvent[] = [];
+  const seen = new Set<string>();
   for (const r of releases) {
     const kind = BLS_RELEASES[r.summary];
-    if (!kind) continue;
+    if (!kind || seen.has(`${kind.key}:${r.date}`)) continue;
+    seen.add(`${kind.key}:${r.date}`);
     const base = {
       id: `macro:${kind.key}:${r.date}`,
       type: "macro" as const,
