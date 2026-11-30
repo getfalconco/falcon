@@ -40,7 +40,7 @@ function oauthRedirectUrl(): string {
 }
 
 const oauthButtonClass =
-  "relative flex h-11 w-full items-center justify-center rounded-none bg-[#ececea] !text-[16px] !font-medium !leading-6 text-[#1d1b1b] transition-colors hover:bg-[#e2e2df]";
+  "relative flex h-11 w-full items-center justify-center rounded-none bg-[#ececea] !text-[16px] !font-[450] !leading-6 text-[#1d1b1b] transition-colors hover:bg-[#e2e2df]";
 
 const inputClass =
   "w-full rounded-none border border-black/10 bg-transparent px-4 py-3 text-[16px] text-[#1d1b1b] outline-none transition placeholder:text-[#a3a3a3] focus:border-black/30";
@@ -369,7 +369,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
               }}
             />
             <h1
-              className="text-[2.5rem] font-semibold leading-[1.1] tracking-[-0.025em] text-[#1d1b1b]"
+              className="text-[2.5rem] font-[550] leading-[1.1] tracking-[-0.025em] text-[#1d1b1b]"
               style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
             >
               Welcome to
@@ -470,7 +470,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
             type="button"
             disabled={loading}
             onClick={() => void handleContinue()}
-            className="mt-3 h-11 w-full !rounded-none px-4 !text-[16px] !font-medium !leading-6 disabled:!cursor-wait disabled:!opacity-100"
+            className="mt-3 h-11 w-full !rounded-none px-4 !text-[16px] !font-[450] !leading-6 disabled:!cursor-wait disabled:!opacity-100"
             showArrow={false}
             label={
               <>
