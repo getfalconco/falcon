@@ -353,8 +353,25 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center justify-center px-8">
         <div className="w-full max-w-[420px]">
-          <header className="text-center">
-            <h1 className="font-serif text-[2rem] font-normal leading-[1.25] tracking-[0.01em] text-[#1d1b1b]">
+          <header className="text-left">
+            <span
+              aria-hidden
+              className="mb-6 block h-8 w-8 bg-[#1d1b1b]"
+              style={{
+                WebkitMaskImage: "url(/brand/falcon-icon-on-light.png)",
+                maskImage: "url(/brand/falcon-icon-on-light.png)",
+                WebkitMaskSize: "contain",
+                maskSize: "contain",
+                WebkitMaskRepeat: "no-repeat",
+                maskRepeat: "no-repeat",
+                WebkitMaskPosition: "left center",
+                maskPosition: "left center",
+              }}
+            />
+            <h1
+              className="text-[2rem] font-medium leading-[1.15] tracking-[-0.02em] text-[#1d1b1b]"
+              style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+            >
               Welcome to
               <br />
               Falcon
