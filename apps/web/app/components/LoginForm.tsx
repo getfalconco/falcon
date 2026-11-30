@@ -369,7 +369,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
               }}
             />
             <h1
-              className="text-[2rem] font-medium leading-[1.15] tracking-[-0.02em] text-[#1d1b1b]"
+              className="text-[2.5rem] font-medium leading-[1.1] tracking-[-0.025em] text-[#1d1b1b]"
               style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
             >
               Welcome to
