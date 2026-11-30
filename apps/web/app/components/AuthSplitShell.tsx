@@ -1,39 +1,24 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import GlassPanel from "./GlassPanel";
+import { useEffect, useState } from "react";
 
 type Props = {
   children: React.ReactNode;
   /**
-   * The welcome funnel: the form side takes about two thirds and the glass
+   * The welcome funnel: the form side takes about two thirds and the panel
    * stays as a strip. It opens at the login's 50/50 split and widens from
    * there, so login into the funnel reads as one move (desktop only).
    */
   wide?: boolean;
 };
 
-// Tailwind's lg breakpoint: the split layout and its glass start here.
-const DESKTOP_QUERY = "(min-width: 1024px)";
-
-function subscribeDesktop(onChange: () => void) {
-  const mq = window.matchMedia(DESKTOP_QUERY);
-  mq.addEventListener("change", onChange);
-  return () => mq.removeEventListener("change", onChange);
-}
-
 /**
- * Full-viewport auth layout: the homepage's fluted glass on the left as an
- * inset, rounded slab, the form on the right. Below lg there is no glass at all:
- * the form fills the screen and the WebGL canvas is never mounted.
+ * Full-viewport auth layout: a solid panel in the primary button's color on
+ * the left, full height and edge to edge, the form on the right. Below lg the
+ * panel is hidden and the form fills the screen.
  */
 export default function AuthSplitShell({ children, wide = false }: Props) {
   const [narrowed, setNarrowed] = useState(false);
-  const isDesktop = useSyncExternalStore(
-    subscribeDesktop,
-    () => window.matchMedia(DESKTOP_QUERY).matches,
-    () => false,
-  );
 
   useEffect(() => {
     if (!wide) return;
@@ -58,19 +43,11 @@ export default function AuthSplitShell({ children, wide = false }: Props) {
           {children}
         </div>
         <div
-          className={`hidden shrink-0 lg:order-1 lg:block lg:h-full lg:min-h-0 lg:p-4 lg:pr-0 lg:motion-safe:[transition:width_750ms_cubic-bezier(0.33,1,0.68,1)] ${
+          className={`hidden shrink-0 lg:order-1 lg:block lg:h-full lg:min-h-0 lg:bg-[#1c1917] lg:motion-safe:[transition:width_750ms_cubic-bezier(0.33,1,0.68,1)] ${
             wide && narrowed ? "lg:w-[32%]" : "lg:w-1/2"
           }`}
-        >
-          {/* The glass keeps the login slab's size (half the viewport less its
-              16px gutter) pinned to the left; only the rounded frame narrows,
-              so the shader never resizes or stretches mid-animation. */}
-          <GlassPanel
-            className="h-full w-full"
-            shader={isDesktop}
-            glassClassName={wide ? "inset-0 lg:right-auto lg:w-[calc(50vw-16px)]" : "inset-0"}
-          />
-        </div>
+          aria-hidden
+        />
       </div>
     </div>
   );
