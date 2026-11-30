@@ -18,7 +18,7 @@ import { APP_URL, isAppHost } from "@/lib/app-host";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { tryOpenTalentAdminSession } from "@/lib/talent-admin";
 import { AUTH } from "@/lib/marketing-copy";
-import GetStartedButton, { BUTTON_TEXT_STYLE, SECONDARY_BUTTON_CLASS } from "./GetStartedButton";
+import GetStartedButton, { BUTTON_TEXT_STYLE } from "./GetStartedButton";
 import OtpForm from "./OtpForm";
 import SetPasswordForm from "./SetPasswordForm";
 
@@ -39,10 +39,11 @@ function oauthRedirectUrl(): string {
   return `${base}/login`;
 }
 
-const oauthButtonClass = `relative flex h-11 w-full items-center justify-center ${SECONDARY_BUTTON_CLASS}`;
+const oauthButtonClass =
+  "relative flex h-11 w-full items-center justify-center rounded-none border border-black/10 bg-[#ececea] text-[#1d1b1b] transition-colors hover:bg-[#e2e2df]";
 
 const inputClass =
-  "w-full rounded-lg border border-black/10 bg-transparent px-4 py-3 text-sm text-[#1d1b1b] outline-none transition placeholder:text-[#9a9a9a] focus:border-black/30";
+  "w-full rounded-none border border-black/10 bg-transparent px-4 py-3 text-sm text-[#1d1b1b] outline-none transition placeholder:text-[#9a9a9a] focus:border-black/30";
 
 type Step =
   | { name: "login" }
@@ -452,7 +453,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
             type="button"
             disabled={loading}
             onClick={() => void handleContinue()}
-            className="mt-3 h-11 w-full !rounded-none px-4 disabled:!cursor-wait disabled:!opacity-100"
+            className="mt-3 h-11 w-full !rounded-none px-4 !font-medium disabled:!cursor-wait disabled:!opacity-100"
             showArrow={false}
             label={
               <>
