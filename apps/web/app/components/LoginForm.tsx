@@ -40,7 +40,7 @@ function oauthRedirectUrl(): string {
 }
 
 const oauthButtonClass =
-  "relative flex h-11 w-full items-center justify-center rounded-none border border-black/10 bg-[#ececea] text-[#1d1b1b] transition-colors hover:bg-[#e2e2df]";
+  "relative flex h-11 w-full items-center justify-center rounded-none bg-[#ececea] !font-medium text-[#1d1b1b] transition-colors hover:bg-[#e2e2df]";
 
 const inputClass =
   "w-full rounded-none border border-black/10 bg-transparent px-4 py-3 text-sm text-[#1d1b1b] outline-none transition placeholder:text-[#9a9a9a] focus:border-black/30";
