@@ -40,10 +40,10 @@ function oauthRedirectUrl(): string {
 }
 
 const oauthButtonClass =
-  "relative flex h-11 w-full items-center justify-center rounded-none bg-[#ececea] !font-medium text-[#1d1b1b] transition-colors hover:bg-[#e2e2df]";
+  "relative flex h-11 w-full items-center justify-center rounded-none bg-[#ececea] !text-[16px] !font-medium !leading-6 text-[#1d1b1b] transition-colors hover:bg-[#e2e2df]";
 
 const inputClass =
-  "w-full rounded-none border border-black/10 bg-transparent px-4 py-3 text-sm text-[#1d1b1b] outline-none transition placeholder:text-[#9a9a9a] focus:border-black/30";
+  "w-full rounded-none border border-black/10 bg-transparent px-4 py-3 text-[16px] text-[#1d1b1b] outline-none transition placeholder:text-[#a3a3a3] focus:border-black/30";
 
 type Step =
   | { name: "login" }
@@ -376,7 +376,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
               <br />
               Falcon
             </h1>
-            <p className="mt-3 text-sm text-[#767676]">{AUTH.loginSubtitle}</p>
+            <p className="mt-3 text-[17px] leading-[1.6] text-[#6f6f6f]">{AUTH.loginSubtitle}</p>
           </header>
 
           <div className="mt-8 space-y-3">
@@ -415,8 +415,8 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-black/10" />
             </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="bg-background px-3 text-[#9a9a9a]">or</span>
+            <div className="relative flex justify-center text-[14px]">
+              <span className="bg-background px-4 text-[#a3a3a3]">or</span>
             </div>
           </div>
 
@@ -470,7 +470,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
             type="button"
             disabled={loading}
             onClick={() => void handleContinue()}
-            className="mt-3 h-11 w-full !rounded-none px-4 !font-medium disabled:!cursor-wait disabled:!opacity-100"
+            className="mt-3 h-11 w-full !rounded-none px-4 !text-[16px] !font-medium !leading-6 disabled:!cursor-wait disabled:!opacity-100"
             showArrow={false}
             label={
               <>
@@ -497,7 +497,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
         </div>
       </div>
 
-      <footer className="shrink-0 px-6 pb-8 text-center text-xs leading-relaxed text-[#8a8a8a]">
+      <footer className="shrink-0 px-6 pb-8 text-center text-[14px] leading-relaxed text-[#8a8a8a]">
         By continuing you agree to the{" "}
         <a href="/terms" className="text-[#6f6f6f] underline underline-offset-2">
           Terms of Service
