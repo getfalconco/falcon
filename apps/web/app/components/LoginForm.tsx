@@ -450,9 +450,10 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
 
           <GetStartedButton
             type="button"
-            disabled={!canContinue || loading}
+            disabled={loading}
             onClick={() => void handleContinue()}
-            className="mt-3 h-11 w-full pl-4 pr-3.5"
+            className="mt-3 h-11 w-full !rounded-none px-4 disabled:!cursor-wait disabled:!opacity-100"
+            showArrow={false}
             label={
               <>
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
