@@ -371,7 +371,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
               aria-busy={oauthBusy === "google" || oauthBusy === "return"}
               onClick={() => void handleOAuth("google")}
             >
-              <span className="absolute left-4 top-1/2 -translate-y-1/2">
+              <span className="mr-2.5 inline-flex">
                 {oauthBusy === "google" ? (
                   <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden />
                 ) : (
