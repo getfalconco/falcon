@@ -23,8 +23,8 @@ function subscribeDesktop(onChange: () => void) {
 }
 
 /**
- * Full-viewport auth layout: the form on the left, the homepage's fluted glass
- * on the right as an inset, rounded slab. Below lg there is no glass at all:
+ * Full-viewport auth layout: the homepage's fluted glass on the left as an
+ * inset, rounded slab, the form on the right. Below lg there is no glass at all:
  * the form fills the screen and the WebGL canvas is never mounted.
  */
 export default function AuthSplitShell({ children, wide = false }: Props) {
@@ -54,21 +54,21 @@ export default function AuthSplitShell({ children, wide = false }: Props) {
   return (
     <div className="absolute inset-0 overflow-hidden bg-background font-sans">
       <div className="flex h-full w-full flex-col lg:flex-row">
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background lg:order-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background lg:order-2">
           {children}
         </div>
         <div
-          className={`hidden shrink-0 lg:order-2 lg:block lg:h-full lg:min-h-0 lg:p-4 lg:pl-0 lg:motion-safe:[transition:width_750ms_cubic-bezier(0.33,1,0.68,1)] ${
+          className={`hidden shrink-0 lg:order-1 lg:block lg:h-full lg:min-h-0 lg:p-4 lg:pr-0 lg:motion-safe:[transition:width_750ms_cubic-bezier(0.33,1,0.68,1)] ${
             wide && narrowed ? "lg:w-[32%]" : "lg:w-1/2"
           }`}
         >
           {/* The glass keeps the login slab's size (half the viewport less its
-              16px gutter) pinned to the right; only the rounded frame narrows,
+              16px gutter) pinned to the left; only the rounded frame narrows,
               so the shader never resizes or stretches mid-animation. */}
           <GlassPanel
             className="h-full w-full"
             shader={isDesktop}
-            glassClassName={wide ? "inset-0 lg:left-auto lg:w-[calc(50vw-16px)]" : "inset-0"}
+            glassClassName={wide ? "inset-0 lg:right-auto lg:w-[calc(50vw-16px)]" : "inset-0"}
           />
         </div>
       </div>
