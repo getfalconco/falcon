@@ -310,7 +310,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
                 name="email"
                 type="email"
                 autoComplete="email"
-                placeholder="Enter email address"
+                placeholder="user@getfalcon.co"
                 aria-label="Email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -408,7 +408,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
             name="email"
             type="email"
             autoComplete="email"
-            placeholder="Enter email address"
+            placeholder="user@getfalcon.co"
             aria-label="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
