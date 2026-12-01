@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
-import { BUTTON_DARK } from "./GlassPanel";
 
 const LandingGradientCanvas = dynamic(() => import("./LandingGradientCanvas"), {
   ssr: false,
@@ -22,6 +21,16 @@ const ShaderBackground = dynamic(
 );
 
 const PREVIEW_SRC = "/landing-app-preview.png";
+
+// Turkish blue: bright turquoise → deep teal → near-black, with a pale tip.
+// Same four-stop structure the shader ships with, just a warmer-cyan family.
+const TURKISH_BLUE: [number, number, number][] = [
+  [0.31, 0.847, 0.902], // #4fd8e6
+  [0.059, 0.49, 0.573], // #0f7d92
+  [0.02, 0.149, 0.184], // #05262f
+  // The brightest stop stays blue instead of washing out to white.
+  [0.435, 0.867, 0.933], // #6fddee
+];
 
 function markImageReady(
   img: HTMLImageElement | null,
@@ -47,15 +56,15 @@ export default function LandingDesktopPreview() {
   }, []);
 
   return (
-    <div className="mx-auto mt-14 w-[97%] overflow-hidden bg-[#1c1917] sm:mt-16">
+    <div className="mx-auto mt-14 w-[97%] overflow-hidden rounded-xl bg-[#0d0d0d] sm:mt-16">
       {/* Mobile keeps a fixed height: pairing aspect-ratio with a min-height
           made the box grow sideways (880px) instead of taller. */}
-      <div className="relative h-[480px] overflow-hidden sm:aspect-[16/10] sm:h-auto sm:min-h-[560px]">
+      <div className="relative h-[480px] overflow-hidden rounded-xl sm:aspect-[16/10] sm:h-auto sm:min-h-[560px]">
         {/* Liquid gradient kept — temporarily swapped for the Fluted Glass test.
         <LandingGradientCanvas /> */}
         <ShaderBackground
           className="absolute inset-0"
-          colors={BUTTON_DARK}
+          colors={TURKISH_BLUE}
           colorCount={4}
         />
 

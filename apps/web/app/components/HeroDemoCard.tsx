@@ -189,7 +189,7 @@ export default function HeroDemoCard() {
   }, [index]);
 
   return (
-    <div className="w-full max-w-[860px] rounded-none border border-black/[0.07] bg-[#fdfdfd] p-4 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.35)] sm:p-10">
+    <div className="w-full max-w-[860px] rounded-2xl border border-black/[0.07] bg-[#fdfdfd] p-4 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.35)] sm:p-10">
       <p
         style={{
           fontFamily: MONO,
@@ -249,16 +249,16 @@ export default function HeroDemoCard() {
 
         <Link
           href="#"
-          className="inline-flex w-fit items-center gap-2 rounded-none bg-[#1c1917] px-3.5 py-2 sm:px-4 sm:py-2.5 transition-colors hover:bg-[#0f0d0b]"
+          className="inline-flex w-fit items-center gap-2 rounded-lg bg-[#1c1917] px-3.5 py-2 sm:px-4 sm:py-2.5 transition-colors hover:bg-[#0f0d0b]"
           style={{
             fontFamily: GEIST,
-            fontSize: "clamp(14px, 3.5vw, 16px)",
-            fontWeight: 450,
-            lineHeight: "24px",
+            fontSize: "clamp(12px, 3vw, 13px)",
+            lineHeight: "20px",
             color: "rgb(231, 231, 231)",
           }}
         >
           See the ripple
+          <span aria-hidden>→</span>
         </Link>
       </div>
     </div>
