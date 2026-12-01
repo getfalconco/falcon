@@ -2,7 +2,7 @@ import LandingDesktopPreview from "./LandingDesktopPreview";
 import GetStartedButton from "./GetStartedButton";
 import HeroDemoCard from "./HeroDemoCard";
 
-const HEADING_FONT = "var(--font-libre-baskerville), Georgia, serif";
+const HEADING_FONT = "var(--font-geist-sans), sans-serif";
 
 export default function Hero({
   heading = "When one stock moves, know which one moves next",
@@ -27,12 +27,13 @@ export default function Hero({
         {/* Top row: heading on the left, CTA block on the right */}
         <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
           <h1
-            className="max-w-xl"
+            className="max-w-[660px] text-balance"
             style={{
               fontFamily: HEADING_FONT,
-              fontWeight: 400,
+              fontWeight: 550,
               fontSize: "48px",
-              lineHeight: "48px",
+              lineHeight: "50px",
+              letterSpacing: "-0.025em",
               color: "rgb(29, 27, 27)",
             }}
           >
@@ -56,7 +57,10 @@ export default function Hero({
               AND SEE THE NEXT MOVE FIRST
             </p>
 
-            <GetStartedButton />
+            <GetStartedButton
+              className="h-11 w-[260px] !rounded-none px-4 !text-[16px] !font-[450] !leading-6"
+              showArrow={false}
+            />
           </div>
         </div>
 
@@ -66,9 +70,9 @@ export default function Hero({
           style={{
             fontFamily: HEADING_FONT,
             fontWeight: 400,
-            color: "rgb(29, 27, 27)",
+            color: "#6f6f6f",
             fontSize: "20px",
-            lineHeight: "28px",
+            lineHeight: "32px",
           }}
         >
           {subline}

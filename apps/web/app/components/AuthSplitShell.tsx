@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import GlassPanel from "./GlassPanel";
+import GlassPanel, { BUTTON_DARK } from "./GlassPanel";
 
 type Props = {
   children: React.ReactNode;
@@ -15,18 +15,6 @@ type Props = {
 
 // Tailwind's lg breakpoint: the split layout and its glass start here.
 const DESKTOP_QUERY = "(min-width: 1024px)";
-
-/**
- * The fluted glass in the primary button's color (#1c1917, PRIMARY_BUTTON_CLASS):
- * warm near-blacks with stone highlights on the flutes, same stop order as the
- * Turkish blue (highlight, mid, shadow, light).
- */
-const BUTTON_DARK: [number, number, number][] = [
-  [0.341, 0.325, 0.306], // #57534e
-  [0.11, 0.098, 0.09], // #1c1917
-  [0.047, 0.039, 0.035], // #0c0a09
-  [0.471, 0.443, 0.424], // #78716c
-];
 
 function subscribeDesktop(onChange: () => void) {
   const mq = window.matchMedia(DESKTOP_QUERY);

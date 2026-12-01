@@ -16,6 +16,18 @@ export const TURKISH_BLUE: [number, number, number][] = [
 ];
 
 /**
+ * The fluted glass in the primary button's color (#1c1917, PRIMARY_BUTTON_CLASS):
+ * warm near-blacks with stone highlights on the flutes, same stop order as the
+ * Turkish blue (highlight, mid, shadow, light).
+ */
+export const BUTTON_DARK: [number, number, number][] = [
+  [0.341, 0.325, 0.306], // #57534e
+  [0.11, 0.098, 0.09], // #1c1917
+  [0.047, 0.039, 0.035], // #0c0a09
+  [0.471, 0.443, 0.424], // #78716c
+];
+
+/**
  * A framed slab of the fluted glass, for pages that want it beside their copy
  * rather than under the hero. Children float on top (a screenshot, later).
  */
