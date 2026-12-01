@@ -56,7 +56,7 @@ export default function Hero({
               AND SEE THE NEXT MOVE FIRST
             </p>
 
-            <GetStartedButton />
+            <GetStartedButton className="h-[45px] w-[260px] !rounded-none pl-4 pr-3.5" />
           </div>
         </div>
 
