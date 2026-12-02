@@ -6,6 +6,7 @@ import type { PreparedImage } from "./images";
 import { RUN_MARK, applyRunEvent, cleanRun, runForHistory, settleRun, storedRun, type LabRun } from "./run";
 import { askForHistory, askFromStream, askToSend, cleanAsk, type AskAnswer, type DeskAsk } from "@/lib/desk/ask";
 import { normalizeChart, type ChartSpec } from "@/lib/desk/chart-spec";
+import { normalizeMap, type MapSpec } from "@/lib/desk/map-spec";
 import { LIVE_MS, mergeIncoming, type StoredSession } from "@/lib/desk/session-storage";
 import { PAGE_ID, forgetStoredSessions, readStoredSessions, scheduleServerSave, setStreaming, startServerSync, streamingElsewhere, watchStoredSessions, writeStoredSessions } from "./session-store";
 import { applyMemoryFromStream, memoryForRequest } from "./memory-store";
@@ -39,7 +40,7 @@ export type LabImage = { id: string; thumb: string | null; w: number; h: number 
  * paragraphs written before and after it. `result` is the raw JSON Claude read
  * (shortened in storage).
  */
-export type LabTool = { id: string; label: string; state: "running" | "done"; ok?: boolean; ms?: number; result?: string; at: number; /** "/quote AAPL" (lib/desk/tools/command.ts) */ cmd?: string; /** filing_text: the filing URL */ ref?: string; /** show_chart: the chart drawn here (lib/desk/chart-spec.ts; lab/ChartBlock.tsx) */ chart?: ChartSpec; /** An app action Falcon AI took (lib/desk/app-actions.ts; lab/AppActionChip.tsx); run once when it streams, never from storage */ action?: AppAction; /** A long download while it runs: points loaded of the total (an options history pull) */ progress?: { loaded: number; total: number }; /** Done but still loading when the reply could not wait (a neutral row; hidden once the same command ran later) */ pending?: boolean; /** Its source id in the conversation ("t3"), which the reply's citations name (lib/desk/citations.ts) */ src?: string };
+export type LabTool = { id: string; label: string; state: "running" | "done"; ok?: boolean; ms?: number; result?: string; at: number; /** "/quote AAPL" (lib/desk/tools/command.ts) */ cmd?: string; /** filing_text: the filing URL */ ref?: string; /** show_chart: the chart drawn here (lib/desk/chart-spec.ts; lab/ChartBlock.tsx) */ chart?: ChartSpec; /** show_map: the vessel snapshot shown here (lib/desk/map-spec.ts; lab/MapBlock.tsx), kept as taken */ map?: MapSpec; /** An app action Falcon AI took (lib/desk/app-actions.ts; lab/AppActionChip.tsx); run once when it streams, never from storage */ action?: AppAction; /** A long download while it runs: points loaded of the total (an options history pull) */ progress?: { loaded: number; total: number }; /** Done but still loading when the reply could not wait (a neutral row; hidden once the same command ran later) */ pending?: boolean; /** Its source id in the conversation ("t3"), which the reply's citations name (lib/desk/citations.ts) */ src?: string };
 export type LabMessage = {
   id: string;
   role: "user" | "assistant";
@@ -132,6 +133,10 @@ function cleanTools(v: unknown): LabTool[] | undefined {
         const c = normalizeChart(t.chart);
         if (c.ok) out.chart = c.spec;
       }
+      if (t.map) {
+        const mp = normalizeMap(t.map);
+        if (mp.ok) out.map = mp.spec;
+      }
       const action = t.action ? parseAppAction(t.action) : null;
       if (action) out.action = action;
       return out;
@@ -206,6 +211,9 @@ export function parseReply(raw: string): { text: string; tools: LabTool[]; error
         // The route sends a checked spec (lib/desk/tools/chart.ts); storage re-checks it on load (cleanTools).
         const chart = ev.chart && typeof ev.chart === "object" ? ev.chart : prev?.chart;
         if (chart) next.chart = chart;
+        // A map's snapshot (lib/desk/tools/map.ts), checked the same way on load.
+        const map = ev.map && typeof ev.map === "object" ? (ev.map as MapSpec) : prev?.map;
+        if (map) next.map = map;
         const action = ev.action ? parseAppAction(ev.action) : (prev?.action ?? null);
         if (action) next.action = action;
         if (k >= 0) tools[k] = next;

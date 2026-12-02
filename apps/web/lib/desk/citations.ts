@@ -160,6 +160,7 @@ const DEFAULT_SOURCE: Record<string, string> = {
   load_events: "Falcon historical events (SEC 8-K Item 2.02)",
   load_graph: "Falcon point-in-time filing graph (annual reports)",
   show_chart: "Chart data",
+  show_map: "Open Waters AIS live positions (map snapshot)",
 };
 
 const DATASETS: [RegExp, string][] = [

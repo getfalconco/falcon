@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MutableRefObject, ReactNode, RefObject } from "react";
 import { motion } from "framer-motion";
 
@@ -147,4 +147,22 @@ export function useStickToBottom(ref: RefObject<HTMLElement>, pinned: MutableRef
       mo.disconnect();
     };
   }, [ref, pinned]);
+}
+
+/** Mounts its children once the block is near the screen (a WebGL context per surface only when seen). */
+export function useNearScreen<T extends Element>(): [RefObject<T>, boolean] {
+  const ref = useRef<T>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || near) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "300px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  return [ref, near];
 }

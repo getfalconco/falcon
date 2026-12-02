@@ -24,6 +24,7 @@ import { EVENT_DEFER_TEXT, EVENT_MIN_MS, eventBacktestLabel, runEventBacktestToo
 import type { RunResult } from "@/lib/desk/run-result";
 import { ASK_USER_TOOL, askOutcome, pickAsk, resumeFromAsk, signAsk } from "@/lib/desk/tools/ask";
 import { CHART_TOOL, chartLabel, runChartTool } from "@/lib/desk/tools/chart";
+import { MAP_TOOL, mapLabel, runMapTool } from "@/lib/desk/tools/map";
 import { classify, firstEventWithRetry, logLine, startFailure, streamFailure } from "@/lib/desk/errors";
 import { checkBudget, limitsOff, recordUsage, unlimitedUser } from "@/lib/desk/limits";
 import { requireFounderAdmin } from "@/lib/admin-session";
@@ -365,7 +366,7 @@ export async function POST(request: Request) {
         // Caches the conversation up to its last block, so a follow-up (or the next round) re-reads earlier turns cheaply.
         cache_control: { type: "ephemeral" },
         // Fixed list and order: tools render before the system prompt, inside its cached prefix.
-        tools: [...DESK_TOOLS, LOAD_PRICES_TOOL, LOAD_EVENTS_TOOL, LOAD_GRAPH_TOOL, EVENT_BACKTEST_TOOL, AUDIT_TOOL, CHART_TOOL, ASK_USER_TOOL, REMEMBER_TOOL, FORGET_TOOL, ...FALCON_TOOLS, EVENTS_TOOL, SCOREBOARD_TOOL, ...NEWS_TOOLS, CODE_EXECUTION_TOOL],
+        tools: [...DESK_TOOLS, LOAD_PRICES_TOOL, LOAD_EVENTS_TOOL, LOAD_GRAPH_TOOL, EVENT_BACKTEST_TOOL, AUDIT_TOOL, CHART_TOOL, MAP_TOOL, ASK_USER_TOOL, REMEMBER_TOOL, FORGET_TOOL, ...FALCON_TOOLS, EVENTS_TOOL, SCOREBOARD_TOOL, ...NEWS_TOOLS, CODE_EXECUTION_TOOL],
         // Never removed (that would break the cache); "none" makes the model answer with what it has.
         tool_choice: answerNow ? { type: "none" } : { type: "auto" },
         system: [
@@ -493,6 +494,8 @@ export async function POST(request: Request) {
       const pending: Promise<void>[] = [];
       /** The audit asked for a fresh request: hand off right after this tool round. */
       let auditDeferred = false;
+      /** Maps shown in this request (show_map): one per reply. */
+      let mapsShown = 0;
       /** The container-id request, started with the first price load (an object: it is set inside the tool callbacks). */
       const prep: { p: ReturnType<typeof prepareContainer> | null } = { p: null };
 
@@ -1048,6 +1051,22 @@ export async function POST(request: Request) {
                 mark({ id: b.id, state: "running", label: chartLabel(b.input, "running"), ...deskToolCommand(b.name, b.input) });
                 const { chart, ...r } = await runChartTool(b.input, { signal: ctl.signal, timeoutMs: Math.max(MIN_TOOL_MS, timeoutMs) });
                 mark({ id: b.id, state: "done", label: r.label, ok: r.ok, ms: r.ms, result: r.content, ...(chart ? { chart } : {}) });
+                console.info("[api/desk/chat] tool", JSON.stringify({ name: b.name, ok: r.ok, ms: r.ms }));
+                return r satisfies DeskToolOutcome;
+              }
+              if (b.name === MAP_TOOL.name) {
+                // A vessel map (lib/desk/tools/map.ts): a snapshot taken now; the client draws `map` where this call sits in the reply.
+                mark({ id: b.id, state: "running", label: mapLabel(b.input, "running"), ...deskToolCommand(b.name, b.input) });
+                if (mapsShown >= 1) {
+                  // Not an error the member needs to see (the client hides this row): the map above stands.
+                  const content = JSON.stringify({ shown: false, note: "A map is already shown in this reply (one map per answer). Refer to that map; do not call show_map again." });
+                  mark({ id: b.id, state: "done", label: mapLabel(b.input, "done"), ok: true, ms: 0, result: content });
+                  return { name: b.name, ok: true, content, label: mapLabel(b.input, "done"), ms: 0 } satisfies DeskToolOutcome;
+                }
+                mapsShown++;
+                const { map, ...r } = await runMapTool(b.input, { signal: ctl.signal, timeoutMs: Math.max(MIN_TOOL_MS, timeoutMs) });
+                if (!map) mapsShown--;
+                mark({ id: b.id, state: "done", label: r.label, ok: r.ok, ms: r.ms, result: r.content, ...(map ? { map } : {}) });
                 console.info("[api/desk/chat] tool", JSON.stringify({ name: b.name, ok: r.ok, ms: r.ms }));
                 return r satisfies DeskToolOutcome;
               }

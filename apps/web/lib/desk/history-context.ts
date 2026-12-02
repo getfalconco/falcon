@@ -17,9 +17,10 @@
 
 import { answersForHistory, askForHistory, type DeskAsk } from "./ask";
 import { describeChart, type ChartSpec } from "./chart-spec";
+import { describeMap, type MapSpec } from "./map-spec";
 
 export const CONTEXT_TAG = "falcon_context";
-export const CONTEXT_KINDS = ["chart", "ask", "strategy_test", "images"] as const;
+export const CONTEXT_KINDS = ["chart", "map", "ask", "strategy_test", "images"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 /** One item of context about the reply just before a member message. */
 export type HistoryContext = { kind: ContextKind; text: string };
@@ -29,6 +30,11 @@ export const CONTEXT_MAX_CHARS = 16_000;
 
 export function chartContext(spec: ChartSpec): HistoryContext {
   return { kind: "chart", text: `Your previous reply drew a chart with show_chart: "${spec.title}". ${describeChart(spec)}` };
+}
+
+/** A vessel map (show_map): its area, snapshot time and counts, so a follow-up can refer to it ("the map above"). */
+export function mapContext(spec: MapSpec): HistoryContext {
+  return { kind: "map", text: `Your previous reply showed a map with show_map: "${spec.title}". ${describeMap(spec)} It is a fixed snapshot of that time, not live.` };
 }
 
 export function askContext(ask: DeskAsk): HistoryContext {
@@ -74,7 +80,7 @@ export function isContextText(text: string): boolean {
 /** A message as the request carries it (POST /api/desk/chat `messages`). `context`: about the reply just before it. */
 export type WireMessage = { role: "user" | "assistant"; text: string; images?: { mediaType: string; data: string }[]; context?: HistoryContext[] };
 /** The parts of a chat message (lab/sessions.ts LabMessage) the history reads. */
-export type HistoryMessage = { role: "user" | "assistant"; text: string; tools?: { chart?: ChartSpec }[]; ask?: DeskAsk; images?: { id: string }[] };
+export type HistoryMessage = { role: "user" | "assistant"; text: string; tools?: { chart?: ChartSpec; map?: MapSpec }[]; ask?: DeskAsk; images?: { id: string }[] };
 export type WireOptions<M> = {
   /** Messages sent (the route keeps as many). */
   limit: number;
@@ -110,6 +116,8 @@ export function wireHistory<M extends HistoryMessage>(messages: M[], o: WireOpti
       }
       // Charts drawn in the reply (show_chart): named and described, so a follow-up can refer to them or redraw them.
       for (const t of m.tools ?? []) if (t.chart) context.push(chartContext(t.chart));
+      // Maps shown in the reply (show_map): the area and the snapshot, so "the map above" has a referent.
+      for (const t of m.tools ?? []) if (t.map) context.push(mapContext(t.map));
       // A question card (ask_user): the picked answer is the member's next turn. A reply that was only the card says its questions.
       if (m.ask) {
         context.push(askContext(m.ask));

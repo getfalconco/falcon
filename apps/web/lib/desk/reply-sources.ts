@@ -65,6 +65,7 @@ const TOOL_BY_COMMAND: Record<string, string | null> = {
   audit_run: "audit_run",
   run: "code",
   chart: null,
+  map: "show_map",
   lookup: null,
   remember: null,
   forget: null,
@@ -146,6 +147,8 @@ export function replySources(tools: readonly SourceTool[] | undefined, cites?: C
     const isCited = cited.has(t.src);
     if (name === null && !isCited) continue;
     if (name === undefined && !isCited) continue;
+    // A show_map call that drew nothing (a second map in one reply) holds no data.
+    if (name === "show_map" && !isCited && (parse(t.result) as { shown?: unknown } | undefined)?.shown === false) continue;
     const own = checks.filter((x) => x.ref === t.src);
     const tool = name ?? own.find((x) => x.tool)?.tool ?? "";
     // The lookup's own source: the route's (read from the whole result), the stored result's, else (an older reply) its check's.

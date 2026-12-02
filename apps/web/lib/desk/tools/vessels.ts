@@ -40,7 +40,7 @@ export const AIS_NOTE =
 /** Distress or limited-manoeuvre statuses worth naming. */
 const ALERT = /not under command|aground|restricted|constrained|sart/i;
 
-const stopped = (v: Vessel) => /anchor|moored|aground/i.test(v.navStatus ?? "") || (v.speed !== null && v.speed < STOPPED_KN);
+export const stopped = (v: Vessel) => /anchor|moored|aground/i.test(v.navStatus ?? "") || (v.speed !== null && v.speed < STOPPED_KN);
 
 function tally<T extends string>(items: T[], top: number): { value: T; count: number }[] {
   const m = new Map<T, number>();
@@ -129,7 +129,7 @@ const AREA_HINT = "Strait of Hormuz, Bosporus, Suez Canal, Bab el-Mandeb, Red Se
 
 type Input = { mmsi?: unknown; imo?: unknown; name?: unknown; area?: unknown; bbox?: unknown; category?: unknown; limit?: number };
 
-function sourceOf(r: VesselsResponse) {
+export function sourceOf(r: VesselsResponse) {
   return {
     source: { label: `Open Waters AIS live positions, fetched ${r.fetchedAt.slice(0, 16).replace("T", " ")} UTC`, url: SOURCE_URL, as_of: r.fetchedAt },
     fetchedAt: r.fetchedAt,
@@ -138,7 +138,7 @@ function sourceOf(r: VesselsResponse) {
   };
 }
 
-function refused(e: unknown, what: string): never {
+export function refused(e: unknown, what: string): never {
   if (e instanceof VesselsError) {
     if (e.status === 503 || e.status === 429) throw new ToolError("Open Waters' call budget is spent for the moment. Try again in a minute.");
     if (e.status === 400 || e.status === 403) throw new ToolError(`Open Waters refused ${what}: ${e.message.slice(0, 160)}`);

@@ -25,7 +25,8 @@ import { markSightingOpened } from "@/lib/workspace/own-card";
 import { TEST_PORTFOLIO_ON, holdingsMode, useHoldings } from "@/lib/workspace/holdings";
 import { FIXTURE_TICKERS } from "@/lib/workspace/fixture-positions";
 import { useSightings } from "@/lib/workspace/sightings";
-import { MAIN_WORKSPACE_ID, storageScope, useWorkspaceIndex, workspaceMode, type WorkspaceMode } from "@/lib/workspace/workspaces";
+import { DATABASE_WORKSPACE_ID, MAIN_WORKSPACE_ID, storageScope, useWorkspaceIndex, workspaceMode, type WorkspaceMode } from "@/lib/workspace/workspaces";
+import { writeVesselsSaved } from "./database/vessel-map";
 import { AppearanceContext, useAppearanceState } from "@/lib/workspace/appearance";
 import { deleteStrategy, useStrategies } from "@/lib/workspace/strategies";
 import BrandMark from "../../components/BrandMark";
@@ -33,7 +34,7 @@ import { CompactToday } from "./CompactToday";
 import { HowToReadDialog, HowToReadFirstVisit } from "./explain";
 import { WorkspaceContext, type WorkspaceApi } from "./context";
 import { showInGraphFilters, type AppAction } from "@/lib/desk/app-actions";
-import { pushGraphFilters, useAppBridge } from "./lab/app-bridge";
+import { pushGraphFilters, useAppBridge, type VesselsPlace } from "./lab/app-bridge";
 import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
@@ -731,8 +732,19 @@ function WorkspaceScoped({
         if (p && p !== t && splitRef.current?.other !== t && !isDesk(p) && p !== "help") return setOther(t, "right");
         navigate(t);
       },
+      // "Open in Vessels" on a reply's map: the Database workspace's Vessels map at that place.
+      openVessels: (at: VesselsPlace) => {
+        writeVesselsSaved({ view: "map", center: at.center, zoom: at.zoom });
+        if (database) return setTable("vessels");
+        try {
+          localStorage.setItem(`${DATABASE_TABLE_KEY}:${storageScope(viewer.userId, DATABASE_WORKSPACE_ID)}`, "vessels");
+        } catch {
+          // Storage blocked: the Database workspace opens on its last table.
+        }
+        workspaces.switchTo(DATABASE_WORKSPACE_ID);
+      },
     }),
-    [isDesk, labTarget, navigate, scope, setLayout, setOther, showFromDesk],
+    [database, isDesk, labTarget, navigate, scope, setLayout, setOther, setTable, showFromDesk, viewer.userId, workspaces],
   );
   useAppBridge(bridge);
 

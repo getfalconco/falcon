@@ -98,6 +98,14 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
       if (Array.isArray(i.bbox)) return { cmd: `/vessels --bbox ${i.bbox.slice(0, 4).map((x) => (typeof x === "number" ? Math.round(x * 100) / 100 : "?")).join(",")}${imo}${cat}` };
       return { cmd: `/vessels${imo}` };
     }
+    case "show_map": {
+      // lib/desk/tools/map.ts: "/map \"Strait of Hormuz\" tanker", "/map --bbox 55.9,24.9,57.6,27.3"
+      const q = (s: string) => (/\s/.test(s) ? quoted(s) : clip(s));
+      const extra = `${str(i.category) ? ` ${clip(str(i.category)!, 12)}` : ""}${str(i.status) ? ` ${clip(str(i.status)!, 8)}` : ""}`;
+      if (str(i.area)) return { cmd: `/map ${q(str(i.area)!)}${extra}` };
+      if (Array.isArray(i.bbox)) return { cmd: `/map --bbox ${i.bbox.slice(0, 4).map((x) => (typeof x === "number" ? Math.round(x * 100) / 100 : "?")).join(",")}${extra}` };
+      return { cmd: `/map${extra}` };
+    }
     case "lookup": {
       // lib/desk/tools/lookup.ts: "/lookup Palantir", "/lookup \"Space Exploration\""
       const q = str(i.query) ?? "?";

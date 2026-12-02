@@ -1,21 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import type { ChartSpec } from "@/lib/desk/chart-spec";
 import { Chart2D, ChartKey } from "./Chart2D";
-import { EASE_OUT, useCalmMotion } from "./motion";
+import { EASE_OUT, useCalmMotion, useNearScreen } from "./motion";
 import type { LabTool } from "./sessions";
 import { ToolGroup, superseded } from "./ToolRun";
 import { AppActionChip } from "./AppActionChip";
+import { MapBlock } from "./MapBlock";
 
 /**
  * Charts in a Desk reply. `ToolSegment` stands in for a run of tool rows
  * (LabChat): lookups stay rows (ToolRun), a `show_chart` call that drew a
- * chart becomes the chart itself, in the same place. A chart that failed
- * stays a row with its error.
+ * chart becomes the chart itself, in the same place, and a `show_map` call
+ * that took a vessel snapshot becomes the map (lab/MapBlock.tsx). A chart or
+ * map that failed stays a row with its error.
  *
  * The 3D charts (three.js: surface, scatter) load on their own the first time
  * one is on screen, so the Desk bundle stays as it was for everyone else.
@@ -35,8 +36,10 @@ const Scatter3D = dynamic(() => import("./Scatter3D"), {
 
 export function ToolSegment({ tools, all, live }: { tools: LabTool[]; all: LabTool[]; live: boolean }) {
   // A row left still loading is hidden once the same command ran again (that row shows the outcome).
-  const rows = tools.filter((t) => !t.chart && !t.action && !superseded(t, all));
+  // A second show_map in one reply draws nothing and needs no row (the route answers it with "already shown").
+  const rows = tools.filter((t) => !t.chart && !t.map && !t.action && !superseded(t, all) && !(t.ok && t.cmd?.startsWith("/map")));
   const charts = tools.filter((t) => t.chart);
+  const maps = tools.filter((t) => t.map);
   // App actions Falcon AI took (lab/AppActionChip.tsx): a chip each, in place of a row.
   const actions = tools.filter((t) => t.action);
   return (
@@ -52,26 +55,11 @@ export function ToolSegment({ tools, all, live }: { tools: LabTool[]; all: LabTo
       {charts.map((t) => (
         <ChartBlock key={t.id} id={t.id} spec={t.chart!} live={live} />
       ))}
+      {maps.map((t) => (
+        <MapBlock key={t.id} id={t.id} spec={t.map!} live={live} />
+      ))}
     </>
   );
-}
-
-/** Mounts its children once the block is near the screen (a WebGL context per surface only when seen). */
-function useNearScreen<T extends Element>(): [RefObject<T>, boolean] {
-  const ref = useRef<T>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || near) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setNear(true);
-      return;
-    }
-    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "300px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [near]);
-  return [ref, near];
 }
 
 export function ChartBlock({ id, spec: incoming, live }: { id: string; spec: ChartSpec; live: boolean }) {
