@@ -71,7 +71,7 @@ export function TopBar({
         <WorkspaceSwitcher api={workspaces} />
       </div>
 
-      <TopSearch />
+      <TopSearch workspaces={workspaces} onNav={onNav} />
 
       <div className="flex shrink-0 items-center justify-self-end gap-1">
         <nav aria-label="Main" className="mr-2 flex items-center gap-0.5">

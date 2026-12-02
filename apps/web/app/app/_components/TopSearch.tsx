@@ -1,32 +1,62 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Database, LayoutGrid, MessagesSquare, Search, Waypoints } from "lucide-react";
+import { Spotlight, type SpotlightItem, type SpotlightShortcut } from "@/components/ui/spotlight";
+import { DATABASE_WORKSPACE_ID } from "@/lib/workspace/workspaces";
 import { rememberName, searchStocks, type SymbolResult } from "@/lib/workspace/symbols";
 import { useWorkspace } from "./context";
 import { MONO } from "./parts";
+import type { NavId } from "./Sidebar";
+import type { WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 
 const DEBOUNCE_MS = 120;
 
 type State = { q: string; results: SymbolResult[]; status: "idle" | "loading" | "done" | "error" };
 
+const ICON = { strokeWidth: 1.5, "aria-hidden": true } as const;
+
+const SHORTCUTS: SpotlightShortcut[] = [
+  { id: "dashboard", label: "Dashboard", icon: <LayoutGrid {...ICON} /> },
+  { id: "graph", label: "Graph", icon: <Waypoints {...ICON} /> },
+  { id: "calendar", label: "Calendar", icon: <CalendarDays {...ICON} /> },
+  { id: "strategy", label: "Falcon AI", icon: <MessagesSquare {...ICON} /> },
+  { id: "database", label: "Database", icon: <Database {...ICON} /> },
+];
+
+const TYPE_LABEL: Record<string, string> = {
+  common: "Common stock",
+  equity: "Stock",
+  preferred: "Preferred stock",
+  "recent IPO": "Recent IPO",
+  warrant: "Warrant",
+  right: "Right",
+  unit: "Unit",
+  note: "Note",
+};
+
+/** "Nasdaq Global Select · Common stock" for a search result. */
+function describe(r: SymbolResult): string {
+  const type = r.type && r.type !== "other" ? TYPE_LABEL[r.type] ?? r.type : "";
+  return [r.exchange, type].filter(Boolean).join(" · ");
+}
+
 /**
- * The top bar's stock search: a ticker or company name, matches from the
- * symbol lists (GET /api/tickers?q=), arrows and Enter to open one as a ticker
- * tab, Escape to close. Cmd/Ctrl+K focuses it.
+ * The top bar's stock search: a compact trigger that opens the Spotlight
+ * overlay (components/ui/spotlight.tsx) on click or Cmd/Ctrl+K. A ticker or
+ * company name matches the symbol lists (GET /api/tickers?q=); arrows and
+ * Enter open one as a ticker tab (from the Database workspace, in Main),
+ * Escape closes. With the input empty, the shortcuts go to the workspace's
+ * views and the Database workspace.
  */
-export function TopSearch() {
-  const { openTicker } = useWorkspace();
-  const baseId = useId();
-  const listId = `${baseId}-list`;
-  const optId = (i: number) => `${baseId}-o${i}`;
-  const inputRef = useRef<HTMLInputElement>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
+export function TopSearch({ workspaces, onNav }: { workspaces: WorkspaceSwitcherApi; onNav: (id: NavId) => void }) {
+  const { openTicker, openTab } = useWorkspace();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
   const [found, setFound] = useState<State>({ q: "", results: [], status: "idle" });
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const inDatabase = workspaces.active.id === DATABASE_WORKSPACE_ID;
 
   // Debounced search; a newer query cancels the one in flight.
   useEffect(() => {
@@ -39,10 +69,7 @@ export function TopSearch() {
     const timer = setTimeout(() => {
       setFound((f) => ({ ...f, status: "loading" }));
       searchStocks(query, ctrl.signal).then(
-        (results) => {
-          setFound({ q: query, results, status: "done" });
-          setActive(0);
-        },
+        (results) => setFound({ q: query, results, status: "done" }),
         () => {
           if (!ctrl.signal.aborted) setFound({ q: query, results: [], status: "error" });
         },
@@ -54,135 +81,107 @@ export function TopSearch() {
     };
   }, [q]);
 
-  // Cmd/Ctrl+K from anywhere in the workspace.
+  const close = useCallback(() => {
+    setOpen(false);
+    setQ("");
+    triggerRef.current?.focus();
+  }, []);
+
+  // Cmd/Ctrl+K from anywhere in the workspace opens the search, or closes it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+        // Not on screens where the top bar is hidden (the compact view has no workspace to search into).
+        if (!open && !triggerRef.current?.getClientRects().length) return;
         e.preventDefault();
-        inputRef.current?.focus();
-        inputRef.current?.select();
-        setOpen(true);
+        if (open) close();
+        else setOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  // A click outside closes the list.
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [open]);
-
-  useEffect(() => {
-    if (open) document.getElementById(optId(active))?.scrollIntoView({ block: "nearest" });
-    // optId is stable for this component.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, open]);
-
-  const results = found.results;
-  const pick = (r: SymbolResult) => {
-    rememberName(r.ticker, r.name);
-    openTicker(r.ticker);
-    setQ("");
-    setOpen(false);
-    inputRef.current?.blur();
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setOpen(true);
-      setActive((a) => (results.length ? (a + 1) % results.length : 0));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setOpen(true);
-      setActive((a) => (results.length ? (a - 1 + results.length) % results.length : 0));
-    } else if (e.key === "Enter") {
-      if (e.nativeEvent.isComposing) return;
-      e.preventDefault();
-      const r = results[active];
-      if (r && open) pick(r);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      if (open && q) setOpen(false);
-      else {
-        setQ("");
-        inputRef.current?.blur();
-      }
-    }
-  };
+  }, [close, open]);
 
   const query = q.trim();
-  const showList = open && query.length > 0 && (found.status !== "idle" || results.length > 0);
   const stale = found.q !== query;
-  const activeId = showList && results.length ? optId(active) : undefined;
+  const results = found.results;
+  const items: SpotlightItem[] = useMemo(
+    () =>
+      results.map((r) => ({
+        id: r.ticker,
+        text: r.name ? `${r.ticker}  ${r.name}` : r.ticker,
+        description: describe(r),
+        icon: (
+          <span className="flex size-9 items-center justify-center rounded-xl border border-line/[0.08] bg-surface-2 text-fs-13 font-medium text-fore-3 sm:size-10" style={{ fontFamily: MONO }} aria-hidden>
+            {r.ticker.slice(0, 1)}
+          </span>
+        ),
+        label: (
+          <span className="flex min-w-0 items-baseline gap-2.5">
+            <span className="shrink-0 font-medium text-fore" style={{ fontFamily: MONO }}>
+              {r.ticker}
+            </span>
+            <span className="min-w-0 truncate text-fore-4">{r.name}</span>
+          </span>
+        ),
+      })),
+    [results],
+  );
+  const emptyText = found.status === "error" ? "Search is unavailable right now" : found.status === "done" && !stale ? "No matching stocks" : "Searching";
+
+  const pick = (i: number) => {
+    const r = results[i];
+    if (!r) return;
+    rememberName(r.ticker, r.name);
+    // From the Database workspace this opens the ticker in Main and switches there.
+    openTicker(r.ticker);
+    close();
+  };
+
+  const shortcut = (id: string) => {
+    if (id === "database") {
+      if (!inDatabase) workspaces.switchTo(DATABASE_WORKSPACE_ID);
+    } else if (id === "dashboard" || id === "graph" || id === "calendar" || id === "strategy") {
+      // The rail's own navigation; from the Database workspace the view opens in Main.
+      if (inDatabase) openTab(id);
+      else onNav(id);
+    }
+    close();
+  };
 
   return (
-    <div ref={wrapRef} className="relative w-full min-w-0">
-      <div className="flex h-8 w-full items-center gap-2 rounded-lg border border-line/[0.08] bg-surface px-2.5 transition-colors focus-within:border-line/20 hover:border-line/[0.14]">
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-keyshortcuts="Control+K Meta+K"
+        aria-label="Search stocks"
+        className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg border border-line/[0.08] bg-surface px-2.5 text-left outline-none transition-colors hover:border-line/[0.14] focus-visible:border-line/20 focus-visible:ring-2 focus-visible:ring-line/10"
+      >
         <Search width={15} height={15} strokeWidth={1.75} className="shrink-0 text-faint" aria-hidden />
-        <input
-          ref={inputRef}
-          type="text"
-          role="combobox"
-          aria-label="Search stocks"
-          aria-expanded={showList}
-          aria-controls={listId}
-          aria-activedescendant={activeId}
-          aria-autocomplete="list"
-          autoComplete="off"
-          spellCheck={false}
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setOpen(true);
-          }}
-          onFocus={() => setOpen(true)}
-          onKeyDown={onKeyDown}
-          placeholder="Search stocks"
-          className="min-w-0 flex-1 bg-transparent text-fs-13.5 text-fore outline-none placeholder:text-faint"
-        />
-        {!q ? (
-          <kbd className="hidden shrink-0 [font-family:inherit] text-fs-12 text-faint xl:inline" aria-hidden>
-            {mac ? "⌘K" : "Ctrl K"}
-          </kbd>
-        ) : null}
-      </div>
-      {showList ? (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-xl border border-line/10 bg-raised text-fore shadow-[0_12px_32px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-          <div id={listId} role="listbox" aria-label="Stocks" className="max-h-[340px] overflow-y-auto p-1.5">
-            {results.length ? (
-              results.map((r, i) => (
-                <div
-                  key={r.ticker}
-                  id={optId(i)}
-                  role="option"
-                  aria-selected={i === active}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseMove={() => active !== i && setActive(i)}
-                  onClick={() => pick(r)}
-                  className={`flex cursor-default items-center gap-3 rounded-lg px-2 py-1.5 ${i === active ? "bg-line/[0.05]" : ""} ${stale ? "opacity-60" : ""}`}
-                >
-                  <span className="w-16 shrink-0 truncate text-fs-13 text-fore" style={{ fontFamily: MONO }}>
-                    {r.ticker}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-fs-13.5 text-fore-4">{r.name}</span>
-                </div>
-              ))
-            ) : (
-              <p className="px-2 py-2 text-fs-12.5 text-faint">
-                {found.status === "error" ? "Search is unavailable right now" : found.status === "done" && !stale ? "No matching stocks" : "Searching"}
-              </p>
-            )}
-          </div>
-        </div>
-      ) : null}
-    </div>
+        <span className="min-w-0 flex-1 truncate text-fs-13.5 text-faint">Search</span>
+        <kbd className="hidden shrink-0 [font-family:inherit] text-fs-12 text-faint xl:inline" aria-hidden>
+          {mac ? "⌘K" : "Ctrl K"}
+        </kbd>
+      </button>
+      <Spotlight
+        open={open}
+        onClose={close}
+        query={q}
+        onQueryChange={setQ}
+        results={items}
+        dimResults={stale && results.length > 0}
+        emptyText={query ? emptyText : null}
+        onSelect={pick}
+        shortcuts={SHORTCUTS}
+        onShortcut={shortcut}
+        placeholder="Search stocks"
+        label="Search stocks"
+        resultsLabel="Stocks"
+      />
+    </>
   );
 }
