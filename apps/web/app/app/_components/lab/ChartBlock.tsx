@@ -7,13 +7,15 @@ import type { ChartSpec } from "@/lib/desk/chart-spec";
 import { Chart2D, ChartKey } from "./Chart2D";
 import { EASE_OUT, useCalmMotion, useNearScreen } from "./motion";
 import type { LabTool } from "./sessions";
-import { ToolGroup, superseded } from "./ToolRun";
+import { Activity, superseded, type ActivityItem } from "./ToolRun";
+import type { ThinkingLang } from "@/components/ui/thinking";
 import { AppActionChip } from "./AppActionChip";
 
 /**
- * Charts in a Desk reply. `ToolSegment` stands in for a run of tool rows
- * (LabChat): lookups stay rows (ToolRun), a `show_chart` call that drew a
- * chart becomes the chart itself, in the same place. A `show_map` call that
+ * Charts in a Desk reply. `ToolSegment` stands in for a run of tool calls and
+ * code (LabChat): lookups and code are rows of one trace (lab/ToolRun.tsx
+ * Activity), a `show_chart` call that drew a chart becomes the chart itself,
+ * after that trace. A `show_map` call that
  * took a vessel snapshot shows no row here: its map goes at the end of the
  * reply, after the text (LabChat Reply, lab/MapBlock.tsx). A chart or map that
  * failed stays a row with its error.
@@ -34,16 +36,17 @@ const Scatter3D = dynamic(() => import("./Scatter3D"), {
   loading: () => <div className="animate-pulse rounded-lg bg-line/[0.03]" style={{ height: SURFACE_H + 26 }} />,
 });
 
-export function ToolSegment({ tools, all, live }: { tools: LabTool[]; all: LabTool[]; live: boolean }) {
+export function ToolSegment({ items, all, live, working, lang }: { items: ActivityItem[]; all: LabTool[]; live: boolean; working: boolean; lang: ThinkingLang }) {
+  const tools = items.flatMap((x) => ("tool" in x ? [x.tool] : []));
   // A row left still loading is hidden once the same command ran again (that row shows the outcome).
   // A second show_map in one reply draws nothing and needs no row (the route answers it with "already shown").
-  const rows = tools.filter((t) => !t.chart && !t.map && !t.action && !superseded(t, all) && !(t.ok && t.cmd?.startsWith("/map")));
+  const traced = items.filter((x) => !("tool" in x) || (!x.tool.chart && !x.tool.map && !x.tool.action && !superseded(x.tool, all) && !(x.tool.ok && x.tool.cmd?.startsWith("/map"))));
   const charts = tools.filter((t) => t.chart);
   // App actions Falcon AI took (lab/AppActionChip.tsx): a chip each, in place of a row.
   const actions = tools.filter((t) => t.action);
   return (
     <>
-      {rows.length ? <ToolGroup tools={rows} all={all} live={live} /> : null}
+      {traced.length ? <Activity items={traced} all={all} live={live} working={working} lang={lang} /> : null}
       {actions.length ? (
         <div className="flex flex-wrap gap-1.5">
           {actions.map((t) => (

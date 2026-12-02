@@ -746,3 +746,135 @@ html[data-f-motion="reduced"] .blur-overlay[data-open="true"] .blur-overlay-blur
     opacity: 1;
   }
 }
+
+/* Thinking (components/ui/thinking.tsx): Falcon AI's activity trace in the
+   Desk chat. Its tokens map onto the workspace palette (--f-* above), scoped
+   to `.falcon-thinking` like Table20's; the --f-* values flip under html.dark
+   (and .f-dark), so light and dark follow the app theme with no second block.
+   The keyframes are namespaced (th-*). Reduced motion (data-calm, Settings >
+   Motion Reduced, or the OS setting unless Motion is Full): no shimmer, no
+   fades, no spinning, no height animation. */
+.falcon-thinking {
+  --th-ink: rgb(var(--f-fore));
+  --th-ink-2: rgb(var(--f-quiet));
+  --th-ink-3: rgb(var(--f-faint));
+  --th-line: rgb(var(--f-line) / 0.1);
+  --th-line-strong: rgb(var(--f-line) / 0.16);
+  --th-hover: rgb(var(--f-line) / 0.035);
+  --th-hover-2: rgb(var(--f-line) / 0.06);
+  --th-inset: rgb(var(--f-line) / 0.055);
+  --th-surface: rgb(var(--f-surface));
+  --th-green: rgb(var(--f-up));
+  --th-orange: rgb(var(--f-warn));
+  --th-red: rgb(var(--f-down));
+  --th-accent: rgb(var(--f-chart-ew));
+}
+
+@keyframes th-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+@keyframes th-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes th-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes th-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.falcon-thinking .th-shimmer {
+  color: transparent;
+  background-image: linear-gradient(90deg, var(--th-ink-3) 35%, var(--th-ink) 50%, var(--th-ink-3) 65%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: th-shimmer 1.4s linear infinite;
+}
+
+.falcon-thinking .th-fade-up {
+  animation: th-fade-up 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.falcon-thinking .th-fade-in {
+  animation: th-fade-in 300ms ease-out both;
+}
+
+.falcon-thinking .th-spin {
+  animation: th-spin 700ms linear infinite;
+}
+
+.falcon-thinking .th-chevron {
+  transition: transform 300ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.falcon-thinking .th-collapse {
+  transition:
+    grid-template-rows 400ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 400ms cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 400ms;
+}
+
+.falcon-thinking[data-calm] .th-shimmer,
+html[data-f-motion="reduced"] .falcon-thinking .th-shimmer {
+  animation: none;
+  background: none;
+  color: var(--th-ink-2);
+}
+
+.falcon-thinking[data-calm] .th-fade-up,
+.falcon-thinking[data-calm] .th-fade-in,
+.falcon-thinking[data-calm] .th-spin,
+html[data-f-motion="reduced"] .falcon-thinking .th-fade-up,
+html[data-f-motion="reduced"] .falcon-thinking .th-fade-in,
+html[data-f-motion="reduced"] .falcon-thinking .th-spin {
+  animation: none;
+}
+
+.falcon-thinking[data-calm] .th-chevron,
+.falcon-thinking[data-calm] .th-collapse,
+html[data-f-motion="reduced"] .falcon-thinking .th-chevron,
+html[data-f-motion="reduced"] .falcon-thinking .th-collapse {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-f-motion="full"]) .falcon-thinking .th-shimmer {
+    animation: none;
+    background: none;
+    color: var(--th-ink-2);
+  }
+
+  html:not([data-f-motion="full"]) .falcon-thinking .th-fade-up,
+  html:not([data-f-motion="full"]) .falcon-thinking .th-fade-in,
+  html:not([data-f-motion="full"]) .falcon-thinking .th-spin {
+    animation: none;
+  }
+
+  html:not([data-f-motion="full"]) .falcon-thinking .th-chevron,
+  html:not([data-f-motion="full"]) .falcon-thinking .th-collapse {
+    transition: none;
+  }
+}

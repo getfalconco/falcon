@@ -1,29 +1,25 @@
 "use client";
 
-import { useId, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronRight, CircleAlert, Clock } from "lucide-react";
-import LoadingState, { type LoadingVariant } from "@/components/ui/loading-state";
-import { EASE_OUT, useCalmMotion } from "./motion";
+import Thinking, { type ThinkingLang, type ThinkingRow } from "@/components/ui/thinking";
+import { activityKind, articleResult, hostOf, newsResults } from "@/lib/desk/activity";
+import { useCalmMotion } from "./motion";
+import type { RunScript } from "./run";
+import { ScriptCode, scriptInfo } from "./ScriptCard";
 import type { LabTool } from "./sessions";
 
 /**
- * The tools Claude ran for a reply, shown as commands: one block per round
- * (calls made together sit together), one row per call, e.g.
- *   ⣿ Searching › /quote AAPL                 0.4s
- *   ✓ Ran       › /quote AAPL                 0.6s
- *   ! Failed    › /insiders KGS               SEC is rate-limiting…
- *   ⣿ Churning  › /options AAPL history 1y    34/51 · 12.3s
- * A row at work is the pixel-grid loading state (components/ui/loading-state.tsx):
- * "Searching" (Orbit) for data lookups, "Churning" (Drive) for code, strategy
- * runs, audits and long downloads. A long download shows its progress (points
- * loaded of the total). A call left still loading (`pending`: the reply could
- * not wait for it) is a neutral row, never a failure, and is hidden once the
- * same command ran again (`superseded`).
- * A finished row opens to the raw result (pretty JSON) with a height animation.
+ * What Falcon AI did for a reply, between its paragraphs: each run of tool calls and code (calls made
+ * together, rounds with no text between them) is one trace (components/ui/thinking.tsx), its variant
+ * picked by lib/desk/activity.ts:
+ *   Steps   data lookups as commands, e.g. "/quote NVDA", "/history NVDA 1y", "/filings NVDA 8-K"
+ *   Search  news calls only: the query ("News for NVDA"), then the headlines (links when the store has one)
+ *   Coding  code execution (the files written and edited, the commands run), load_prices, event tests, audit_run
+ * The header shimmers ("Working", "Running code") while the reply is still in that run, then settles
+ * ("Ran 4 tools", "Ran 6 steps", "1 failed" in red). A row at work shows a spinner and its time; a finished
+ * row opens to its raw result (pretty JSON) or its code; a filing it read links to SEC. A call left still
+ * loading (`pending`: the reply could not wait for it) is a neutral row, never a failure, and is hidden
+ * once the same command ran again (`superseded`). Stored replies load settled and folded.
  */
-
-const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 
 type Tool = LabTool;
 
@@ -114,14 +110,6 @@ function errorText(result: string): string | null {
 
 const secs = (ms: number) => (ms < 100 ? `${(ms / 1000).toFixed(2)}s` : ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`);
 
-/** Data lookups (lib/desk/tools/command.ts): "Searching". Anything else at work (code, strategy runs, audits, long downloads): "Churning". */
-const LOOKUP = /^\/(quote|history|fundamentals|earnings|filings?|insiders|ipo|chokepoints|vessels|map|short|attention|events|news|article|options|flow|sightings|graph|company|falcon_\w*|web\w*|\w*search\w*|\w*fetch\w*)(\s|$)/;
-
-function activity(t: Tool, cmd: string): { label: string; variant: LoadingVariant } {
-  const download = !!t.progress || /^\/options \S+ history(\s|$)/.test(cmd);
-  return !download && LOOKUP.test(cmd) ? { label: "Searching", variant: "Orbit" } : { label: "Churning", variant: "Drive" };
-}
-
 /**
  * When each call was first seen at work (this page visit), by id: the timer
  * keeps counting through a re-render or remount, and a call made again after a
@@ -140,151 +128,140 @@ function startedAt(t: Tool, all: Tool[], cmd: string): number {
   return at;
 }
 
-function ToolRun({ t, all, live }: { t: Tool; all: Tool[]; live: boolean }) {
-  const still = useCalmMotion();
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
-  const running = t.state === "running";
-  // Left still loading (the reply could not wait): the loading state while the reply is still coming, then a neutral row.
-  const loading = !running && t.pending === true;
-  const failed = !running && !loading && t.ok === false;
-  const cmd = toolCommand(t, all);
-  const error = failed ? (t.result ? errorText(t.result) : null) ?? "Did not finish" : null;
-  const canOpen = !running && !loading && !!t.result;
-  const verb = loading ? "Loading" : failed ? "Failed" : "Ran";
-  const progress = (running || loading) && t.progress ? `${t.progress.loaded}/${t.progress.total}` : "";
-  const clock = !running && typeof t.ms === "number" && t.ms > 0 ? secs(t.ms) : "";
-  const time = [progress, clock].filter(Boolean).join(" · ");
-  // At work: the loading state, with the command beside it and the progress before the timer.
-  const busy = running || (loading && live);
+/** When a trace was first seen working, and how long it worked once it settled (this page visit), by its first item. */
+const TRACE_START = new Map<string, number>();
+const TRACE_MS = new Map<string, number>();
 
-  const chip = (
-    <code
-      className={`min-w-0 truncate rounded-md px-1.5 py-px font-mono text-fs-12 leading-fs-20 ${
-        failed ? "bg-down/[0.07] text-down/90" : "bg-line/[0.06] text-fore-3"
-      }`}
-    >
-      <span aria-hidden className="mr-1 text-faint">
-        ›
-      </span>
-      {cmd}
-    </code>
-  );
+export type ActivityItem = { tool: Tool } | { script: RunScript };
 
-  if (busy) {
-    const { label, variant } = activity(t, cmd);
-    return (
-      <div className="flex w-full min-w-0 items-center gap-2 px-3 py-[7px]">
-        <LoadingState
-          size="sm"
-          label={label}
-          variant={variant}
-          startedAt={startedAt(t, all, cmd)}
-          announce={false}
-          meta={progress ? <span title={`${t.progress!.loaded} of ${t.progress!.total} loaded`}>{progress}</span> : undefined}
-          className="w-full"
-          labelClassName="min-w-[58px]"
-        >
-          {chip}
-        </LoadingState>
-        <span className="w-[13px] shrink-0" aria-hidden />
-      </div>
-    );
-  }
+const WORDS = {
+  en: { running: "Running", ran: "Ran", failed: "Failed", loading: "Loading", creating: "Creating", created: "Created", editing: "Editing", edited: "Edited", unfinished: "Did not finish", stillLoading: "Still loading when the reply was written", newsFor: (s: string) => `News for ${s}`, latest: "Latest news", lines: (n: number) => `${n} lines`, exit: (rc: number) => `exit ${rc}` },
+  tr: { running: "Çalışıyor", ran: "Çalıştı", failed: "Başarısız", loading: "Yükleniyor", creating: "Oluşturuluyor", created: "Oluşturuldu", editing: "Düzenleniyor", edited: "Düzenlendi", unfinished: "Tamamlanmadı", stillLoading: "Yanıt yazılırken hâlâ yükleniyordu", newsFor: (s: string) => `${s} haberleri`, latest: "Son haberler", lines: (n: number) => `${n} satır`, exit: (rc: number) => `çıkış kodu ${rc}` },
+} as const;
 
-  const icon = loading ? (
-    <Clock width={13} height={13} strokeWidth={2} aria-hidden className="shrink-0 text-faint" />
-  ) : failed ? (
-    <CircleAlert width={13} height={13} strokeWidth={2} aria-hidden className="shrink-0 text-down" />
-  ) : (
-    <Check width={13} height={13} strokeWidth={2.25} aria-hidden className="shrink-0 text-up/80" />
-  );
-
-  const row = (
-    <>
-      {icon}
-      <span className={`w-[58px] shrink-0 text-fs-12.5 ${failed ? "text-down/90" : "text-quiet"}`}>{verb}</span>
-      {chip}
-      <span className="ml-auto shrink-0 pl-2 font-mono text-fs-11.5 tabular-nums text-faint" {...(progress ? { title: `${t.progress!.loaded} of ${t.progress!.total} loaded` } : {})}>
-        {time}
-      </span>
-      {canOpen ? (
-        <ChevronRight
-          width={13}
-          height={13}
-          strokeWidth={1.75}
-          aria-hidden
-          className={`shrink-0 text-faint transition-transform duration-200 group-hover:text-fore-3 ${open ? "rotate-90" : ""}`}
-        />
-      ) : (
-        <span className="w-[13px] shrink-0" aria-hidden />
-      )}
-    </>
-  );
-
+function RawResult({ text }: { text: string }) {
   return (
-    <div className="min-w-0">
-      {canOpen ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen((o) => !o)}
-          className={`group flex w-full min-w-0 items-center gap-2 px-3 py-[7px] text-left transition-colors hover:bg-line/[0.035] ${FOCUS} focus-visible:ring-inset`}
-        >
-          {row}
-        </button>
-      ) : (
-        <div className="flex w-full min-w-0 items-center gap-2 px-3 py-[7px]">{row}</div>
-      )}
-      {error ? <p className="-mt-1 px-3 pb-2 pl-[99px] text-fs-12 leading-fs-18 text-down/80">{error}</p> : null}
-      <AnimatePresence initial={false}>
-        {open && canOpen ? (
-          <motion.div
-            id={panelId}
-            key="result"
-            initial={still ? false : { height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={still ? { height: 0, opacity: 0, transition: { duration: 0 } } : { height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: EASE_OUT }}
-            className="overflow-hidden"
-          >
-            <pre className="mx-3 mb-2.5 max-h-[280px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line/[0.08] bg-well px-3 py-2 font-mono text-fs-11.5 leading-fs-16 text-fore-3">
-              {pretty(t.result ?? "")}
-            </pre>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </div>
+    <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line/[0.08] bg-well px-3 py-2 font-mono text-fs-11.5 leading-fs-16 text-fore-3">{pretty(text)}</pre>
   );
 }
 
-/** One round of tool calls. `all`: every tool of the reply (a filing's form and date come from an earlier list). */
-export function ToolGroup({ tools, all, live }: { tools: Tool[]; all: Tool[]; live: boolean }) {
+/** The rows a tool call adds to the trace (a news list adds its query and its headlines). */
+function toolRows(t: Tool, all: Tool[], live: boolean, variant: "steps" | "search" | "coding", w: (typeof WORDS)[ThinkingLang]): { rows: ThinkingRow[]; more: number } {
+  const running = t.state === "running";
+  // Left still loading (the reply could not wait): at work while the reply is still coming, then a neutral row.
+  const loading = !running && t.pending === true;
+  const cmd = toolCommand(t, all);
+  const failed = (!running && !loading && t.ok === false) || (running && !live);
+  const status: ThinkingRow["status"] = failed ? "failed" : (running || loading) && live ? "running" : loading ? "waiting" : "done";
+  const error = failed ? (t.result ? errorText(t.result) : null) ?? w.unfinished : null;
+  const progress = (running || loading) && t.progress ? `${t.progress.loaded}/${t.progress.total}` : "";
+  const clock = !running && !loading && typeof t.ms === "number" && t.ms > 0 ? secs(t.ms) : "";
+  const meta = [progress, clock].filter(Boolean).join(" · ") || undefined;
+  const canOpen = !running && !loading && !!t.result;
+  const href = t.ref && /^https?:\/\//.test(t.ref) ? t.ref : undefined;
+  const common: Partial<ThinkingRow> = {
+    status,
+    ...(meta ? { meta } : {}),
+    ...(progress ? { metaTitle: `${t.progress!.loaded} of ${t.progress!.total} loaded` } : {}),
+    ...(status === "running" ? { startedAt: startedAt(t, all, cmd) } : {}),
+    ...(error ? { note: error, noteTone: "error" as const } : loading && !live ? { note: w.stillLoading, noteTone: "quiet" as const } : {}),
+    ...(canOpen ? { detail: <RawResult text={t.result!} /> } : {}),
+  };
+
+  if (variant === "search") {
+    if (/^\/news(\s|$)/.test(cmd)) {
+      const subject = cmd.replace(/^\/news\s*/, "").trim();
+      const query: ThinkingRow = { id: t.id, kind: "query", label: subject ? w.newsFor(subject) : w.latest, ...common };
+      if (status !== "done" || !t.result) return { rows: [query], more: 0 };
+      const { items, count } = newsResults(t.result);
+      const shown = items.slice(0, 6);
+      const rows = shown.map(
+        (n): ThinkingRow => ({ id: `${t.id}:${n.id}`, kind: "result", label: n.headline, secondary: n.url ? (hostOf(n.url) ?? n.publisher) : n.publisher, ...(n.url ? { href: n.url } : {}) }),
+      );
+      return { rows: [query, ...rows], more: Math.max(0, (count ?? items.length) - shown.length) };
+    }
+    const a = status === "done" && t.result ? articleResult(t.result) : null;
+    const host = a?.url ? hostOf(a.url) : null;
+    return {
+      rows: [{ id: t.id, kind: "result", label: a?.headline ?? cmd, ...(a ? {} : { mono: true }), ...(host || a?.publisher ? { secondary: (host ?? a?.publisher)! } : {}), ...common, ...(a?.url ? { href: a.url } : {}) }],
+      more: 0,
+    };
+  }
+
+  if (variant === "coding") {
+    const verb = status === "running" ? (loading ? w.loading : w.running) : status === "failed" ? w.failed : status === "waiting" ? w.loading : w.ran;
+    return { rows: [{ id: t.id, label: verb, secondary: cmd, secondaryMono: true, ...common, ...(href ? { href } : {}) }], more: 0 };
+  }
+
+  return { rows: [{ id: t.id, label: cmd, mono: true, ...common, ...(href ? { href } : {}) }], more: 0 };
+}
+
+function scriptRow(s: RunScript, w: (typeof WORDS)[ThinkingLang]): ThinkingRow {
+  const i = scriptInfo(s);
+  const verb =
+    s.kind === "command" || s.kind === "falcon"
+      ? i.busy ? w.running : w.ran
+      : s.kind === "edited"
+        ? i.writing ? w.editing : w.edited
+        : i.writing ? w.creating : w.created;
+  return {
+    id: `script:${s.key}`,
+    label: verb,
+    secondary: i.command || i.name,
+    secondaryMono: true,
+    ...(i.added ? { add: i.added } : {}),
+    ...(i.removed ? { del: i.removed } : {}),
+    ...(s.kind === "falcon" ? { meta: w.lines(i.lines) } : {}),
+    status: i.failedRc !== null ? "failed" : i.busy ? "running" : "done",
+    ...(i.failedRc !== null ? { note: w.exit(i.failedRc), noteTone: "error" as const } : {}),
+    detail: <ScriptCode s={s} />,
+    // The code shows while it is written and run, as the cards did.
+    autoOpen: i.busy,
+  };
+}
+
+/**
+ * One trace for a run of tool calls and code. `working`: the reply is still in this run (it streams and
+ * nothing came after it yet). `all`: every tool of the reply (a filing's form and date come from an earlier list).
+ */
+export function Activity({ items, all, live, working, lang }: { items: ActivityItem[]; all: Tool[]; live: boolean; working: boolean; lang: ThinkingLang }) {
   const still = useCalmMotion();
-  const [animate] = useState(live && !still);
+  const w = WORDS[lang];
+  const cmds = items.flatMap((x) => ("tool" in x ? [toolCommand(x.tool, all)] : []));
+  const scripts = items.filter((x) => "script" in x).length;
+  const variant = activityKind(cmds, scripts);
+  const rows: ThinkingRow[] = [];
+  let more = 0;
+  for (const x of items) {
+    if ("script" in x) rows.push(scriptRow(x.script, w));
+    else {
+      const r = toolRows(x.tool, all, live, variant, w);
+      rows.push(...r.rows);
+      more += r.more;
+    }
+  }
+
+  const first = items[0] ? ("tool" in items[0] ? items[0].tool.id : `script:${items[0].script.key}`) : "";
+  const busy = working || rows.some((r) => r.status === "running");
+  if (busy && first && !TRACE_START.has(first)) {
+    const starts = items.flatMap((x) => ("tool" in x && STARTED.has(x.tool.id) ? [STARTED.get(x.tool.id)!] : []));
+    TRACE_START.set(first, starts.length ? Math.min(...starts) : Date.now());
+  }
+  // Settled after working here: how long it took (kept for this page visit; a stored reply shows none).
+  if (!busy && TRACE_START.has(first) && !TRACE_MS.has(first)) TRACE_MS.set(first, Date.now() - TRACE_START.get(first)!);
+  const elapsed = !busy ? TRACE_MS.get(first) : undefined;
+
+  if (!rows.length) return null;
   return (
-    <motion.div
-      initial={animate ? { opacity: 0, y: 4 } : false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22, ease: EASE_OUT }}
-      className="w-[34rem] max-w-full overflow-hidden rounded-xl border border-line/[0.08] bg-line/[0.02]"
-    >
-      <ul aria-label={tools.length > 1 ? `${tools.length} tool runs` : "Tool run"} className="flex flex-col divide-y divide-line/[0.06]">
-        <AnimatePresence initial={false}>
-          {tools.map((t) => (
-            <motion.li
-              key={t.id}
-              initial={still ? false : { opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              transition={{ duration: 0.2, ease: EASE_OUT }}
-              className="overflow-hidden"
-            >
-              <ToolRun t={t} all={all} live={live} />
-            </motion.li>
-          ))}
-        </AnimatePresence>
-      </ul>
-    </motion.div>
+    <Thinking
+      variant={variant}
+      status={busy ? "working" : "done"}
+      rows={rows}
+      more={more}
+      lang={lang}
+      startedAt={busy ? TRACE_START.get(first) : undefined}
+      {...(elapsed ? { elapsedMs: elapsed } : {})}
+      reducedMotion={still}
+    />
   );
 }

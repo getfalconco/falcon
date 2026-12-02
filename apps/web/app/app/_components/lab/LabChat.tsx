@@ -24,7 +24,7 @@ import { RunChip, RunSplit, useRunPanel } from "./RunPanel";
 import { AskCard } from "./AskCard";
 import type { AskAnswer } from "@/lib/desk/ask";
 import type { LabRun, RunScript } from "./run";
-import { ScriptCard } from "./ScriptCard";
+import type { ActivityItem } from "./ToolRun";
 import { ChatCites } from "./PanelSources";
 import { citeContext, type CiteCtx } from "./SourceCite";
 import { panelFigures } from "@/lib/desk/citation-panel";
@@ -354,7 +354,7 @@ export function LabChat({
         {messages.length ? (
           <GlossaryActions.Provider value={glossary}>
           <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-4 py-6 sm:px-6" aria-busy={busy}>
-            {messages.map((m) =>
+            {messages.map((m, idx) =>
               m.role === "user" ? (
                 <UserMessage key={m.id} m={m} onEdit={onEdit && !busy && m.id === lastUserId ? (t) => onEdit(m.id, t) : undefined} />
               ) : (
@@ -362,6 +362,7 @@ export function LabChat({
                   key={m.id}
                   m={m}
                   isLast={m === last}
+                  question={messages[idx - 1]?.role === "user" ? messages[idx - 1]!.text : undefined}
                   onRetry={() => onRetry(m.id)}
                   onVote={(v) => onVote(m.id, v)}
                   onAnswer={m === last && !busy && onAnswer ? (a) => onAnswer(m.id, a) : undefined}
@@ -649,11 +650,12 @@ function UserMessage({ m, onEdit }: { m: LabMessage; onEdit?: (text: string) => 
   );
 }
 
-type Part = { kind: "text"; text: string } | { kind: "tools"; tools: LabTool[] } | { kind: "script"; script: RunScript };
+type Part = { kind: "text"; text: string } | { kind: "activity"; items: ActivityItem[] };
 
 /**
- * The reply's text cut where its lookups and code happened: paragraphs, runs of tool rows and code cards
- * (lab/ScriptCard.tsx), in order. A card goes after the tool rows that came before it (`after`).
+ * The reply's text cut where its lookups and code happened: paragraphs and runs of activity (tool calls and the
+ * code written, one trace each: lab/ToolRun.tsx Activity), in order. A script goes after the tool calls that came
+ * before it (`after`).
  */
 function segments(text: string, tools: LabTool[], scripts: RunScript[] = []): Part[] {
   const out: Part[] = [];
@@ -670,13 +672,9 @@ function segments(text: string, tools: LabTool[], scripts: RunScript[] = []): Pa
       if (text.slice(pos, at).trim()) out.push({ kind: "text", text: text.slice(pos, at) });
       pos = at;
     }
-    if ("script" in item) {
-      out.push({ kind: "script", script: item.script });
-      continue;
-    }
     const last = out[out.length - 1];
-    if (last?.kind === "tools") last.tools.push(item.tool);
-    else out.push({ kind: "tools", tools: [item.tool] });
+    if (last?.kind === "activity") last.items.push(item);
+    else out.push({ kind: "activity", items: [item] });
   }
   if (text.slice(pos).trim()) out.push({ kind: "text", text: text.slice(pos) });
   return out;
@@ -685,6 +683,7 @@ function segments(text: string, tools: LabTool[], scripts: RunScript[] = []): Pa
 function Reply({
   m,
   isLast,
+  question,
   onRetry,
   onVote,
   runShown = false,
@@ -702,6 +701,8 @@ function Reply({
   onFollowUp?: (q: string) => void;
   followUpsDisabled?: boolean;
   isLast: boolean;
+  /** The member's message this reply answers (the trace's labels follow its language until the reply has text). */
+  question?: string;
   extra?: (m: LabMessage) => ReactNode;
   onRetry: () => void;
   onVote: (v: "up" | "down") => void;
@@ -733,10 +734,13 @@ function Reply({
     const panelFigs = m.run ? panelFigures({ headline: a?.headline, split: a?.split, whole: a?.whole, metrics: m.run.result?.metrics as Record<string, unknown> | undefined }) : undefined;
     return citeContext(m.cites, m.tools ?? [], sourceTools ?? m.tools ?? [], replyLang(m.text), panelFigs);
   }, [streaming, m.cites, m.tools, m.run, m.text, sourceTools]);
-  // Still composing: nothing yet, or the lookups (or the code) are done and the answer has not started.
-  const waiting = streaming && (!lastPart || (lastPart.kind === "tools" && lastPart.tools.every((t) => t.state === "done")) || (lastPart.kind === "script" && !!lastPart.script.done));
+  // Nothing yet: the thinking indicator. Once the reply works on tools or code, its trace shows that it is working
+  // until the answer starts (a run that only drew a chart or took an app action has no trace, so the indicator stays).
+  const waiting = streaming && (!lastPart || (lastPart.kind === "activity" && lastPart.items.every((x) => "tool" in x && (x.tool.chart || x.tool.map || x.tool.action) && x.tool.state === "done")));
   // Sources for the inline chips and the footer's list; the footer fades in only when the reply finished here.
   const lang = replyLang(m.text);
+  // The trace's labels: the member's language (Falcon AI answers in it), else the reply's.
+  const traceLang = question && replyLang(question) === "tr" ? "tr" : lang;
   const sources = useReplySources(m, lang);
   const [liveHere] = useState(streaming);
   return (
@@ -753,10 +757,8 @@ function Reply({
         {parts.map((p, i) =>
           p.kind === "text" ? (
             <StreamingText key={`t${i}`} text={p.text} live={streaming} caret={i === parts.length - 1} terms={terms?.[i]} cites={cites} sources={sources.byId} />
-          ) : p.kind === "script" ? (
-            <ScriptCard key={`s${p.script.key}`} s={p.script} />
           ) : (
-            <ToolSegment key={`x${i}`} tools={p.tools} all={m.tools ?? []} live={streaming} />
+            <ToolSegment key={`x${i}`} items={p.items} all={m.tools ?? []} live={streaming} working={streaming && i === parts.length - 1} lang={traceLang} />
           ),
         )}
         {/* A map (show_map) always follows the reply's text, wherever its call came in the stream, so it never sits above the figures. */}
