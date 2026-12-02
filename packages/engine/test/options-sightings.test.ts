@@ -107,8 +107,8 @@ describe("client: 206 and dropped bodies", () => {
 describe("caps", () => {
   it("a SpendCap refuses a pull that would pass it, under the lock, writing nothing", async () => {
     const dir = tmpDir();
-    const g = new SpendGuard({ dir, totalBudgetUsd: 100 });
     const now = Date.parse("2026-11-15T12:00:00Z");
+    const g = new SpendGuard({ dir, totalBudgetUsd: 100, now: () => new Date(now) });
     const month = monthMatcher(now);
     await g.authorize({ req: REQ, costUsd: 0.4, caller: "sightings-options@a", maxCallUsd: 1 });
     await g.authorize({ req: REQ, costUsd: 5, caller: "options-h4", maxCallUsd: 10 }); // another caller: not in the cap
@@ -153,7 +153,7 @@ describe("caps", () => {
     const dir = tmpDir();
     const now = Date.parse("2026-11-15T12:00:00Z");
     const { http, calls } = fakeDatabento(0.01);
-    const client = new DatabentoClient({ dir, http, apiKey: "k", totalBudgetUsd: 100, sleep: noSleep });
+    const client = new DatabentoClient({ dir, http, apiKey: "k", totalBudgetUsd: 100, sleep: noSleep, now: () => new Date(now) });
     await client.guard.authorize({ req: REQ, costUsd: 20, caller: "sightings-options@earlier", maxCallUsd: 50 });
     const cards = [card(["AMAT", "LRCX", "KLAC"])];
     const s = await attachOptions(cards, { client, market: null, nowMs: now, monthCapUsd: 20, runCapUsd: 0.75, cacheDir: path.join(dir, "blocks") });
