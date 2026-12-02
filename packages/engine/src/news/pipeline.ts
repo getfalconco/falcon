@@ -64,22 +64,42 @@ export function prefilterLine(c: PrefilterCounts): string {
 }
 
 /**
+ * The live job's window. Rows fetched since `fetchedSince` and not yet in a
+ * story are read: since the last finished live run (less an overlap; rows
+ * it read are linked, so nothing is labeled twice), or the last
+ * `firstRunHours` on the first run, never more than `maxHours` back and
+ * never before `floor`. Of the stories they make, those whose measure time
+ * is at or after `keepFrom` are kept: `graceHours` before the window, for
+ * articles Finnhub lists late, and never before `floor`. Older rows that a
+ * news sweep fetches again (it refreshes fetched_at) stay out, so the live
+ * job never backfills. Pure.
+ */
+export function liveWindow(o: { now: number; floor: string; lastRunStart: string | null; maxHours: number; firstRunHours: number; overlapMinutes: number; graceHours: number }): { fetchedSince: string; keepFrom: string } {
+  const floor = Date.parse(o.floor);
+  const cursor = o.lastRunStart ? Date.parse(o.lastRunStart) - o.overlapMinutes * 60_000 : o.now - o.firstRunHours * 3_600_000;
+  const since = Math.max(floor, o.now - o.maxHours * 3_600_000, cursor);
+  return { fetchedSince: new Date(since).toISOString(), keepFrom: new Date(Math.max(floor, since - o.graceHours * 3_600_000)).toISOString() };
+}
+
+/**
  * Classifies stories live, `concurrency` at a time, writing each label as it
  * comes. Stops sending once `budgetUsd` is spent (the rest wait for the next
  * run). Returns the spend.
  */
 export async function classifyLive(
   stories: Story[],
-  opts: { classifier: Classifier; universe: Universe; ctx: Contexts; sink: LabelSink; budgetUsd: number; concurrency?: number; log: Log },
+  opts: { classifier: Classifier; universe: Universe; ctx: Contexts; sink: LabelSink; budgetUsd: number; concurrency?: number; log: Log; /** Epoch ms after which no new call starts. */ deadline?: number },
 ): Promise<{ usage: Usage; records: ClassificationRecord[] }> {
   const done = await opts.sink.classified(opts.classifier.model, opts.classifier.promptVersion);
   const todo = stories.filter((s) => !done.has(s.id));
   let usage: Usage = { ...ZERO_USAGE };
   const records: ClassificationRecord[] = [];
   let next = 0;
+  let unanswered = 0;
   const worker = async () => {
     for (;;) {
       if (usage.costUsd >= opts.budgetUsd) return;
+      if (opts.deadline && Date.now() >= opts.deadline) return;
       const s = todo[next++];
       if (!s) return;
       const rec = await classifyStory(s, { classifier: opts.classifier, universe: opts.universe.tickers, context: contextFor(s, opts.ctx) });
@@ -90,6 +110,12 @@ export async function classifyLive(
         cacheWriteTokens: usage.cacheWriteTokens + rec.usage.cacheWriteTokens,
         costUsd: usage.costUsd + rec.usage.costUsd,
       };
+      // No answer came back at all (rate limits, outages): not a label, so nothing is stored and a later run tries again.
+      if (rec.status === "failed" && rec.usage.inputTokens === 0 && rec.usage.outputTokens === 0 && rec.usage.cacheReadTokens === 0) {
+        unanswered++;
+        opts.log(`${s.id}: no answer (${rec.error}); left for a later run`);
+        continue;
+      }
       await opts.sink.writeClassification(rec);
       records.push(rec);
       if (rec.dropped.length) opts.log(`${s.id}: dropped tickers ${rec.dropped.map((d) => `${d.ticker} (${d.reason})`).join(", ")}`);
@@ -97,7 +123,7 @@ export async function classifyLive(
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? 4) }, worker));
-  opts.log(`classified ${records.length} of ${todo.length} stories (${records.filter((r) => r.status === "ok").length} ok, ${records.filter((r) => r.status === "prefiltered").length} prefiltered, ${records.filter((r) => r.status === "failed").length} failed); $${usage.costUsd.toFixed(4)}`);
+  opts.log(`classified ${records.length} of ${todo.length} stories (${records.filter((r) => r.status === "ok").length} ok, ${records.filter((r) => r.status === "prefiltered").length} prefiltered, ${records.filter((r) => r.status === "failed").length} failed${unanswered ? `, ${unanswered} without an answer` : ""}); $${usage.costUsd.toFixed(4)}`);
   return { usage, records };
 }
 

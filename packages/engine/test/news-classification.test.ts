@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildStories, eventTime, headlineNumbers, measureAt, prefilterRule, primaryTicker, urlKey, type SourceRow } from "../src/news/stories.ts";
+import { buildStories, eventTime, headlineNumbers, measureAt, nyDay, nyDayBounds, prefilterRule, primaryTicker, storiesOnDay, storyCounts, urlKey, type SourceRow } from "../src/news/stories.ts";
+import { liveWindow } from "../src/news/pipeline.ts";
 import { clickbaitRule } from "../../../apps/web/lib/news/relevance.ts";
 import { indexGraph, indexNames, namedTickers, storyContext } from "../src/news/context.ts";
 import {
@@ -383,5 +384,42 @@ describe("report statistics", () => {
     assert.equal(gate(mk("high", 0.08, 0)).pass, false);
     const ci = bootstrapMedianCi([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     assert.ok(ci && ci.lo <= 5 && ci.hi >= 5);
+  });
+});
+
+describe("New York day and the live window", () => {
+  it("New York days run midnight to midnight local time, across daylight saving changes", () => {
+    assert.deepEqual(nyDayBounds("2026-12-02"), { start: "2026-12-02T05:00:00.000Z", end: "2026-12-03T05:00:00.000Z" });
+    assert.deepEqual(nyDayBounds("2026-03-08"), { start: "2026-03-08T05:00:00.000Z", end: "2026-03-09T04:00:00.000Z" });
+    assert.equal(nyDay("2026-12-02T04:59:59Z"), "2026-12-01");
+    assert.equal(nyDay("2026-12-02T05:00:00Z"), "2026-12-02");
+    assert.throws(() => nyDayBounds("12/02/2026"));
+  });
+
+  it("a story belongs to the day of its earliest timestamp, so a repeat of an earlier story stays out", () => {
+    const built = buildStories([
+      row(1, "Marvell beats on data center demand", "2026-12-02T04:30:00Z"),
+      row(2, "Marvell beats on data center demand", "2026-12-02T06:00:00Z"),
+      row(3, "Marvell guides above the Street", "2026-12-02T21:00:00Z"),
+      row(4, "Marvell shares extend gains", "2026-12-03T05:10:00Z"),
+    ]);
+    const day = storiesOnDay(built.stories, "2026-12-02");
+    assert.deepEqual(day.map((s) => s.id), ["news:3"]);
+    assert.deepEqual(storyCounts(built.stories), { ...built.counts });
+    assert.equal(storyCounts(day).rows, 1);
+  });
+
+  it("the live window starts at the last run, never before the floor, and keeps only stories near it", () => {
+    const now = Date.parse("2026-12-04T12:00:00Z");
+    const floor = "2026-12-02T05:00:00.000Z";
+    const base = { now, floor, maxHours: 6, firstRunHours: 1, overlapMinutes: 10, graceHours: 24 };
+    assert.deepEqual(liveWindow({ ...base, lastRunStart: "2026-12-04T11:45:00Z" }), { fetchedSince: "2026-12-04T11:35:00.000Z", keepFrom: "2026-12-03T11:35:00.000Z" });
+    // First run: the last hour only, so a push days later does not label the days in between.
+    assert.deepEqual(liveWindow({ ...base, lastRunStart: null }), { fetchedSince: "2026-12-04T11:00:00.000Z", keepFrom: "2026-12-03T11:00:00.000Z" });
+    // A long gap is capped at maxHours.
+    assert.equal(liveWindow({ ...base, lastRunStart: "2026-12-01T00:00:00Z" }).fetchedSince, "2026-12-04T06:00:00.000Z");
+    // Close to the floor, nothing before it.
+    const early = liveWindow({ ...base, now: Date.parse("2026-12-02T15:00:00Z"), lastRunStart: null });
+    assert.deepEqual(early, { fetchedSince: "2026-12-02T14:00:00.000Z", keepFrom: floor });
   });
 });

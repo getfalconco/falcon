@@ -177,9 +177,94 @@ export interface LabelSink {
   close(): Promise<void>;
 }
 
-/** Inserts into the migration's tables. Insert only: a row already there is left alone. */
+type DbStory = {
+  id: string; kind: "news" | "filing"; headline: string; body: string; source: string; url: string; form: string; items: string[]; symbols: string[]; primary_ticker: string | null;
+  event_at: Date; event_at_basis: Story["eventAtBasis"]; published_at: Date; prefilter: Story["prefilter"];
+};
+
+function fromDbStory(r: DbStory): Story {
+  return {
+    id: r.id, kind: r.kind, headline: r.headline, body: r.body, source: r.source, url: r.url, form: r.form, items: r.items, symbols: r.symbols, primary: r.primary_ticker,
+    eventAt: r.event_at.toISOString(), eventAtBasis: r.event_at_basis, publishedAt: r.published_at.toISOString(), prefilter: r.prefilter, sources: [],
+  };
+}
+
+/**
+ * Stored stories whose measure time (the earlier of event_at and
+ * published_at) is in [from, to) and that have no classification under this
+ * model and prompt version, newest first. `ingestedSince` keeps only stories
+ * stored at or after that instant.
+ */
+export async function readUnclassifiedStories(pool: pg.Pool, q: { model: string; promptVersion: string; from: string; to?: string; ingestedSince?: string }): Promise<Story[]> {
+  const args: unknown[] = [q.model, q.promptVersion, q.from];
+  const where = ["s.measure_at >= $3::timestamptz"];
+  if (q.to) {
+    args.push(q.to);
+    where.push(`s.measure_at < $${args.length}::timestamptz`);
+  }
+  if (q.ingestedSince) {
+    args.push(q.ingestedSince);
+    where.push(`s.ingested_at >= $${args.length}::timestamptz`);
+  }
+  const { rows } = await pool.query<DbStory>(
+    `select s.* from public.news_stories s
+      where ${where.join(" and ")}
+        and not exists (select 1 from public.news_classifications c where c.story_id = s.id and c.model = $1 and c.prompt_version = $2)
+      order by s.measure_at desc`,
+    args,
+  );
+  return rows.map(fromDbStory);
+}
+
+// ---------------------------------------------------------------- run log (news_classify_runs)
+
+export type RunCommand = "live" | "day";
+export type RunResult = { stories: number; classified: number; remaining: number; costUsd: number; stopped: string | null };
+
+export async function startRun(pool: pg.Pool, command: RunCommand, day: string | null = null): Promise<{ id: number; startedAt: string }> {
+  const { rows } = await pool.query<{ id: string; started_at: Date }>(`insert into public.news_classify_runs (command, day) values ($1, $2::date) returning id, started_at`, [command, day]);
+  return { id: Number(rows[0]!.id), startedAt: rows[0]!.started_at.toISOString() };
+}
+
+export async function finishRun(pool: pg.Pool, id: number, r: RunResult): Promise<void> {
+  await pool.query(`update public.news_classify_runs set finished_at = now(), stories = $2, classified = $3, remaining = $4, cost_usd = $5, stopped = $6 where id = $1`, [
+    id, r.stories, r.classified, r.remaining, r.costUsd, r.stopped,
+  ]);
+}
+
+/** When the last finished live run started (the rows it read are linked by now), or null. */
+export async function lastLiveRunStart(pool: pg.Pool): Promise<string | null> {
+  const { rows } = await pool.query<{ t: Date | null }>(`select max(started_at) as t from public.news_classify_runs where command = 'live' and finished_at is not null`);
+  return rows[0]?.t ? rows[0].t.toISOString() : null;
+}
+
+/** When the first live run started (stories stored before it came from day runs), or null. */
+export async function firstLiveRunStart(pool: pg.Pool): Promise<string | null> {
+  const { rows } = await pool.query<{ t: Date | null }>(`select min(started_at) as t from public.news_classify_runs where command = 'live'`);
+  return rows[0]?.t ? rows[0].t.toISOString() : null;
+}
+
+/** Dollars the live job spent in the trailing 24 hours (the daily cap's measure; day runs are not counted). */
+export async function liveSpendLast24h(pool: pg.Pool): Promise<number> {
+  const { rows } = await pool.query<{ usd: number | null }>(
+    `select sum(c.cost_usd) as usd from public.news_classifications c join public.news_classify_runs r on r.id = c.run_id
+      where r.command = 'live' and c.created_at >= now() - interval '24 hours'`,
+  );
+  return Number(rows[0]?.usd ?? 0);
+}
+
+/** A day run finished and left nothing to classify. */
+export async function dayDone(pool: pg.Pool, day: string): Promise<boolean> {
+  const { rows } = await pool.query(`select 1 from public.news_classify_runs where command = 'day' and day = $1::date and finished_at is not null and remaining = 0 limit 1`, [day]);
+  return rows.length > 0;
+}
+
+/** Inserts into the migration's tables. Insert only: a row already there is left alone. `runId` tags each classification with the run that wrote it. */
 export class PgSink implements LabelSink {
-  constructor(private pool: pg.Pool) {}
+  constructor(
+    private pool: pg.Pool,
+    private runId: number | null = null,
+  ) {}
 
   async writeStories(stories: Story[]): Promise<number> {
     let n = 0;
@@ -211,13 +296,13 @@ export class PgSink implements LabelSink {
   async writeClassification(c: ClassificationRecord): Promise<number | null> {
     const { rows } = await this.pool.query<{ id: string }>(
       `insert into public.news_classifications (story_id, model, prompt_version, status, impact, event_type, affected, summary, confidence, dropped_tickers, attempts,
-         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, batch_id, error)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, batch_id, error, run_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
        on conflict (story_id, model, prompt_version) do nothing returning id`,
       [
         c.storyId, c.model, c.promptVersion, c.status, c.label?.impact ?? null, c.label?.event_type ?? null, JSON.stringify(c.label?.affected ?? []), c.label?.summary ?? null,
         c.label?.confidence ?? null, JSON.stringify(c.dropped), c.attempts, c.usage.inputTokens, c.usage.outputTokens, c.usage.cacheReadTokens, c.usage.cacheWriteTokens,
-        c.usage.costUsd, c.batchId ?? null, c.error ?? null,
+        c.usage.costUsd, c.batchId ?? null, c.error ?? null, this.runId,
       ],
     );
     return rows[0] ? Number(rows[0].id) : null;
@@ -237,14 +322,8 @@ export class PgSink implements LabelSink {
   }
 
   async readStories(ids?: string[]): Promise<Story[]> {
-    const { rows } = await this.pool.query<{
-      id: string; kind: "news" | "filing"; headline: string; body: string; source: string; url: string; form: string; items: string[]; symbols: string[]; primary_ticker: string | null;
-      event_at: Date; event_at_basis: Story["eventAtBasis"]; published_at: Date; prefilter: Story["prefilter"];
-    }>(`select * from public.news_stories ${ids ? "where id = any($1::text[])" : ""}`, ids ? [ids] : []);
-    return rows.map((r) => ({
-      id: r.id, kind: r.kind, headline: r.headline, body: r.body, source: r.source, url: r.url, form: r.form, items: r.items, symbols: r.symbols, primary: r.primary_ticker,
-      eventAt: r.event_at.toISOString(), eventAtBasis: r.event_at_basis, publishedAt: r.published_at.toISOString(), prefilter: r.prefilter, sources: [],
-    }));
+    const { rows } = await this.pool.query<DbStory>(`select * from public.news_stories ${ids ? "where id = any($1::text[])" : ""}`, ids ? [ids] : []);
+    return rows.map(fromDbStory);
   }
 
   async readClassifications(promptVersion?: string): Promise<StoredClassification[]> {

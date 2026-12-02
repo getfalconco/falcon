@@ -34,6 +34,15 @@
 -- tickers outside the universe or outside the story's text and graph
 -- context were dropped (dropped_tickers keeps them, with the reason).
 --
+-- news_classify_runs: one row per run of the classify job (command live, the
+-- scheduled job; day, the one-off labeling of one New York day's stories),
+-- written at the start and updated at the end. The live job reads it for
+-- its cursor (rows fetched since the last finished live run) and its daily
+-- cap (live spend in the trailing 24 hours, from the classifications each
+-- live run wrote); a day run counts as done once a finished run of that
+-- day left nothing to classify. news_classifications.run_id names the run
+-- that wrote a label (null for local runs that keep no log).
+--
 -- news_outcomes: abnormal return per affected ticker and window, computed
 -- in code from prices (no model output is used): stock buy-and-hold from
 -- the entry session's open to the exit session's close (prices_daily,
@@ -58,6 +67,7 @@
 -- Rollback (run by hand if needed; the opt-in is needed to drop rows first):
 --   drop table if exists public.news_outcomes;
 --   drop table if exists public.news_classifications;
+--   drop table if exists public.news_classify_runs;
 --   drop table if exists public.news_story_sources;
 --   drop table if exists public.news_stories;
 --   drop function if exists public.news_label_no_update();
@@ -102,6 +112,21 @@ create table if not exists public.news_story_sources (
 
 create index if not exists news_story_sources_story_idx on public.news_story_sources (story_id);
 
+create table if not exists public.news_classify_runs (
+  id bigint generated always as identity primary key,
+  command text not null check (command in ('live', 'day')),
+  day date,
+  started_at timestamptz not null default now(),
+  finished_at timestamptz,
+  stories integer not null default 0,
+  classified integer not null default 0,
+  remaining integer,
+  cost_usd double precision not null default 0,
+  stopped text
+);
+
+create index if not exists news_classify_runs_command_idx on public.news_classify_runs (command, started_at desc);
+
 create table if not exists public.news_classifications (
   id bigint generated always as identity primary key,
   story_id text not null references public.news_stories (id),
@@ -121,10 +146,14 @@ create table if not exists public.news_classifications (
   cache_write_tokens integer not null default 0,
   cost_usd double precision not null default 0,
   batch_id text,
+  run_id bigint references public.news_classify_runs (id),
   error text,
   created_at timestamptz not null default now(),
   unique (story_id, model, prompt_version)
 );
+
+alter table public.news_classifications add column if not exists run_id bigint references public.news_classify_runs (id);
+create index if not exists news_classifications_run_idx on public.news_classifications (run_id);
 
 create index if not exists news_classifications_story_idx on public.news_classifications (story_id);
 create index if not exists news_classifications_impact_idx on public.news_classifications (prompt_version, impact);
@@ -202,13 +231,16 @@ alter table public.news_stories enable row level security;
 alter table public.news_story_sources enable row level security;
 alter table public.news_classifications enable row level security;
 alter table public.news_outcomes enable row level security;
+alter table public.news_classify_runs enable row level security;
 revoke all on public.news_stories from anon, authenticated, public;
 revoke all on public.news_story_sources from anon, authenticated, public;
 revoke all on public.news_classifications from anon, authenticated, public;
 revoke all on public.news_outcomes from anon, authenticated, public;
+revoke all on public.news_classify_runs from anon, authenticated, public;
 grant all on public.news_stories to service_role;
 grant all on public.news_story_sources to service_role;
 grant all on public.news_classifications to service_role;
 grant all on public.news_outcomes to service_role;
+grant all on public.news_classify_runs to service_role;
 
 notify pgrst, 'reload schema';

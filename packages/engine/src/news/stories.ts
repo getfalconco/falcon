@@ -135,6 +135,54 @@ export function measureAt(story: Pick<Story, "eventAt" | "publishedAt">): string
   return Date.parse(story.eventAt) <= Date.parse(story.publishedAt) ? story.eventAt : story.publishedAt;
 }
 
+const NY_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** The America/New_York calendar day ("2026-12-02") of an instant. Pure. */
+export function nyDay(iso: string | number): string {
+  return NY_DAY.format(new Date(iso));
+}
+
+/** [start, end) of a New York calendar day as ISO instants (midnight to midnight, either offset). Pure. */
+export function nyDayBounds(day: string): { start: string; end: string } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) throw new Error(`not a day: ${day} (want YYYY-MM-DD)`);
+  const midnight = (d: string, y: number, mo: number, da: number) => {
+    // New York midnight is 04:00 or 05:00 UTC; the right one is the first instant of that day there.
+    for (const h of [4, 5]) {
+      const t = Date.UTC(y, mo - 1, da, h);
+      if (nyDay(t) === d && nyDay(t - 1) !== d) return new Date(t).toISOString();
+    }
+    throw new Error(`no New York midnight for ${d}`);
+  };
+  const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const next = new Date(Date.UTC(y, mo - 1, da + 1)).toISOString().slice(0, 10);
+  const [ny, nmo, nda] = next.split("-").map(Number) as [number, number, number];
+  return { start: midnight(day, y, mo, da), end: midnight(next, ny, nmo, nda) };
+}
+
+/**
+ * The stories of one New York day: those whose earliest timestamp
+ * (measureAt: the earlier of event_at and published_at) falls on it. Pure.
+ */
+export function storiesOnDay<S extends Pick<Story, "eventAt" | "publishedAt">>(stories: readonly S[], day: string): S[] {
+  return stories.filter((s) => nyDay(measureAt(s)) === day);
+}
+
+/** Pre-filter counts for a subset of stories (one day's), as buildStories reports them for all. Pure. */
+export function storyCounts(stories: readonly Story[]): PrefilterCounts {
+  const byRule: PrefilterCounts["byRule"] = {};
+  for (const s of stories) if (s.prefilter) byRule[s.prefilter] = (byRule[s.prefilter] ?? 0) + 1;
+  const sources = stories.flatMap((s) => s.sources);
+  return {
+    rows: sources.length,
+    stories: stories.length,
+    exactDuplicates: sources.filter((x) => x.match === "exact").length,
+    nearDuplicates: sources.filter((x) => x.match === "near").length,
+    byRule,
+    toModel: stories.filter((s) => !s.prefilter).length,
+  };
+}
+
 const kindOf = (t: SourceTable): StoryKind => (t === "news_filings" ? "filing" : "news");
 
 function newStory(row: SourceRow): Story {

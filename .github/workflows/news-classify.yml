@@ -6,13 +6,20 @@
 # public.news_classifications, and labels whose price windows have closed get
 # their abnormal returns in public.news_outcomes.
 #
-# BUILT, NOT ENABLED. There is no schedule, and the job does nothing unless
-# the repo variable NEWS_CLASSIFY_LIVE is "1" (Settings > Secrets and
-# variables > Actions > Variables). To turn it on: set the variable, then
-# uncomment the schedule below (every 30 minutes; a run with nothing new
-# makes no model call). Expected cost at the store's rate (about 2,500
-# articles and 250 filings a day): roughly $0.75 a day in Haiku calls at list
-# price, capped per run by the budget input.
+# Every 15 minutes, while the repo variable NEWS_CLASSIFY_LIVE is "1"
+# (Settings > Secrets and variables > Actions > Variables; set it to
+# anything else to pause). Each run:
+#   1. applies the migrations if the news classification tables are missing
+#      (the daily workflows apply them too);
+#   2. labels the stories of 2026-12-02 (New York day), the one past day the
+#      user chose, until a run finishes with none left; then the step is a
+#      single query (--once);
+#   3. labels the stories that arrived since the last run, never anything
+#      that starts before 2026-12-02 (no backfill), at most $1 a run and $2
+#      of live spend in any 24 hours; at the cap it logs a warning and
+#      labels nothing until the trailing 24 hours fall under it.
+# A run with nothing new makes no model call. Expected cost: about $0.35
+# for 2026-12-02 and $0.75 a day after that at list price.
 #
 # Runs here, not as a Netlify function: model calls inside the minute news
 # sweep would add Netlify wall time, and Netlify credits are tight.
@@ -21,17 +28,21 @@
 name: News classify
 
 on:
-  # schedule:
-  #   - cron: "*/30 * * * *"
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       hours:
-        description: "Look back this many hours for rows not yet in a story"
+        description: "Longest look back, in hours, for rows not yet in a story"
         default: "6"
         required: false
       budget:
         description: "Dollars of model calls this run may spend"
         default: "1"
+        required: false
+      daily_cap:
+        description: "Dollars of live spend allowed in any 24 hours"
+        default: "2"
         required: false
 
 permissions:
@@ -48,6 +59,7 @@ jobs:
     env:
       HOURS: ${{ inputs.hours || '6' }}
       BUDGET: ${{ inputs.budget || '1' }}
+      DAILY_CAP: ${{ inputs.daily_cap || '2' }}
     steps:
       - name: Check switch and secrets
         env:
@@ -81,16 +93,29 @@ jobs:
         if: env.skip == '0'
         run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
 
-      - name: Apply migrations
+      - name: Apply migrations if the tables are missing
         if: env.skip == '0'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: pnpm --filter @falcon/engine run migrate
+        run: |
+          if pnpm --silent --filter @falcon/engine run news-classify -- ready | grep -q 'ready=1'; then
+            echo "news classification tables present"
+          else
+            pnpm --filter @falcon/engine run migrate
+          fi
 
-      - name: Classify new stories and measure closed windows
+      - name: Label the 2026-12-02 stories (until done)
         if: env.skip == '0'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: pnpm --filter @falcon/engine run news-classify -- day --date 2026-12-02 --once --budget 3 --max-minutes 10
+
+      - name: Classify new stories and measure closed windows
+        # Runs even when the 2026-12-02 step failed, so new stories are not held up by it.
+        if: ${{ !cancelled() && env.skip == '0' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           NEWS_CLASSIFY_LIVE: "1"
-        run: pnpm --filter @falcon/engine run news-classify -- live --hours "$HOURS" --budget "$BUDGET"
+        run: pnpm --filter @falcon/engine run news-classify -- live --hours "$HOURS" --budget "$BUDGET" --daily-cap "$DAILY_CAP"

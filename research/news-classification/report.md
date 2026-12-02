@@ -1,6 +1,6 @@
 # News classification v1: report
 
-Generated 2026-12-02T18:47:16.816Z by `pnpm --filter @falcon/engine run news-classify -- report --files .cache/news-classify/sample`. Model `claude-haiku-5-5`, prompt version `news-v1.0`. Source: the local sample files (packages/engine/.cache/news-classify/sample), not the database.
+Generated 2026-12-02T19:23:08.776Z by `pnpm --filter @falcon/engine run news-classify -- report --files .cache/news-classify/sample`. Model `claude-haiku-5-5`, prompt version `news-v1.0`. Source: the local sample files (packages/engine/.cache/news-classify/sample), not the database.
 
 ## Pre-filter (whole store, no model)
 
@@ -175,6 +175,14 @@ Counted 2026-12-02T18:46:31.586Z: 49405 stories for the model out of 49439 (the 
 - Message Batches API (half price), assuming no cache hits: $13.73; with cache hits on the system prompt: $7.15.
 - By kind: 25956 article stories and 23449 filing stories (the store holds about 26,000 articles, pruned after 14 days, and about 23,000 filings, kept 90 days). Articles alone would be about 7.22 dollars at batch price without cache hits.
 - Under $50. Not run: the user approves it separately (`news-classify -- backfill --submit --approved-usd N`).
+
+## What is labeled in production
+
+The full backfill is not run. Of the stories stored before the live job, only those of 2026-12-02 are labeled; the rest stay unlabeled. A story belongs to 2026-12-02 when its earliest timestamp (the earlier of event_at and published_at, the measure time) falls on that day in America/New_York time (2026-12-02T05:00:00.000Z to 2026-12-03T05:00:00.000Z). Rows from the 72 hours before are read too, so a 2026-12-02 row that repeats an earlier story joins that story (and stays unlabeled with it) instead of starting a new one.
+
+- Counted 2026-12-02T19:19:36.000Z: 1201 rows make 1198 stories (1 exact and 2 near duplicates linked); 1196 go to the model (1051 articles, 145 filings), 2 are labeled by rule. Expected cost with live calls: $0.35 (batch would be $0.33; too small to be worth the batch wait). The day was still in progress when counted: the day run takes every row of the day stored by the time it runs, and the live job any that arrive after.
+- How it runs: the first run of the News classify workflow after the migration (`news-classify -- day --date 2026-12-02 --once`, live calls, 4 at a time, at most $3 and 10 minutes per run) labels the day; when a run stops early the next scheduled run continues, and once a finished run leaves nothing it is skipped (news_classify_runs). A call that gets no answer at all (rate limit, outage) is not stored, so a later run tries it again.
+- From then on the live job (every 15 minutes) labels only rows fetched since its last run, never stories that start before 2026-12-02 or more than a day before its window (rows a news sweep fetches again keep their old time), at most $1 a run and $2 in any 24 hours of live spend; at the cap it logs a warning and labels nothing until the trailing 24 hours fall under it again. Stories a stopped run left unlabeled are picked up by later runs within 72 hours.
 
 ## Choices made (the conservative option where it was ambiguous)
 

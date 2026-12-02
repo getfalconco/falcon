@@ -3,21 +3,38 @@
  * in the news store with Claude Haiku, then measure each label against
  * prices.
  *
- *   pnpm --filter @falcon/engine run news-classify -- prefilter [--since 2026-11-01]
+ *   pnpm --filter @falcon/engine run news-classify -- prefilter [--since 2026-11-01 | --date 2026-12-02]
  *       Dedupe and pre-filter counts over the store; writes nothing.
- *   pnpm --filter @falcon/engine run news-classify -- estimate [--sample 60]
+ *   pnpm --filter @falcon/engine run news-classify -- estimate [--sample 60] [--date 2026-12-02]
  *       Backfill cost: stories for the model, token counts (count_tokens) of
- *       an evenly spread sample, list and batch price. Writes estimate.json.
+ *       an evenly spread sample, list and batch price. Writes estimate.json
+ *       (estimate-<date>.json with --date).
+ *       --date D: only the stories of New York day D, those whose earliest
+ *       timestamp (the earlier of event_at and published_at) falls on D in
+ *       America/New_York time; rows up to 72 hours earlier are read so
+ *       dedupe matches the live job's.
+ *   pnpm --filter @falcon/engine run news-classify -- day --date 2026-12-02 [--budget 3] [--max-minutes 10] [--concurrency 4] [--once]
+ *       Labels the stories of New York day D with live calls and writes
+ *       them to the database (idempotent: stories already labeled under
+ *       this prompt version are skipped; rows already in a story are not
+ *       read again). Stops at --budget dollars or --max-minutes; the next
+ *       run continues. --once skips a day whose run already finished with
+ *       nothing left.
  *   pnpm --filter @falcon/engine run news-classify -- sample [--n 80] [--out DIR]
  *       Live labels for a small sample (the Marvell Dec 1 stories plus a
  *       seeded random draw) into JSON-lines files (no database writes;
  *       default .cache/news-classify/sample, kept out of git because it holds
  *       publishers' text), then outcomes and the report.
- *   pnpm --filter @falcon/engine run news-classify -- live [--hours 6] [--budget 1]
- *       The live job: store rows fetched in the last --hours and not yet in a
- *       story become stories,
- *       labeled and written to the database, then pending outcomes. Runs only
- *       with NEWS_CLASSIFY_LIVE=1 (built, not enabled).
+ *   pnpm --filter @falcon/engine run news-classify -- live [--hours 6] [--budget 1] [--daily-cap 2] [--floor 2026-12-02]
+ *       The live job: store rows fetched since the last live run (at most
+ *       --hours back) and not yet in a story become stories, labeled and
+ *       written to the database, then pending outcomes. Never reaches before
+ *       the New York day --floor (LIVE_FLOOR_DAY) or, for rows fetched
+ *       again, more than a day before its window (liveWindow): no backfill.
+ *       Stories a stopped run left unlabeled (budget, cap) are picked up by
+ *       the next runs. Spends at most --budget per run and --daily-cap in
+ *       any 24 hours (live runs only); at the cap it logs a warning and
+ *       labels nothing. Runs only with NEWS_CLASSIFY_LIVE=1.
  *   pnpm --filter @falcon/engine run news-classify -- backfill [--submit --approved-usd N]
  *       Every stored row through the Message Batches API. Without --submit it
  *       prints the estimate and stops; with it, it refuses unless the
@@ -37,10 +54,26 @@ import Anthropic from "@anthropic-ai/sdk";
 import { env } from "../env.ts";
 import { ENGINE_ROOT } from "../http.ts";
 import { seededRandom } from "../study/stats.ts";
-import { buildStories, type Story } from "../news/stories.ts";
+import { buildStories, measureAt, nyDayBounds, storiesOnDay, storyCounts, type PrefilterCounts, type Story } from "../news/stories.ts";
 import { CLASSIFIER_MODEL, PROMPT_VERSION, haikuClassifier, type ClassificationRecord, type Usage } from "../news/classify.ts";
-import { classifyLive, contexts, estimateCost, measurePending, prefilterLine, prepareStories, runBackfillBatches, type CostEstimate } from "../news/pipeline.ts";
-import { createPool, FileSink, PgSink, readKnownStories, readSourceRows, readUniverse, type LabelSink, type StoredClassification } from "../news/store.ts";
+import { classifyLive, contexts, estimateCost, liveWindow, measurePending, prefilterLine, prepareStories, runBackfillBatches, type CostEstimate } from "../news/pipeline.ts";
+import {
+  createPool,
+  dayDone,
+  FileSink,
+  finishRun,
+  firstLiveRunStart,
+  lastLiveRunStart,
+  liveSpendLast24h,
+  PgSink,
+  readKnownStories,
+  readSourceRows,
+  readUnclassifiedStories,
+  readUniverse,
+  startRun,
+  type LabelSink,
+  type StoredClassification,
+} from "../news/store.ts";
 import { measurementMarkdown, observations } from "../news/report.ts";
 import type { OutcomeRow } from "../news/measure.ts";
 
@@ -74,10 +107,26 @@ export const MARVELL_CASE = [
   1110465926133339, 1110465926133342, 1110465926133394, 144270825, 144271222, 144271218, 144271150, 144274818, 144278634, 144296947, 144298207, 144297671, 144299957, 144299969,
 ];
 
-async function allStories(pool: ReturnType<typeof createPool>) {
+/**
+ * The one past day the user chose to label (2026-12-02, New York time: stories
+ * whose earliest timestamp falls on it). Every other stored story from
+ * before the live job is left unlabeled.
+ */
+export const DAY_SEED = "2026-12-02";
+/** The live job never labels a story that starts before this New York day. */
+export const LIVE_FLOOR_DAY = DAY_SEED;
+/** Dedupe reaches this far back (stories.ts windows are at most 72 hours). */
+const DEDUPE_REACH_MS = 72 * 3_600_000;
+const isoMinus = (iso: string, ms: number) => new Date(Date.parse(iso) - ms).toISOString();
+
+/** Every stored row as stories, or (with `day`) the stories of that New York day. */
+async function allStories(pool: ReturnType<typeof createPool>, day?: string) {
   const universe = await readUniverse(pool);
-  const rows = await readSourceRows(pool);
-  return { universe, ...prepareStories(rows, [], universe) };
+  if (!day) return { universe, ...prepareStories(await readSourceRows(pool), [], universe) };
+  const { start, end } = nyDayBounds(day);
+  const built = prepareStories(await readSourceRows(pool, { since: isoMinus(start, DEDUPE_REACH_MS), until: end }), [], universe);
+  const stories = storiesOnDay(built.stories, day);
+  return { universe, stories, links: built.links, counts: storyCounts(stories) };
 }
 
 // ---------------------------------------------------------------- commands
@@ -86,6 +135,12 @@ async function cmdPrefilter() {
   const pool = createPool(dbUrl());
   try {
     await pool.query("set default_transaction_read_only = on");
+    const day = arg("date");
+    if (day) {
+      const { counts } = await allStories(pool, day);
+      log(`${day} (New York): ${prefilterLine(counts)}`);
+      return;
+    }
     const universe = await readUniverse(pool);
     const rows = await readSourceRows(pool, { since: arg("since") });
     const { counts } = prepareStories(rows, [], universe);
@@ -101,12 +156,14 @@ async function cmdEstimate(): Promise<CostEstimate> {
   const pool = createPool(dbUrl());
   try {
     await pool.query("set default_transaction_read_only = on");
-    const { universe, stories, counts } = await allStories(pool);
-    log(prefilterLine(counts));
+    const day = arg("date");
+    const { universe, stories, counts } = await allStories(pool, day);
+    log(`${day ? `${day} (New York): ` : ""}${prefilterLine(counts)}`);
     const est = await estimateCost(stories, contexts(universe), anthropic(), { sample: Number(arg("sample") ?? 60), assumedOutputTokens: Number(arg("output-tokens") ?? 400), log });
     fs.mkdirSync(RESEARCH, { recursive: true });
-    fs.writeFileSync(path.join(RESEARCH, "estimate.json"), `${JSON.stringify({ at: new Date().toISOString(), model: CLASSIFIER_MODEL, promptVersion: PROMPT_VERSION, counts, ...est }, null, 1)}\n`);
-    if (est.batchUsdNoCache > 50) log(`STOP: the backfill estimate is over $50 ($${est.batchUsdNoCache.toFixed(2)}); ask before running it.`);
+    fs.writeFileSync(path.join(RESEARCH, day ? `estimate-${day}.json` : "estimate.json"), `${JSON.stringify({ at: new Date().toISOString(), day: day ?? null, model: CLASSIFIER_MODEL, promptVersion: PROMPT_VERSION, counts, ...est }, null, 1)}\n`);
+    if (day) log(`${day}: ${est.toModel} stories for the model; live calls about $${est.liveUsd.toFixed(2)}, batch about $${est.batchUsdNoCache.toFixed(2)}. Run it with: day --date ${day}`);
+    else if (est.batchUsdNoCache > 50) log(`STOP: the backfill estimate is over $50 ($${est.batchUsdNoCache.toFixed(2)}); ask before running it.`);
     else log(`The backfill estimate is under $50. It still needs the user's approval: backfill --submit --approved-usd N.`);
     return est;
   } finally {
@@ -153,29 +210,109 @@ async function cmdSample() {
   }
 }
 
+/** Prints ready=1 when this migration's tables are in the database (the workflow migrates only when not). */
+async function cmdReady() {
+  const pool = createPool(dbUrl());
+  try {
+    const { rows } = await pool.query<{ ok: boolean }>(
+      `select to_regclass('public.news_classify_runs') is not null
+          and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'news_classifications' and column_name = 'run_id') as ok`,
+    );
+    log(`ready=${rows[0]?.ok ? 1 : 0}`);
+  } finally {
+    await pool.end();
+  }
+}
+
+async function cmdDay() {
+  const day = arg("date");
+  if (!day) throw new Error("day needs --date YYYY-MM-DD (a New York day)");
+  const { start, end } = nyDayBounds(day);
+  const budget = Number(arg("budget") ?? 3);
+  const deadline = Date.now() + Number(arg("max-minutes") ?? 10) * 60_000;
+  const pool = createPool(dbUrl(), 6);
+  try {
+    if (flag("once") && (await dayDone(pool, day))) {
+      log(`day ${day}: already labeled (a finished run left nothing); skipping`);
+      return;
+    }
+    const run = await startRun(pool, "day", day);
+    const sink = new PgSink(pool, run.id);
+    const universe = await readUniverse(pool);
+    // Rows not yet in a story from the day and the 72 hours before it (dedupe reach); stories that start on the day are kept.
+    const from = isoMinus(start, DEDUPE_REACH_MS);
+    const rows = await readSourceRows(pool, { since: from, until: end, unlinkedOnly: true });
+    const known = await readKnownStories(pool, isoMinus(from, DEDUPE_REACH_MS));
+    const built = prepareStories(rows, known, universe);
+    const stories = storiesOnDay(built.stories, day);
+    log(`day ${day} (New York, ${start} to ${end}): ${prefilterLine(storyCounts(stories))}`);
+    await sink.writeStories(stories);
+    await sink.writeLinks(built.links);
+    const pending = await readUnclassifiedStories(pool, { model: CLASSIFIER_MODEL, promptVersion: PROMPT_VERSION, from: start, to: end });
+    const ctx = contexts(universe);
+    const { usage, records } = await classifyLive(pending, { classifier: haikuClassifier(anthropic()), universe, ctx, sink, budgetUsd: budget, concurrency: Number(arg("concurrency") ?? 4), deadline, log });
+    const remaining = pending.length - records.length;
+    const stopped = remaining ? (usage.costUsd >= budget ? "budget" : Date.now() >= deadline ? "time" : "unanswered") : null;
+    await finishRun(pool, run.id, { stories: stories.length, classified: records.length, remaining, costUsd: usage.costUsd, stopped });
+    log(`day ${day}: ${records.length} labeled, ${remaining} left${stopped ? ` (stopped: ${stopped}; the next run continues)` : ""}; $${usage.costUsd.toFixed(4)}`);
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
+}
+
 async function cmdLive() {
   if (env("NEWS_CLASSIFY_LIVE") !== "1") {
-    log("live: off (set NEWS_CLASSIFY_LIVE=1 to run; the job is built but not enabled)");
+    log("live: off (set NEWS_CLASSIFY_LIVE=1 to run)");
     return;
   }
-  const hours = Number(arg("hours") ?? 6);
+  const cap = Number(arg("daily-cap") ?? 2);
+  const perRun = Number(arg("budget") ?? 1);
   const pool = createPool(dbUrl());
-  const sink = new PgSink(pool);
   try {
+    const lastRun = await lastLiveRunStart(pool);
+    const run = await startRun(pool, "live");
+    const sink = new PgSink(pool, run.id);
     const universe = await readUniverse(pool);
-    const since = new Date(Date.now() - hours * 3_600_000).toISOString();
-    const rows = await readSourceRows(pool, { fetchedSince: since, unlinkedOnly: true });
+    const now = Date.now();
+    const floor = nyDayBounds(arg("floor") ?? LIVE_FLOOR_DAY).start;
+    const w = liveWindow({ now, floor, lastRunStart: lastRun, maxHours: Number(arg("hours") ?? 6), firstRunHours: 1, overlapMinutes: 10, graceHours: 24 });
+    const rows = await readSourceRows(pool, { fetchedSince: w.fetchedSince, unlinkedOnly: true });
     // Stories a late row may join: the dedupe windows reach 72 hours back from the row's own time.
-    const oldest = rows.reduce((m, r) => (r.publishedAt < m ? r.publishedAt : m), since);
-    const known = await readKnownStories(pool, new Date(Date.parse(oldest) - 72 * 3_600_000).toISOString());
+    const oldest = rows.reduce((m, r) => (r.publishedAt < m ? r.publishedAt : m), w.fetchedSince);
+    const known = await readKnownStories(pool, isoMinus(oldest, DEDUPE_REACH_MS));
     const { stories, links, counts } = prepareStories(rows, known, universe);
-    log(prefilterLine(counts));
-    await sink.writeStories(stories);
+    const fresh = stories.filter((s) => Date.parse(measureAt(s)) >= Date.parse(w.keepFrom));
+    log(`live: rows fetched since ${w.fetchedSince}; ${prefilterLine(counts)}; ${fresh.length} new stories from ${w.keepFrom} on (${stories.length - fresh.length} older left out)`);
+    await sink.writeStories(fresh);
     await sink.writeLinks(links);
-    await classifyLive(stories, { classifier: haikuClassifier(anthropic()), universe, ctx: contexts(universe), sink, budgetUsd: Number(arg("budget") ?? 1), concurrency: 4, log });
+    // This run's stories and any a stopped live run left unlabeled (the last 72 hours; day runs' stories are theirs).
+    const pending = await readUnclassifiedStories(pool, {
+      model: CLASSIFIER_MODEL,
+      promptVersion: PROMPT_VERSION,
+      from: new Date(Math.max(Date.parse(floor), now - 72 * 3_600_000)).toISOString(),
+      ingestedSince: (await firstLiveRunStart(pool)) ?? run.startedAt,
+    });
+    const spent = await liveSpendLast24h(pool);
+    const budget = Math.min(perRun, cap - spent);
+    let classified = 0;
+    let cost = 0;
+    let stopped: string | null = null;
+    if (budget <= 0) {
+      stopped = "daily_cap";
+      log(`::warning title=News classify daily cap::The live job spent $${spent.toFixed(2)} in the last 24 hours (cap $${cap}); ${pending.length} stories wait for the next runs.`);
+    } else {
+      const res = await classifyLive(pending, { classifier: haikuClassifier(anthropic()), universe, ctx: contexts(universe), sink, budgetUsd: budget, concurrency: 4, deadline: now + 8 * 60_000, log });
+      classified = res.records.length;
+      cost = res.usage.costUsd;
+      if (classified < pending.length) {
+        stopped = spent + cost >= cap ? "daily_cap" : cost >= budget ? "budget" : Date.now() >= now + 8 * 60_000 ? "time" : "unanswered";
+        if (stopped === "daily_cap") log(`::warning title=News classify daily cap::Reached the $${cap} daily cap ($${(spent + cost).toFixed(2)} in the last 24 hours); ${pending.length - classified} stories wait for the next runs.`);
+      }
+    }
     await measurePending(pool, sink, { log });
+    await finishRun(pool, run.id, { stories: fresh.length, classified, remaining: pending.length - classified, costUsd: cost, stopped });
   } finally {
-    await sink.close();
+    await pool.end().catch(() => undefined);
   }
 }
 
@@ -358,6 +495,22 @@ async function writeReport(sink: LabelSink, sampleDir: string | null) {
     L.push(`- ${est.batchUsdNoCache > 50 ? "Over $50: ask before running." : "Under $50."} Not run: the user approves it separately (\`news-classify -- backfill --submit --approved-usd N\`).`, "");
   }
 
+  const dayEst = readJson<CostEstimate & { at: string; counts: PrefilterCounts }>(path.join(RESEARCH, `estimate-${DAY_SEED}.json`));
+  L.push("## What is labeled in production", "");
+  L.push(
+    `The full backfill is not run. Of the stories stored before the live job, only those of ${DAY_SEED} are labeled; the rest stay unlabeled. A story belongs to ${DAY_SEED} when its earliest timestamp (the earlier of event_at and published_at, the measure time) falls on that day in America/New_York time (${nyDayBounds(DAY_SEED).start} to ${nyDayBounds(DAY_SEED).end}). Rows from the 72 hours before are read too, so a ${DAY_SEED} row that repeats an earlier story joins that story (and stays unlabeled with it) instead of starting a new one.`,
+    "",
+  );
+  if (dayEst)
+    L.push(
+      `- Counted ${dayEst.at}: ${dayEst.counts.rows} rows make ${dayEst.stories} stories (${dayEst.counts.exactDuplicates} exact and ${dayEst.counts.nearDuplicates} near duplicates linked); ${dayEst.toModel} go to the model (${dayEst.toModelNews} articles, ${dayEst.toModelFilings} filings), ${dayEst.stories - dayEst.toModel} are labeled by rule. Expected cost with live calls: $${dayEst.liveUsd.toFixed(2)} (batch would be $${dayEst.batchUsdNoCache.toFixed(2)}; too small to be worth the batch wait). The day was still in progress when counted: the day run takes every row of the day stored by the time it runs, and the live job any that arrive after.`,
+    );
+  L.push(
+    `- How it runs: the first run of the News classify workflow after the migration (\`news-classify -- day --date ${DAY_SEED} --once\`, live calls, 4 at a time, at most $3 and 10 minutes per run) labels the day; when a run stops early the next scheduled run continues, and once a finished run leaves nothing it is skipped (news_classify_runs). A call that gets no answer at all (rate limit, outage) is not stored, so a later run tries it again.`,
+    `- From then on the live job (every 15 minutes) labels only rows fetched since its last run, never stories that start before ${LIVE_FLOOR_DAY} or more than a day before its window (rows a news sweep fetches again keep their old time), at most $1 a run and $2 in any 24 hours of live spend; at the cap it logs a warning and labels nothing until the trailing 24 hours fall under it again. Stories a stopped run left unlabeled are picked up by later runs within 72 hours.`,
+    "",
+  );
+
   L.push("## Choices made (the conservative option where it was ambiguous)", "");
   for (const c of CHOICES) L.push(`- ${c}`);
   L.push("");
@@ -373,6 +526,8 @@ const COMMANDS: Record<string, () => Promise<unknown>> = {
   prefilter: cmdPrefilter,
   estimate: cmdEstimate,
   sample: cmdSample,
+  ready: cmdReady,
+  day: cmdDay,
   live: cmdLive,
   backfill: cmdBackfill,
   measure: cmdMeasure,
