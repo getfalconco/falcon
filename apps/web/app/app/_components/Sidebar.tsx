@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { CalendarDays, Columns2, LayoutGrid, LifeBuoy, LineChart, LogOut, Newspaper, Sparkles, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, Columns2, LayoutGrid, LifeBuoy, LineChart, LogOut, Newspaper, Ship, Sparkles, Waypoints, X, Zap } from "lucide-react";
 import type { TabKind } from "@/lib/workspace/layout";
 import type { WorkspaceMode } from "@/lib/workspace/workspaces";
 import type { Icon } from "./shell/ui";
@@ -40,7 +40,7 @@ export const NAV: RailItem<NavId>[] = [
 ];
 
 /** The tables the Database workspace browses; add one here and in DatabaseView. */
-export type DatabaseTable = "news";
+export type DatabaseTable = "news" | "vessels";
 
 /**
  * The rail per workspace mode (lib/workspace/workspaces.ts). Portfolio
@@ -48,7 +48,10 @@ export type DatabaseTable = "news";
  */
 export const RAILS = {
   portfolio: NAV.filter((n) => n.id !== "sightings"),
-  database: [{ id: "news", label: "News", icon: Newspaper }] as RailItem<DatabaseTable>[],
+  database: [
+    { id: "news", label: "News", icon: Newspaper },
+    { id: "vessels", label: "Vessels", icon: Ship },
+  ] as RailItem<DatabaseTable>[],
 } satisfies Record<WorkspaceMode, RailItem[]>;
 
 /** The view a nav item shows; Strategy Lab depends on which strategy, so it has none. */
