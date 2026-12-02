@@ -3,7 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef, FilterFn } from "@tanstack/react-table";
-import type { ExpressionSpecification, Map as MlMap, MapGeoJSONFeature, MapLayerMouseEvent, VectorTileSource } from "maplibre-gl";
+import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, MapGeoJSONFeature, MapLayerMouseEvent, VectorTileSource } from "maplibre-gl";
 import { Crosshair, RotateCw, X } from "lucide-react";
 import { SortHeader, Table20, type Table20Action, type Table20ColumnMeta } from "@/components/ui/table-20";
 import { Button } from "@/components/ui/table-20-utils/button";
@@ -19,6 +19,7 @@ import {
   type VesselCategory,
   type VesselsResponse,
 } from "@/lib/vessels";
+import type { ChokepointsResponse } from "@/lib/chokepoints/stats";
 import { MONO } from "../parts";
 import { CardHeader } from "../shell/ui";
 
@@ -42,6 +43,10 @@ import { CardHeader } from "../shell/ui";
  * table lists the map's area from GET /api/vessels?bbox= when it covers at
  * most the server's limit (100 square degrees without a key), else the
  * vessels drawn on the map, without destinations.
+ *
+ * With `onChokepoint`, the 28 IMF PortWatch chokepoints
+ * (GET /api/chokepoints?days=0) are drawn as labelled points; clicking one
+ * opens its card in the Chokepoints view.
  */
 
 type View = "map" | "table";
@@ -287,6 +292,60 @@ function rendered(map: MlMap, now: number): Vessel[] {
   return [...seen.values()];
 }
 
+/* ---------------------------------------------------------------- chokepoints */
+
+const CHOKE_SOURCE = "chokepoints";
+type ChokeCollection = {
+  type: "FeatureCollection";
+  features: { type: "Feature"; geometry: { type: "Point"; coordinates: [number, number] }; properties: { id: string; name: string } }[];
+};
+
+function iris(): string {
+  const v = typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue("--f-iris").trim();
+  return v ? `rgb(${v.split(/\s+/).join(",")})` : "#5b4bdb";
+}
+
+/** The chokepoint points and labels, above the vessels; like addLayers, again on every style load. */
+function addChokepoints(map: MlMap, data: ChokeCollection | null) {
+  if (!data) return;
+  // Before the first style load (data came first) this throws; the style.load handler adds them then.
+  try {
+    const existing = map.getSource(CHOKE_SOURCE) as GeoJSONSource | undefined;
+    if (existing) existing.setData(data);
+    else addChokepointLayers(map, data);
+  } catch {
+    // Style not ready yet.
+  }
+}
+
+function addChokepointLayers(map: MlMap, data: ChokeCollection) {
+  const dark = isDark();
+  map.addSource(CHOKE_SOURCE, { type: "geojson", data, attribution: `Chokepoints: ${link("https://portwatch.imf.org", "IMF PortWatch")}` });
+  map.addLayer({
+    id: "chokepoint-points",
+    type: "circle",
+    source: CHOKE_SOURCE,
+    paint: { "circle-radius": 6.5, "circle-color": iris(), "circle-stroke-width": 2, "circle-stroke-color": dark ? "#0d0f12" : "#ffffff" },
+  });
+  map.addLayer({
+    id: "chokepoint-labels",
+    type: "symbol",
+    source: CHOKE_SOURCE,
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Bold"],
+      "text-size": 12,
+      "text-offset": [0, 0.95],
+      "text-anchor": "top",
+    },
+    paint: {
+      "text-color": iris(),
+      "text-halo-color": dark ? "rgba(13,15,18,0.9)" : "rgba(255,255,255,0.95)",
+      "text-halo-width": 1.4,
+    },
+  });
+}
+
 /* ---------------------------------------------------------------- bbox (table) */
 
 type Box = [number, number, number, number];
@@ -312,7 +371,7 @@ function requestBox(map: MlMap, maxArea: number): Box | null {
 
 type Selected = { mmsi: number; base: Vessel };
 
-export function VesselsView() {
+export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => void } = {}) {
   const [view, setView] = useState<View>("map");
   const [onMap, setOnMap] = useState<number | null>(null);
   const [tileError, setTileError] = useState(false);
@@ -328,6 +387,10 @@ export function VesselsView() {
   const maxArea = useRef(ANON_MAX_AREA);
   const tableReq = useRef<AbortController | null>(null);
   const viewRef = useRef<View>("map");
+  const chokeRef = useRef<ChokeCollection | null>(null);
+  const onChokeRef = useRef(onChokepoint);
+  onChokeRef.current = onChokepoint;
+  const showChokepoints = Boolean(onChokepoint);
 
   useEffect(() => {
     if (readSaved().view === "table") setView("table");
@@ -394,7 +457,10 @@ export function VesselsView() {
       mapRef.current = map;
 
       map.on("styleimagemissing", (e) => addIcon(map, e.id));
-      map.on("style.load", () => addLayers(map, selectedRef.current));
+      map.on("style.load", () => {
+        addLayers(map, selectedRef.current);
+        addChokepoints(map, chokeRef.current);
+      });
       map.on("moveend", () => {
         const c = map.getCenter();
         writeSaved({ center: [Math.round(c.lng * 1e4) / 1e4, Math.round(c.lat * 1e4) / 1e4], zoom: Math.round(map.getZoom() * 100) / 100 });
@@ -419,6 +485,14 @@ export function VesselsView() {
       });
       map.on("mouseenter", "vessel-points", () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", "vessel-points", () => (map.getCanvas().style.cursor = ""));
+      for (const layer of ["chokepoint-points", "chokepoint-labels"]) {
+        map.on("click", layer, (e: MapLayerMouseEvent) => {
+          const id = e.features?.[0]?.properties?.id;
+          if (typeof id === "string") onChokeRef.current?.(id);
+        });
+        map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+        map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+      }
 
       observer = new MutationObserver(() => {
         const next = isDark();
@@ -436,6 +510,26 @@ export function VesselsView() {
       mapRef.current = null;
     };
   }, [loadTable]);
+
+  // The chokepoints (names and positions only), drawn once they arrive.
+  useEffect(() => {
+    if (!showChokepoints) return;
+    const ctrl = new AbortController();
+    void fetch("/api/chokepoints?days=0", { signal: ctrl.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<ChokepointsResponse>) : null))
+      .then((body) => {
+        if (!body || ctrl.signal.aborted) return;
+        chokeRef.current = {
+          type: "FeatureCollection",
+          features: body.chokepoints
+            .filter((c) => c.lat !== null && c.lon !== null)
+            .map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c.lon!, c.lat!] }, properties: { id: c.id, name: c.name } })),
+        };
+        if (mapRef.current) addChokepoints(mapRef.current, chokeRef.current);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [showChokepoints]);
 
   /** New tiles (Open Waters lets browsers cache them for 10 seconds, so this fetches fresh ones). */
   const refresh = useCallback(() => {

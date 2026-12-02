@@ -1,0 +1,146 @@
+/**
+ * Reads IMF PortWatch's chokepoint layers (ArcGIS Online, org
+ * weJ1QsnbMYJlCHdG, open without a key) for GET /api/chokepoints:
+ *
+ *   PortWatch_chokepoints_database/FeatureServer/0   28 chokepoints: portid, portname, lat, lon
+ *   Daily_Chokepoints_Data/FeatureServer/0           one row per chokepoint and day:
+ *                                                    date, portid, n_total, n_tanker (and other types)
+ *
+ * Two round trips: (1) the chokepoint list, plus outStatistics for the
+ * layer's newest date and a row count; (2) the rows from 366 days before
+ * that date, in parallel pages of PAGE rows (resultOffset, ordered by date
+ * and portid), about 10,300 rows. The stats are computed in stats.ts.
+ *
+ * PortWatch data is published under the IMF's terms
+ * (https://www.imf.org/external/terms.htm): free to use with attribution
+ * to IMF PortWatch. The newest day trails today by a few days.
+ */
+
+import { YEAR_DAYS, addDays, chokepointOrder, chokepointStats, KEY_CHOKEPOINTS, type Chokepoint, type ChokepointsResponse, type DailyRow } from "./stats";
+
+const ORG = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services";
+export const DAILY_LAYER = `${ORG}/Daily_Chokepoints_Data/FeatureServer/0`;
+export const LIST_LAYER = `${ORG}/PortWatch_chokepoints_database/FeatureServer/0`;
+export const SOURCE = {
+  name: "IMF PortWatch",
+  url: "https://portwatch.imf.org",
+  terms: "https://www.imf.org/external/terms.htm",
+  layer: DAILY_LAYER,
+};
+
+const PAGE = 4000;
+const MAX_PAGES = 8;
+const TIMEOUT_MS = 20_000;
+
+type Feature = { attributes: Record<string, unknown> };
+type QueryAnswer = { features?: Feature[]; exceededTransferLimit?: boolean; error?: { message?: string } };
+
+export class UpstreamError extends Error {}
+
+async function query(layer: string, params: Record<string, string>, signal?: AbortSignal): Promise<QueryAnswer> {
+  const qs = new URLSearchParams({ f: "json", returnGeometry: "false", ...params });
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const res = await fetch(`${layer}/query?${qs}`, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new UpstreamError(`PortWatch answered HTTP ${res.status}`);
+  const body = (await res.json()) as QueryAnswer;
+  if (body.error) throw new UpstreamError(`PortWatch: ${body.error.message ?? "query failed"}`);
+  return body;
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : null);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+/** DateOnly fields come back as "YYYY-MM-DD"; older services send epoch ms. */
+function dateOf(v: unknown): string | null {
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+  if (typeof v === "number" && Number.isFinite(v)) return new Date(v).toISOString().slice(0, 10);
+  return null;
+}
+
+/** Every daily row from `from` on, in parallel pages; follows on while the server says there is more. */
+async function dailyRows(from: string, count: number, signal?: AbortSignal): Promise<Map<string, DailyRow[]>> {
+  const base = {
+    where: `date >= DATE '${from}'`,
+    outFields: "date,portid,n_total,n_tanker",
+    orderByFields: "date,portid",
+    resultRecordCount: String(PAGE),
+  };
+  const page = (i: number) => query(DAILY_LAYER, { ...base, resultOffset: String(i * PAGE) }, signal);
+  const first = Math.min(MAX_PAGES, Math.max(1, Math.ceil(count / PAGE)));
+  const answers = await Promise.all(Array.from({ length: first }, (_, i) => page(i)));
+  // The count is taken a moment earlier; keep going if rows were added since.
+  for (let i = first; answers[answers.length - 1]?.exceededTransferLimit && i < MAX_PAGES; i++) answers.push(await page(i));
+
+  const byPort = new Map<string, DailyRow[]>();
+  for (const a of answers)
+    for (const f of a.features ?? []) {
+      const id = str(f.attributes.portid);
+      const date = dateOf(f.attributes.date);
+      const total = num(f.attributes.n_total);
+      if (!id || !date || total === null) continue;
+      const list = byPort.get(id) ?? [];
+      list.push({ date, total, tanker: num(f.attributes.n_tanker) ?? 0 });
+      byPort.set(id, list);
+    }
+  return byPort;
+}
+
+export type LoadedChokepoints = Omit<ChokepointsResponse, "seriesDays" | "chokepoints"> & { chokepoints: Chokepoint[] };
+
+/** Every chokepoint with a year of daily totals in `series` (the route trims it). */
+export async function loadChokepoints(signal?: AbortSignal): Promise<LoadedChokepoints> {
+  // Rows back to 372 days before today bound the count; the year window itself starts from the layer's newest date.
+  const roughFrom = addDays(new Date().toISOString().slice(0, 10), -(YEAR_DAYS + 7));
+  const [list, stats] = await Promise.all([
+    query(LIST_LAYER, { where: "1=1", outFields: "portid,portname,lat,lon", resultRecordCount: "200" }, signal),
+    query(
+      DAILY_LAYER,
+      {
+        where: `date >= DATE '${roughFrom}'`,
+        outStatistics: JSON.stringify([
+          { statisticType: "max", onStatisticField: "date", outStatisticFieldName: "max_date" },
+          { statisticType: "count", onStatisticField: "ObjectId", outStatisticFieldName: "n" },
+        ]),
+      },
+      signal,
+    ),
+  ]);
+  const s = stats.features?.[0]?.attributes ?? {};
+  const newest = dateOf(s.max_date);
+  if (!newest) throw new UpstreamError("PortWatch returned no recent chokepoint data");
+  // 365 days ending on the newest day, plus the day before in case the newest is partial.
+  const from = addDays(newest, -YEAR_DAYS);
+  const rows = await dailyRows(from, num(s.n) ?? PAGE, signal);
+
+  const names = new Map<string, { name: string; lat: number | null; lon: number | null }>();
+  for (const f of list.features ?? []) {
+    const id = str(f.attributes.portid);
+    if (id) names.set(id, { name: str(f.attributes.portname) ?? id, lat: num(f.attributes.lat), lon: num(f.attributes.lon) });
+  }
+  const ids = [...new Set([...names.keys(), ...rows.keys()])].sort(chokepointOrder);
+  const chokepoints: Chokepoint[] = ids.map((id) => ({
+    id,
+    name: names.get(id)?.name ?? id,
+    lat: names.get(id)?.lat ?? null,
+    lon: names.get(id)?.lon ?? null,
+    key: KEY_CHOKEPOINTS.includes(id),
+    ...chokepointStats(rows.get(id) ?? [], YEAR_DAYS),
+  }));
+  return { dataThrough: newest, recentDays: 7, yearDays: YEAR_DAYS, chokepoints, source: SOURCE, fetchedAt: new Date().toISOString() };
+}
+
+/** The response with each series cut to its last `days` days (0 drops it). */
+export function withSeriesDays(loaded: LoadedChokepoints, days: number): ChokepointsResponse {
+  return {
+    ...loaded,
+    seriesDays: days,
+    chokepoints: loaded.chokepoints.map((c) => {
+      const totals = days ? c.series.totals.slice(-days) : [];
+      const from = c.lastDay && totals.length ? addDays(c.lastDay.date, 1 - totals.length) : c.lastDay?.date ?? "";
+      return { ...c, series: { from, totals } };
+    }),
+  };
+}
