@@ -942,7 +942,7 @@ function WorkspaceScoped({
             <div ref={database ? undefined : areaRef} className="mb-3 mr-3 flex min-w-0 flex-1">
               {database ? (
                 <section className="flex min-w-0 flex-1 flex-col rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-                  <DatabaseView table={table} onTable={setTable} />
+                  <DatabaseView table={table} />
                 </section>
               ) : split ? (
                 <SplitArea

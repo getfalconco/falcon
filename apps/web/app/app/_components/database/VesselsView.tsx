@@ -2,8 +2,9 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ColumnDef, FilterFn } from "@tanstack/react-table";
-import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, MapGeoJSONFeature, MapLayerMouseEvent, VectorTileSource } from "maplibre-gl";
+import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, MapGeoJSONFeature, MapLayerMouseEvent, Popup, VectorTileSource } from "maplibre-gl";
 import { Crosshair, RotateCw, X } from "lucide-react";
 import { SortHeader, Table20, type Table20Action, type Table20ColumnMeta } from "@/components/ui/table-20";
 import { Button } from "@/components/ui/table-20-utils/button";
@@ -21,6 +22,7 @@ import {
 } from "@/lib/vessels";
 import type { ChokepointsResponse } from "@/lib/chokepoints/stats";
 import { MONO } from "../parts";
+import { ChokepointCard } from "./ChokepointCard";
 import { CardHeader } from "../shell/ui";
 
 /**
@@ -44,9 +46,10 @@ import { CardHeader } from "../shell/ui";
  * most the server's limit (100 square degrees without a key), else the
  * vessels drawn on the map, without destinations.
  *
- * With `onChokepoint`, the 28 IMF PortWatch chokepoints
- * (GET /api/chokepoints?days=0) are drawn as labelled points; clicking one
- * opens its card in the Chokepoints view.
+ * The 28 IMF PortWatch chokepoints (GET /api/chokepoints, read once a
+ * visit when the map loads) are labelled points above the vessels; clicking
+ * one opens a popup with its transit numbers (ChokepointCard). The popup
+ * and the vessel card close each other; X, Esc or a map click close both.
  */
 
 type View = "map" | "table";
@@ -320,12 +323,17 @@ function addChokepoints(map: MlMap, data: ChokeCollection | null) {
 
 function addChokepointLayers(map: MlMap, data: ChokeCollection) {
   const dark = isDark();
-  map.addSource(CHOKE_SOURCE, { type: "geojson", data, attribution: `Chokepoints: ${link("https://portwatch.imf.org", "IMF PortWatch")}` });
+  map.addSource(CHOKE_SOURCE, { type: "geojson", data, promoteId: "id", attribution: `Chokepoints: ${link("https://portwatch.imf.org", "IMF PortWatch")}` });
   map.addLayer({
     id: "chokepoint-points",
     type: "circle",
     source: CHOKE_SOURCE,
-    paint: { "circle-radius": 6.5, "circle-color": iris(), "circle-stroke-width": 2, "circle-stroke-color": dark ? "#0d0f12" : "#ffffff" },
+    paint: {
+      "circle-radius": ["case", ["any", ["boolean", ["feature-state", "hover"], false], ["boolean", ["feature-state", "selected"], false]], 9, 6.5],
+      "circle-color": iris(),
+      "circle-stroke-width": ["case", ["boolean", ["feature-state", "selected"], false], 3, 2],
+      "circle-stroke-color": dark ? "#0d0f12" : "#ffffff",
+    },
   });
   map.addLayer({
     id: "chokepoint-labels",
@@ -344,6 +352,33 @@ function addChokepointLayers(map: MlMap, data: ChokeCollection) {
       "text-halo-width": 1.4,
     },
   });
+}
+
+const CHOKE_LAYERS = ["chokepoint-points", "chokepoint-labels"];
+/** The popup's own box goes; the card inside carries the look. Over the vessel card (z-10), under the table (z-20). */
+const POPUP_CLASS =
+  "z-[15] [&_.maplibregl-popup-content]:!rounded-none [&_.maplibregl-popup-content]:!bg-transparent [&_.maplibregl-popup-content]:!p-0 [&_.maplibregl-popup-content]:!shadow-none [&_.maplibregl-popup-tip]:!hidden";
+
+/** GET /api/chokepoints once a visit (the CDN keeps it for an hour); a failed read is tried again next time. */
+let chokeData: Promise<ChokepointsResponse | null> | null = null;
+function loadChokepointData(): Promise<ChokepointsResponse | null> {
+  chokeData ??= fetch("/api/chokepoints?days=90")
+    .then((r) => (r.ok ? (r.json() as Promise<ChokepointsResponse>) : null))
+    .catch(() => null)
+    .then((body) => {
+      if (!body?.chokepoints) chokeData = null;
+      return body?.chokepoints ? body : null;
+    });
+  return chokeData;
+}
+
+function toCollection(data: ChokepointsResponse): ChokeCollection {
+  return {
+    type: "FeatureCollection",
+    features: data.chokepoints
+      .filter((c) => c.lat !== null && c.lon !== null)
+      .map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c.lon!, c.lat!] }, properties: { id: c.id, name: c.name } })),
+  };
 }
 
 /* ---------------------------------------------------------------- bbox (table) */
@@ -371,7 +406,7 @@ function requestBox(map: MlMap, maxArea: number): Box | null {
 
 type Selected = { mmsi: number; base: Vessel };
 
-export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => void } = {}) {
+export function VesselsView() {
   const [view, setView] = useState<View>("map");
   const [onMap, setOnMap] = useState<number | null>(null);
   const [tileError, setTileError] = useState(false);
@@ -387,10 +422,13 @@ export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => v
   const maxArea = useRef(ANON_MAX_AREA);
   const tableReq = useRef<AbortController | null>(null);
   const viewRef = useRef<View>("map");
+  const [chokepoints, setChokepoints] = useState<ChokepointsResponse | null>(null);
+  const [choke, setChoke] = useState<string | null>(null);
+  const [popupNode, setPopupNode] = useState<HTMLElement | null>(null);
   const chokeRef = useRef<ChokeCollection | null>(null);
-  const onChokeRef = useRef(onChokepoint);
-  onChokeRef.current = onChokepoint;
-  const showChokepoints = Boolean(onChokepoint);
+  const chokeSelRef = useRef<string | null>(null);
+  const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
+  const popupRef = useRef<Popup | null>(null);
 
   useEffect(() => {
     if (readSaved().view === "table") setView("table");
@@ -438,6 +476,7 @@ export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => v
     let observer: MutationObserver | null = null;
     void import("maplibre-gl").then(({ default: maplibregl }) => {
       if (cancelled || !container.current) return;
+      mlRef.current = maplibregl;
       const saved = readSaved();
       let dark = isDark();
       const map = new maplibregl.Map({
@@ -460,6 +499,7 @@ export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => v
       map.on("style.load", () => {
         addLayers(map, selectedRef.current);
         addChokepoints(map, chokeRef.current);
+        if (chokeSelRef.current) map.setFeatureState({ source: CHOKE_SOURCE, id: chokeSelRef.current }, { selected: true });
       });
       map.on("moveend", () => {
         const c = map.getCenter();
@@ -475,23 +515,40 @@ export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => v
       map.on("data", (e) => {
         if ((e as { sourceId?: string; tile?: unknown }).sourceId === SOURCE && (e as { tile?: unknown }).tile) setTileError(false);
       });
-      map.on("click", "vessel-points", (e: MapLayerMouseEvent) => {
-        const f = e.features?.[0];
-        const base = f ? fromTile(f, Date.now()) : null;
-        if (base) setSelected({ mmsi: base.mmsi, base });
-      });
+      // One click handler: a chokepoint (with a few pixels of slack) wins over a vessel under it; empty map closes both cards.
       map.on("click", (e) => {
-        if (!map.queryRenderedFeatures(e.point, { layers: ["vessel-points"] }).length) setSelected(null);
+        const { x, y } = e.point;
+        const chokeLayers = CHOKE_LAYERS.filter((l) => map.getLayer(l));
+        const hit = chokeLayers.length ? map.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: chokeLayers })[0] : undefined;
+        const id = hit?.properties?.id;
+        if (typeof id === "string") {
+          setSelected(null);
+          setChoke(id);
+          return;
+        }
+        const f = map.getLayer("vessel-points") ? map.queryRenderedFeatures(e.point, { layers: ["vessel-points"] })[0] : undefined;
+        const base = f ? fromTile(f, Date.now()) : null;
+        setChoke(null);
+        setSelected(base ? { mmsi: base.mmsi, base } : null);
       });
       map.on("mouseenter", "vessel-points", () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", "vessel-points", () => (map.getCanvas().style.cursor = ""));
-      for (const layer of ["chokepoint-points", "chokepoint-labels"]) {
-        map.on("click", layer, (e: MapLayerMouseEvent) => {
-          const id = e.features?.[0]?.properties?.id;
-          if (typeof id === "string") onChokeRef.current?.(id);
+      let hovered: string | number | null = null;
+      const setHover = (id: string | number | null) => {
+        if (hovered !== null && map.getSource(CHOKE_SOURCE)) map.setFeatureState({ source: CHOKE_SOURCE, id: hovered }, { hover: false });
+        hovered = id;
+        if (id !== null && map.getSource(CHOKE_SOURCE)) map.setFeatureState({ source: CHOKE_SOURCE, id }, { hover: true });
+      };
+      for (const layer of CHOKE_LAYERS) {
+        map.on("mousemove", layer, (e: MapLayerMouseEvent) => {
+          map.getCanvas().style.cursor = "pointer";
+          const id = e.features?.[0]?.id;
+          if (id !== undefined && id !== hovered) setHover(id);
         });
-        map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
-        map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+        map.on("mouseleave", layer, () => {
+          map.getCanvas().style.cursor = "";
+          setHover(null);
+        });
       }
 
       observer = new MutationObserver(() => {
@@ -506,30 +563,73 @@ export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => v
       cancelled = true;
       observer?.disconnect();
       tableReq.current?.abort();
+      popupRef.current?.remove();
+      popupRef.current = null;
       mapRef.current?.remove();
       mapRef.current = null;
     };
   }, [loadTable]);
 
-  // The chokepoints (names and positions only), drawn once they arrive.
+  // The chokepoints, read once when the map opens and drawn when they arrive.
   useEffect(() => {
-    if (!showChokepoints) return;
-    const ctrl = new AbortController();
-    void fetch("/api/chokepoints?days=0", { signal: ctrl.signal })
-      .then((r) => (r.ok ? (r.json() as Promise<ChokepointsResponse>) : null))
-      .then((body) => {
-        if (!body || ctrl.signal.aborted) return;
-        chokeRef.current = {
-          type: "FeatureCollection",
-          features: body.chokepoints
-            .filter((c) => c.lat !== null && c.lon !== null)
-            .map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: [c.lon!, c.lat!] }, properties: { id: c.id, name: c.name } })),
-        };
-        if (mapRef.current) addChokepoints(mapRef.current, chokeRef.current);
-      })
-      .catch(() => undefined);
-    return () => ctrl.abort();
-  }, [showChokepoints]);
+    let live = true;
+    void loadChokepointData().then((data) => {
+      if (!live || !data) return;
+      chokeRef.current = toCollection(data);
+      setChokepoints(data);
+      if (mapRef.current) addChokepoints(mapRef.current, chokeRef.current);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The open chokepoint: its point marked, and a popup anchored on it holding the card (rendered through a portal).
+  useEffect(() => {
+    const map = mapRef.current;
+    const prev = chokeSelRef.current;
+    chokeSelRef.current = choke;
+    if (map?.getSource(CHOKE_SOURCE)) {
+      if (prev && prev !== choke) map.setFeatureState({ source: CHOKE_SOURCE, id: prev }, { selected: false });
+      if (choke) map.setFeatureState({ source: CHOKE_SOURCE, id: choke }, { selected: true });
+    }
+    const c = choke ? chokepoints?.chokepoints.find((x) => x.id === choke) : undefined;
+    const ml = mlRef.current;
+    if (!map || !ml || !c || c.lat === null || c.lon === null) {
+      popupRef.current?.remove();
+      popupRef.current = null;
+      setPopupNode(null);
+      return;
+    }
+    const at: [number, number] = [c.lon, c.lat];
+    if (popupRef.current) {
+      popupRef.current.setLngLat(at);
+      return;
+    }
+    const node = document.createElement("div");
+    popupRef.current = new ml.Popup({ closeButton: false, closeOnClick: false, closeOnMove: false, maxWidth: "none", offset: 14, className: POPUP_CLASS })
+      .setLngLat(at)
+      .setDOMContent(node)
+      .addTo(map);
+    setPopupNode(node);
+  }, [choke, chokepoints]);
+
+  // The popup picks its side (above, below, left, right of the point) from its size, so place it again once the card is in.
+  const openChokeId = choke && chokepoints ? choke : null;
+  useEffect(() => {
+    const p = popupRef.current;
+    if (p && popupNode && openChokeId) p.setLngLat(p.getLngLat());
+  }, [popupNode, openChokeId]);
+
+  // Esc closes the chokepoint popup.
+  useEffect(() => {
+    if (!choke) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setChoke(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [choke]);
 
   /** New tiles (Open Waters lets browsers cache them for 10 seconds, so this fetches fresh ones). */
   const refresh = useCallback(() => {
@@ -578,11 +678,13 @@ export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => v
   const showOnMap = useCallback((v: Vessel) => {
     setView("map");
     writeSaved({ view: "map" });
+    setChoke(null);
     setSelected({ mmsi: v.mmsi, base: v });
     requestAnimationFrame(() => mapRef.current?.easeTo({ center: [v.lon, v.lat], zoom: Math.max(mapRef.current.getZoom(), 11) }));
   }, []);
 
   const current = details ?? selected?.base ?? null;
+  const openChoke = choke ? chokepoints?.chokepoints.find((x) => x.id === choke) ?? null : null;
 
   const countText =
     view === "table"
@@ -637,6 +739,7 @@ export function VesselsView({ onChokepoint }: { onChokepoint?: (id: string) => v
           <Legend />
 
           {current ? <VesselCard vessel={current} now={now} onClose={() => setSelected(null)} /> : null}
+          {popupNode && openChoke && chokepoints ? createPortal(<ChokepointCard c={openChoke} data={chokepoints} onClose={() => setChoke(null)} />, popupNode) : null}
         </div>
 
         {view === "table" ? (
