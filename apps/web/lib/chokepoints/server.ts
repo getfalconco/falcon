@@ -132,7 +132,36 @@ export async function loadChokepoints(signal?: AbortSignal): Promise<LoadedChoke
   return { dataThrough: newest, recentDays: 7, yearDays: YEAR_DAYS, chokepoints, source: SOURCE, fetchedAt: new Date().toISOString() };
 }
 
-/** The response with each series cut to its last `days` days (0 drops it). */
+const MEMO_MS = 30 * 60_000;
+type Memo = { memo: { at: number; body: LoadedChokepoints } | null; inflight: Promise<LoadedChokepoints> | null };
+// On globalThis so GET /api/chokepoints and Falcon AI's chokepoints tool (other route bundles) share one read.
+const g = globalThis as typeof globalThis & { __falconChokepoints?: Memo };
+const shared: Memo = (g.__falconChokepoints ??= { memo: null, inflight: null });
+
+/**
+ * loadChokepoints() reused for 30 minutes per instance (PortWatch's newest day
+ * trails today by a few days); callers at the same time share one read. When
+ * PortWatch fails, the last read comes back with `stale: true`; with none, it throws.
+ */
+export async function cachedChokepoints(): Promise<{ body: LoadedChokepoints; stale: boolean }> {
+  if (shared.memo && Date.now() - shared.memo.at < MEMO_MS) return { body: shared.memo.body, stale: false };
+  shared.inflight ??= loadChokepoints()
+    .then((body) => {
+      shared.memo = { at: Date.now(), body };
+      return body;
+    })
+    .finally(() => {
+      shared.inflight = null;
+    });
+  try {
+    return { body: await shared.inflight, stale: false };
+  } catch (e) {
+    if (shared.memo) return { body: shared.memo.body, stale: true };
+    throw e;
+  }
+}
+
+/** The response with each series cut to its last `days` days (0 drops it); the tanker series stays on the server. */
 export function withSeriesDays(loaded: LoadedChokepoints, days: number): ChokepointsResponse {
   return {
     ...loaded,

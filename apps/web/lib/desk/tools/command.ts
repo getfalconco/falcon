@@ -81,6 +81,23 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
     case "ipo_pricing":
       // lib/desk/tools/ipo.ts: "/ipo ASPE"
       return { cmd: `/ipo ${ticker(i)}` };
+    case "chokepoints": {
+      // lib/desk/tools/chokepoints.ts: "/chokepoints", "/chokepoints Hormuz", "/chokepoints \"Strait of Hormuz\" 365"
+      const n = str(i.name);
+      const days = typeof i.days === "number" ? ` ${Math.round(i.days)}` : "";
+      return { cmd: n ? `/chokepoints ${/\s/.test(n) ? quoted(n) : clip(n)}${days}` : "/chokepoints" };
+    }
+    case "vessels": {
+      // lib/desk/tools/vessels.ts: "/vessels \"Strait of Hormuz\" tanker", "/vessels --mmsi 636026627", "/vessels --name \"EVER GIVEN\""
+      const q = (s: string) => (/\s/.test(s) ? quoted(s) : clip(s));
+      const cat = str(i.category) ? ` ${clip(str(i.category)!, 12)}` : "";
+      if (str(i.mmsi)) return { cmd: `/vessels --mmsi ${clip(str(i.mmsi)!.replace(/\s+/g, ""))}` };
+      if (str(i.name)) return { cmd: `/vessels --name ${q(str(i.name)!)}${str(i.area) ? ` ${q(str(i.area)!)}` : ""}${cat}` };
+      const imo = typeof i.imo === "number" ? ` --imo ${Math.round(i.imo)}` : "";
+      if (str(i.area)) return { cmd: `/vessels ${q(str(i.area)!)}${imo}${cat}` };
+      if (Array.isArray(i.bbox)) return { cmd: `/vessels --bbox ${i.bbox.slice(0, 4).map((x) => (typeof x === "number" ? Math.round(x * 100) / 100 : "?")).join(",")}${imo}${cat}` };
+      return { cmd: `/vessels${imo}` };
+    }
     case "lookup": {
       // lib/desk/tools/lookup.ts: "/lookup Palantir", "/lookup \"Space Exploration\""
       const q = str(i.query) ?? "?";

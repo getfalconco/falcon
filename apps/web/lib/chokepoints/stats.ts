@@ -35,8 +35,11 @@ export type ChokepointStats = {
   tanker365: number | null;
   /** (tanker7 / tanker365 - 1) * 100; null when the 1-year tanker mean is 0 or missing. */
   tankerVsYearPct: number | null;
-  /** Daily totals for the `seriesDays` ending on the anchor, oldest first; null for a day the source lacks. */
-  series: { from: string; totals: (number | null)[] };
+  /**
+   * Daily totals for the `seriesDays` ending on the anchor, oldest first; null for a day the source lacks.
+   * `tankers` (the same days' tanker transits) is for the server's own use; GET /api/chokepoints leaves it out.
+   */
+  series: { from: string; totals: (number | null)[]; tankers?: (number | null)[] };
 };
 
 export const RECENT_DAYS = 7;
@@ -101,10 +104,15 @@ export function chokepointStats(input: DailyRow[], seriesDays = 90): ChokepointS
   const tanker7 = mean(recent, (r) => r.tanker);
   const tanker365 = mean(year, (r) => r.tanker);
 
-  const byDay = new Map(complete.map((r) => [dayNumber(r.date), r.total]));
+  const byDay = new Map(complete.map((r) => [dayNumber(r.date), r]));
   const n = Math.max(0, Math.floor(seriesDays));
   const totals: (number | null)[] = [];
-  for (let d = end - n + 1; d <= end; d++) totals.push(byDay.get(d) ?? null);
+  const tankers: (number | null)[] = [];
+  for (let d = end - n + 1; d <= end; d++) {
+    const r = byDay.get(d);
+    totals.push(r ? r.total : null);
+    tankers.push(r ? r.tanker : null);
+  }
 
   return {
     lastDay: { date: anchor.date, total: anchor.total, tanker: anchor.tanker },
@@ -114,7 +122,7 @@ export function chokepointStats(input: DailyRow[], seriesDays = 90): ChokepointS
     tanker7,
     tanker365,
     tankerVsYearPct: tanker7 !== null && tanker365 ? (tanker7 / tanker365 - 1) * 100 : null,
-    series: { from: n ? dayString(end - n + 1) : anchor.date, totals },
+    series: { from: n ? dayString(end - n + 1) : anchor.date, totals, tankers },
   };
 }
 

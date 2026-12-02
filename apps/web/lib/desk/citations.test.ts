@@ -426,6 +426,10 @@ test("negatives: an unsigned figure matches a negative one only when the reply s
   assert.deepEqual(status('Adjusted EBITDA was negative [$60.8M](src:t2 "excerpts") in Q3.'), ["verified"]);
   assert.deepEqual(status('Adjusted EBITDA showed a loss of [$60.8M](src:t2 "excerpts").'), ["verified"]);
   assert.deepEqual(status('Düzeltilmiş FAVÖK [$60,8 milyon](src:t2 "excerpts") zarar oldu.'), ["verified"]);
+  // "below normal" in Turkish: a chokepoint's 7-day average against its 1-year one.
+  const choke = new Map([["t1", entry({ chokepoint: { deviationPct: -91.5 } }, { id: "t1", name: "chokepoints", source: { label: "IMF PortWatch" } })]]);
+  assert.deepEqual(checkReply('Trafik yıllık normalin [%91,5](src:t1 "chokepoint.deviationPct") altında.', choke).checks.map((c) => c.status), ["verified"]);
+  assert.deepEqual(checkReply('Traffic is [91.5%](src:t1 "chokepoint.deviationPct") below its 1-year average.', choke).checks.map((c) => c.status), ["verified"]);
   assert.deepEqual(status('| Quarter | Net loss |\n|---|---|\n| Q3 2025 | [$1.5M](src:t2 "excerpts") |'), ["verified"]);
   assert.deepEqual(status('Net loss was [$76.79M](src:t2 "excerpts") and revenue [$45.8M](src:t2 "excerpts").'), ["verified", "verified"]);
   // Signed figures need no words.

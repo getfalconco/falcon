@@ -144,6 +144,8 @@ const DEFAULT_SOURCE: Record<string, string> = {
   insiders: "SEC EDGAR Form 4 filings",
   flow: "Databento XNAS.ITCH trades",
   lookup: "SEC company tickers, Nasdaq Trader symbol directory, Finnhub",
+  chokepoints: "IMF PortWatch daily chokepoint transit calls",
+  vessels: "Open Waters AIS live positions",
   falcon_options: "OPRA via Databento",
   falcon_sightings: "Falcon Sightings",
   falcon_graph: "Falcon filing graph",
@@ -927,8 +929,8 @@ function inputsAt(text: string, start: number, end: number, cites: Citation[]): 
   return [];
 }
 
-/** Reply wording that makes an unsigned figure a loss or a fall ("net loss of", "negative", "fell", "zarar", "%3 düştü"). */
-const LOSS_WORDS = /\b(?:loss(?:es)?|lost|negative|deficit|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|drop(?:s|ped)?|fell|falls?|down|lower|shr[aiu]nk|outflows?|burn(?:ed|t|s)?|used\s+in|impairments?|write-?(?:downs?|offs?)|charges?|expenses?|costs?|minus|below)\b|zarar|kay[ıi]p|kayb|negatif|eksi|düş|geril|azal|gider|maliyet|çıkış|daral|erid|yakt/iu;
+/** Reply wording that makes an unsigned figure a loss or a fall ("net loss of", "negative", "fell", "zarar", "%3 düştü", "normalin %91,5 altında"). */
+const LOSS_WORDS = /\b(?:loss(?:es)?|lost|negative|deficit|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|drop(?:s|ped)?|fell|falls?|down|lower|shr[aiu]nk|outflows?|burn(?:ed|t|s)?|used\s+in|impairments?|write-?(?:downs?|offs?)|charges?|expenses?|costs?|minus|below)\b|zarar|kay[ıi]p|kayb|negatif|eksi|düş|geril|azal|alt[ıi]nda|gider|maliyet|çıkış|daral|erid|yakt/iu;
 
 /**
  * Whether the reply calls the cited figure a loss or a fall: in its sentence (or table row, with the table's

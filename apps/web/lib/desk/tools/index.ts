@@ -7,6 +7,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { DeadlineError } from "@falcon/backtest/data";
+import { CHOKEPOINTS_TOOL_NAME, CHOKEPOINT_DAYS_DEFAULT, CHOKEPOINT_DAYS_MAX, chokepointsTool } from "./chokepoints";
 import { earningsTool } from "./earnings";
 import { FORM_FILTERS, MAX_LIMIT, filingTextTool, filingsTool, type FormFilter } from "./filings";
 import { fundamentalsTool } from "./fundamentals";
@@ -17,6 +18,7 @@ import { IPO_TOOL_NAME, ipoPricingTool } from "./ipo";
 import { LOOKUP_DEFAULT, LOOKUP_MAX, lookupTool } from "./lookup";
 import { quoteTool } from "./quote";
 import { SecError } from "./sec";
+import { VESSELS_TOOL_NAME, VESSEL_CATEGORIES, VESSEL_LIST_MAX, vesselsTool } from "./vessels";
 import { DEFAULT_TOOL_TIMEOUT_MS, ToolError, deadline, fitResult, normalizeTicker, type DeskToolContext } from "./util";
 
 export type { DeskToolContext } from "./util";
@@ -137,6 +139,37 @@ export const DESK_TOOLS = [
       "How a company's IPO went: the offer terms from its final IPO prospectus on SEC EDGAR (424B4, or 424B1/424B3 when that is what was filed): offer price per share, shares offered (by the company and by selling holders), the over-allotment option, gross proceeds, underwriters with their allocations, pricing date and the prospectus URL; plus the first trading day's open, high, low, close and volume and the latest close (Databento daily bars, Yahoo when Databento lacks the day), and the % moves of the first-day open and close and the latest close against the offer price. Says when there is no priced prospectus (a direct listing, a SPAC unit IPO, a merger or spin-off listing) or when the first day is not in the price data. Use it first for any question about an IPO's pricing or performance.",
     input_schema: { type: "object", properties: { ticker }, required: ["ticker"], additionalProperties: false },
   },
+  {
+    name: CHOKEPOINTS_TOOL_NAME,
+    description:
+      "Ship transits through the 28 IMF PortWatch chokepoints (Strait of Hormuz, Bosporus, Suez Canal, Bab el-Mandeb, Panama Canal, Malacca, Gibraltar, Dover, Taiwan Strait, Cape of Good Hope and others), counted daily by IMF PortWatch from AIS. Without name: every chokepoint's last complete day (total and tanker transits), 7-day and 1-year average daily transits, the 7-day average against the 1-year average (deviationPct) and tankers against their 1-year average, sorted by the largest deviation either way. With name: that chokepoint plus `days` of daily total and tanker transits and the window's average, high and low. Names match in English or Turkish and loosely ('Hürmüz', 'İstanbul Boğazı', 'Süveyş', 'Red Sea' = Bab el-Mandeb). PortWatch's newest day trails today by a few days; an incomplete newest day is left out and named. Use it for shipping and trade disruption through straits and canals.",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string", maxLength: 80, description: "A chokepoint's name, e.g. 'Strait of Hormuz', 'Hürmüz', 'Suez', 'Bosporus'. Leave out to list all 28." },
+        days: { type: "integer", minimum: 7, maximum: CHOKEPOINT_DAYS_MAX, description: `With name: days of daily series ending on the last complete day (default ${CHOKEPOINT_DAYS_DEFAULT}).` },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: VESSELS_TOOL_NAME,
+    description:
+      "Live ship positions from Open Waters AIS (volunteer and partner receivers). Give one of: mmsi (up to 10, each vessel's last known position); name (Open Waters' name search: names starting with the text, at most 50, with the place nearest each); imo (Open Waters only searches IMO numbers for feeder tokens, so pass an area with it to find that IMO there, or use the name); area (a named strait, canal, port or region such as 'Strait of Hormuz', 'Bosporus', 'Suez Canal', 'Red Sea', 'Rotterdam', 'Singapore', 'Persian Gulf', 'Black Sea', in English or Turkish) or bbox [west, south, east, north] of at most 100 square degrees. An area returns counts by type and navigational status, tankers (at anchor, moored, stopped, under way), the largest vessels, distress statuses, top destinations and flags, and up to 30 vessels (name, MMSI, IMO, type, flag, speed, status, destination, ETA, length, draught, position, last heard). Positions are live, not a history, and only what receivers in range heard: counts are a floor, never complete coverage.",
+    input_schema: {
+      type: "object",
+      properties: {
+        mmsi: { type: "string", maxLength: 120, description: "One or more nine-digit MMSI numbers, comma separated (up to 10)." },
+        imo: { type: "integer", minimum: 1000000, maximum: 9999999, description: "Seven-digit IMO number; searched within area or bbox when given." },
+        name: { type: "string", minLength: 2, maxLength: 40, description: "Ship name or its start, e.g. 'EVER GIVEN'." },
+        area: { type: "string", maxLength: 80, description: "A named strait, canal, port or region, e.g. 'Strait of Hormuz', 'Rotterdam', 'Persian Gulf'." },
+        bbox: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "[west, south, east, north] in degrees, at most 100 square degrees; instead of area." },
+        category: { type: "string", enum: [...VESSEL_CATEGORIES], description: "Only list this type (the area's counts still cover every type)." },
+        limit: { type: "integer", minimum: 1, maximum: VESSEL_LIST_MAX, description: `Vessels to list (default ${VESSEL_LIST_MAX}).` },
+      },
+      additionalProperties: false,
+    },
+  },
 ] satisfies Anthropic.Beta.BetaTool[];
 
 export type DeskToolName = (typeof DESK_TOOLS)[number]["name"];
@@ -208,6 +241,16 @@ export function deskToolLabel(name: string, input: unknown, phase: "running" | "
     }
     case IPO_TOOL_NAME:
       return `${run ? "Reading" : "Read"} ${t} IPO prospectus and first trading day`;
+    case CHOKEPOINTS_TOOL_NAME: {
+      const n = str(i.name)?.trim();
+      return n ? `${run ? "Checking" : "Checked"} ${n.length > 40 ? `${n.slice(0, 40)}...` : n} transits` : `${run ? "Checking" : "Checked"} chokepoint transits`;
+    }
+    case VESSELS_TOOL_NAME: {
+      const what = str(i.name)?.trim() || (str(i.mmsi)?.trim() ? `MMSI ${str(i.mmsi)!.trim()}` : "") || (typeof i.imo === "number" && !str(i.area) && !Array.isArray(i.bbox) ? `IMO ${i.imo}` : "");
+      if (what) return `${run ? "Looking up" : "Looked up"} vessel ${what.length > 40 ? `${what.slice(0, 40)}...` : what}`;
+      const where = str(i.area)?.trim() || "the area";
+      return `${run ? "Checking" : "Checked"} vessels in ${where.length > 40 ? `${where.slice(0, 40)}...` : where}`;
+    }
     default:
       return run ? `Running ${name}` : `Ran ${name}`;
   }
@@ -256,6 +299,10 @@ async function dispatch(name: string, input: Input, ctx: DeskToolContext, signal
       return lookupTool({ query: input.query, limit: int(input.limit) }, ctx, signal);
     case IPO_TOOL_NAME:
       return ipoPricingTool(normalizeTicker(input.ticker), ctx, signal);
+    case CHOKEPOINTS_TOOL_NAME:
+      return chokepointsTool({ name: input.name, days: int(input.days) }, ctx, signal);
+    case VESSELS_TOOL_NAME:
+      return vesselsTool({ mmsi: input.mmsi, imo: input.imo, name: input.name, area: input.area, bbox: input.bbox, category: input.category, limit: int(input.limit) }, ctx, signal);
     default:
       throw new ToolError(`Unknown tool "${name}". Available: ${DESK_TOOL_NAMES.join(", ")}.`);
   }

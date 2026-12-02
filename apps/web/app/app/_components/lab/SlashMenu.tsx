@@ -22,6 +22,8 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: "insiders", args: "TICKER", hint: "Recent insider buys and sells" },
   { name: "ipo", args: "TICKER", hint: "IPO offer price from the prospectus versus the first day and today" },
   { name: "news", args: "[TICKER]", hint: "Latest company news, or one stock's" },
+  { name: "chokepoints", args: "[NAME]", hint: "Ship transits through Hormuz, Suez and other straits and canals" },
+  { name: "vessels", args: "AREA or SHIP", hint: "Live ship positions in a strait, port or region, or one ship" },
   { name: "events", args: "TICKER", hint: "Past earnings reactions versus the sector ETF" },
   { name: "load_events", args: "--min-return 10% --since 2016", hint: "Load every matching event into a strategy test" },
   { name: "load_graph", args: "--as-of 2018-06-30", hint: "Load the filing links known on a date into a strategy test" },

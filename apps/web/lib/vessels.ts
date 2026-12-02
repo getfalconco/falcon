@@ -36,6 +36,8 @@ export type Vessel = {
   /** When the last report was heard, ISO 8601. */
   seen: string;
   source: string | null;
+  /** The town or region nearest the vessel; Open Waters sends it with name search answers only. */
+  near?: string;
 };
 
 export type VesselsResponse = {
