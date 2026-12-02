@@ -12,6 +12,13 @@
 #   dividend  Nasdaq's dividend calendar, 60 days ahead
 #   index     S&P 500/400/600 changes from the stored news (public.news_items)
 #
+# The same job then refreshes the Attention page (Database > Attention): daily
+# English Wikipedia pageviews, people only, per S&P 500 company and curated
+# topic into public.attention_daily
+# (packages/engine/src/cli/attention-refresh.ts). A subject's first run reads
+# 490 days, later runs the days since its last one; ~600 Wikimedia calls at 5
+# a second, about two minutes.
+#
 # Runs here, not as a Netlify function (Netlify credits are tight). Once a day
 # before the US open (10:15 UTC), and on demand (Actions > Calendar daily >
 # Run workflow). EDGAR documents are cached between runs, so a day's run only
@@ -97,6 +104,13 @@ jobs:
           args=()
           if [ -n "$TYPES" ]; then args+=(--types "$TYPES"); fi
           pnpm --filter @falcon/engine run calendar-refresh -- "${args[@]}"
+
+      # Runs even when the calendar step failed: the two do not depend on each other.
+      - name: Refresh Attention (Wikipedia pageviews)
+        if: always() && env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm --filter @falcon/engine run attention-refresh
 
       - name: Save the HTTP cache
         if: always() && env.skip == '0'
