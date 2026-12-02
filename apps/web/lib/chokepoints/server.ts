@@ -14,9 +14,25 @@
  * PortWatch data is published under the IMF's terms
  * (https://www.imf.org/external/terms.htm): free to use with attribution
  * to IMF PortWatch. The newest day trails today by a few days.
+ *
+ * The days after PortWatch's last complete day, up to yesterday, come from
+ * Falcon's own AIS count (lib/chokepoints/nowcast.ts), marked preliminary;
+ * PortWatch's own figure replaces each one once published (stats.ts).
  */
 
-import { YEAR_DAYS, addDays, chokepointOrder, chokepointStats, KEY_CHOKEPOINTS, type Chokepoint, type ChokepointsResponse, type DailyRow } from "./stats";
+import { readNowcast, type NowcastRead } from "./nowcast";
+import {
+  YEAR_DAYS,
+  addDays,
+  chokepointOrder,
+  chokepointStats,
+  KEY_CHOKEPOINTS,
+  lastCompleteDate,
+  nowcastInfo,
+  type Chokepoint,
+  type ChokepointsResponse,
+  type DailyRow,
+} from "./stats";
 
 const ORG = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services";
 export const DAILY_LAYER = `${ORG}/Daily_Chokepoints_Data/FeatureServer/0`;
@@ -26,6 +42,12 @@ export const SOURCE = {
   url: "https://portwatch.imf.org",
   terms: "https://www.imf.org/external/terms.htm",
   layer: DAILY_LAYER,
+};
+export const NOWCAST_SOURCE = {
+  name: "Falcon AIS nowcast",
+  basedOn: "Open Waters AIS",
+  url: "https://openwaters.io/ais/",
+  note: "Falcon's own preliminary estimate from ships seen crossing each chokepoint in live AIS, scaled to IMF PortWatch's counts; not official data. PortWatch's figure replaces it once published.",
 };
 
 const PAGE = 4000;
@@ -93,8 +115,10 @@ export type LoadedChokepoints = Omit<ChokepointsResponse, "seriesDays" | "chokep
 /** Every chokepoint with a year of daily totals in `series` (the route trims it). */
 export async function loadChokepoints(signal?: AbortSignal): Promise<LoadedChokepoints> {
   // Rows back to 372 days before today bound the count; the year window itself starts from the layer's newest date.
-  const roughFrom = addDays(new Date().toISOString().slice(0, 10), -(YEAR_DAYS + 7));
-  const [list, stats] = await Promise.all([
+  const today = new Date().toISOString().slice(0, 10);
+  const roughFrom = addDays(today, -(YEAR_DAYS + 7));
+  const none: NowcastRead = { source: "none", byId: new Map(), computedAt: null };
+  const [list, stats, nowcast] = await Promise.all([
     query(LIST_LAYER, { where: "1=1", outFields: "portid,portname,lat,lon", resultRecordCount: "200" }, signal),
     query(
       DAILY_LAYER,
@@ -107,6 +131,7 @@ export async function loadChokepoints(signal?: AbortSignal): Promise<LoadedChoke
       },
       signal,
     ),
+    readNowcast().catch(() => none),
   ]);
   const s = stats.features?.[0]?.attributes ?? {};
   const newest = dateOf(s.max_date);
@@ -121,15 +146,33 @@ export async function loadChokepoints(signal?: AbortSignal): Promise<LoadedChoke
     if (id) names.set(id, { name: str(f.attributes.portname) ?? id, lat: num(f.attributes.lat), lon: num(f.attributes.lon) });
   }
   const ids = [...new Set([...names.keys(), ...rows.keys()])].sort(chokepointOrder);
-  const chokepoints: Chokepoint[] = ids.map((id) => ({
-    id,
-    name: names.get(id)?.name ?? id,
-    lat: names.get(id)?.lat ?? null,
-    lon: names.get(id)?.lon ?? null,
-    key: KEY_CHOKEPOINTS.includes(id),
-    ...chokepointStats(rows.get(id) ?? [], YEAR_DAYS),
-  }));
-  return { dataThrough: newest, recentDays: 7, yearDays: YEAR_DAYS, chokepoints, source: SOURCE, fetchedAt: new Date().toISOString() };
+  // Nowcast days run to yesterday (UTC): today's count is still coming in.
+  const through = addDays(today, -1);
+  const chokepoints: Chokepoint[] = ids.map((id) => {
+    const pw = rows.get(id) ?? [];
+    const official = chokepointStats(pw, YEAR_DAYS);
+    const nc = nowcast.byId.get(id);
+    const merged = nc ? chokepointStats(pw, YEAR_DAYS, nc.days, through) : official;
+    return {
+      id,
+      name: names.get(id)?.name ?? id,
+      lat: names.get(id)?.lat ?? null,
+      lon: names.get(id)?.lon ?? null,
+      key: KEY_CHOKEPOINTS.includes(id),
+      ...merged,
+      official: { lastDay: official.lastDay, partial: official.partial, avg7: official.avg7, avg365: official.avg365, tanker7: official.tanker7, tanker365: official.tanker365, tankerVsYearPct: official.tankerVsYearPct },
+      ...(nc ? { nowcast: nowcastInfo(nc.days, lastCompleteDate(pw), through, nc.calibration) } : {}),
+    };
+  });
+  return {
+    dataThrough: newest,
+    recentDays: 7,
+    yearDays: YEAR_DAYS,
+    chokepoints,
+    source: SOURCE,
+    ...(nowcast.source !== "none" ? { nowcastSource: { ...NOWCAST_SOURCE, through, computedAt: nowcast.computedAt } } : {}),
+    fetchedAt: new Date().toISOString(),
+  };
 }
 
 const MEMO_MS = 30 * 60_000;
@@ -169,7 +212,8 @@ export function withSeriesDays(loaded: LoadedChokepoints, days: number): Chokepo
     chokepoints: loaded.chokepoints.map((c) => {
       const totals = days ? c.series.totals.slice(-days) : [];
       const from = c.lastDay && totals.length ? addDays(c.lastDay.date, 1 - totals.length) : c.lastDay?.date ?? "";
-      return { ...c, series: { from, totals } };
+      const prelim = c.series.preliminaryFrom;
+      return { ...c, series: { from, totals, ...(prelim && totals.length ? { preliminaryFrom: prelim } : {}) } };
     }),
   };
 }

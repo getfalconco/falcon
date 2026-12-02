@@ -1,0 +1,115 @@
+# Falcon's own chokepoint transit count from live AIS, the "nowcast" for the
+# days IMF PortWatch has not published yet (packages/engine/src/chokepoint-ais,
+# CLI src/cli/chokepoint-ais.ts). Each run, per chokepoint gate: one Open
+# Waters snapshot of the cargo ships and tankers near the gate, then the
+# Open Waters track of each ship that may have crossed since the last run;
+# crossings go to Supabase public.chokepoint_ais_crossings and the daily rows
+# (raw, calibrated to PortWatch, factor, coverage) to
+# public.chokepoint_transits_ais, which GET /api/chokepoints merges in as
+# preliminary days.
+#
+# Hourly: ships move about 37 km an hour, inside each gate's snapshot area,
+# and tracks fill in what happened between runs, so a late or skipped run
+# loses little. The ships seen last run (state.json) ride in the Actions
+# cache; losing it only costs extra track calls on the next run.
+#
+# Cost per run: about 30 Open Waters snapshot calls plus the tracks (tens on
+# a typical hour, at most 300), paced at 90 a minute, under Open Waters' 120
+# per address; 2 to 4 minutes of runner time. The repo is public, so
+# standard runners cost no Actions minutes; a private repo would spend about
+# 2,200 of its 2,000 free minutes a month at this cadence (use "23 */3 * * *").
+#
+# Runs here, not as a Netlify function (Netlify credits are tight, and a run
+# takes minutes). On demand: Actions > Chokepoint AIS > Run workflow.
+#
+# Repo secrets: DATABASE_URL (the Supabase Postgres URL). Optional:
+# OPENWATERS_USER_AGENT (Open Waters asks every client for a User-Agent with
+# the app and a contact; the default names getfalcon.co) and
+# OPENWATERS_API_KEY (a free personal token: larger areas). Open Waters is
+# free for personal use; commercial use needs their agreement.
+name: Chokepoint AIS
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      gates:
+        description: "Only these gates (comma-separated PortWatch ids, e.g. chokepoint3)"
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chokepoint-ais
+  cancel-in-progress: false
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GATES: ${{ inputs.gates || '' }}
+    steps:
+      - name: Check secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning title=DATABASE_URL missing::The chokepoint AIS count lives in Supabase (repo secret DATABASE_URL)."
+            echo "skip=1" >> "$GITHUB_ENV"
+          else
+            echo "skip=0" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.skip == '0'
+
+      - uses: pnpm/action-setup@v4
+        if: env.skip == '0'
+
+      - uses: actions/setup-node@v4
+        if: env.skip == '0'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        if: env.skip == '0'
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      - name: Restore the ships seen last run
+        if: env.skip == '0'
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/engine/.cache/chokepoint-ais/state.json
+          key: chokepoint-ais-state-${{ github.run_id }}
+          restore-keys: |
+            chokepoint-ais-state-
+
+      - name: Apply migrations
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm --filter @falcon/engine run migrate
+
+      - name: Count crossings
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          OPENWATERS_USER_AGENT: ${{ secrets.OPENWATERS_USER_AGENT }}
+          OPENWATERS_API_KEY: ${{ secrets.OPENWATERS_API_KEY }}
+        run: |
+          args=(--store db)
+          if [ -n "$GATES" ]; then args+=(--gates "$GATES"); fi
+          pnpm --filter @falcon/engine run chokepoint-ais -- "${args[@]}"
+
+      - name: Save the ships seen this run
+        if: always() && env.skip == '0'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: packages/engine/.cache/chokepoint-ais/state.json
+          key: chokepoint-ais-state-${{ github.run_id }}
