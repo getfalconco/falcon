@@ -13,8 +13,10 @@ import { headlineKey, isClickbait, relevantSymbols } from "./relevance.ts";
  * Finnhub at a time.
  *
  * Articles are tagged only with the tickers they are mainly about (named in
- * the headline or the summary's first sentence), and listicle or clickbait
- * headlines are skipped (lib/news/relevance.ts).
+ * the headline or the summary's first sentence). Listicle and clickbait
+ * headlines (lib/news/relevance.ts) are stored too, so the news
+ * classification (packages/engine/src/news) can label them, and readers
+ * hide them.
  *
  * Readers get the articles merged with SEC EDGAR filings
  * (public.news_filings, lib/news/filings.ts), newest first; `kind` tells
@@ -105,9 +107,9 @@ export async function readNews(pool: pg.Pool, opts: { symbol?: string; limit: nu
  * time broken by id. `next` is the cursor for the following page, null at the
  * end.
  *
- * Ingest already skips clickbait, but rows stored before a rule was added stay
- * until scripts/news-clean.ts runs, so articles are checked again here: the
- * clickbait rules, and a headline already seen earlier on the page. Rows are
+ * Ingest stores clickbait (the news classification labels it), so articles
+ * are checked here: the clickbait rules hide them, and so does a headline
+ * already seen earlier on the page. Rows are
  * read in batches until `limit` rows pass, so a filtered page is still full
  * and `next` continues right after the last row returned.
  */
@@ -255,12 +257,12 @@ export async function readTickerNames(pool: pg.Pool): Promise<Map<string, string
 
 /**
  * The tickers to store an article under: the swept symbol and Finnhub's
- * `related`, cut to those the article is mainly about. Empty for clickbait,
- * or for an article that only mentions the companies in passing. Pure.
+ * `related`, cut to those the article is mainly about. Empty for an article
+ * that only mentions the companies in passing. Clickbait is tagged like any
+ * other article: it is stored, and readers hide it. Pure.
  */
 export function articleSymbols(symbol: string, a: { headline?: string; summary?: string; related?: string }, names: Map<string, string>): string[] {
   const headline = a.headline ?? "";
-  if (isClickbait(headline)) return [];
   const all = [...new Set([symbol, ...(a.related ?? "").split(",").map((s) => s.trim().toUpperCase())].filter(Boolean))];
   return relevantSymbols(all, headline, a.summary ?? "", names);
 }

@@ -1,0 +1,387 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { buildStories, eventTime, headlineNumbers, measureAt, prefilterRule, primaryTicker, urlKey, type SourceRow } from "../src/news/stories.ts";
+import { clickbaitRule } from "../../../apps/web/lib/news/relevance.ts";
+import { indexGraph, indexNames, namedTickers, storyContext } from "../src/news/context.ts";
+import {
+  classifyStory,
+  filterTickers,
+  messageParams,
+  summaryProblems,
+  SYSTEM_PROMPT,
+  userPrompt,
+  validateAnswer,
+  ZERO_USAGE,
+  type Classifier,
+  type ClassifierAnswer,
+} from "../src/news/classify.ts";
+import { holdReturn, measureClassification, splitFactor, windowSessions, type OutcomeRow } from "../src/news/measure.ts";
+import { bootstrapMedianCi, dedupe, gate, hitRate, type Observation } from "../src/news/report.ts";
+import type { DayBar } from "../src/news/store.ts";
+
+const row = (id: number, headline: string, publishedAt: string, extra: Partial<SourceRow> = {}): SourceRow => ({
+  table: "news_items",
+  id,
+  symbols: ["MRVL"],
+  headline,
+  summary: "",
+  source: "Yahoo",
+  url: `https://finnhub.io/api/news?id=${id}`,
+  publishedAt,
+  ...extra,
+});
+
+describe("pre-filter", () => {
+  it("names the clickbait rule group, and leaves company news alone", () => {
+    assert.equal(clickbaitRule("Diana Shipping: 3 Key Takeaways for Long-Term Investors"), "listicle");
+    assert.equal(clickbaitRule("HCSG Stock Rallies 11% in 3 Months: Key Takeaways for Investors"), "listicle");
+    assert.equal(clickbaitRule("Better Buy: Nvidia vs. Broadcom"), "comparison");
+    assert.equal(clickbaitRule("5 Stocks to Buy in December"), "listicle");
+    assert.equal(clickbaitRule("Targa Resources Rides Growth Momentum: Is It Time to Stay Invested?"), "buy_teaser");
+    assert.equal(clickbaitRule("Buy, Sell Or Hold Marvell Stock At $141?"), "buy_teaser");
+    assert.equal(clickbaitRule("6 Big Funds Sold Marvell Last Quarter. Should You Follow Them Before Earnings?"), "buy_teaser");
+    assert.equal(clickbaitRule("A $600,000 Portfolio in Realty Income Pays $30,000 a Year"), "income_teaser");
+    assert.equal(clickbaitRule("Dividend Stocks Yielding Over 6% for a Rate Cut"), "income_teaser");
+    assert.equal(clickbaitRule("12 Big Funds Bought Costco Last Quarter, While 7 Sold. Who's Right?"), "whos_right");
+    assert.equal(clickbaitRule("Here's How Much a $1000 Investment in Coherent Made 10 Years Ago Would Be Worth Today"), "what_if");
+    assert.equal(clickbaitRule("I'm 62 With $1.2 Million Saved. Can I Retire Next Year?"), "personal_finance");
+    assert.equal(clickbaitRule("Most Active US Stocks by Volume on November 27, 2026"), "roundup");
+    for (const h of [
+      "Marvell Technology, Inc. Reports Third Quarter of Fiscal Year 2027 Financial Results",
+      "Summit Insights downgrades Marvell, sees risk from shift to co-packaged optics",
+      "Is Nvidia's China Ban Real? Commerce Department Clarifies Rules",
+      "PHINIA CFO CHRIS GROPP TO RETIRE; GORDON MUIR APPOINTED AS SUCCESSOR",
+    ]) {
+      assert.equal(clickbaitRule(h), null, h);
+    }
+  });
+
+  it("filings are never clickbait; articles are", () => {
+    assert.equal(prefilterRule({ table: "news_filings", headline: "XYZ 8-K: 5 Stocks to Buy" }), null);
+    assert.equal(prefilterRule({ table: "news_items", headline: "5 Stocks to Buy" }), "listicle");
+  });
+
+  it("pre-filtered stories are kept, counted per rule and not sent to the model", () => {
+    const { stories, counts } = buildStories([
+      row(1, "Better Buy: Nvidia vs. Broadcom", "2026-11-23T14:00:00Z"),
+      row(2, "Marvell Raises Outlook", "2026-11-23T15:00:00Z"),
+      row(3, "Buy, Sell Or Hold Marvell Stock At $141?", "2026-11-23T16:00:00Z"),
+    ]);
+    assert.equal(stories.length, 3);
+    assert.deepEqual(counts.byRule, { comparison: 1, buy_teaser: 1 });
+    assert.equal(counts.toModel, 1);
+  });
+});
+
+describe("dedupe", () => {
+  it("links the same headline (case, spacing, quotes) and the same URL; keeps the first row's text", () => {
+    const { stories, counts } = buildStories([
+      row(2, "Marvell  beats Q3 estimates", "2026-12-01T21:30:00Z"),
+      row(1, "Marvell beats Q3 estimates", "2026-12-01T21:20:00Z", { source: "Benzinga" }),
+      row(3, "Different headline, same link", "2026-12-01T22:00:00Z", { url: "https://finnhub.io/api/news?id=1" }),
+    ]);
+    assert.equal(stories.length, 1);
+    assert.equal(stories[0]!.id, "news:1");
+    assert.equal(stories[0]!.source, "Benzinga");
+    assert.deepEqual(stories[0]!.sources.map((s) => [s.id, s.match]), [[1, "first"], [2, "exact"], [3, "exact"]]);
+    assert.equal(counts.exactDuplicates, 2);
+  });
+
+  it("near duplicates need high word overlap, the same numbers and a shared ticker", () => {
+    const near = buildStories([
+      row(1, "Hyster-Yale Prices Upsized $135 Million Convertible Senior Notes Offering", "2026-11-23T12:00:00Z", { symbols: ["HY"] }),
+      row(2, "Hyster-Yale, Inc. Prices Upsized $135 Million Convertible Senior Notes Offering", "2026-11-23T13:00:00Z", { symbols: ["HY"] }),
+    ]);
+    assert.equal(near.stories.length, 1);
+    assert.equal(near.stories[0]!.sources[1]!.match, "near");
+    // Two analysts, one target: two events.
+    const analysts = buildStories([
+      row(1, "TD Cowen Maintains Buy on Agilent Technologies, Raises Price Target to $205", "2026-11-23T12:00:00Z", { symbols: ["A"] }),
+      row(2, "Stifel Maintains Buy on Agilent Technologies, Raises Price Target to $205", "2026-11-23T13:00:00Z", { symbols: ["A"] }),
+    ]);
+    assert.equal(analysts.stories.length, 2);
+    // Different numbers: two events.
+    const days = buildStories([
+      row(1, "Allison Transmission (ALSN) Recently Broke Out Above the 200-Day Moving Average", "2026-11-23T12:00:00Z", { symbols: ["ALSN"] }),
+      row(2, "Allison Transmission (ALSN) Recently Broke Out Above the 20-Day Moving Average", "2026-11-23T13:00:00Z", { symbols: ["ALSN"] }),
+    ]);
+    assert.equal(days.stories.length, 2);
+    // No shared ticker, or too far apart: two stories.
+    assert.equal(buildStories([row(1, "Same words here for test", "2026-11-23T12:00:00Z", { symbols: ["AAA"] }), row(2, "Same words here for test", "2026-11-23T13:00:00Z", { symbols: ["BBB"] })]).stories.length, 2);
+    assert.equal(buildStories([row(1, "Marvell beats Q3 estimates", "2026-11-20T12:00:00Z"), row(2, "Marvell beats Q3 estimates", "2026-11-25T12:00:00Z")]).stories.length, 2);
+    assert.equal(headlineNumbers("Up 5.9% to $1,200 in Q3."), "1200|3|5.9");
+  });
+
+  it("filings and articles never merge, and filings merge only by id", () => {
+    const { stories } = buildStories([
+      row(1, "MRVL 8-K: Results of Operations", "2026-12-01T21:06:11Z", { table: "news_filings", source: "SEC EDGAR" }),
+      row(2, "MRVL 8-K: Results of Operations", "2026-12-01T21:07:00Z", { table: "news_filings", source: "SEC EDGAR" }),
+      row(3, "MRVL 8-K: Results of Operations", "2026-12-01T21:08:00Z"),
+    ]);
+    assert.equal(stories.length, 3);
+  });
+
+  it("a new row joins a stored story (live runs) as a link", () => {
+    const { stories, links } = buildStories([row(5, "Marvell beats Q3 estimates", "2026-12-01T22:00:00Z")], [
+      { id: "news:1", kind: "news", headline: "Marvell beats Q3 estimates", url: "https://x.test/1", symbols: ["MRVL"], publishedAt: "2026-12-01T21:20:00Z" },
+    ]);
+    assert.equal(stories.length, 0);
+    assert.deepEqual(links.map((l) => [l.storyId, l.source.id]), [["news:1", 5]]);
+  });
+
+  it("URL keys keep the query (Finnhub links differ only there)", () => {
+    assert.notEqual(urlKey("https://finnhub.io/api/news?id=a"), urlKey("https://finnhub.io/api/news?id=b"));
+    assert.equal(urlKey("https://www.example.com/a/"), urlKey("http://example.com/a#x"));
+  });
+});
+
+describe("timestamps", () => {
+  it("event_at: acceptance for filings, publisher time for articles; measurement uses the earlier", () => {
+    assert.deepEqual(eventTime({ table: "news_filings", publishedAt: "2026-12-01T21:06:11.000Z", enriched: true }), { eventAt: "2026-12-01T21:06:11.000Z", basis: "sec_acceptance" });
+    assert.equal(eventTime({ table: "news_filings", publishedAt: "2026-12-01T21:06:11.000Z", enriched: false }).basis, "sec_feed");
+    assert.deepEqual(eventTime({ table: "news_items", publishedAt: "2026-12-01T21:05:00.000Z" }), { eventAt: "2026-12-01T21:05:00.000Z", basis: "published_at" });
+    assert.equal(measureAt({ eventAt: "2026-12-01T21:06:11.000Z", publishedAt: "2026-12-01T21:20:00.000Z" }), "2026-12-01T21:06:11.000Z");
+    assert.equal(measureAt({ eventAt: "2026-12-01T22:00:00.000Z", publishedAt: "2026-12-01T21:20:00.000Z" }), "2026-12-01T21:20:00.000Z");
+  });
+
+  it("a story's published_at is its earliest source", () => {
+    const { stories } = buildStories([row(2, "Marvell beats", "2026-12-01T21:30:00Z"), row(1, "Marvell beats", "2026-12-01T21:20:00Z")]);
+    assert.equal(stories[0]!.publishedAt, "2026-12-01T21:20:00Z");
+    assert.equal(stories[0]!.eventAt, "2026-12-01T21:20:00Z");
+  });
+});
+
+describe("abnormal-return windows", () => {
+  it("t is the first open after measure_at; 1 session is t's open to t's close, 5 sessions end four sessions later", () => {
+    // Tuesday 2026-12-01 16:05 New York (after the close): t = Wednesday Dec 2.
+    assert.deepEqual(windowSessions("2026-12-01T21:05:00Z", 1, "2026-12-31"), { entry: "2026-12-02", exit: "2026-12-02" });
+    assert.deepEqual(windowSessions("2026-12-01T21:05:00Z", 5, "2026-12-31"), { entry: "2026-12-02", exit: "2026-12-08" });
+    // 09:00 New York, before the open: t is the same day.
+    assert.deepEqual(windowSessions("2026-11-23T14:00:00Z", 1, "2026-12-31"), { entry: "2026-11-23", exit: "2026-11-23" });
+    // 09:30 exactly is not "after" the open: t is the next session.
+    assert.equal(windowSessions("2026-11-23T14:30:00Z", 1, "2026-12-31")!.entry, "2026-11-24");
+    // Over Thanksgiving (Nov 26 closed): Nov 24, 25, 27, 30, Dec 1.
+    assert.deepEqual(windowSessions("2026-11-24T01:00:00Z", 5, "2026-12-31"), { entry: "2026-11-24", exit: "2026-12-01" });
+    // Saturday: t is Monday.
+    assert.equal(windowSessions("2026-11-28T15:00:00Z", 1, "2026-12-31")!.entry, "2026-11-30");
+    // Not complete yet: no window.
+    assert.equal(windowSessions("2026-12-01T21:05:00Z", 1, "2026-12-01"), null);
+  });
+
+  it("returns: open to close, splits between entry and exit, AR = stock minus sector ETF", () => {
+    const bars = (xs: Array<[string, number, number]>) => new Map<string, DayBar>(xs.map(([date, open, close]) => [date, { date, open, close }]));
+    const stock = bars([["2026-11-23", 100, 110], ["2026-11-24", 110, 108], ["2026-11-25", 54, 55], ["2026-11-27", 55, 56], ["2026-11-30", 56, 57]]);
+    assert.ok(Math.abs(holdReturn(stock, "2026-11-23", "2026-11-23")! - 0.1) < 1e-12);
+    // A 2-for-1 split on Nov 25: the exit close times 2 compares with the entry open.
+    const f = splitFactor([{ ticker: "X", date: "2026-11-25", ratio: 2 }], "X", "2026-11-23", "2026-11-30");
+    assert.equal(f, 2);
+    assert.ok(Math.abs(holdReturn(stock, "2026-11-23", "2026-11-30", f)! - 0.14) < 1e-12);
+    assert.equal(holdReturn(stock, "2026-11-23", "2026-12-01"), null);
+    const etf = bars([["2026-11-23", 200, 202], ["2026-11-30", 200, 204]]);
+    const rows = measureClassification({
+      classificationId: 7,
+      storyId: "news:1",
+      measureAt: "2026-11-23T14:00:00Z",
+      affected: [
+        { ticker: "X", role: "primary", direction: "positive", channel: "demand" },
+        { ticker: "Y", role: "peer", direction: "negative", channel: "sentiment" },
+      ],
+      lastDate: "2026-11-30",
+      stockBars: new Map([["X", stock]]),
+      etfBars: new Map([["XLK", etf]]),
+      splits: [{ ticker: "X", date: "2026-11-25", ratio: 2 }],
+      listings: [],
+      sectorOf: () => "Information Technology",
+    });
+    const one = rows.find((r: OutcomeRow) => r.ticker === "X" && r.window === 1)!;
+    assert.equal(one.etf, "XLK");
+    assert.ok(Math.abs(one.abnormalReturn! - (0.1 - 0.01)) < 1e-12);
+    // Five sessions from Nov 23 end Nov 30 (Thanksgiving skipped).
+    const five = rows.find((r) => r.ticker === "X" && r.window === 5)!;
+    assert.equal(five.exitDate, "2026-11-30");
+    assert.ok(Math.abs(five.abnormalReturn! - (0.14 - 0.02)) < 1e-12);
+    assert.equal(rows.find((r) => r.ticker === "Y")!.status, "no_prices");
+  });
+
+  it("a listing cut and an unknown sector (SPY) are recorded", () => {
+    const rows = measureClassification({
+      classificationId: 1,
+      storyId: "s",
+      measureAt: "2026-11-23T14:00:00Z",
+      affected: [{ ticker: "Z", role: "primary", direction: "positive", channel: "demand" }],
+      lastDate: "2026-11-30",
+      stockBars: new Map(),
+      etfBars: new Map(),
+      splits: [],
+      listings: [{ ticker: "Z", listedFrom: "2026-11-25", status: "cut" }],
+      sectorOf: () => null,
+    });
+    assert.equal(rows[0]!.status, "listing_cut");
+    assert.equal(rows[0]!.etf, "SPY");
+  });
+});
+
+describe("schema validation and retry", () => {
+  const good = {
+    summary: "Marvell reported third-quarter results and raised its fiscal 2028 outlook to more than $22 billion.",
+    event_type: "earnings_result",
+    affected: [{ ticker: "MRVL", role: "primary", direction: "positive", channel: "demand" }],
+    impact: "high",
+    confidence: "high",
+  };
+  const text = ["Marvell raises FY28 outlook", "Marvell raised its fiscal 2028 revenue outlook to more than $22 billion after third-quarter results."];
+
+  it("accepts a valid answer and rejects bad enums, extra fields and bad summaries", () => {
+    assert.equal(validateAnswer(good, text).ok, true);
+    const bad = (patch: Record<string, unknown>) => validateAnswer({ ...good, ...patch }, text);
+    assert.equal(bad({ impact: "huge" }).ok, false);
+    assert.equal(bad({ event_type: "earnings" }).ok, false);
+    assert.equal(bad({ extra: 1 }).ok, false);
+    assert.equal(bad({ affected: [{ ticker: "MRVL", role: "boss", direction: "positive", channel: "demand" }] }).ok, false);
+    assert.equal(validateAnswer("not json", text).ok, false);
+  });
+
+  it("summaries: one sentence, no dashes or emoji, no invented numbers", () => {
+    assert.deepEqual(summaryProblems("Marvell Technology, Inc. raised its outlook.", text), []);
+    assert.ok(summaryProblems("Marvell raised its outlook — shares fell.", text).some((p) => p.includes("dash")));
+    assert.ok(summaryProblems("Marvell raised its outlook – shares fell.", text).some((p) => p.includes("dash")));
+    assert.ok(summaryProblems("Marvell raised its outlook \u{1F680}.", text).some((p) => p.includes("emoji")));
+    assert.ok(summaryProblems("Marvell raised its outlook. Shares fell.", text).some((p) => p.includes("one sentence")));
+    assert.ok(summaryProblems("Marvell raised its outlook to $25 billion.", text).some((p) => p.includes("25")));
+    assert.ok(summaryProblems("Summary: Marvell raised its outlook.", text).some((p) => p.includes("label")));
+  });
+
+  const story = { id: "news:1", kind: "news" as const, headline: text[0]!, body: text[1]!, source: "Yahoo", url: "", form: "", items: [], symbols: ["MRVL"], eventAt: "2026-12-01T21:05:00Z", eventAtBasis: "published_at" as const, publishedAt: "2026-12-01T21:05:00Z", prefilter: null, sources: [], primary: "MRVL" };
+  const context = { primary: "MRVL", tagged: ["MRVL"], named: [], graph: [], grounded: new Set(["MRVL"]), textual: new Set(["MRVL"]), names: new Map() };
+  const fake = (answers: Array<Partial<ClassifierAnswer> | Error>): Classifier & { calls: Array<string | undefined> } => {
+    const calls: Array<string | undefined> = [];
+    return {
+      model: "test-model",
+      promptVersion: "test-v1",
+      calls,
+      async call(_user, retry) {
+        calls.push(retry);
+        const a = answers.shift();
+        if (a instanceof Error) throw a;
+        return { json: undefined, stopReason: "end_turn", usage: { ...ZERO_USAGE, inputTokens: 10, costUsd: 0.001 }, ...a };
+      },
+    };
+  };
+
+  it("retries an invalid answer once with the problems listed, then succeeds", async () => {
+    const c = fake([{ json: { ...good, summary: "Marvell soared — big." } }, { json: good }]);
+    const rec = await classifyStory(story, { classifier: c, universe: new Set(["MRVL"]), context });
+    assert.equal(rec.status, "ok");
+    assert.equal(rec.attempts, 2);
+    assert.equal(c.calls[0], undefined);
+    assert.match(c.calls[1]!, /rejected: .*dash/);
+    assert.ok(Math.abs(rec.usage.costUsd - 0.002) < 1e-12);
+  });
+
+  it("two invalid answers (or errors, refusals, cut-offs) are stored as failed", async () => {
+    const rec = await classifyStory(story, { classifier: fake([{ json: undefined }, { stopReason: "refusal", json: good }]), universe: new Set(["MRVL"]), context });
+    assert.equal(rec.status, "failed");
+    assert.equal(rec.label, null);
+    assert.match(rec.error!, /declined/);
+    const err = await classifyStory(story, { classifier: fake([new Error("overloaded"), { stopReason: "max_tokens", json: good }]), universe: new Set(["MRVL"]), context });
+    assert.equal(err.status, "failed");
+    assert.match(err.error!, /cut off/);
+  });
+
+  it("a pre-filtered story gets impact none without a call", async () => {
+    const c = fake([]);
+    const rec = await classifyStory({ ...story, prefilter: "listicle" }, { classifier: c, universe: new Set(), context });
+    assert.equal(rec.status, "prefiltered");
+    assert.equal(rec.label!.impact, "none");
+    assert.equal(c.calls.length, 0);
+  });
+
+  it("the request: static cached system prompt, structured output, the copy rules spelled out", () => {
+    const p = messageParams("hello");
+    assert.equal(p.model, "claude-haiku-5-5");
+    assert.deepEqual((p.system as Array<{ cache_control?: unknown }>)[0]!.cache_control, { type: "ephemeral" });
+    assert.equal(p.output_config?.format?.type, "json_schema");
+    assert.match(SYSTEM_PROMPT, /never use an em dash or an en dash/);
+    assert.match(SYSTEM_PROMPT, /no emojis/);
+    assert.ok(!/—|–/.test(SYSTEM_PROMPT));
+  });
+});
+
+describe("ticker filtering and context", () => {
+  it("drops tickers outside the universe or outside the text and graph, and duplicates", () => {
+    const { kept, dropped } = filterTickers(
+      [
+        { ticker: "MRVL", role: "primary", direction: "negative", channel: "capital" },
+        { ticker: "LITE", role: "primary", direction: "unclear", channel: "capital" },
+        { ticker: "FAKE", role: "peer", direction: "negative", channel: "sentiment" },
+        { ticker: "AVGO", role: "competitor", direction: "positive", channel: "competition" },
+        { ticker: "BRK-B", role: "other", direction: "unclear", channel: "other" },
+        { ticker: "MRVL", role: "peer", direction: "negative", channel: "capital" },
+        { ticker: "FTNT", role: "customer", direction: "unclear", channel: "demand" },
+        { ticker: "CRDO", role: "competitor", direction: "positive", channel: "competition" },
+      ],
+      new Set(["MRVL", "LITE", "AVGO", "BRK.B", "FTNT", "CRDO"]),
+      new Set(["MRVL", "LITE", "BRK.B", "FTNT", "CRDO"]),
+      new Set(["MRVL", "LITE", "BRK.B"]),
+    );
+    // A graph-only link stays with a direction, goes without one.
+    assert.deepEqual(kept.map((a) => a.ticker), ["MRVL", "LITE", "BRK.B", "CRDO"]);
+    assert.deepEqual(dropped, [
+      { ticker: "FAKE", reason: "not_in_universe" },
+      { ticker: "AVGO", reason: "not_in_text_or_graph" },
+      { ticker: "MRVL", reason: "duplicate" },
+      { ticker: "FTNT", reason: "graph_link_without_direction" },
+    ]);
+  });
+
+  it("finds companies named in the text and the primary's graph links", () => {
+    const names = new Map([
+      ["MRVL", "Marvell Technology, Inc."],
+      ["AAOI", "APPLIED OPTOELECTRONICS, INC."],
+      ["COHR", "COHERENT CORP."],
+      ["ALAB", "Astera Labs, Inc."],
+    ]);
+    const idx = indexNames(names, new Set(names.keys()));
+    const text = "Astera Labs, Coherent and Applied Optoelectronics fell as Marvell (NASDAQ: MRVL) earnings hit networking stocks.";
+    assert.deepEqual(namedTickers(text, idx), ["ALAB", "COHR", "AAOI", "MRVL"]);
+    const graph = indexGraph({ names: { ALAB: "Astera Labs", MRVL: "Marvell" }, edges: [{ from: "ALAB", to: "MRVL", category: "competitor", tier: "marginal" }, { from: "FTNT", to: "MRVL", category: "supplier", tier: "critical" }] });
+    const ctx = storyContext({ headline: "Marvell results", body: "", symbols: ["MRVL"], primary: "MRVL" }, graph, idx);
+    // FTNT buys from MRVL (MRVL is FTNT's supplier): seen from MRVL, FTNT is a customer; critical first.
+    assert.deepEqual(ctx.graph.map((l) => [l.ticker, l.relation]), [["FTNT", "customer"], ["ALAB", "competitor"]]);
+    assert.ok(ctx.grounded.has("FTNT") && ctx.grounded.has("ALAB") && !ctx.grounded.has("COHR"));
+    const prompt = userPrompt({ kind: "news", headline: "Marvell results", body: "", source: "Yahoo", form: "", items: [], publishedAt: "2026-12-01T21:05:00Z" }, ctx);
+    assert.match(prompt, /FTNT \(\w+\) is a customer of MRVL|FTNT is a customer of MRVL/);
+  });
+
+  it("the code-chosen primary: a filing's filer, else the first ticker the headline names", () => {
+    const names = new Map([["MRVL", "Marvell Technology, Inc."], ["LITE", "Lumentum Holdings Inc."]]);
+    assert.equal(primaryTicker({ kind: "filing", headline: "LITE 425: Merger communication", body: "", symbols: ["LITE", "MRVL"] }, names), "LITE");
+    assert.equal(primaryTicker({ kind: "news", headline: "Lumentum slides as Marvell deal weighs", body: "", symbols: ["MRVL", "LITE"] }, names), "LITE");
+    assert.equal(primaryTicker({ kind: "news", headline: "Chip stocks slide", body: "Marvell fell 5%.", symbols: ["LITE", "MRVL"] }, names), "MRVL");
+    assert.equal(primaryTicker({ kind: "news", headline: "x", body: "", symbols: [] }, names), null);
+  });
+});
+
+describe("report statistics", () => {
+  const obs = (impact: string, ar: number, i: number, extra: Partial<Observation> = {}): Observation => ({ storyId: `s${i}`, ticker: `T${i}`, role: "primary", direction: "positive", impact, eventType: "other", window: 1, entryDate: "2026-11-23", ar, ...extra });
+
+  it("hit rate counts positive and negative labels only, with the Wilson lower bound", () => {
+    const h = hitRate([obs("high", 0.02, 1), obs("high", -0.01, 2), obs("high", 0.03, 3, { direction: "negative" }), obs("high", 0.05, 4, { direction: "unclear" })]);
+    assert.equal(h.n, 3);
+    assert.equal(h.hits, 1);
+    assert.ok(h.wilsonLo! > 0 && h.wilsonLo! < 1 / 3);
+  });
+
+  it("one observation per ticker, session, window and impact", () => {
+    assert.equal(dedupe([obs("high", 0.1, 1, { storyId: "a" }), obs("high", 0.1, 1, { storyId: "b" }), obs("mid", 0.1, 1)]).length, 2);
+  });
+
+  it("the gate needs ordered medians and separated CIs", () => {
+    const mk = (impact: string, base: number, from: number) => Array.from({ length: 30 }, (_, i) => obs(impact, base + (i % 5) * 0.001, from + i));
+    assert.equal(gate([...mk("high", 0.08, 0), ...mk("mid", 0.04, 100), ...mk("low", 0.01, 200)]).pass, true);
+    assert.equal(gate([...mk("high", 0.01, 0), ...mk("mid", 0.04, 100), ...mk("low", 0.01, 200)]).pass, false);
+    assert.equal(gate(mk("high", 0.08, 0)).pass, false);
+    const ci = bootstrapMedianCi([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert.ok(ci && ci.lo <= 5 && ci.hi >= 5);
+  });
+});

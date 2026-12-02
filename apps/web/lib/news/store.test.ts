@@ -33,3 +33,9 @@ test("collectArticles skips articles past retention or missing a url, headline o
   );
   assert.deepEqual([...into.keys()], [5]);
 });
+
+test("collectArticles stores clickbait too (readers hide it; the news classification labels it impact none)", () => {
+  const into = new Map();
+  collectArticles(into, "MRVL", [{ id: 1, headline: "Buy, Sell Or Hold Marvell Stock At $141?", url: "https://x.test/1", datetime: at(1) }], keepAfter, new Map());
+  assert.deepEqual(into.get(1).symbols, ["MRVL"]);
+});

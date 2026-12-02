@@ -1,7 +1,8 @@
 /**
  * One-off pass over public.news_items with the ingest rules of
- * lib/news/relevance.ts: deletes listicle and clickbait headlines and
- * repeats of a newer article's headline, removes
+ * lib/news/relevance.ts: counts listicle and clickbait headlines (kept:
+ * readNews hides them and the news classification labels them impact
+ * "none"), deletes repeats of a newer article's headline, removes
  * tickers an article only mentions in passing, and deletes articles left with
  * no ticker. Prints before and after counts and examples of what it drops.
  *
@@ -55,8 +56,8 @@ try {
       if (dropped.length) retag.push({ id: r.id, headline: r.headline, keep, dropped });
     }
   }
-  const after = rows.length - clickbait.length - duplicate.length - untagged.length;
-  console.log(`Rows: ${rows.length} before, ${after} after (${clickbait.length} clickbait, ${duplicate.length} repeated headlines, ${untagged.length} with no ticker left). Ticker tags: ${tagsBefore} before, ${tagsAfter} after; ${retag.length} rows keep some tickers and lose others.`);
+  const after = rows.length - duplicate.length - untagged.length;
+  console.log(`Rows: ${rows.length} before, ${after} after (${clickbait.length} clickbait kept and hidden at read time, ${duplicate.length} repeated headlines, ${untagged.length} with no ticker left). Ticker tags: ${tagsBefore} before, ${tagsAfter} after; ${retag.length} rows keep some tickers and lose others.`);
   const sample = <T,>(list: T[], n: number) => list.filter((_, i) => i % Math.max(1, Math.floor(list.length / n)) === 0).slice(0, n);
   console.log("\nClickbait examples:");
   for (const r of sample(clickbait, 15)) console.log(`  [${r.symbols.join(",")}] ${r.source}: ${r.headline}`);
@@ -68,7 +69,7 @@ try {
   for (const r of sample(retag, 10)) console.log(`  keep [${r.keep.join(",")}] drop [${r.dropped.join(",")}]: ${r.headline}`);
 
   if (apply) {
-    const del = [...clickbait, ...duplicate, ...untagged].map((r) => r.id);
+    const del = [...duplicate, ...untagged].map((r) => r.id);
     if (del.length) await pool.query(`delete from public.news_items where id = any($1::bigint[])`, [del]);
     if (retag.length) {
       await pool.query(

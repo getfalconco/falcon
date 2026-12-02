@@ -32,6 +32,7 @@ const FILES = [
   "20261205_short_interest.sql",
   "20261206_chokepoint_ais.sql",
   "20261207_power_passengers.sql",
+  "20261208_news_classifications.sql",
 ];
 
 async function main() {

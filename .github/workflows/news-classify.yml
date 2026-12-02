@@ -1,0 +1,96 @@
+# News classification v1, the live job (packages/engine/src/news, CLI
+# src/cli/news-classify.ts): rows the news sweepers stored since the last run
+# (public.news_items, public.news_filings) become stories (dedupe and the
+# clickbait pre-filter, no model), each new story is labeled by Claude Haiku
+# 5.5 (impact, event type, affected companies) into
+# public.news_classifications, and labels whose price windows have closed get
+# their abnormal returns in public.news_outcomes.
+#
+# BUILT, NOT ENABLED. There is no schedule, and the job does nothing unless
+# the repo variable NEWS_CLASSIFY_LIVE is "1" (Settings > Secrets and
+# variables > Actions > Variables). To turn it on: set the variable, then
+# uncomment the schedule below (every 30 minutes; a run with nothing new
+# makes no model call). Expected cost at the store's rate (about 2,500
+# articles and 250 filings a day): roughly $0.75 a day in Haiku calls at list
+# price, capped per run by the budget input.
+#
+# Runs here, not as a Netlify function: model calls inside the minute news
+# sweep would add Netlify wall time, and Netlify credits are tight.
+#
+# Repo secrets: DATABASE_URL (the Supabase Postgres URL), ANTHROPIC_API_KEY.
+name: News classify
+
+on:
+  # schedule:
+  #   - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Look back this many hours for rows not yet in a story"
+        default: "6"
+        required: false
+      budget:
+        description: "Dollars of model calls this run may spend"
+        default: "1"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: news-classify
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HOURS: ${{ inputs.hours || '6' }}
+      BUDGET: ${{ inputs.budget || '1' }}
+    steps:
+      - name: Check switch and secrets
+        env:
+          LIVE: ${{ vars.NEWS_CLASSIFY_LIVE }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ "$LIVE" != "1" ]; then
+            echo "::notice title=News classify is off::Set the repo variable NEWS_CLASSIFY_LIVE to 1 to run it."
+            echo "skip=1" >> "$GITHUB_ENV"
+          elif [ -z "$DATABASE_URL" ] || [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning title=Secrets missing::News classify needs DATABASE_URL and ANTHROPIC_API_KEY."
+            echo "skip=1" >> "$GITHUB_ENV"
+          else
+            echo "skip=0" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.skip == '0'
+
+      - uses: pnpm/action-setup@v4
+        if: env.skip == '0'
+
+      - uses: actions/setup-node@v4
+        if: env.skip == '0'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        if: env.skip == '0'
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      - name: Apply migrations
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm --filter @falcon/engine run migrate
+
+      - name: Classify new stories and measure closed windows
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NEWS_CLASSIFY_LIVE: "1"
+        run: pnpm --filter @falcon/engine run news-classify -- live --hours "$HOURS" --budget "$BUDGET"

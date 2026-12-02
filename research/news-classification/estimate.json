@@ -1,0 +1,28 @@
+{
+ "at": "2026-12-02T18:46:31.586Z",
+ "model": "claude-haiku-5-5",
+ "promptVersion": "news-v1.0",
+ "counts": {
+  "rows": 49600,
+  "stories": 49439,
+  "exactDuplicates": 37,
+  "nearDuplicates": 124,
+  "byRule": {
+   "what_if": 11,
+   "buy_teaser": 20,
+   "listicle": 3
+  },
+  "toModel": 49405
+ },
+ "stories": 49439,
+ "toModel": 49405,
+ "toModelNews": 25956,
+ "toModelFilings": 23449,
+ "sampled": 60,
+ "systemTokens": 2963,
+ "meanUserTokens": 597,
+ "assumedOutputTokens": 400,
+ "liveUsd": 14.293215511666668,
+ "batchUsd": 7.146474420833334,
+ "batchUsdNoCache": 13.733890095833335
+}

@@ -4,10 +4,10 @@
  * merely mentions a ticker (SpaceX or Sam's Club stories under AMZN), so the
  * news sweeper (lib/news/store.ts) keeps a symbol only when the headline, or
  * (when the headline names none of them) the summary's first sentence, names
- * the company or its ticker, and drops listicle, teaser and market-mover
- * roundup headlines outright. scripts/news-clean.ts applies the
- * same rules to rows already stored, and readNews drops clickbait and
- * repeated headlines at read time as a safety net.
+ * the company or its ticker. Listicle, teaser and market-mover roundup
+ * headlines are stored but hidden: readNews drops clickbait and repeated
+ * headlines at read time, and the news classification (packages/engine
+ * src/news) labels them impact "none" by rule (clickbaitRule names the rule).
  *
  * Company names come from SEC company_tickers_exchange.json (kept by the
  * filings sweeper in public.filing_sweep_state.ciks). A symbol with no known
@@ -154,69 +154,141 @@ export function relevantSymbols(symbols: string[], headline: string, summary: st
 }
 
 const NUM = "(\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)";
-const CLICKBAIT: RegExp[] = [
-  // "5 Stocks to Buy in 2027", "3 Reasons to ...", "2 Top Growth Stocks ...", "10 Dividend Stocks ..."
-  new RegExp(`^\\s*${NUM}(?!\\s+flags\\b)\\s+(?:[\\w'’-]+\\s+){0,4}(stocks?|reasons?|things|etfs?|picks|ways|shares|companies|names|charts?|lessons|mistakes|signs|moves|questions|millionaire|takeaways|facts)\\b`, "i"),
-  new RegExp(`^\\s*${NUM}\\s+(magnificent|unstoppable|brilliant|incredible|spectacular|no-brainer|monster|surefire|top|best|cheap|ultra|high-yield|dirt-cheap|beaten-down|phenomenal|genius|smart|stellar|explosive|elite|wonderful|safe)\\b`, "i"),
-  /^\s*top\s+\d+\b/i,
-  /\btop\s+\d+\s+(?:[\w'-]+\s+){0,2}(stocks?|picks|etfs?)\b/i,
-  // "Should I Buy DraftKings Stock After Its Fall?", "Should Investors Hold CSX Stock ...?"
-  /^\s*should (i|you|investors|we|traders|shareholders)\s+(still\s+|now\s+|really\s+)?(buy|sell|hold|invest|worry|be worried|keep|dump|avoid|own|retain|add|bet|trim|consider)\b/i,
-  // "Is It Time To Sell Your Transocean Stock?"
-  /\bis (it|now) (the |a good )?time to (buy|sell)\b/i,
-  // "Should Invesco Large Cap Value ETF (PWV) Be on Your Investing Radar?"
-  /\bbe on your (investing )?radar\b/i,
-  /^\s*(is|are)\b[^?]{0,80}\b(a|still a|now a)\s+(buy|sell|bargain|steal)\b/i,
-  /^\s*(is|are)\b[^?]{0,80}\b(too late to buy|a smart buy|worth buying|a good buy)\b/i,
-  /\b(buy|sell) (it )?(now|right now|today)\?\s*$/i,
-  /^\s*(the )?best\b.{0,40}\bstocks?\b/i,
-  /\bbest\s+(?:[\w-]+\s+){0,2}stocks?\s+to\b/i,
-  /\bstocks?\s+to\s+(buy|sell|own|hold|avoid|watch)\b/i,
-  /millionaire[- ]?maker|make you (a )?millionaire|could make you rich|turn \$[\d,]+ into/i,
-  /^\s*prediction\s*:/i,
-  /\b(no[- ]brainer|screaming buy|hand over fist|too late to buy|set to soar|could soar|could double|surefire|life-changing|generational (buy|opportunity)|buy and hold forever|forever stocks?)\b/i,
-  /^\s*(here'?s|here is) why\b/i,
-  /^\s*why\s+(?:[\w.'’&-]+\s+){1,4}(stock|shares)\s+(could|is|are|might)\s+(a|the|soar|double|be)\b/i,
-  /\bwall street (thinks|says)\b.*\bcould\b/i,
-  /^\s*(want|looking) (to|for)\b.*\?\s/i,
-  // Income teasers: "A $600,000 Portfolio in ... Pays $23,687 a Year in Dividends"
-  /\$[\d,.]+\s*(k|thousand|million)?\s+portfolio\b/i,
-  /\bpays?\s+(you\s+)?(about\s+)?\$[\d,.]+k?\s+(a|per|every)\s+(year|month|week|quarter)\b/i,
-  /\$[\d,.]+k?\s+(a|per)\s+(year|month)\s+in\s+(dividends|dividend income|passive income)\b/i,
-  /\bpassive income\b/i,
-  /\bmonthly income from\b/i,
-  /\bturn (a |your )?\$[\d,.]+\s*(k|thousand|million)?(\s+investment)?\s+into\b/i,
-  /\bpaycheck every month\b|\bmonthly paycheck\b|\bset you up for life\b/i,
-  // "Got $1,400? This 17%-Yielding Dividend Stock ..."
-  /^\s*got \$[\d,.]+\s*(k|thousand|million)?\?/i,
-  // "Anthropic Stock Is Now Trading as ANT. Should You Buy Today or Wait?"
-  /(^|[.:!?]\s+)should (i|you|investors) (still |now )?(buy|sell|hold|pick|add)\b[^?]{0,60}\?\s*$/i,
-  // Comparison teasers: "Accenture vs. Intuit: Which Technology Stock Is a Better Buy for 2027?", "Better Buy: X vs. Y",
-  // "HST or PSA: Which Is the Better Value Stock Right Now?", "Walmart vs. Target: One Has Triple the Dividend, and It's the Better Buy"
-  /\bwhich\b[^?]{0,100}\b(better|smarter|best)\s+(buy|bet|pick|investment|value|option|choice|stock)\b/i,
-  /\bthe better\s+(?:[\w'’-]+\s+){0,3}(buy|bet|pick|investment|choice)\b/i,
-  /^\s*(the\s+)?better\s+(?:[\w'’-]+\s+){0,3}(buy|stocks?|bet|pick)\b/i,
-  /\b(vs\.?|versus|or)\s[^:?]{1,60}:\s*(which|only one|one (has|is|looks|gets|stands))\b/i,
-  /^\s*which\b[^?]{0,80}\b(or|vs\.?|versus)\b[^?]{0,60}\?\s*$/i,
-  // "12 Big Funds Bought Costco Wholesale Last Quarter, While 7 Sold. Who's Right?"
-  /\bwho(['’]s| is) right\b/i,
-  // "If You Invested $1000 In Walmart Stock 5 Years Ago, You Would Have This Much Today", "Here's How Much You Would Have Made Owning ..."
-  /^\s*if you(['’]d| had)? invest(ed)?\s+\$[\d,.]+/i,
-  /\bhere['’]?s how much you(['’]d| would| need)\b/i,
-  /\bhow much (do )?you need to retire\b/i,
-  // Personal finance: retirees, retirement saving, Social Security, IRAs and 401(k)s, "I'm 62 with $1.2 million", "my wife and I".
-  /\bretirees?\b|\b(for|in|into) retirement\b|\bretirement (stocks?|investors?|income|portfolios?|savings|accounts?|plan(ning)?|nest egg|goals?)\b/i,
-  /\b(if i|when i|can i|could i|you can|you could|help you|you)\s+(had to\s+|finally\s+)?retire\b|\bretire (early|tomorrow|rich|comfortably|on|with|at \d\d)\b/i,
-  /\bsocial security\b|\b401\(?k\)?s?\b|\broth (ira|conversion|401)|\binto a roth\b|\b(an|her|his|my|your|their|our) (roth )?ira\b|\bira (holding|account|withdrawal|distribution)s?\b|\brequired minimum distributions?\b|\bnest egg\b/i,
-  /\b(i['’]m|i am|we['’]re|we are)\s+(\d\d|in (my|our) \d0s)\b|\bmy (wife|husband|spouse|kids|son|daughter|parents|mom|dad)\b|\b(wife|husband) and i\b/i,
-  // "She Moves $200,000 of Her $900,000 IRA Into a Roth ...", "He Lets His Tesla Drive at 93, ..."
-  /^\s*(she|he)\s.{0,160}\b(her|his)\s+(\$[\d,.]+|medical|savings|copays?|ira|401|social|retirement|pension|estate|ex-wife|kids|husband|wife|mortgage|paycheck)/i,
-  /^\s*(she|he)\s+[\w'’-]+\s+\$[\d,.]+/i,
-  // Reddit and advice-column framing: "... — The Reddit Solution", "Dear Deere Stock Fans, Mark Your Calendars", "Ramsey Tells ..."
-  /\breddit (solution|user|thread|post|poster)\b|\bredditors?\b|\br\/[a-z]\w+|\b(asks?|asked|told) reddit\b/i,
-  /^\s*dear\s/i,
-  /\b(dave )?ramsey (tells|says|warns|slams|explains|reveals)\b|\bsuze orman\b|\b(robert )?kiyosaki\b|\bgrant cardone\b|\bcaleb hammer\b/i,
-  /\bmay owe you( money)?\b/i,
+
+/**
+ * Why a headline is clickbait: the rule group that caught it. The news
+ * classification pre-filter (packages/engine/src/news) logs counts per group,
+ * keeps the article and labels it impact "none" without a model call.
+ */
+export type ClickbaitRule =
+  | "listicle"
+  | "buy_teaser"
+  | "hype"
+  | "income_teaser"
+  | "comparison"
+  | "whos_right"
+  | "what_if"
+  | "personal_finance"
+  | "advice_column"
+  | "roundup";
+
+const CLICKBAIT: Array<[Exclude<ClickbaitRule, "roundup">, RegExp[]]> = [
+  [
+    "listicle",
+    [
+      // "5 Stocks to Buy in 2027", "3 Reasons to ...", "2 Top Growth Stocks ...", "10 Dividend Stocks ..."
+      new RegExp(`^\\s*${NUM}(?!\\s+flags\\b)\\s+(?:[\\w'’-]+\\s+){0,4}(stocks?|reasons?|things|etfs?|picks|ways|shares|companies|names|charts?|lessons|mistakes|signs|moves|questions|millionaire|takeaways|facts)\\b`, "i"),
+      new RegExp(`^\\s*${NUM}\\s+(magnificent|unstoppable|brilliant|incredible|spectacular|no-brainer|monster|surefire|top|best|cheap|ultra|high-yield|dirt-cheap|beaten-down|phenomenal|genius|smart|stellar|explosive|elite|wonderful|safe)\\b`, "i"),
+      /^\s*top\s+\d+\b/i,
+      /\btop\s+\d+\s+(?:[\w'-]+\s+){0,2}(stocks?|picks|etfs?)\b/i,
+      /^\s*(the )?best\b.{0,40}\bstocks?\b/i,
+      /\bbest\s+(?:[\w-]+\s+){0,2}stocks?\s+to\b/i,
+      /\bstocks?\s+to\s+(buy|sell|own|hold|avoid|watch)\b/i,
+      // "Key Takeaways for Long-Term Investors". Headline only: Yahoo's analysis pieces open their summary with "Key Takeaways" too, and those carry news.
+      /\bkey takeaways\b/i,
+    ],
+  ],
+  [
+    "buy_teaser",
+    [
+      // "Should I Buy DraftKings Stock After Its Fall?", "Should Investors Hold CSX Stock ...?"
+      /^\s*should (i|you|investors|we|traders|shareholders)\s+(still\s+|now\s+|really\s+)?(buy|sell|hold|invest|worry|be worried|keep|dump|avoid|own|retain|add|bet|trim|consider|follow)\b/i,
+      // "Is It Time To Sell Your Transocean Stock?", "Is It Time to Take Profits in Nvidia?"
+      /\bis (it|now) (the |a good )?time to (buy|sell)\b/i,
+      /^\s*is (it|now) (the |a good |finally )?time to\b/i,
+      // "Should Invesco Large Cap Value ETF (PWV) Be on Your Investing Radar?"
+      /\bbe on your (investing )?radar\b/i,
+      /^\s*(is|are)\b[^?]{0,80}\b(a|still a|now a)\s+(buy|sell|bargain|steal)\b/i,
+      /^\s*(is|are)\b[^?]{0,80}\b(too late to buy|a smart buy|worth buying|a good buy)\b/i,
+      /\b(buy|sell) (it )?(now|right now|today)\?\s*$/i,
+      // "Buy, Sell Or Hold Marvell Stock At $141?"
+      /\bbuy,?\s+sell,?\s+or\s+hold\b/i,
+      // "Anthropic Stock Is Now Trading as ANT. Should You Buy Today or Wait?", "6 Big Funds Sold Marvell. Should You Follow Them Before Earnings?"
+      /(^|[.:!?]\s+)should (i|you|investors) (still |now )?(buy|sell|hold|pick|add|follow)\b[^?]{0,60}\?\s*$/i,
+      /^\s*(want|looking) (to|for)\b.*\?\s/i,
+    ],
+  ],
+  [
+    "hype",
+    [
+      /millionaire[- ]?maker|make you (a )?millionaire|could make you rich|turn \$[\d,]+ into/i,
+      /^\s*prediction\s*:/i,
+      /\b(no[- ]brainer|screaming buy|hand over fist|too late to buy|set to soar|could soar|could double|surefire|life-changing|generational (buy|opportunity)|buy and hold forever|forever stocks?)\b/i,
+      /^\s*(here'?s|here is) why\b/i,
+      /^\s*why\s+(?:[\w.'’&-]+\s+){1,4}(stock|shares)\s+(could|is|are|might)\s+(a|the|soar|double|be)\b/i,
+      /\bwall street (thinks|says)\b.*\bcould\b/i,
+    ],
+  ],
+  [
+    "income_teaser",
+    [
+      // "A $600,000 Portfolio in ... Pays $23,687 a Year in Dividends"
+      /\$[\d,.]+\s*(k|thousand|million)?\s+portfolio\b/i,
+      /\bpays?\s+(you\s+)?(about\s+)?\$[\d,.]+k?\s+(a|per|every)\s+(year|month|week|quarter)\b/i,
+      /\$[\d,.]+k?\s+(a|per)\s+(year|month)\s+in\s+(dividends|dividend income|passive income)\b/i,
+      /\bpassive income\b/i,
+      /\bmonthly income from\b/i,
+      /\bturn (a |your )?\$[\d,.]+\s*(k|thousand|million)?(\s+investment)?\s+into\b/i,
+      /\bpaycheck every month\b|\bmonthly paycheck\b|\bset you up for life\b/i,
+      // "Got $1,400? This 17%-Yielding Dividend Stock ..."
+      /^\s*got \$[\d,.]+\s*(k|thousand|million)?\?/i,
+      // "Dividend Stocks Yielding Over 5%", "2 Dividend Stocks With Yields Above 6%"
+      /\bdividend stocks?\s+(yielding|with yields?|that yields?)\b/i,
+    ],
+  ],
+  [
+    "comparison",
+    [
+      // "Accenture vs. Intuit: Which Technology Stock Is a Better Buy for 2027?", "Better Buy: X vs. Y",
+      // "HST or PSA: Which Is the Better Value Stock Right Now?", "Walmart vs. Target: One Has Triple the Dividend, and It's the Better Buy"
+      /\bwhich\b[^?]{0,100}\b(better|smarter|best)\s+(buy|bet|pick|investment|value|option|choice|stock)\b/i,
+      /\bthe better\s+(?:[\w'’-]+\s+){0,3}(buy|bet|pick|investment|choice)\b/i,
+      /^\s*(the\s+)?better\s+(?:[\w'’-]+\s+){0,3}(buy|stocks?|bet|pick)\b/i,
+      /\b(vs\.?|versus|or)\s[^:?]{1,60}:\s*(which|only one|one (has|is|looks|gets|stands))\b/i,
+      /^\s*which\b[^?]{0,80}\b(or|vs\.?|versus)\b[^?]{0,60}\?\s*$/i,
+    ],
+  ],
+  [
+    "whos_right",
+    [
+      // "12 Big Funds Bought Costco Wholesale Last Quarter, While 7 Sold. Who's Right?"
+      /\bwho(['’]s| is) right\b/i,
+    ],
+  ],
+  [
+    "what_if",
+    [
+      // "If You Invested $1000 In Walmart Stock 5 Years Ago, You Would Have This Much Today", "Here's How Much You Would Have Made Owning ..."
+      /^\s*if you(['’]d| had)? invest(ed)?\s+\$[\d,.]+/i,
+      /\bhere['’]?s how much you(['’]d| would| need)\b/i,
+      // "Here's How Much a $1000 Investment in Coherent Made 10 Years Ago Would Be Worth Today"
+      /\bhow much an? \$[\d,.]+\s*(k|thousand)?\s+investment\b/i,
+      /\bhow much (do )?you need to retire\b/i,
+    ],
+  ],
+  [
+    "personal_finance",
+    [
+      // Retirees, retirement saving, Social Security, IRAs and 401(k)s, "I'm 62 with $1.2 million", "my wife and I".
+      /\bretirees?\b|\b(for|in|into) retirement\b|\bretirement (stocks?|investors?|income|portfolios?|savings|accounts?|plan(ning)?|nest egg|goals?)\b/i,
+      /\b(if i|when i|can i|could i|you can|you could|help you|you)\s+(had to\s+|finally\s+)?retire\b|\bretire (early|tomorrow|rich|comfortably|on|with|at \d\d)\b/i,
+      /\bsocial security\b|\b401\(?k\)?s?\b|\broth (ira|conversion|401)|\binto a roth\b|\b(an|her|his|my|your|their|our) (roth )?ira\b|\bira (holding|account|withdrawal|distribution)s?\b|\brequired minimum distributions?\b|\bnest egg\b/i,
+      /\b(i['’]m|i am|we['’]re|we are)\s+(\d\d|in (my|our) \d0s)\b|\bmy (wife|husband|spouse|kids|son|daughter|parents|mom|dad)\b|\b(wife|husband) and i\b/i,
+      // "She Moves $200,000 of Her $900,000 IRA Into a Roth ...", "He Lets His Tesla Drive at 93, ..."
+      /^\s*(she|he)\s.{0,160}\b(her|his)\s+(\$[\d,.]+|medical|savings|copays?|ira|401|social|retirement|pension|estate|ex-wife|kids|husband|wife|mortgage|paycheck)/i,
+      /^\s*(she|he)\s+[\w'’-]+\s+\$[\d,.]+/i,
+      /\bmay owe you( money)?\b/i,
+    ],
+  ],
+  [
+    "advice_column",
+    [
+      // Reddit and advice-column framing: "... — The Reddit Solution", "Dear Deere Stock Fans, Mark Your Calendars", "Ramsey Tells ..."
+      /\breddit (solution|user|thread|post|poster)\b|\bredditors?\b|\br\/[a-z]\w+|\b(asks?|asked|told) reddit\b/i,
+      /^\s*dear\s/i,
+      /\b(dave )?ramsey (tells|says|warns|slams|explains|reveals)\b|\bsuze orman\b|\b(robert )?kiyosaki\b|\bgrant cardone\b|\bcaleb hammer\b/i,
+    ],
+  ],
 ];
 
 /**
@@ -251,19 +323,31 @@ export function isRoundup(headline: string): boolean {
 }
 
 /**
- * True for listicle, "should you buy", teaser, income-teaser, comparison
- * ("X vs. Y: Which Is a Better Buy?"), "Who's Right?", what-if ("If You
- * Invested $1000 ..."), personal-finance (retirees, Social Security, IRAs,
- * "I'm 62 with ...", "my wife and I", Reddit and advice columns) and
- * market-mover roundup headlines, with or without a company label in front:
- * none is stored, and readNews (lib/news/store.ts) drops any still in the
- * table. Executive retirements, Roth Capital notes and Medicare policy news
- * are company news and stay.
+ * The clickbait rule group a headline falls under, or null: listicles,
+ * "should you buy" and "is it time to" teasers, hype, income teasers
+ * ("$X Portfolio", "Dividend Stocks Yielding"), comparisons ("X vs. Y: Which
+ * Is a Better Buy?"), "Who's Right?", what-if ("If You Invested $1000 ..."),
+ * personal finance (retirees, Social Security, IRAs, "I'm 62 with ...", "my
+ * wife and I"), Reddit and advice columns, and market-mover roundups, with
+ * or without a company label in front. Groups are checked in that order, so
+ * a headline counts once, under the first group that matches.
  */
-export function isClickbait(headline: string): boolean {
+export function clickbaitRule(headline: string): ClickbaitRule | null {
   const h = headline.replace(/\s+/g, " ").trim();
   const core = headlineCore(h);
-  return CLICKBAIT.some((r) => r.test(h) || (core !== h && r.test(core))) || isRoundup(h);
+  for (const [name, rules] of CLICKBAIT) if (rules.some((r) => r.test(h) || (core !== h && r.test(core)))) return name;
+  return isRoundup(h) ? "roundup" : null;
+}
+
+/**
+ * True for any clickbait headline (clickbaitRule). readNews
+ * (lib/news/store.ts) hides them from every feed; the sweeper stores them
+ * anyway, so the news classification can label them impact "none".
+ * Executive retirements, Roth Capital notes and Medicare policy news are
+ * company news and stay.
+ */
+export function isClickbait(headline: string): boolean {
+  return clickbaitRule(headline) !== null;
 }
 
 /** A headline normalized for spotting the same headline on different articles. */
