@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { CalendarDays, Columns2, Eye, LayoutGrid, LifeBuoy, LineChart, LogOut, Newspaper, Ship, Sparkles, TrendingDown, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, Columns2, Eye, LayoutGrid, LifeBuoy, LineChart, LogOut, Newspaper, PlugZap, Ship, Sparkles, TrendingDown, Waypoints, X, Zap } from "lucide-react";
 import type { TabKind } from "@/lib/workspace/layout";
 import type { WorkspaceMode } from "@/lib/workspace/workspaces";
 import type { Icon } from "./shell/ui";
@@ -40,7 +40,7 @@ export const NAV: RailItem<NavId>[] = [
 ];
 
 /** The tables the Database workspace browses; add one here and in DatabaseView. */
-export type DatabaseTable = "news" | "vessels" | "attention" | "short-interest";
+export type DatabaseTable = "news" | "vessels" | "attention" | "short-interest" | "power-passengers";
 
 /**
  * The rail per workspace mode (lib/workspace/workspaces.ts). Portfolio
@@ -53,6 +53,7 @@ export const RAILS = {
     { id: "vessels", label: "Vessels", icon: Ship },
     { id: "attention", label: "Attention", icon: Eye },
     { id: "short-interest", label: "Short Interest", icon: TrendingDown },
+    { id: "power-passengers", label: "Power and travel", icon: PlugZap },
   ] as RailItem<DatabaseTable>[],
 } satisfies Record<WorkspaceMode, RailItem[]>;
 

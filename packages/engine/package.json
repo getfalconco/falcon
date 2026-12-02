@@ -11,6 +11,7 @@
     "options-daily": "node --import tsx src/cli/options-daily.ts",
     "calendar-refresh": "node --import tsx src/cli/calendar-refresh.ts",
     "attention-refresh": "node --import tsx src/cli/attention-refresh.ts",
+    "power-passengers-refresh": "node --import tsx src/cli/power-passengers-refresh.ts",
     "short-interest-refresh": "node --import tsx src/cli/short-interest-refresh.ts",
     "chokepoint-ais": "node --import tsx src/cli/chokepoint-ais.ts",
     "prices-daily": "node --import tsx src/cli/prices-daily.ts",

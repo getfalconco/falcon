@@ -3,6 +3,7 @@
 import type { DatabaseTable } from "../Sidebar";
 import { AttentionView } from "./AttentionView";
 import { NewsTable } from "./NewsTable";
+import { PowerPassengersView } from "./PowerPassengersView";
 import { ShortInterestTable } from "./ShortInterestTable";
 import { VesselsView } from "./VesselsView";
 
@@ -17,6 +18,8 @@ export function DatabaseView({ table }: { table: DatabaseTable }) {
       return <AttentionView />;
     case "short-interest":
       return <ShortInterestTable />;
+    case "power-passengers":
+      return <PowerPassengersView />;
   }
 }
 
@@ -31,5 +34,7 @@ export function describeDatabaseTable(table: DatabaseTable): string {
       return "Database workspace, Attention (daily English Wikipedia readers per company and topic as a multiple of its 90-day median)";
     case "short-interest":
       return "Database workspace, Short Interest table (FINRA consolidated short interest for the latest settlement date: shares short, change vs the prior cycle, % of SEC shares outstanding, days to cover)";
+    case "power-passengers":
+      return "Database workspace, Power and travel (hourly electricity demand for the Lower 48 and nine regions from the EIA Hourly Electric Grid Monitor, and daily TSA checkpoint travel numbers, each against the same days a year earlier, year to date and the 3-year average)";
   }
 }

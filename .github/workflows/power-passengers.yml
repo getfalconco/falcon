@@ -1,0 +1,86 @@
+# The Power and travel page's refresh
+# (packages/engine/src/cli/power-passengers-refresh.ts): electricity demand
+# for the Lower 48 and nine regions from the EIA API v2 (Hourly Electric Grid
+# Monitor, Form EIA-930; EIA's daily numbers into Supabase public.power_daily,
+# the last 35 days hourly into public.power_hourly) and TSA checkpoint travel
+# numbers into public.tsa_daily. GET /api/power-passengers serves them.
+#
+# EIA adds an hour every hour (and revises the last few); TSA posts the day
+# before each morning. Every three hours is plenty (8 runs a day, about a
+# minute each: two EIA requests of ~30 s side by side, one TSA page). The first
+# run backfills from 2023-01-01: 4 daily pages, the 4 TSA year pages, ~2
+# minutes. On demand: Actions > Power and travel > Run workflow.
+#
+# Runs here, not as a Netlify function (Netlify credits are tight).
+#
+# Repo secrets: DATABASE_URL (the Supabase Postgres URL); EIA_API_KEY (free,
+# https://www.eia.gov/opendata/register.php). Without the key only TSA is
+# refreshed.
+name: Power and travel
+
+on:
+  schedule:
+    - cron: "25 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: power-passengers
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning title=DATABASE_URL missing::Power and travel lives in Supabase (repo secret DATABASE_URL)."
+            echo "skip=1" >> "$GITHUB_ENV"
+          else
+            echo "skip=0" >> "$GITHUB_ENV"
+          fi
+          if [ -z "$EIA_API_KEY" ]; then
+            echo "::warning title=EIA_API_KEY missing::Electricity demand needs the repo secret EIA_API_KEY (free key: https://www.eia.gov/opendata/register.php). Refreshing TSA only."
+            echo "only=tsa" >> "$GITHUB_ENV"
+          else
+            echo "only=" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.skip == '0'
+
+      - uses: pnpm/action-setup@v4
+        if: env.skip == '0'
+
+      - uses: actions/setup-node@v4
+        if: env.skip == '0'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        if: env.skip == '0'
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      - name: Apply migrations
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm --filter @falcon/engine run migrate
+
+      - name: Refresh demand and travel numbers
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+        run: |
+          args=()
+          if [ -n "$only" ]; then args+=(--only "$only"); fi
+          pnpm --filter @falcon/engine run power-passengers-refresh -- "${args[@]}"
