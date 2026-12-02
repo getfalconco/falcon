@@ -12,7 +12,7 @@ import type { LabTool } from "./sessions";
  * together, rounds with no text between them) is one trace (components/ui/thinking.tsx), its variant
  * picked by lib/desk/activity.ts:
  *   Steps   data lookups as commands, e.g. "/quote NVDA", "/history NVDA 1y", "/filings NVDA 8-K"
- *   Search  news calls only: the query ("News for NVDA"), then the headlines (links when the store has one)
+ *   Search  news calls only: the query ("News for NVDA"), then the headlines, each linking to its stored article or filing
  *   Coding  code execution (the files written and edited, the commands run), load_prices, event tests, audit_run
  * The header shimmers ("Working", "Running code") while the reply is still in that run, then settles
  * ("Ran 4 tools", "Ran 6 steps", "1 failed" in red). A row at work shows a spinner and its time; a finished
@@ -175,9 +175,11 @@ function toolRows(t: Tool, all: Tool[], live: boolean, variant: "steps" | "searc
       if (status !== "done" || !t.result) return { rows: [query], more: 0 };
       const { items, count } = newsResults(t.result);
       const shown = items.slice(0, 6);
-      const rows = shown.map(
-        (n): ThinkingRow => ({ id: `${t.id}:${n.id}`, kind: "result", label: n.headline, secondary: n.url ? (hostOf(n.url) ?? n.publisher) : n.publisher, ...(n.url ? { href: n.url } : {}) }),
-      );
+      // A filing's link is in the result; an article's comes beside it (`links`: its stored link in Falcon's news store, by id).
+      const rows = shown.map((n): ThinkingRow => {
+        const href = n.url ?? t.links?.[n.id];
+        return { id: `${t.id}:${n.id}`, kind: "result", label: n.headline, secondary: n.kind === "filing" && href ? (hostOf(href) ?? n.publisher) : n.publisher, ...(href ? { href } : {}) };
+      });
       return { rows: [query, ...rows], more: Math.max(0, (count ?? items.length) - shown.length) };
     }
     const a = status === "done" && t.result ? articleResult(t.result) : null;

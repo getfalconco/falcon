@@ -45,6 +45,16 @@ test("symbols and labels", () => {
   assert.equal(deskToolCommand("get_news_article", { id: 144023649 }).cmd, "/article 144023649");
 });
 
+test("list_news sends each row's stored link beside the result, never in it", async () => {
+  resetNewsCache();
+  const store = memoryStore([row(1), row(2, { url: "javascript:alert(1)" })]);
+  const r = await runNewsTool("list_news", {}, { store });
+  assert.deepEqual(r.links, { "1": "https://finnhub.io/api/news?id=1" });
+  assert.ok(!r.content.includes("finnhub.io/api/news"));
+  // A cached list carries the same links.
+  assert.deepEqual((await runNewsTool("list_news", {}, { store })).links, r.links);
+});
+
 test("list_news with and without a symbol", async () => {
   resetNewsCache();
   const store = memoryStore([row(1), row(2, { symbols: ["NVDA"] }), row(3)]);

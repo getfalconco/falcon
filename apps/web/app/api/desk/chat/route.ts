@@ -1041,8 +1041,9 @@ export async function POST(request: Request) {
               if (isNewsTool(b.name)) {
                 // list_news / get_news_article (lib/desk/tools/news.ts): Falcon's news store, and one article's text fetched from its stored link.
                 mark({ id: b.id, state: "running", label: newsLabel(b.name, b.input, "running"), ...deskToolCommand(b.name, b.input) });
-                const r = await runNewsTool(b.name, b.input, { signal: ctl.signal, timeoutMs: Math.max(MIN_TOOL_MS, timeoutMs) });
-                mark({ id: b.id, state: "done", label: r.label, ok: r.ok, ms: r.ms, result: r.content });
+                // `links`: the listed rows' stored links by id, for the chat's trace only (the model's result has none).
+                const { links, ...r } = await runNewsTool(b.name, b.input, { signal: ctl.signal, timeoutMs: Math.max(MIN_TOOL_MS, timeoutMs) });
+                mark({ id: b.id, state: "done", label: r.label, ok: r.ok, ms: r.ms, result: r.content, ...(links ? { links } : {}) });
                 console.info("[api/desk/chat] tool", JSON.stringify({ name: b.name, ok: r.ok, ms: r.ms }));
                 return r;
               }

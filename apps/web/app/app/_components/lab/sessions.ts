@@ -40,7 +40,21 @@ export type LabImage = { id: string; thumb: string | null; w: number; h: number 
  * paragraphs written before and after it. `result` is the raw JSON Claude read
  * (shortened in storage).
  */
-export type LabTool = { id: string; label: string; state: "running" | "done"; ok?: boolean; ms?: number; result?: string; at: number; /** "/quote AAPL" (lib/desk/tools/command.ts) */ cmd?: string; /** filing_text: the filing URL */ ref?: string; /** show_chart: the chart drawn here (lib/desk/chart-spec.ts; lab/ChartBlock.tsx) */ chart?: ChartSpec; /** show_map: the vessel snapshot shown here (lib/desk/map-spec.ts; lab/MapBlock.tsx), kept as taken */ map?: MapSpec; /** An app action Falcon AI took (lib/desk/app-actions.ts; lab/AppActionChip.tsx); run once when it streams, never from storage */ action?: AppAction; /** A long download while it runs: points loaded of the total (an options history pull) */ progress?: { loaded: number; total: number }; /** Done but still loading when the reply could not wait (a neutral row; hidden once the same command ran later) */ pending?: boolean; /** Its source id in the conversation ("t3"), which the reply's citations name (lib/desk/citations.ts) */ src?: string };
+export type LabTool = { id: string; label: string; state: "running" | "done"; ok?: boolean; ms?: number; result?: string; at: number; /** "/quote AAPL" (lib/desk/tools/command.ts) */ cmd?: string; /** filing_text: the filing URL */ ref?: string; /** show_chart: the chart drawn here (lib/desk/chart-spec.ts; lab/ChartBlock.tsx) */ chart?: ChartSpec; /** show_map: the vessel snapshot shown here (lib/desk/map-spec.ts; lab/MapBlock.tsx), kept as taken */ map?: MapSpec; /** An app action Falcon AI took (lib/desk/app-actions.ts; lab/AppActionChip.tsx); run once when it streams, never from storage */ action?: AppAction; /** A long download while it runs: points loaded of the total (an options history pull) */ progress?: { loaded: number; total: number }; /** Done but still loading when the reply could not wait (a neutral row; hidden once the same command ran later) */ pending?: boolean; /** Its source id in the conversation ("t3"), which the reply's citations name (lib/desk/citations.ts) */ src?: string; /** list_news: each listed row's stored link by id (from Falcon's news store, sent beside the result; the model never sees it) */ links?: Record<string, string> };
+
+/** A tool's `links` as sent or stored: http(s) links by numeric id, at most 50. */
+function cleanLinks(v: unknown): Record<string, string> | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const [id, url] of Object.entries(v as Record<string, unknown>)) {
+    if (n >= 50) break;
+    if (!/^\d{1,12}$/.test(id) || typeof url !== "string" || url.length > 500 || !/^https?:\/\//i.test(url)) continue;
+    out[id] = url;
+    n++;
+  }
+  return n ? out : undefined;
+}
 export type LabMessage = {
   id: string;
   role: "user" | "assistant";
@@ -129,6 +143,8 @@ function cleanTools(v: unknown): LabTool[] | undefined {
       if (typeof t.ref === "string") out.ref = t.ref;
       if (t.pending === true) out.pending = true;
       if (typeof t.src === "string" && /^t\d{1,6}$/.test(t.src)) out.src = t.src;
+      const links = cleanLinks(t.links);
+      if (links) out.links = links;
       if (t.chart) {
         const c = normalizeChart(t.chart);
         if (c.ok) out.chart = c.spec;
@@ -208,6 +224,8 @@ export function parseReply(raw: string): { text: string; tools: LabTool[]; error
         if (progress && Number.isFinite(progress.loaded) && Number.isFinite(progress.total) && progress.total > 0) next.progress = { loaded: Number(progress.loaded), total: Number(progress.total) };
         if (ev.pending === true) next.pending = true;
         if (typeof ev.src === "string") next.src = ev.src;
+        const links = ev.links ? cleanLinks(ev.links) : prev?.links;
+        if (links) next.links = links;
         // The route sends a checked spec (lib/desk/tools/chart.ts); storage re-checks it on load (cleanTools).
         const chart = ev.chart && typeof ev.chart === "object" ? ev.chart : prev?.chart;
         if (chart) next.chart = chart;

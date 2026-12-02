@@ -191,8 +191,26 @@ const label = (r: NewsArticleRow) => newsSourceLabel({ kind: r.kind, source: r.s
 const listCache = new TtlCache<unknown>(60_000, 100);
 const articleCache = new TtlCache<unknown>(30 * 60_000, 100);
 
+/**
+ * Each listed row's stored link by id (news_items / news_filings `url`), for the chat's trace only: the route sends it
+ * with the call's done line (`links`) and the model never sees it (list_news's result has no article links).
+ */
+export type NewsLinks = Record<string, string>;
+
+const MAX_LINK_CHARS = 500;
+
+function rowLinks(rows: NewsArticleRow[]): NewsLinks {
+  const out: NewsLinks = {};
+  for (const r of rows) if (typeof r.url === "string" && /^https?:\/\//i.test(r.url) && r.url.length <= MAX_LINK_CHARS) out[String(r.id)] = r.url;
+  return out;
+}
+
 /** list_news's result. Throws ToolError for bad input. */
 export async function listNews(input: unknown, store: NewsStore, signal: AbortSignal): Promise<unknown> {
+  return (await listNewsWithLinks(input, store, signal)).result;
+}
+
+async function listNewsWithLinks(input: unknown, store: NewsStore, signal: AbortSignal): Promise<{ result: unknown; links: NewsLinks }> {
   const i = asInput(input);
   const sym = newsSymbol(i.symbol);
   const limit = Math.max(1, Math.min(LIST_MAX, Math.round(typeof i.limit === "number" && Number.isFinite(i.limit) ? i.limit : LIST_DEFAULT)));
@@ -204,7 +222,7 @@ export async function listNews(input: unknown, store: NewsStore, signal: AbortSi
   }
   const kind = i.kind === "news" || i.kind === "filing" ? i.kind : undefined;
   const key = JSON.stringify([sym, limit, before, kind]);
-  const hit = listCache.get(key);
+  const hit = listCache.get(key) as { result: unknown; links: NewsLinks } | undefined;
   if (hit) return hit;
   const rows = await abortable(store.list({ symbol: sym, limit, before, kind }), signal);
   const out = {
@@ -229,8 +247,9 @@ export async function listNews(input: unknown, store: NewsStore, signal: AbortSi
     })),
     next_before: rows.length === limit ? rows[rows.length - 1]!.publishedAt : null,
   };
-  listCache.set(key, out);
-  return out;
+  const entry = { result: out, links: rowLinks(rows) };
+  listCache.set(key, entry);
+  return entry;
 }
 
 /* ------------------------------------------------------------------ safe fetch */
@@ -662,14 +681,19 @@ export async function getNewsArticle(input: unknown, store: NewsStore, signal: A
 export type NewsToolContext = DeskToolContext & { store?: NewsStore; deps?: FetchDeps };
 
 /** Runs list_news or get_news_article. Never throws. */
-export async function runNewsTool(name: string, input: unknown, ctx: NewsToolContext = {}): Promise<DeskToolOutcome> {
+/** `links`: list_news's rows' stored links by id, for the client only (never in `content`). */
+export async function runNewsTool(name: string, input: unknown, ctx: NewsToolContext = {}): Promise<DeskToolOutcome & { links?: NewsLinks }> {
   const started = Date.now();
   const label = newsLabel(name, input, "done");
   const budget = Math.min(ctx.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS, ARTICLE_TIMEOUT_MS);
   const signal = deadline(ctx, budget);
   const store = ctx.store ?? pgNewsStore();
   try {
-    const result = name === NEWS_ARTICLE_TOOL_NAME ? await getNewsArticle(input, store, signal, ctx.deps) : name === NEWS_TOOL_NAME ? await listNews(input, store, signal) : null;
+    if (name === NEWS_TOOL_NAME) {
+      const { result, links } = await listNewsWithLinks(input, store, signal);
+      return { name, ok: true, content: fitResult(result), label, ms: Date.now() - started, ...(Object.keys(links).length ? { links } : {}) };
+    }
+    const result = name === NEWS_ARTICLE_TOOL_NAME ? await getNewsArticle(input, store, signal, ctx.deps) : null;
     if (result === null) throw new ToolError(`Unknown tool "${name}".`);
     return { name, ok: true, content: fitResult(result), label, ms: Date.now() - started };
   } catch (err) {

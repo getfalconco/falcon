@@ -296,13 +296,18 @@ function Row({ row, variant, index, selected, onSelect }: { row: ThinkingRow; va
     <p className={`pb-1 pl-[30px] pr-1.5 text-fs-12 leading-fs-18 ${row.noteTone === "quiet" ? "text-[color:var(--th-ink-3)]" : "text-[color:var(--th-red)]"}`}>{row.note}</p>
   ) : null;
 
+  // Every row keeps the link's slot, so the time column lines up whether or not a row has one.
+  const slot = <span aria-hidden className="size-6 shrink-0" />;
   // A search result with a link: the whole row opens it.
   if (row.kind === "result" && row.href && !row.detail) {
     return (
       <>
-        <a href={row.href} target="_blank" rel="noopener noreferrer" className={`group/row ${base} transition-colors duration-150 hover:bg-[color:var(--th-hover)] ${FOCUS}`}>
-          {content}
-        </a>
+        <div className="flex min-w-0 items-center gap-0.5">
+          <a href={row.href} target="_blank" rel="noopener noreferrer" className={`group/row ${base} transition-colors duration-150 hover:bg-[color:var(--th-hover)] ${FOCUS}`}>
+            {content}
+          </a>
+          {slot}
+        </div>
         {note}
       </>
     );
@@ -319,7 +324,9 @@ function Row({ row, variant, index, selected, onSelect }: { row: ThinkingRow; va
     >
       <ExternalLink width={12} height={12} strokeWidth={2} aria-hidden />
     </a>
-  ) : null;
+  ) : (
+    slot
+  );
 
   if (row.detail) {
     return (
