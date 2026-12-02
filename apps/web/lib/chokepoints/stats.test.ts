@@ -3,7 +3,7 @@
 // change, the display helpers and the AIS nowcast merge (PortWatch first, nowcast after it).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, avgText, chokepointOrder, chokepointStats, isPartialDay, lastCompleteDate, nowcastInfo, signedPct, type DailyRow, type NowcastDay } from "./stats";
+import { addDays, avgText, chokepointOrder, chokepointStats, dayNumber, HISTORY_DAYS, isPartialDay, lastCompleteDate, nowcastInfo, seasonalStats, signedPct, type DailyRow, type NowcastDay } from "./stats";
 
 /** `totals` as consecutive days ending on `end`, tankers a third of the total unless given. */
 function days(end: string, totals: number[], tankers?: number[]): DailyRow[] {
@@ -152,4 +152,61 @@ test("nowcast: insufficient or incomplete days add no number; the summary says w
   const ok = nowcastInfo([nc("2026-11-29", 20)], "2026-11-28", "2026-11-30", { factor: 2, overlapDays: 20, share: 0.5, reason: "" });
   assert.equal(ok.status, "ok");
   assert.equal(ok.days[0]!.raw, 20);
+});
+
+/** HISTORY_DAYS of 100 a day (tankers 30) ending on `end`, with `windows` overridden: [days back of the window's last day, length, total, tanker]. */
+function history(end: string, windows: [number, number, number, number][]): DailyRow[] {
+  const out = new Map<string, DailyRow>();
+  for (let i = HISTORY_DAYS; i >= 0; i--) out.set(addDays(end, -i), { date: addDays(end, -i), total: 100, tanker: 30 });
+  for (const [back, len, total, tanker] of windows) for (let k = 0; k < len; k++) out.set(addDays(end, -back - k), { date: addDays(end, -back - k), total, tanker });
+  return [...out.values()];
+}
+
+test("seasonal: the 7-day and 28-day windows against the same weeks 52 weeks back and the 3-year mean", () => {
+  const end = "2026-11-28";
+  // Last 28 days 40 a day; the same 28 days 1, 2 and 3 years (of 364 days) back 50, 60, 70.
+  const rows = history(end, [
+    [0, 28, 40, 10],
+    [364, 28, 50, 20],
+    [728, 28, 60, 20],
+    [1092, 28, 70, 20],
+  ]);
+  const s = chokepointStats(rows, 30).seasonal!;
+  assert.equal(s.lastYearTo, "2025-11-29");
+  // 364 days keeps the weekday: both Saturdays.
+  assert.equal(new Date(`${s.lastYearTo}T00:00:00Z`).getUTCDay(), new Date(`${end}T00:00:00Z`).getUTCDay());
+  assert.equal(s.avg7LastYear, 50);
+  assert.equal(s.avg28, 40);
+  assert.equal(Math.round(s.vsLastYear7Pct! * 1e6) / 1e6, -20);
+  assert.equal(Math.round(s.vsLastYear28Pct! * 1e6) / 1e6, -20);
+  assert.equal(Math.round(s.tankerVsLastYear7Pct! * 1e6) / 1e6, -50);
+  assert.equal(s.avg7Prior3y, 60);
+  assert.equal(s.years3y, 3);
+  assert.equal(s.vsPrior3y28Pct!.toFixed(2), (-100 / 3).toFixed(2));
+  // The yearly average is still there, as context: mostly 100s.
+  assert.ok(chokepointStats(rows, 30).avg365! > 90);
+});
+
+test("seasonal: a window missing too many days gives null; years without data drop out of the 3-year mean", () => {
+  const end = "2026-11-28";
+  const rows = history(end, [[0, 7, 40, 10]]).filter((r) => {
+    const back = dayNumber(end) - dayNumber(r.date);
+    // Last year's 7-day window keeps only 4 of its days; nothing from before 2.5 years back.
+    return !(back >= 364 && back < 367) && back < 900;
+  });
+  const s = chokepointStats(rows, 7).seasonal!;
+  assert.equal(s.avg7LastYear, null);
+  assert.equal(s.vsLastYear7Pct, null);
+  assert.equal(s.years3y, 1);
+  assert.equal(s.avg7Prior3y, 100);
+  const byDay = new Map(rows.map((r) => [dayNumber(r.date), r]));
+  assert.deepEqual(seasonalStats(byDay, end), s);
+  assert.equal(chokepointStats([]).seasonal, null);
+});
+
+test("context: every chokepoint has a flows line; no em dashes in the copy", async () => {
+  const { CHOKEPOINT_CONTEXT, PORTWATCH_COVERAGE, PORTWATCH_COVERAGE_SHORT } = await import("./context");
+  for (let i = 1; i <= 28; i++) assert.ok(CHOKEPOINT_CONTEXT[`chokepoint${i}`]?.flows, `chokepoint${i}`);
+  const all = JSON.stringify(CHOKEPOINT_CONTEXT) + PORTWATCH_COVERAGE + PORTWATCH_COVERAGE_SHORT;
+  assert.ok(!/[—–]/.test(all));
 });

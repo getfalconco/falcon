@@ -4,9 +4,11 @@
  * (lib/chokepoints/server.ts cachedChokepoints: one PortWatch read per
  * instance every 30 minutes).
  *
- * Without a name: every chokepoint's last complete day, 7-day and 1-year
- * average daily transits and tankers against their 1-year average, sorted by
- * the largest gap between the 7-day and the 1-year average (either way).
+ * Without a name: every chokepoint's last complete day, its 7-day and
+ * 28-day averages against the same weeks last year and the 3-year
+ * same-weeks average (the seasonal comparison: traffic has seasons), the
+ * 1-year average as context, and tankers, sorted by the largest gap between
+ * the 7-day average and the same week last year (either way).
  * With a name (English or Turkish, fuzzy: "Hürmüz", "İstanbul Boğazı",
  * "Süveyş"): that chokepoint with `days` of daily total and tanker transits
  * and the window's average, high and low.
@@ -23,6 +25,7 @@
  * coverage there is too thin. It is never official data.
  */
 
+import { CHOKEPOINT_CONTEXT, CONTEXT_LABEL, PORTWATCH_COVERAGE } from "@/lib/chokepoints/context";
 import { cachedChokepoints, NOWCAST_SOURCE, SOURCE } from "@/lib/chokepoints/server";
 import { addDays, dayNumber, type Chokepoint } from "@/lib/chokepoints/stats";
 import { matchChokepoint } from "./places";
@@ -33,6 +36,10 @@ export const CHOKEPOINT_DAYS_DEFAULT = 90;
 export const CHOKEPOINT_DAYS_MAX = 365;
 
 const COMPUTED_LABEL = "Computed by Falcon from IMF PortWatch daily transit calls";
+const OTHER_COUNTS_SOURCE = {
+  label: "Turkey's Ministry of Transport and Infrastructure, Istanbul Strait ship passages (via Anadolu Agency)",
+  url: "https://www.trthaber.com/haber/turkiye/istanbul-bogazindan-gecen-yil-41-bin-363-gemi-gecti-896966.html",
+};
 const NOWCAST_LABEL = "Falcon AIS nowcast: Falcon's own preliminary estimate from Open Waters AIS, scaled to IMF PortWatch; not official";
 
 /** PortWatch's own numbers (the response's main stats also hold the nowcast days). */
@@ -76,18 +83,67 @@ export function chokepointRow(c: Chokepoint) {
     tankerAvg7: round(o.tanker7, 1),
     tankerAvg365: round(o.tanker365, 1),
     tankerVsYearPct: round(o.tankerVsYearPct, 1),
+    ...seasonalFields(o.seasonal ?? null),
     ...(o.partial ? { partialDay: { date: o.partial.date, transits: o.partial.total, note: "Incomplete in PortWatch; left out of every number." } } : {}),
     ...(nowcast ? { nowcast } : {}),
   };
 }
 
-/** Rows sorted by the size of deviationPct, largest first; rows without one last. */
-export function byDeviation<T extends { deviationPct: number | null; name: string }>(rows: T[]): T[] {
+/** The seasonal comparison as tool fields: the same weeks 52 weeks back, and the 3-year mean of the same weeks. */
+export function seasonalFields(s: Chokepoint["seasonal"]) {
+  if (!s) return {};
+  return {
+    avg28: round(s.avg28, 1),
+    tankerAvg28: round(s.tanker28, 1),
+    sameWeeksLastYear: {
+      to: s.lastYearTo,
+      avg7: round(s.avg7LastYear, 1),
+      avg28: round(s.avg28LastYear, 1),
+      tankerAvg7: round(s.tanker7LastYear, 1),
+      tankerAvg28: round(s.tanker28LastYear, 1),
+    },
+    /** avg7 against the same 7 days 52 weeks earlier, %. */
+    vsSameWeekLastYearPct: round(s.vsLastYear7Pct, 1),
+    vsSame28DaysLastYearPct: round(s.vsLastYear28Pct, 1),
+    tankerVsSameWeekLastYearPct: round(s.tankerVsLastYear7Pct, 1),
+    tankerVsSame28DaysLastYearPct: round(s.tankerVsLastYear28Pct, 1),
+    ...(s.years3y
+      ? {
+          sameWeeksPrior3y: {
+            years: s.years3y,
+            avg7: round(s.avg7Prior3y, 1),
+            avg28: round(s.avg28Prior3y, 1),
+            vs7Pct: round(s.vsPrior3y7Pct, 1),
+            vs28Pct: round(s.vsPrior3y28Pct, 1),
+            tankerVs7Pct: round(s.tankerVsPrior3y7Pct, 1),
+            tankerVs28Pct: round(s.tankerVsPrior3y28Pct, 1),
+          },
+        }
+      : {}),
+  };
+}
+
+/** Rows sorted by the size of the gap to the same week last year (else to the 1-year average), largest first; rows without either last. */
+export function byDeviation<T extends { deviationPct: number | null; vsSameWeekLastYearPct?: number | null; name: string }>(rows: T[]): T[] {
+  const gap = (r: T) => r.vsSameWeekLastYearPct ?? r.deviationPct;
   return [...rows].sort((a, b) => {
-    const x = a.deviationPct === null ? -1 : Math.abs(a.deviationPct);
-    const y = b.deviationPct === null ? -1 : Math.abs(b.deviationPct);
+    const x = gap(a) === null ? -1 : Math.abs(gap(a)!);
+    const y = gap(b) === null ? -1 : Math.abs(gap(b)!);
     return y - x || a.name.localeCompare(b.name);
   });
+}
+
+/** What flows through a chokepoint and who rides on it: Falcon's curated mapping. */
+export function contextOf(id: string) {
+  const c = CHOKEPOINT_CONTEXT[id];
+  if (!c) return null;
+  return {
+    label: CONTEXT_LABEL,
+    flows: c.flows,
+    ...(c.commodities.length ? { commodities: c.commodities.map((m) => `${m.name} (${m.symbol})`) } : {}),
+    ...(c.companies.length ? { companies: c.companies.map((m) => `${m.ticker}: ${m.why}`) } : {}),
+    ...(c.otherCounts ? { otherCounts: c.otherCounts } : {}),
+  };
 }
 
 /** The last `days` days of a chokepoint's series as [date, total, tankers] rows, with the window's average, high and low. */
@@ -149,8 +205,9 @@ export async function chokepointsTool(input: { name?: unknown; days?: number }, 
     fetchedAt: body.fetchedAt,
     ...(stale ? { stale: "PortWatch did not answer just now; this is Falcon's last read of it." } : {}),
     terms: SOURCE.terms,
+    coverage: PORTWATCH_COVERAGE,
     method:
-      "Transit calls per day counted by IMF PortWatch from AIS ship positions. avg7 and avg365: mean daily transits over the 7 and 365 days ending on the last complete day (days missing from PortWatch left out). deviationPct: avg7 against avg365. tankerVsYearPct: the 7-day tanker average against the 1-year tanker average. All of these are PortWatch's alone. `nowcast` (when present) covers the days after PortWatch's last complete day: Falcon's own preliminary estimate from cargo ships and tankers seen crossing the chokepoint in Open Waters AIS, scaled by the median ratio of PortWatch's count to ours over up to 28 earlier days; not official.",
+      "Transit calls per day counted by IMF PortWatch from AIS ship positions. Seasonal comparison (lead with it: traffic has seasons): avg7 and avg28 against the same 7 and 28 days 52 weeks earlier (sameWeeksLastYear, vsSameWeekLastYearPct, vsSame28DaysLastYearPct) and against the mean of the same weeks in up to three earlier years (sameWeeksPrior3y). avg7 and avg365: mean daily transits over the 7 and 365 days ending on the last complete day (days missing from PortWatch left out). deviationPct: avg7 against avg365. tankerVsYearPct: the 7-day tanker average against the 1-year tanker average. All of these are PortWatch's alone. `nowcast` (when present) covers the days after PortWatch's last complete day: Falcon's own preliminary estimate from cargo ships and tankers seen crossing the chokepoint in Open Waters AIS, scaled by the median ratio of PortWatch's count to ours over up to 28 earlier days; not official.",
   };
   const nowcastSource = { covers: ["chokepoints.nowcast"], label: NOWCAST_LABEL, url: NOWCAST_SOURCE.url };
 
@@ -158,10 +215,14 @@ export async function chokepointsTool(input: { name?: unknown; days?: number }, 
     const rows = byDeviation(body.chokepoints.map(chokepointRow));
     return {
       ...base,
-      sources: [{ covers: ["chokepoints.deviationPct", "chokepoints.tankerVsYearPct"], label: COMPUTED_LABEL }, ...(rows.some((r) => r.nowcast) ? [nowcastSource] : [])],
-      sortedBy: "Largest gap between the 7-day and the 1-year average daily transits, up or down.",
+      sources: [
+        { covers: ["chokepoints.deviationPct", "chokepoints.tankerVsYearPct", "chokepoints.tankerVsSame*", "chokepoints.vsSame*", "chokepoints.sameWeeksPrior3y.vs*", "chokepoints.sameWeeksPrior3y.tankerVs*"], label: COMPUTED_LABEL },
+        { covers: ["chokepoints.flows"], label: CONTEXT_LABEL },
+        ...(rows.some((r) => r.nowcast) ? [nowcastSource] : []),
+      ],
+      sortedBy: "Largest gap between the 7-day average and the same 7 days last year (else the 1-year average), up or down.",
       count: rows.length,
-      chokepoints: rows,
+      chokepoints: rows.map((r) => ({ ...r, ...(CHOKEPOINT_CONTEXT[r.id] ? { flows: CHOKEPOINT_CONTEXT[r.id]!.flows } : {}) })),
     };
   }
 
@@ -169,16 +230,20 @@ export async function chokepointsTool(input: { name?: unknown; days?: number }, 
   const hit = matches[0];
   if (!hit) throw new ToolError(`No PortWatch chokepoint matches "${name}". The 28 are: ${body.chokepoints.map((c) => c.name).join(", ")}.`);
   const c = body.chokepoints.find((x) => x.id === hit.item.id)!;
+  const context = contextOf(c.id);
   const { series, window } = chokepointWindow(c, days);
   const others = matches.slice(1, 4).filter((m) => m.score >= hit.score - 10).map((m) => m.item.name);
   return {
     ...base,
     sources: [
-      { covers: ["chokepoint.deviationPct", "chokepoint.tankerVsYearPct"], label: COMPUTED_LABEL },
+      { covers: ["chokepoint.deviationPct", "chokepoint.tankerVsYearPct", "chokepoint.tankerVsSame*", "chokepoint.vsSame*", "chokepoint.sameWeeksPrior3y.vs*", "chokepoint.sameWeeksPrior3y.tankerVs*"], label: COMPUTED_LABEL },
       ...(nowcastBlock(c) ? [{ ...nowcastSource, covers: ["chokepoint.nowcast"] }] : []),
+      ...(context ? [{ covers: ["context"], label: CONTEXT_LABEL }] : []),
+      ...(context?.otherCounts ? [{ covers: ["context.otherCounts"], ...OTHER_COUNTS_SOURCE }] : []),
     ],
     matched: { query: name, chokepoint: c.name, via: hit.alias, ...(others.length ? { alsoClose: others } : {}) },
     chokepoint: { ...chokepointRow(c), lat: c.lat, lon: c.lon },
+    ...(context ? { context } : {}),
     window,
     seriesColumns: ["date", "transits", "tankers"],
     series,

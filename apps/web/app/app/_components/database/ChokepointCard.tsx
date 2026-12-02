@@ -2,13 +2,15 @@
 
 import { X } from "lucide-react";
 import { addDays, avgText, longDate, shortDate, signedPct, type Chokepoint, type ChokepointsResponse } from "@/lib/chokepoints/stats";
+import { PORTWATCH_COVERAGE, PORTWATCH_COVERAGE_SHORT } from "@/lib/chokepoints/context";
 import { ExternalAnchor, MONO } from "../parts";
 
 /**
  * One IMF PortWatch chokepoint, as the popup on the Vessels map shows it
  * (GET /api/chokepoints): the last complete day's transit calls, the 7-day
- * and 1-year daily averages, the 7-day tanker average against the 1-year
- * one, and the daily totals as a sparkline. A newest day still filling in at
+ * average against the same week last year (52 weeks back: traffic has
+ * seasons) for all ships and for tankers, the 1-year average as context,
+ * what the counts cover, and the daily totals as a sparkline. A newest day still filling in at
  * PortWatch is named under the numbers and left out of them
  * (lib/chokepoints/stats.ts).
  *
@@ -19,8 +21,12 @@ import { ExternalAnchor, MONO } from "../parts";
  * says so and keeps PortWatch's numbers alone.
  */
 export function ChokepointCard({ c, data, onClose }: { c: Chokepoint; data: ChokepointsResponse; onClose: () => void }) {
-  const pct = c.tankerVsYearPct;
-  const pctClass = pct === null || Math.round(pct) === 0 ? "text-quiet" : pct > 0 ? "text-up" : "text-down";
+  const seasonal = c.seasonal ?? null;
+  const lyYear = seasonal ? seasonal.lastYearTo.slice(0, 4) : "";
+  const vsLy = seasonal?.vsLastYear7Pct ?? null;
+  // Tankers against the same week last year; the 1-year comparison only when last year has no data.
+  const tankerLy = seasonal?.tankerVsLastYear7Pct ?? null;
+  const pct = tankerLy ?? c.tankerVsYearPct;
   const prelimFrom = c.series.preliminaryFrom ?? null;
   const prelimIndex = prelimFrom && c.series.from ? c.series.totals.findIndex((_, i) => addDays(c.series.from, i) >= prelimFrom) : -1;
   const prelim7 = prelimFrom !== null && c.lastDay !== null && prelimFrom > addDays(c.lastDay.date, -7);
@@ -46,8 +52,9 @@ export function ChokepointCard({ c, data, onClose }: { c: Chokepoint; data: Chok
           value={c.lastDay ? c.lastDay.total.toLocaleString("en-US") : ""}
         />
         <Stat label={prelim7 ? "7-day average, incl. preliminary" : "7-day average"} value={avgText(c.avg7)} />
+        {seasonal ? <Stat label={`vs same week ${lyYear}`} value={signedPct(vsLy)} className={pctTone(vsLy)} /> : null}
+        <Stat label={tankerLy !== null ? `Tankers vs same week ${lyYear}` : "Tankers vs 1 year"} value={signedPct(pct)} className={pctTone(pct)} />
         <Stat label="1-year average" value={avgText(c.avg365)} />
-        <Stat label="Tankers vs 1 year" value={signedPct(pct)} className={pctClass} />
       </dl>
       {c.partial ? (
         <p className="mt-1 text-fs-11.5 leading-fs-16 text-quiet" title="PortWatch's newest day is still filling in, so it is left out of these numbers">
@@ -76,8 +83,16 @@ export function ChokepointCard({ c, data, onClose }: { c: Chokepoint; data: Chok
         ) : null}
         , PortWatch data through {data.dataThrough ? longDate(data.dataThrough) : "n/a"}
       </p>
+      <p className="mt-0.5 text-fs-11 leading-fs-15 text-quiet" title={PORTWATCH_COVERAGE}>
+        Counts: {PORTWATCH_COVERAGE_SHORT}
+      </p>
     </aside>
   );
+}
+
+/** Up green, down red, about zero quiet. */
+function pctTone(p: number | null): string {
+  return p === null || Math.round(p) === 0 ? "text-quiet" : p > 0 ? "text-up" : "text-down";
 }
 
 function Stat({ label, value, badge, className = "text-fore" }: { label: string; value: string; badge?: string; className?: string }) {

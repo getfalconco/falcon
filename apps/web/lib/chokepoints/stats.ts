@@ -11,8 +11,15 @@
  *   - 7-day:     mean daily total over the 7 days ending on the anchor;
  *   - 1-year:    mean daily total over the 365 days ending on the anchor;
  *   - tankers vs 1 year: the 7-day tanker mean against the 1-year tanker
- *     mean, as a % change.
- * A day missing from the source is left out of the mean (not counted as 0).
+ *     mean, as a % change;
+ *   - seasonal: the 7-day and 28-day means against the same weeks one year
+ *     earlier (52 weeks, 364 days back, so weekdays line up) and against the
+ *     mean of the same weeks in the three years before, totals and tankers.
+ *     Traffic has seasons (the Bosporus shuts in winter fog and storms), so
+ *     "unusual" means unusual for the time of year; the 1-year average is
+ *     context only.
+ * A day missing from the source is left out of the mean (not counted as 0);
+ * a seasonal window needs SEASON_MIN_SHARE of its days.
  *
  * PortWatch's newest day is often incomplete (AIS arrives late): the
  * Bosporus showed 1 transit on 29 Nov 2026 against about 50 a day before.
@@ -73,6 +80,8 @@ export type ChokepointStats = {
   tanker365: number | null;
   /** (tanker7 / tanker365 - 1) * 100; null when the 1-year tanker mean is 0 or missing. */
   tankerVsYearPct: number | null;
+  /** Against the same weeks in earlier years; null with no rows. */
+  seasonal: Seasonal | null;
   /**
    * Daily totals for the `seriesDays` ending on the anchor, oldest first; null for a day the source lacks.
    * `tankers` (the same days' tanker transits) is for the server's own use; GET /api/chokepoints leaves it out.
@@ -82,6 +91,44 @@ export type ChokepointStats = {
 
 export const RECENT_DAYS = 7;
 export const YEAR_DAYS = 365;
+/** Same weeks one year back: 52 weeks, so a Monday compares with a Monday. */
+export const SEASON_LAG_DAYS = 364;
+export const SEASON_WINDOW_DAYS = 28;
+export const SEASON_YEARS = 3;
+/** A window's mean needs at least this share of its days in the source. */
+export const SEASON_MIN_SHARE = 0.7;
+/** Days of history the seasonal numbers need behind the anchor (three years of weeks and a 28-day window), plus one. */
+export const HISTORY_DAYS = SEASON_YEARS * SEASON_LAG_DAYS + SEASON_WINDOW_DAYS + 1;
+
+/**
+ * The recent 7- and 28-day windows against the same weeks earlier. `*LastYear`:
+ * 364 days back; `*Prior3y`: the mean of the same windows 1, 2 and 3 years
+ * (of 52 weeks) back, over the years with enough days (`years3y` of them).
+ * Percentages are (recent / earlier - 1) * 100.
+ */
+export type Seasonal = {
+  /** The last-year 7-day window's last day (the anchor minus 364 days). */
+  lastYearTo: string;
+  avg28: number | null;
+  tanker28: number | null;
+  avg7LastYear: number | null;
+  avg28LastYear: number | null;
+  tanker7LastYear: number | null;
+  tanker28LastYear: number | null;
+  vsLastYear7Pct: number | null;
+  vsLastYear28Pct: number | null;
+  tankerVsLastYear7Pct: number | null;
+  tankerVsLastYear28Pct: number | null;
+  avg7Prior3y: number | null;
+  avg28Prior3y: number | null;
+  tanker7Prior3y: number | null;
+  tanker28Prior3y: number | null;
+  vsPrior3y7Pct: number | null;
+  vsPrior3y28Pct: number | null;
+  tankerVsPrior3y7Pct: number | null;
+  tankerVsPrior3y28Pct: number | null;
+  years3y: number;
+};
 /** The newest day is partial when it is under this share of the median of the days before it... */
 export const PARTIAL_SHARE = 0.25;
 /** ...and that median is at least this many transits (so quiet routes are never flagged). */
@@ -125,6 +172,63 @@ function mean(rows: DailyRow[], pick: (r: DailyRow) => number): number | null {
   return sum / rows.length;
 }
 
+const pctVs = (a: number | null, b: number | null) => (a !== null && b ? (a / b - 1) * 100 : null);
+
+/**
+ * The seasonal comparison for windows ending on `anchor` from rows keyed by
+ * day number (see Seasonal). Pure.
+ */
+export function seasonalStats(byDay: Map<number, DailyRow>, anchor: string): Seasonal {
+  const end = dayNumber(anchor);
+  const windowMean = (last: number, days: number, pick: (r: DailyRow) => number): number | null => {
+    let sum = 0;
+    let n = 0;
+    for (let d = last - days + 1; d <= last; d++) {
+      const r = byDay.get(d);
+      if (!r) continue;
+      sum += pick(r);
+      n++;
+    }
+    return n >= Math.ceil(days * SEASON_MIN_SHARE) ? sum / n : null;
+  };
+  const total = (r: DailyRow) => r.total;
+  const tanker = (r: DailyRow) => r.tanker;
+  const now = { t7: windowMean(end, 7, total), t28: windowMean(end, SEASON_WINDOW_DAYS, total), k7: windowMean(end, 7, tanker), k28: windowMean(end, SEASON_WINDOW_DAYS, tanker) };
+  const back = (years: number) => {
+    const last = end - years * SEASON_LAG_DAYS;
+    return { t7: windowMean(last, 7, total), t28: windowMean(last, SEASON_WINDOW_DAYS, total), k7: windowMean(last, 7, tanker), k28: windowMean(last, SEASON_WINDOW_DAYS, tanker) };
+  };
+  const ly = back(1);
+  const prior = Array.from({ length: SEASON_YEARS }, (_, i) => back(i + 1));
+  const avgOf = (key: keyof typeof ly) => {
+    const xs = prior.map((p) => p[key]).filter((x): x is number => x !== null);
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  };
+  const p3 = { t7: avgOf("t7"), t28: avgOf("t28"), k7: avgOf("k7"), k28: avgOf("k28") };
+  return {
+    lastYearTo: dayString(end - SEASON_LAG_DAYS),
+    avg28: now.t28,
+    tanker28: now.k28,
+    avg7LastYear: ly.t7,
+    avg28LastYear: ly.t28,
+    tanker7LastYear: ly.k7,
+    tanker28LastYear: ly.k28,
+    vsLastYear7Pct: pctVs(now.t7, ly.t7),
+    vsLastYear28Pct: pctVs(now.t28, ly.t28),
+    tankerVsLastYear7Pct: pctVs(now.k7, ly.k7),
+    tankerVsLastYear28Pct: pctVs(now.k28, ly.k28),
+    avg7Prior3y: p3.t7,
+    avg28Prior3y: p3.t28,
+    tanker7Prior3y: p3.k7,
+    tanker28Prior3y: p3.k28,
+    vsPrior3y7Pct: pctVs(now.t7, p3.t7),
+    vsPrior3y28Pct: pctVs(now.t28, p3.t28),
+    tankerVsPrior3y7Pct: pctVs(now.k7, p3.k7),
+    tankerVsPrior3y28Pct: pctVs(now.k28, p3.k28),
+    years3y: prior.filter((p) => p.t7 !== null).length,
+  };
+}
+
 /** PortWatch's last complete day: the newest row, or the one before it when the newest is partial. */
 export function lastCompleteDate(input: DailyRow[]): string | null {
   const rows = normalizeRows(input);
@@ -146,7 +250,7 @@ export function preliminaryDays(nowcast: NowcastDay[], lastFinal: string | null,
  */
 export function chokepointStats(input: DailyRow[], seriesDays = 90, nowcast: NowcastDay[] = [], through: string | null = null): ChokepointStats {
   const rows = normalizeRows(input);
-  const empty: ChokepointStats = { lastDay: null, partial: null, avg7: null, avg365: null, tanker7: null, tanker365: null, tankerVsYearPct: null, series: { from: "", totals: [] } };
+  const empty: ChokepointStats = { lastDay: null, partial: null, avg7: null, avg365: null, tanker7: null, tanker365: null, tankerVsYearPct: null, seasonal: null, series: { from: "", totals: [] } };
   if (!rows.length) return empty;
 
   let partialRow = isPartialDay(rows) ? rows[rows.length - 1]! : null;
@@ -184,6 +288,7 @@ export function chokepointStats(input: DailyRow[], seriesDays = 90, nowcast: Now
     tanker7,
     tanker365,
     tankerVsYearPct: tanker7 !== null && tanker365 ? (tanker7 / tanker365 - 1) * 100 : null,
+    seasonal: seasonalStats(byDay, anchor.date),
     series: { from: n ? dayString(end - n + 1) : anchor.date, totals, tankers, ...(prelimFrom ? { preliminaryFrom: prelimFrom } : {}) },
   };
 }
@@ -222,7 +327,7 @@ export type Chokepoint = ChokepointStats & {
   /** One of the routes shown first (Hormuz, Bosporus, Suez, Bab el-Mandeb, Panama, Malacca). */
   key: boolean;
   /** PortWatch's own numbers, without the nowcast days (the stats above include them). */
-  official?: Pick<ChokepointStats, "lastDay" | "partial" | "avg7" | "avg365" | "tanker7" | "tanker365" | "tankerVsYearPct">;
+  official?: Pick<ChokepointStats, "lastDay" | "partial" | "avg7" | "avg365" | "tanker7" | "tanker365" | "tankerVsYearPct" | "seasonal">;
   /** Falcon's AIS nowcast for the days after PortWatch's last complete day. */
   nowcast?: NowcastInfo;
 };

@@ -7,9 +7,11 @@
  *                                                    date, portid, n_total, n_tanker (and other types)
  *
  * Two round trips: (1) the chokepoint list, plus outStatistics for the
- * layer's newest date and a row count; (2) the rows from 366 days before
- * that date, in parallel pages of PAGE rows (resultOffset, ordered by date
- * and portid), about 10,300 rows. The stats are computed in stats.ts.
+ * layer's newest date and a row count; (2) the rows from HISTORY_DAYS
+ * (three years of 52 weeks, plus a 28-day window and a day) before that
+ * date, in parallel pages of PAGE rows (resultOffset, ordered by date and
+ * portid), about 31,400 rows: the same weeks one to three years back are
+ * the seasonal comparison. The stats are computed in stats.ts.
  *
  * PortWatch data is published under the IMF's terms
  * (https://www.imf.org/external/terms.htm): free to use with attribution
@@ -22,6 +24,7 @@
 
 import { readNowcast, type NowcastRead } from "./nowcast";
 import {
+  HISTORY_DAYS,
   YEAR_DAYS,
   addDays,
   chokepointOrder,
@@ -51,7 +54,7 @@ export const NOWCAST_SOURCE = {
 };
 
 const PAGE = 4000;
-const MAX_PAGES = 8;
+const MAX_PAGES = 12;
 const TIMEOUT_MS = 20_000;
 
 type Feature = { attributes: Record<string, unknown> };
@@ -116,7 +119,7 @@ export type LoadedChokepoints = Omit<ChokepointsResponse, "seriesDays" | "chokep
 export async function loadChokepoints(signal?: AbortSignal): Promise<LoadedChokepoints> {
   // Rows back to 372 days before today bound the count; the year window itself starts from the layer's newest date.
   const today = new Date().toISOString().slice(0, 10);
-  const roughFrom = addDays(today, -(YEAR_DAYS + 7));
+  const roughFrom = addDays(today, -(HISTORY_DAYS + 7));
   const none: NowcastRead = { source: "none", byId: new Map(), computedAt: null };
   const [list, stats, nowcast] = await Promise.all([
     query(LIST_LAYER, { where: "1=1", outFields: "portid,portname,lat,lon", resultRecordCount: "200" }, signal),
@@ -136,8 +139,8 @@ export async function loadChokepoints(signal?: AbortSignal): Promise<LoadedChoke
   const s = stats.features?.[0]?.attributes ?? {};
   const newest = dateOf(s.max_date);
   if (!newest) throw new UpstreamError("PortWatch returned no recent chokepoint data");
-  // 365 days ending on the newest day, plus the day before in case the newest is partial.
-  const from = addDays(newest, -YEAR_DAYS);
+  // Three years of weeks and a 28-day window ending on the newest day, plus the day before in case the newest is partial.
+  const from = addDays(newest, -HISTORY_DAYS);
   const rows = await dailyRows(from, num(s.n) ?? PAGE, signal);
 
   const names = new Map<string, { name: string; lat: number | null; lon: number | null }>();
@@ -160,7 +163,7 @@ export async function loadChokepoints(signal?: AbortSignal): Promise<LoadedChoke
       lon: names.get(id)?.lon ?? null,
       key: KEY_CHOKEPOINTS.includes(id),
       ...merged,
-      official: { lastDay: official.lastDay, partial: official.partial, avg7: official.avg7, avg365: official.avg365, tanker7: official.tanker7, tanker365: official.tanker365, tankerVsYearPct: official.tankerVsYearPct },
+      official: { lastDay: official.lastDay, partial: official.partial, avg7: official.avg7, avg365: official.avg365, tanker7: official.tanker7, tanker365: official.tanker365, tankerVsYearPct: official.tankerVsYearPct, seasonal: official.seasonal },
       ...(nc ? { nowcast: nowcastInfo(nc.days, lastCompleteDate(pw), through, nc.calibration) } : {}),
     };
   });
