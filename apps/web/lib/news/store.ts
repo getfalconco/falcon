@@ -1,6 +1,7 @@
 import pg from "pg";
 import { isFilingId, tickerNames, type CikMap, type StoredDoc } from "./filings.ts";
 import { feedIndex, feedSymbols, type FeedIndex } from "./market.ts";
+import { attachNewsLabels, type NewsLabel } from "./labels.ts";
 import { headlineKey, isClickbait, relevantSymbols } from "./relevance.ts";
 import { DEFAULT_SPLIT, NO_INPUTS, normTicker, planRun, priorityTiers, sp500, type PriorityInputs, type Split } from "./schedule.ts";
 
@@ -76,6 +77,8 @@ export type NewsRow = {
   form: string;
   items: string[];
   documents: StoredDoc[];
+  /** The news classification (lib/news/labels.ts), when read with `labels: true`: the label, or null when the row has none. */
+  classification?: NewsLabel | null;
 };
 
 const NEWS_COLUMNS = `id, 'news'::text as kind, symbols, headline, summary, source, url, image, category, published_at, ''::text as form, '{}'::text[] as items, '[]'::jsonb as documents`;
@@ -98,16 +101,24 @@ export function parseNewsCursor(raw: string): NewsCursor | null {
   return m ? { at: new Date(at).toISOString(), id: Number(m[2]) } : { at: new Date(at).toISOString() };
 }
 
-type ReadOpts = { symbol?: string; limit: number; kind?: NewsKind; order?: NewsOrder; cursor?: NewsCursor };
+type ReadOpts = {
+  symbol?: string;
+  limit: number;
+  kind?: NewsKind;
+  order?: NewsOrder;
+  cursor?: NewsCursor;
+  /** Attach each returned row's news classification (one more batched query for the page). */
+  labels?: boolean;
+};
 
 /**
  * Articles and filings merged, newest first. `before` (ISO time) pages back,
  * `symbol` keeps rows tagged with that ticker, `kind` keeps one of the two.
  * Falcon AI's list_news reads through this; GET /api/news uses readNewsPage.
  */
-export async function readNews(pool: pg.Pool, opts: { symbol?: string; limit: number; before?: string; kind?: NewsKind }): Promise<NewsRow[]> {
+export async function readNews(pool: pg.Pool, opts: { symbol?: string; limit: number; before?: string; kind?: NewsKind; labels?: boolean }): Promise<NewsRow[]> {
   const cursor = opts.before ? (parseNewsCursor(opts.before) ?? undefined) : undefined;
-  return (await readNewsPage(pool, { symbol: opts.symbol, limit: opts.limit, kind: opts.kind, cursor })).rows;
+  return (await readNewsPage(pool, { symbol: opts.symbol, limit: opts.limit, kind: opts.kind, cursor, labels: opts.labels })).rows;
 }
 
 /**
@@ -121,8 +132,17 @@ export async function readNews(pool: pg.Pool, opts: { symbol?: string; limit: nu
  * already seen earlier on the page. Rows are
  * read in batches until `limit` rows pass, so a filtered page is still full
  * and `next` continues right after the last row returned.
+ *
+ * `labels: true` attaches each returned row's classification afterwards
+ * (lib/news/labels.ts), so paging is the same with or without it.
  */
 export async function readNewsPage(pool: pg.Pool, opts: ReadOpts): Promise<{ rows: NewsRow[]; next: string | null }> {
+  const page = await readCleanPage(pool, opts);
+  if (opts.labels) await attachNewsLabels(pool, page.rows);
+  return page;
+}
+
+async function readCleanPage(pool: pg.Pool, opts: ReadOpts): Promise<{ rows: NewsRow[]; next: string | null }> {
   const out: NewsRow[] = [];
   const seen = new Set<string>();
   let cursor = opts.cursor;

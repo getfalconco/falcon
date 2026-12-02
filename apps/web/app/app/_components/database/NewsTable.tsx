@@ -2,11 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef, FilterFn, SortingState } from "@tanstack/react-table";
-import { ExternalLink, Link2, RotateCw } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, Link2, RotateCw } from "lucide-react";
 import type { NewsItem } from "@/app/api/news/route";
+import type { NewsAffected, NewsImpact } from "@/lib/news/labels";
+import { cn } from "@/lib/utils";
 import { SortHeader, Table20, type Table20Action, type Table20ColumnMeta } from "@/components/ui/table-20";
 import { Badge } from "@/components/ui/table-20-utils/badge";
 import { Button } from "@/components/ui/table-20-utils/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/table-20-utils/dropdown-menu";
 import { useWorkspace } from "../context";
 import { MONO } from "../parts";
 import { CardHeader } from "../shell/ui";
@@ -22,6 +33,12 @@ import { CardHeader } from "../shell/ui";
  * sends a ticker-shaped word to the server as ?symbol= (falling back to all
  * news when that ticker has none) and filters the page's headlines and
  * tickers in the browser.
+ *
+ * Impact, Event and Affected show each row's news classification (the API
+ * attaches it, lib/news/labels.ts); rows without one say "Not classified"
+ * under Impact and leave Event and Affected empty. The Impact and Event
+ * filters apply in the browser to the page loaded, so a filtered page can
+ * be short; paging still walks every stored row.
  */
 
 const PAGE_SIZES = [25, 50, 100, 200, 500];
@@ -117,8 +134,87 @@ const ACTIONS: Table20Action<NewsItem>[] = [
 
 const meta = (m: Table20ColumnMeta) => m;
 
+// ---------------------------------------------------------------- classification
+
+type ImpactFilter = NewsImpact | "unclassified";
+
+const IMPACT_ORDER: ImpactFilter[] = ["high", "mid", "low", "none", "unclassified"];
+const IMPACT_NAME: Record<ImpactFilter, string> = { high: "High", mid: "Mid", low: "Low", none: "None", unclassified: "Not classified" };
+
+/** One hue (warn) stepping down in strength, then neutral: High stands out, None recedes. */
+const IMPACT_CLASS: Record<NewsImpact, string> = {
+  high: "border-warn/30 bg-warn/25 font-semibold text-warn",
+  mid: "border-transparent bg-warn/10 text-warn",
+  low: "border-transparent bg-line/[0.06] font-normal text-muted-foreground",
+  none: "font-normal text-faint",
+};
+
+const EVENT_NAME: Record<string, string> = {
+  earnings_result: "Earnings result",
+  guidance_change: "Guidance change",
+  m_and_a: "M&A",
+  equity_offering_dilution: "Equity offering",
+  debt_financing: "Debt financing",
+  buyback_dividend: "Buyback or dividend",
+  executive_change: "Executive change",
+  activist_or_13d: "Activist stake",
+  insider_trade: "Insider trade",
+  regulatory_or_legal: "Regulatory or legal",
+  fda_or_clinical: "FDA or clinical",
+  product_launch: "Product launch",
+  contract_win_loss: "Contract win or loss",
+  supply_chain_disruption: "Supply chain disruption",
+  analyst_rating: "Analyst rating",
+  macro_policy: "Macro policy",
+  geopolitical: "Geopolitical",
+  index_change: "Index change",
+  bankruptcy_or_going_concern: "Bankruptcy risk",
+  other: "Other",
+};
+
+/** "earnings_result" -> "Earnings result"; unknown types read as words. */
+function eventName(type: string): string {
+  if (EVENT_NAME[type]) return EVENT_NAME[type];
+  const words = type.replace(/_/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : "Other";
+}
+
+const ROLE_NAME: Record<string, string> = {
+  primary: "primary company",
+  supplier: "supplier",
+  customer: "customer",
+  competitor: "competitor",
+  peer: "peer",
+  other: "other company",
+};
+const DIRECTION_NAME: Record<string, string> = { positive: "expected up", negative: "expected down", mixed: "mixed effect", unclear: "effect unclear" };
+
+/** "MRVL: primary company, expected down, through sentiment". */
+function affectedTitle(a: NewsAffected): string {
+  return `${a.ticker}: ${ROLE_NAME[a.role] ?? a.role}, ${DIRECTION_NAME[a.direction] ?? a.direction}, through ${a.channel}`;
+}
+
+function DirectionMark({ direction }: { direction: string }) {
+  if (direction === "positive") return <ArrowUp className="size-3 text-up" strokeWidth={2.5} aria-hidden />;
+  if (direction === "negative") return <ArrowDown className="size-3 text-down" strokeWidth={2.5} aria-hidden />;
+  return <span className="mx-[3px] inline-block size-[5px] rounded-full bg-flat" aria-hidden />;
+}
+
+const impactOf = (n: NewsItem): ImpactFilter => n.classification?.impact ?? "unclassified";
+
+/** The filter button's text: the name when everything shows, else what is kept. */
+function filterLabel(name: string, picked: string[], word: (v: string) => string): string {
+  if (!picked.length) return name;
+  return picked.length <= 2 ? `${name}: ${picked.map(word).join(", ")}` : `${name}: ${picked.length} picked`;
+}
+
+function toggle<T>(list: T[], value: T, on: boolean): T[] {
+  return on ? (list.includes(value) ? list : [...list, value]) : list.filter((v) => v !== value);
+}
+
 export function NewsTable() {
-  const settingsKey = `${SETTINGS_KEY}:${useWorkspace().userId}`;
+  const { userId, openTicker } = useWorkspace();
+  const settingsKey = `${SETTINGS_KEY}:${userId}`;
   const [pageSize, setPageSize] = useState(() => readPageSize(settingsKey));
   const [order, setOrder] = useState<Order>("desc");
   const [query, setQuery] = useState("");
@@ -129,6 +225,9 @@ export function NewsTable() {
   const [pageIndex, setPageIndex] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Impact and event filters on the loaded page; empty keeps every row. */
+  const [impacts, setImpacts] = useState<ImpactFilter[]>([]);
+  const [events, setEvents] = useState<string[]>([]);
   const request = useRef(0);
 
   useEffect(() => {
@@ -245,6 +344,73 @@ export function NewsTable() {
         meta: meta({ label: "Headline", className: "min-w-[280px]" }),
       },
       {
+        id: "impact",
+        accessorFn: (n) => IMPACT_ORDER.indexOf(impactOf(n)),
+        header: "Impact",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const c = row.original.classification;
+          if (!c) return <span className="whitespace-nowrap text-xs text-faint">Not classified</span>;
+          return (
+            <Badge variant="outline" className={cn("whitespace-nowrap", IMPACT_CLASS[c.impact])} title={c.summary || undefined}>
+              {IMPACT_NAME[c.impact]}
+            </Badge>
+          );
+        },
+        meta: meta({ label: "Impact", className: "w-[104px]" }),
+      },
+      {
+        id: "event",
+        accessorFn: (n) => (n.classification ? eventName(n.classification.eventType) : ""),
+        header: "Event",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const c = row.original.classification;
+          if (!c) return null;
+          return (
+            <span className="line-clamp-2 text-muted-foreground" title={c.summary || undefined}>
+              {eventName(c.eventType)}
+            </span>
+          );
+        },
+        meta: meta({ label: "Event", className: "w-[136px]" }),
+      },
+      {
+        id: "affected",
+        accessorFn: (n) => (n.classification?.affected ?? []).map((a) => a.ticker).join(" "),
+        header: "Affected",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const affected = row.original.classification?.affected ?? [];
+          if (!affected.length) return null;
+          const rest = affected.slice(3);
+          return (
+            <span className="flex flex-wrap gap-1">
+              {affected.slice(0, 3).map((a) => (
+                <button
+                  key={a.ticker}
+                  type="button"
+                  onClick={() => openTicker(a.ticker)}
+                  title={`${affectedTitle(a)}. Open ${a.ticker}`}
+                  className="rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <Badge variant="outline" className="gap-0.5 pr-1 font-normal hover:bg-accent" style={{ fontFamily: MONO }}>
+                    {a.ticker}
+                    <DirectionMark direction={a.direction} />
+                  </Badge>
+                </button>
+              ))}
+              {rest.length ? (
+                <span className="self-center text-xs text-muted-foreground" title={rest.map(affectedTitle).join("\n")}>
+                  +{rest.length}
+                </span>
+              ) : null}
+            </span>
+          );
+        },
+        meta: meta({ label: "Affected", className: "w-[176px]" }),
+      },
+      {
         id: "summary",
         accessorKey: "summary",
         header: "Summary",
@@ -273,11 +439,31 @@ export function NewsTable() {
         meta: meta({ label: "Category", className: "w-[116px]" }),
       },
     ],
-    [],
+    [openTicker],
   );
 
   const page = pages[pageIndex];
-  const data = useMemo(() => page?.items ?? [], [page]);
+  const pageItems = useMemo(() => page?.items ?? [], [page]);
+  const data = useMemo(
+    () =>
+      pageItems.filter(
+        (n) => (!impacts.length || impacts.includes(impactOf(n))) && (!events.length || (n.classification ? events.includes(n.classification.eventType) : false)),
+      ),
+    [events, impacts, pageItems],
+  );
+  const filtering = impacts.length > 0 || events.length > 0;
+  /** Event types on this page with their counts, plus any picked that this page lacks. */
+  const eventOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const n of pageItems) if (n.classification) counts.set(n.classification.eventType, (counts.get(n.classification.eventType) ?? 0) + 1);
+    for (const e of events) if (!counts.has(e)) counts.set(e, 0);
+    return [...counts].sort((a, b) => b[1] - a[1] || eventName(a[0]).localeCompare(eventName(b[0])));
+  }, [events, pageItems]);
+  const impactCounts = useMemo(() => {
+    const counts = new Map<ImpactFilter, number>();
+    for (const n of pageItems) counts.set(impactOf(n), (counts.get(impactOf(n)) ?? 0) + 1);
+    return counts;
+  }, [pageItems]);
   const total = pages[0]?.total;
   const sorting = useMemo<SortingState>(() => [{ id: "time", desc: order === "desc" }], [order]);
   const pageCount = total ? Math.max(1, Math.ceil(total / pageSize)) : null;
@@ -316,7 +502,7 @@ export function NewsTable() {
               <>
                 Page {pageIndex + 1}
                 {pageCount ? ` of about ${pageCount.toLocaleString("en-US")}` : ""}
-                {data.length ? <span className="ml-2 text-muted-foreground/80">{rangeLabel(data)}</span> : null}
+                {pageItems.length ? <span className="ml-2 text-muted-foreground/80">{rangeLabel(pageItems)}</span> : null}
               </>
             ),
             canPrevious: pageIndex > 0,
@@ -325,14 +511,82 @@ export function NewsTable() {
             onNext: () => void next(),
           }}
           loading={busy}
-          empty={error ?? (query.trim() ? `No news matches ${query.trim()}` : "No news stored yet")}
+          empty={
+            error ??
+            (filtering && pageItems.length
+              ? "No rows on this page match the Impact and Event filters"
+              : query.trim()
+                ? `No news matches ${query.trim()}`
+                : "No news stored yet")
+          }
           toolbar={
             <>
               <span className="text-fs-12.5 tabular-nums text-muted-foreground">
                 {error && data.length
                   ? error
-                  : `${serverSymbol ? `Ticker ${serverSymbol}` : "All tickers"}${total !== undefined ? `, ${total.toLocaleString("en-US")} stored` : ""}`}
+                  : filtering
+                    ? `${data.length} of ${pageItems.length} on this page`
+                    : `${serverSymbol ? `Ticker ${serverSymbol}` : "All tickers"}${total !== undefined ? `, ${total.toLocaleString("en-US")} stored` : ""}`}
               </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant={impacts.length ? "secondary" : "outline"} size="sm" className="h-8">
+                    {filterLabel("Impact", impacts, (v) => IMPACT_NAME[v as ImpactFilter])}
+                    <ChevronDown aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuLabel>Impact, this page</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {IMPACT_ORDER.map((v) => (
+                    <DropdownMenuCheckboxItem
+                      key={v}
+                      checked={impacts.includes(v)}
+                      onCheckedChange={(on) => setImpacts((list) => toggle(list, v, on === true))}
+                      onSelect={(e) => e.preventDefault()}
+                    >
+                      <span className="flex-1">{IMPACT_NAME[v]}</span>
+                      <span className="tabular-nums text-muted-foreground">{impactCounts.get(v) ?? 0}</span>
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setImpacts(["high", "mid"])}>High and Mid only</DropdownMenuItem>
+                  <DropdownMenuItem disabled={!impacts.length} onSelect={() => setImpacts([])}>
+                    Show all
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant={events.length ? "secondary" : "outline"} size="sm" className="h-8">
+                    {filterLabel("Event", events, eventName)}
+                    <ChevronDown aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-80 w-56 overflow-y-auto">
+                  <DropdownMenuLabel>Event, this page</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {eventOptions.length ? (
+                    eventOptions.map(([type, count]) => (
+                      <DropdownMenuCheckboxItem
+                        key={type}
+                        checked={events.includes(type)}
+                        onCheckedChange={(on) => setEvents((list) => toggle(list, type, on === true))}
+                        onSelect={(e) => e.preventDefault()}
+                      >
+                        <span className="flex-1">{eventName(type)}</span>
+                        <span className="tabular-nums text-muted-foreground">{count}</span>
+                      </DropdownMenuCheckboxItem>
+                    ))
+                  ) : (
+                    <DropdownMenuItem disabled>No classified rows on this page</DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled={!events.length} onSelect={() => setEvents([])}>
+                    Show all
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button variant="ghost" size="sm" className="h-8" onClick={() => void reload()} disabled={busy}>
                 <RotateCw aria-hidden />
                 Refresh

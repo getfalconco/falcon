@@ -3,6 +3,7 @@ import type pg from "pg";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { shortForm } from "@/lib/news/filings";
 import { newsSourceLabel } from "@/lib/news/label";
+import type { NewsLabel } from "@/lib/news/labels";
 import { countNews, createNewsPool, parseNewsCursor, readNewsPage, type NewsKind } from "@/lib/news/store";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,11 @@ export const revalidate = 0;
  * are never skipped or repeated; a plain ISO time still works for `before`.
  * `count=1` adds `total`, the rows stored for the filter (before the
  * read-time clickbait and repeat checks).
+ *
+ * Each item carries its news classification (lib/news/labels.ts: impact,
+ * event type, affected tickers, summary), read in one batched query for the
+ * page's rows, or null when the row has none yet or the classification
+ * tables are not there.
  */
 
 export type NewsItem = {
@@ -47,6 +53,8 @@ export type NewsItem = {
   related: string[];
   /** ISO time the story was published. */
   datetime: string;
+  /** The news classification of the row's story, or null when it has none. */
+  classification: NewsLabel | null;
 };
 
 const DEFAULT_LIMIT = 200;
@@ -84,7 +92,7 @@ export async function GET(request: Request) {
   try {
     const filter = { symbol: symbol || undefined, kind: kind === "" ? undefined : kind };
     const [page, count] = await Promise.all([
-      readNewsPage(pool, { ...filter, limit, order, cursor: cursor ?? undefined }),
+      readNewsPage(pool, { ...filter, limit, order, cursor: cursor ?? undefined, labels: true }),
       params.get("count") === "1" ? countNews(pool, filter) : Promise.resolve(undefined),
     ]);
     rows = page.rows;
@@ -107,6 +115,7 @@ export async function GET(request: Request) {
     image: r.image,
     related: r.symbols,
     datetime: r.publishedAt,
+    classification: r.classification ?? null,
   }));
 
   return NextResponse.json(
