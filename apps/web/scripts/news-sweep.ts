@@ -4,6 +4,16 @@
  *
  *   pnpm --filter web news:sweep              # 50 calls a minute
  *   NEWS_SWEEP_RATE=30 pnpm --filter web news:sweep
+ *   pnpm --filter web news:sweep --dry-run    # one batch of 6 calls, nothing written
+ *
+ * Calls split into tiers as in production (lib/news/schedule.ts; the same
+ * NEWS_SWEEP_HOT / _WARM / _MARKET_EVERY / _HOT_MINUTES settings), the tail
+ * taking what is left of the rate.
+ *
+ * --dry-run reads only: no lease (it runs beside the production sweeper),
+ * no writes, and NEWS_SWEEP_DRY_CALLS calls (default 6, at most 15, since the
+ * production sweeper shares the Finnhub minute). It logs each call and the
+ * articles production has not stored yet.
  *
  * Needs Node 22.18 or newer (runs this TypeScript file directly) and
  * FINNHUB_API_KEY plus DATABASE_URL in apps/web/.env.local.
@@ -15,6 +25,7 @@
  * Netlify takes over at the next minute.
  */
 import os from "node:os";
+import { readSplit } from "../lib/news/schedule.ts";
 import { createNewsPool, releaseLease, sweepBatch } from "../lib/news/store.ts";
 
 const key = process.env.FINNHUB_API_KEY?.trim();
@@ -39,7 +50,31 @@ const onStop = () => {
 process.on("SIGINT", onStop);
 process.on("SIGTERM", onStop);
 
+if (process.argv.includes("--dry-run")) {
+  const calls = Math.max(1, Math.min(15, Number(process.env.NEWS_SWEEP_DRY_CALLS) || 6));
+  try {
+    const r = await sweepBatch(pool, key, {
+      owner,
+      leaseMs: 45_000,
+      maxCalls: calls,
+      budgetMs: 10_000,
+      intervalMs: 40,
+      concurrency: 3,
+      waitOnLimit: false,
+      split: readSplit(process.env, calls),
+      dryRun: true,
+      log,
+    });
+    log(JSON.stringify(r));
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
+  process.exit(0);
+}
+
 log(`Sweeping at ${rate} calls a minute as ${owner}`);
+const split = readSplit(process.env, rate);
+let tick = Math.floor(Date.now() / 60_000);
 const totals = { calls: 0, symbols: 0, articles: 0, rateLimited: 0, errors: 0 };
 let waiting = "";
 try {
@@ -51,6 +86,8 @@ try {
       budgetMs: Number.POSITIVE_INFINITY,
       intervalMs: Math.ceil(60_000 / rate),
       waitOnLimit: true,
+      split,
+      tick: tick++,
       signal: stop.signal,
       log,
     });
@@ -68,7 +105,7 @@ try {
     totals.rateLimited += r.rateLimited;
     totals.errors += r.errors;
     log(
-      `${r.symbols} symbols up to ${r.lastSymbol ?? "-"} of ${r.universe}, ${r.articles} articles saved` +
+      `${r.priority} priority and ${r.symbols} tail symbols up to ${r.lastSymbol ?? "-"} of ${r.universe}, ${r.articles} articles saved` +
         (r.rateLimited ? `, ${r.rateLimited} rate limited` : "") +
         (r.errors ? `, ${r.errors} errors` : "") +
         (r.pruned ? `, ${r.pruned} old rows pruned` : "") +

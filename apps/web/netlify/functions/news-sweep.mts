@@ -1,16 +1,22 @@
 import { releaseFilingLease, sweepFilings } from "../../lib/news/filings.ts";
 import { createNewsPool, releaseLease, sweepBatch } from "../../lib/news/store.ts";
+import { readSplit } from "../../lib/news/schedule.ts";
 
 /**
  * Netlify scheduled function, every minute, running two sweeps side by side:
  *
- * - News: company news for the next slice of the US universe
- *   (lib/news/store.ts) into public.news_items, every minute. At most
- *   NEWS_SWEEP_PER_RUN Finnhub calls (default 40, at most 50) in one burst:
- *   8 in flight, starts 40 ms apart (25 a second, under Finnhub's 30), so the
- *   sweeper stays near 40 calls a minute, under the free plan's 60, and stops
- *   early when x-ratelimit-remaining runs low. A full pass over the ~5,500
- *   symbols takes about 2.3 hours.
+ * - News: company news into public.news_items (lib/news/store.ts), every
+ *   minute. At most NEWS_SWEEP_PER_RUN Finnhub calls (default 40, at most 50)
+ *   in one burst: 8 in flight, starts 40 ms apart (25 a second, under
+ *   Finnhub's 30), so the sweeper stays near 40 calls a minute, under the
+ *   free plan's 60, and stops early when x-ratelimit-remaining runs low. The
+ *   calls split into tiers (lib/news/schedule.ts): a market-wide feed every
+ *   third minute, 16 hot symbols (members' tickers, earnings, recent IPOs,
+ *   the busiest names; every hot name about every 6 minutes), 14 warm ones
+ *   (the S&P 500, about every 40 minutes) and the rest for the alphabetical
+ *   walk over the whole ~5,500-symbol universe (a pass in about 9.5 hours).
+ *   NEWS_SWEEP_HOT, NEWS_SWEEP_WARM, NEWS_SWEEP_MARKET_EVERY (0: no market
+ *   feed) and NEWS_SWEEP_HOT_MINUTES change the split.
  * - Filings: SEC EDGAR's latest-filings feeds for 8-K, 6-K, Schedule 13D,
  *   registration, prospectus, merger and tender-offer filings, one missing
  *   EDGAR daily index (backfill and gap healing over the last 90 days) and
@@ -56,6 +62,7 @@ async function news(url: string): Promise<Outcome> {
       intervalMs: 40,
       concurrency: 8,
       waitOnLimit: false,
+      split: readSplit(process.env, perRun),
       log: (line) => console.log(`[news-sweep] ${line}`),
     });
     if (!result.heldBy) await releaseLease(pool, owner);

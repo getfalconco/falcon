@@ -48,10 +48,19 @@ build (the Netlify Next.js handler breaks); `scripts/netlify-windows/` is the
 manual fallback.
 
 News: the Netlify scheduled function `apps/web/netlify/functions/news-sweep.mts`
-fetches Finnhub company news for the whole US universe into Supabase
-`news_items` every minute: one burst of ~40 calls (8 in flight, 25/s; at
-most 50 per run). The same invocation polls SEC EDGAR into `news_filings` on
-even minutes (under 7 req/s); a run takes ~3 s. Netlify bills function wall
+fetches Finnhub company news into Supabase `news_items` every minute: one
+burst of ~40 calls (8 in flight, 25/s; at most 50 per run), split into tiers
+by `apps/web/lib/news/schedule.ts`: 16 hot symbols (members' watchlist
+tickers, earnings yesterday to tomorrow, IPOs of the last 30 days, the
+busiest names; capped at 96 so each comes up every ~6 min), 14 warm ones (the
+rest of the S&P 500 plus overflow, ~40 min lap), Finnhub's general/merger
+feeds every third minute (stored only when the headline names a company,
+`lib/news/market.ts`), and the rest for the alphabetical tail walk over all
+~5,500 symbols (a pass every ~9.5 h). `NEWS_SWEEP_HOT`, `_WARM`,
+`_MARKET_EVERY`, `_HOT_MINUTES` change the split; `news:sweep -- --dry-run`
+measures it read-only beside production (6 calls, no lease, no writes). The
+same invocation polls SEC EDGAR into `news_filings` on even minutes (under 7
+req/s); a run takes ~3 s. Netlify bills function wall
 time (1024 MB, 10 credits per GB-hour; Personal plan has 1000 credits/month
 and cannot lower memory), so never pace calls with sleeps inside a function
 run. A local `news:sweep` takes the shared lease, so the Netlify runs skip

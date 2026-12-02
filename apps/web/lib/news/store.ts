@@ -1,16 +1,23 @@
 import pg from "pg";
 import { isFilingId, tickerNames, type CikMap, type StoredDoc } from "./filings.ts";
+import { feedIndex, feedSymbols, type FeedIndex } from "./market.ts";
 import { headlineKey, isClickbait, relevantSymbols } from "./relevance.ts";
+import { DEFAULT_SPLIT, NO_INPUTS, normTicker, planRun, priorityTiers, sp500, type PriorityInputs, type Split } from "./schedule.ts";
 
 /**
  * Company news for every US-listed company, kept in Postgres
  * (public.news_items, migration supabase/migrations/20261126_news_items.sql).
  *
- * The sweeper walks the Finnhub US universe in short bursts of symbols,
- * calls /company-news for the last few days and upserts the articles. Its cursor
- * and a lease live in public.news_sweep_state, so it resumes where it left off
- * and only one sweeper (the Netlify scheduled function or a local run) calls
- * Finnhub at a time.
+ * Each sweeper run splits its Finnhub calls into tiers (lib/news/schedule.ts):
+ * the market-wide feeds, a hot tier (members' tickers, earnings, recent IPOs,
+ * the busiest names) checked every few minutes, a warm tier (the S&P 500)
+ * checked about every 40 minutes, and the tail, which walks the whole US
+ * universe alphabetically from a stored cursor. Priority calls ask
+ * /company-news for yesterday and today, the tail for the last few days, and
+ * the articles are upserted. The cursor and a lease live in
+ * public.news_sweep_state, so the tail resumes where it left off and only one
+ * sweeper (the Netlify scheduled function or a local run) calls Finnhub at a
+ * time.
  *
  * Articles are tagged only with the tickers they are mainly about (named in
  * the headline or the summary's first sentence). Listicle and clickbait
@@ -33,6 +40,8 @@ const EXCHANGES = new Set(["XNYS", "XNAS", "XASE", "ARCX", "BATS"]);
 const TYPES = new Set(["Common Stock", "ADR", "REIT"]);
 const UNIVERSE_MAX_AGE_MS = 24 * 3600_000;
 const WINDOW_DAYS = 3;
+/** Hot and warm symbols come up at least every hour or so: yesterday and today keep their answers small. */
+const PRIORITY_WINDOW_DAYS = 1;
 const KEEP_DAYS = 14;
 /** Calls left for everything else that shares the key: below this many remaining in Finnhub's minute, the sweeper pauses. */
 const RESERVE = 10;
@@ -341,6 +350,17 @@ export type SweepOptions = {
   concurrency?: number;
   /** On a 429 or a nearly spent minute: true waits for Finnhub's reset and goes on, false ends the batch. */
   waitOnLimit: boolean;
+  /** How the calls split between the tiers (lib/news/schedule.ts); default DEFAULT_SPLIT. */
+  split?: Split;
+  /** Which slice of the hot and warm tiers this run checks; default the current minute. */
+  tick?: number;
+  /**
+   * Reads only: no lease, no prune, no universe refresh, no upsert, no cursor
+   * move. `articles` counts the articles not stored yet. For measuring
+   * against production without disturbing it; keep maxCalls small, since the
+   * production sweeper shares the Finnhub minute.
+   */
+  dryRun?: boolean;
   signal?: AbortSignal;
   log?: (line: string) => void;
 };
@@ -349,13 +369,22 @@ export type SweepResult = {
   /** Set when another sweeper holds the lease; nothing was called. */
   heldBy?: { owner: string; until: string };
   calls: number;
+  /** Tail symbols the cursor moved past. */
   symbols: number;
+  /** Hot and warm symbols checked. */
+  priority: number;
+  /** Market-feed articles that named a company. */
+  market: number;
+  /** Articles inserted or changed (dry run: not stored yet). */
   articles: number;
   rateLimited: number;
   errors: number;
   lastSymbol: string | null;
   universe: number;
   pruned: number;
+  /** Tier sizes, minutes per lap and the market feed read this run. */
+  tiers?: { hot: number; warm: number; hotLap: number; warmLap: number; feed: string | null };
+  ms: number;
   stoppedBy: "calls" | "budget" | "limit" | "signal" | "lease" | "auth" | "held";
 };
 
@@ -418,7 +447,34 @@ export function collectArticles(into: Map<number, Tagged>, symbol: string, artic
   }
 }
 
-/** One multi-row upsert for a whole batch (ids must be unique, which collectArticles ensures). */
+/**
+ * Like collectArticles for a market-wide feed answer (no tickers): keeps the
+ * articles whose headline names a company (lib/news/market.ts) and returns
+ * how many. Pure.
+ */
+export function collectFeed(into: Map<number, Tagged>, articles: FinnhubArticle[], keepAfterMs: number, index: FeedIndex, universe: ReadonlySet<string>, names: Map<string, string>): number {
+  let kept = 0;
+  for (const a of articles) {
+    if (typeof a.id !== "number" || !a.headline || !a.url || typeof a.datetime !== "number") continue;
+    if (a.datetime * 1000 < keepAfterMs) continue;
+    const symbols = feedSymbols(index, universe, a.headline, names);
+    if (!symbols.length) continue;
+    kept++;
+    const seen = into.get(a.id);
+    if (seen) seen.symbols = [...new Set([...seen.symbols, ...symbols])];
+    else into.set(a.id, { a, symbols });
+  }
+  return kept;
+}
+
+/**
+ * One multi-row upsert for a whole batch (ids must be unique, which
+ * collectArticles ensures). A stored row is rewritten only when the answer
+ * adds a ticker or changes its text, so hot names checked every few minutes
+ * do not rewrite their unchanged articles, and fetched_at stays the time the
+ * row was stored or last changed (the news classification's live job reads
+ * rows by it). Returns the rows inserted or changed.
+ */
 async function upsertArticles(pool: pg.Pool, byId: Map<number, Tagged>): Promise<number> {
   if (!byId.size) return 0;
   const tagged = [...byId.values()];
@@ -433,10 +489,14 @@ async function upsertArticles(pool: pg.Pool, byId: Map<number, Tagged>): Promise
        headline = excluded.headline,
        summary = excluded.summary,
        image = excluded.image,
-       fetched_at = now()`,
+       fetched_at = now()
+     where not (n.symbols @> excluded.symbols)
+        or n.headline is distinct from excluded.headline
+        or n.summary is distinct from excluded.summary
+        or n.image is distinct from excluded.image`,
     [
       list.map((a) => a.id),
-      tagged.map((t) => t.symbols.join(",")),
+      tagged.map((t) => [...t.symbols].sort().join(",")),
       list.map((a) => a.headline ?? ""),
       list.map((a) => a.summary ?? ""),
       list.map((a) => a.source ?? ""),
@@ -449,29 +509,102 @@ async function upsertArticles(pool: pg.Pool, byId: Map<number, Tagged>): Promise
   return res.rowCount ?? 0;
 }
 
+/** Dry runs: how many collected articles are not stored yet (a read), each logged with how long ago it was published. */
+async function countUnstored(pool: pg.Pool, byId: Map<number, Tagged>, log: (line: string) => void): Promise<number> {
+  if (!byId.size) return 0;
+  const { rows } = await pool.query<{ id: string }>(`select id from public.news_items where id = any($1::bigint[])`, [[...byId.keys()]]);
+  const stored = new Set(rows.map((r) => Number(r.id)));
+  const fresh = [...byId.values()].filter((t) => !stored.has(t.a.id!));
+  for (const t of fresh.sort((x, y) => (y.a.datetime ?? 0) - (x.a.datetime ?? 0)).slice(0, 20)) {
+    log(`not stored yet: ${t.symbols.join(",")} ${Math.round((Date.now() / 1000 - (t.a.datetime ?? 0)) / 60)} min old  ${(t.a.headline ?? "").slice(0, 90)}`);
+  }
+  return fresh.length;
+}
+
+/**
+ * What the hot and warm tiers are built from (lib/news/schedule.ts), in one
+ * query: every member's tickers (onboarding_responses.watchlist, which holds
+ * imported positions' tickers too, so the portfolio tables are not read),
+ * earnings dates from yesterday to four days out (New York), IPO prospectuses
+ * of the last 30 days (calendar_events lock-ups) and the 150 tickers with the
+ * most stories in the last 3 days. Empty on any error: the S&P 500 alone
+ * still makes the warm tier.
+ */
+export async function readPriorityInputs(pool: pg.Pool, log: (line: string) => void = () => undefined): Promise<PriorityInputs> {
+  try {
+    const { rows } = await pool.query<{ members: string[]; earnings: string[]; ipos: string[]; busiest: string[] }>(
+      `with today as (select (now() at time zone 'America/New_York')::date as d)
+       select
+         coalesce((select array_agg(distinct t) from public.onboarding_responses o,
+                     jsonb_array_elements_text(case when jsonb_typeof(o.watchlist) = 'array' then o.watchlist else '[]'::jsonb end) t), '{}') as members,
+         coalesce((select array_agg(e.ticker || ' ' || (e.report_date - today.d)) from public.earnings_calendar e, today
+                    where e.report_date between today.d - 1 and today.d + 4 and e.fetched_at > now() - interval '4 days'), '{}') as earnings,
+         coalesce((select array_agg(distinct c.ticker) from public.calendar_events c, today
+                    where c.type = 'lockup' and c.ticker is not null
+                      and case when c.details->>'prospectusDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                               then (c.details->>'prospectusDate')::date >= today.d - 30 else false end), '{}') as ipos,
+         coalesce((select array_agg(s order by n desc, s) from (
+                    select s, count(*) as n from public.news_items, unnest(symbols) s
+                     where published_at > now() - interval '3 days' group by s order by n desc, s limit 150) b), '{}') as busiest`,
+    );
+    const r = rows[0];
+    if (!r) return NO_INPUTS;
+    return {
+      members: r.members.map(normTicker),
+      earnings: r.earnings.map((x) => {
+        const [ticker = "", day = ""] = x.split(" ");
+        return { ticker: normTicker(ticker), day: Number(day) };
+      }),
+      ipos: r.ipos.map(normTicker),
+      busiest: r.busiest,
+    };
+  } catch (err) {
+    log(`Priority inputs unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    return NO_INPUTS;
+  }
+}
+
 /**
  * One batch: takes the lease, prunes old rows, refreshes the universe when it
- * is a day old, then fetches symbols from the cursor on, `concurrency` at a
- * time with call starts `intervalMs` apart, never past Finnhub's minute (it
- * keeps RESERVE calls free past the calls still in flight). The articles go in with one upsert and the cursor moves once,
- * at the end. Leaves the lease held; call releaseLease when done.
+ * is a day old, then makes this run's calls (lib/news/schedule.ts planRun:
+ * a market feed, hot and warm symbols, then tail symbols from the cursor on),
+ * `concurrency` at a time with call starts `intervalMs` apart, never past
+ * Finnhub's minute (it keeps RESERVE calls free past the calls still in
+ * flight). The articles go in with one upsert and the cursor moves once, at
+ * the end, past the tail symbols done. Leaves the lease held; call
+ * releaseLease when done.
  */
 export async function sweepBatch(pool: pg.Pool, key: string, opts: SweepOptions): Promise<SweepResult> {
   const started = Date.now();
-  const log = opts.log ?? (() => undefined);
-  const concurrency = Math.max(1, Math.floor(opts.concurrency ?? 1));
-  const result: SweepResult = { calls: 0, symbols: 0, articles: 0, rateLimited: 0, errors: 0, lastSymbol: null, universe: 0, pruned: 0, stoppedBy: "calls" };
+  const result = await runBatch(pool, key, opts, started);
+  result.ms = Date.now() - started;
+  return result;
+}
 
-  const lease = await acquire(pool, opts.owner, opts.leaseMs);
-  if (!lease.ok) return { ...result, heldBy: { owner: lease.owner, until: lease.until.toISOString() }, stoppedBy: "held" };
-  const state = lease.state;
+async function runBatch(pool: pg.Pool, key: string, opts: SweepOptions, started: number): Promise<SweepResult> {
+  const log = opts.log ?? (() => undefined);
+  const dry = opts.dryRun === true;
+  const concurrency = Math.max(1, Math.floor(opts.concurrency ?? 1));
+  const result: SweepResult = { calls: 0, symbols: 0, priority: 0, market: 0, articles: 0, rateLimited: 0, errors: 0, lastSymbol: null, universe: 0, pruned: 0, ms: 0, stoppedBy: "calls" };
+
+  let state: State;
+  if (dry) {
+    const { rows } = await pool.query<State>(`select universe, universe_at, last_symbol, lease_owner, lease_until from public.news_sweep_state where id = 1`);
+    if (!rows[0]) return result;
+    state = rows[0];
+  } else {
+    const lease = await acquire(pool, opts.owner, opts.leaseMs);
+    if (!lease.ok) return { ...result, heldBy: { owner: lease.owner, until: lease.until.toISOString() }, stoppedBy: "held" };
+    state = lease.state;
+  }
   result.lastSymbol = state.last_symbol;
 
-  const [pruned, names] = await Promise.all([
-    pool.query(`delete from public.news_items where published_at < now() - make_interval(days => $1)`, [KEEP_DAYS]),
+  const [pruned, names, inputs] = await Promise.all([
+    dry ? null : pool.query(`delete from public.news_items where published_at < now() - make_interval(days => $1)`, [KEEP_DAYS]),
     readTickerNames(pool),
+    readPriorityInputs(pool, log),
   ]);
-  result.pruned = pruned.rowCount ?? 0;
+  result.pruned = pruned?.rowCount ?? 0;
 
   let stopped = false;
   const end = (why: SweepResult["stoppedBy"]) => {
@@ -487,7 +620,7 @@ export async function sweepBatch(pool: pg.Pool, key: string, opts: SweepOptions)
   let lastLimit: Limit | null = null;
   const keepLease = async (): Promise<boolean> => {
     // Only a long, paced batch (the local sweeper) gets here; a burst finishes well inside its lease.
-    if (Date.now() - renewedAt < opts.leaseMs / 3) return true;
+    if (dry || Date.now() - renewedAt < opts.leaseMs / 3) return true;
     renewedAt = Date.now();
     const r = await pool.query(
       `update public.news_sweep_state set lease_until = now() + make_interval(secs => $1::double precision / 1000), updated_at = now() where id = 1 and lease_owner = $2`,
@@ -543,7 +676,7 @@ export async function sweepBatch(pool: pg.Pool, key: string, opts: SweepOptions)
   };
 
   let universe = state.universe;
-  if (!universe.length || !state.universe_at || Date.now() - state.universe_at.getTime() > UNIVERSE_MAX_AGE_MS) {
+  if (!dry && (!universe.length || !state.universe_at || Date.now() - state.universe_at.getTime() > UNIVERSE_MAX_AGE_MS)) {
     if (!(await ready())) return result;
     try {
       const fresh = await fetchUniverse(key).finally(() => inFlight--);
@@ -572,48 +705,76 @@ export async function sweepBatch(pool: pg.Pool, key: string, opts: SweepOptions)
     start = after === -1 ? 0 : after;
   }
 
-  // Slot i is the i-th symbol from the cursor. The cursor later moves past the
-  // done slots before the first one a 429 left undone.
+  // This run's calls: the market feed, then hot, warm and tail symbols (lib/news/schedule.ts).
+  const split = opts.split ?? DEFAULT_SPLIT;
+  const tiers = priorityTiers(universe, sp500(), inputs, split);
+  const plan = planRun(tiers, split, opts.tick ?? Math.floor(Date.now() / 60_000), opts.maxCalls);
+  result.tiers = { hot: plan.sizes.hot, warm: plan.sizes.warm, hotLap: plan.sizes.hotLap, warmLap: plan.sizes.warmLap, feed: plan.market };
+  type Job = { feed: string } | { symbol: string; tier: "hot" | "warm" | "tail"; slot: number };
+  // Tail slot i is the i-th symbol from the cursor. The cursor later moves past
+  // the done slots before the first one a 429 left undone.
+  const tailCount = Math.min(plan.tail, universe.length);
+  const jobs: Job[] = [
+    ...(plan.market ? [{ feed: plan.market }] : []),
+    ...plan.hot.map((symbol) => ({ symbol, tier: "hot" as const, slot: -1 })),
+    ...plan.warm.map((symbol) => ({ symbol, tier: "warm" as const, slot: -1 })),
+    ...Array.from({ length: tailCount }, (_, i) => ({ symbol: universe[(start + i) % universe.length]!, tier: "tail" as const, slot: i })),
+  ];
+  let feed: { index: FeedIndex; universe: Set<string> } | null = null;
+  const feedLookup = () => (feed ??= { index: feedIndex(universe, names, new Set([...tiers.hot, ...tiers.warm])), universe: new Set(universe) });
+
   const done: boolean[] = [];
   const byId = new Map<number, Tagged>();
   const keepAfter = Date.now() - KEEP_DAYS * 86_400_000;
   let taken = 0;
   const worker = async () => {
-    while (taken < universe.length && (await ready())) {
-      const slot = taken++;
-      const symbol = universe[(start + slot) % universe.length]!;
+    while (taken < jobs.length && (await ready())) {
+      const job = jobs[taken++]!;
+      const label = "feed" in job ? `news:${job.feed}` : job.symbol;
       for (;;) {
         const now = Date.now();
-        const path = `/company-news?symbol=${encodeURIComponent(symbol)}&from=${isoDay(now - WINDOW_DAYS * 86_400_000)}&to=${isoDay(now)}`;
+        const path =
+          "feed" in job
+            ? `/news?category=${job.feed}`
+            : `/company-news?symbol=${encodeURIComponent(job.symbol)}&from=${isoDay(now - (job.tier === "tail" ? WINDOW_DAYS : PRIORITY_WINDOW_DAYS) * 86_400_000)}&to=${isoDay(now)}`;
         try {
           const { body, limit } = await finnhub<FinnhubArticle[]>(path, key).finally(() => inFlight--);
           // Responses arrive out of order: keep the lowest reading of the newest minute.
           if (!lastLimit || limit.remaining === null || lastLimit.remaining === null || (limit.resetAt ?? 0) > (lastLimit.resetAt ?? 0) || limit.remaining < lastLimit.remaining) lastLimit = limit;
-          collectArticles(byId, symbol, Array.isArray(body) ? body : [], keepAfter, names);
-          done[slot] = true;
+          const list = Array.isArray(body) ? body : [];
+          if ("feed" in job) {
+            const f = feedLookup();
+            result.market += collectFeed(byId, list, keepAfter, f.index, f.universe, names);
+          } else {
+            collectArticles(byId, job.symbol, list, keepAfter, names);
+            if (job.tier === "tail") done[job.slot] = true;
+            else result.priority++;
+          }
+          if (dry) log(`${"feed" in job ? "market" : job.tier} ${label}: ${list.length} articles in ${Date.now() - now} ms`);
         } catch (err) {
+          const slot = "feed" in job ? -1 : job.slot;
           if (err instanceof FinnhubError && err.status === 429) {
             result.rateLimited++;
             lastLimit = { remaining: 0, resetAt: err.limit.resetAt ?? Date.now() + 60_000 };
-            log(`429 on ${symbol}`);
-            // Retry the same symbol after Finnhub's reset (or end the batch, leaving this slot undone).
+            log(`429 on ${label}`);
+            // Retry the same call after Finnhub's reset (or end the batch, leaving this slot undone).
             if (opts.waitOnLimit && (await ready())) continue;
-            done[slot] = false;
+            if (slot >= 0) done[slot] = false;
             end("limit");
             break;
           }
           if (err instanceof FinnhubError && err.status === 401) {
             result.errors++;
             log(`Finnhub refused the key (HTTP 401)`);
-            done[slot] = false;
+            if (slot >= 0) done[slot] = false;
             result.stoppedBy = "auth";
             stopped = true;
             break;
           }
           // Anything else (a bad symbol, a timeout, a 5xx): note it and move on.
           result.errors++;
-          done[slot] = true;
-          log(`${symbol}: ${err instanceof Error ? err.message : String(err)}`);
+          if (slot >= 0) done[slot] = true;
+          log(`${label}: ${err instanceof Error ? err.message : String(err)}`);
         }
         break;
       }
@@ -621,14 +782,19 @@ export async function sweepBatch(pool: pg.Pool, key: string, opts: SweepOptions)
   };
   await Promise.all(Array.from({ length: concurrency }, worker));
 
-  result.articles = await upsertArticles(pool, byId);
+  result.articles = dry ? await countUnstored(pool, byId, log) : await upsertArticles(pool, byId);
 
   let moved = 0;
-  while (moved < taken && done[moved]) moved++;
+  while (moved < tailCount && done[moved]) moved++;
   if (!moved) return result;
   const last = start + moved - 1;
   const wrapped = last >= universe.length - 1;
   const symbol = universe[last % universe.length]!;
+  if (dry) {
+    result.symbols = moved;
+    result.lastSymbol = symbol;
+    return result;
+  }
   const updated = await pool.query(
     `update public.news_sweep_state
         set last_symbol = $1, passes = passes + $2::int, lease_until = now() + make_interval(secs => $3::double precision / 1000), updated_at = now()
