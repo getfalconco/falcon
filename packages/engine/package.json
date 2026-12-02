@@ -10,6 +10,7 @@
     "sightings": "node --import tsx src/cli/sightings.ts",
     "options-daily": "node --import tsx src/cli/options-daily.ts",
     "calendar-refresh": "node --import tsx src/cli/calendar-refresh.ts",
+    "short-interest-refresh": "node --import tsx src/cli/short-interest-refresh.ts",
     "prices-daily": "node --import tsx src/cli/prices-daily.ts",
     "filing-passages": "node --import tsx scripts/filing-passages.ts",
     "build-graph": "node --import tsx scripts/build-graph.ts",

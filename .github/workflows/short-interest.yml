@@ -1,0 +1,92 @@
+# The Short Interest page's refresh (packages/engine/src/cli/short-interest-refresh.ts):
+# FINRA consolidated short interest for exchange-listed securities, with days
+# to cover and percent of SEC shares outstanding, into Supabase
+# public.short_interest, which GET /api/short-interest serves.
+#
+# FINRA settles short interest mid-month and at month end and publishes it
+# about seven business days later (in the evening, New York time; the
+# 2026-2027 dates fall on the 9th to 12th and the 24th to 27th). This runs the
+# morning after each likely publication day, 11:30 UTC on the 9th to 13th and
+# 24th to 28th; a run with nothing new reads two FINRA dates and stops. The
+# first run backfills the year FINRA keeps online (24 settlement dates, about
+# 3 FINRA requests each). On demand: Actions > Short interest > Run workflow.
+#
+# Runs here, not as a Netlify function (Netlify credits are tight).
+#
+# Repo secrets: DATABASE_URL (the Supabase Postgres URL); optional
+# FINRA_API_CLIENT_ID and FINRA_API_CLIENT_SECRET (a free FINRA API "Public"
+# credential, which FINRA's terms ask for; the API answers without one today).
+name: Short interest
+
+on:
+  schedule:
+    - cron: "30 11 9-13,24-28 * *"
+  workflow_dispatch:
+    inputs:
+      periods:
+        description: "Settlement dates to look at, newest first (1 to 26)"
+        default: "24"
+        required: false
+      force:
+        description: "Fetch dates already stored too"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: short-interest
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERIODS: ${{ inputs.periods || '24' }}
+      FORCE: ${{ inputs.force && '1' || '' }}
+    steps:
+      - name: Check secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning title=DATABASE_URL missing::Short interest lives in Supabase (repo secret DATABASE_URL)."
+            echo "skip=1" >> "$GITHUB_ENV"
+          else
+            echo "skip=0" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.skip == '0'
+
+      - uses: pnpm/action-setup@v4
+        if: env.skip == '0'
+
+      - uses: actions/setup-node@v4
+        if: env.skip == '0'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        if: env.skip == '0'
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      - name: Apply migrations
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm --filter @falcon/engine run migrate
+
+      - name: Refresh short interest
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FINRA_API_CLIENT_ID: ${{ secrets.FINRA_API_CLIENT_ID }}
+          FINRA_API_CLIENT_SECRET: ${{ secrets.FINRA_API_CLIENT_SECRET }}
+        run: |
+          args=(--periods "$PERIODS")
+          if [ -n "$FORCE" ]; then args+=(--force); fi
+          pnpm --filter @falcon/engine run short-interest-refresh -- "${args[@]}"

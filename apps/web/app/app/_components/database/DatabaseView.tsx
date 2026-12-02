@@ -2,6 +2,7 @@
 
 import type { DatabaseTable } from "../Sidebar";
 import { NewsTable } from "./NewsTable";
+import { ShortInterestTable } from "./ShortInterestTable";
 import { VesselsView } from "./VesselsView";
 
 /** The table the Database workspace shows for a rail item (RAILS.database in Sidebar.tsx). */
@@ -11,6 +12,8 @@ export function DatabaseView({ table }: { table: DatabaseTable }) {
       return <NewsTable />;
     case "vessels":
       return <VesselsView />;
+    case "short-interest":
+      return <ShortInterestTable />;
   }
 }
 
@@ -21,5 +24,7 @@ export function describeDatabaseTable(table: DatabaseTable): string {
       return "Database workspace, News table (company news collected from Finnhub)";
     case "vessels":
       return "Database workspace, Vessels map (live AIS ship positions from Open Waters AIS)";
+    case "short-interest":
+      return "Database workspace, Short Interest table (FINRA consolidated short interest for the latest settlement date: shares short, change vs the prior cycle, % of SEC shares outstanding, days to cover)";
   }
 }
