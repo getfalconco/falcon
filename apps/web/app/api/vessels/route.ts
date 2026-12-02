@@ -17,6 +17,7 @@ export const revalidate = 0;
  * Live vessel positions from Open Waters AIS (GET https://ais.openwaters.io/v1/vessels):
  *
  *   GET /api/vessels?bbox=west,south,east,north[&limit=2000]
+ *   GET /api/vessels?mmsi=235009590[,...]   up to 10 vessels by MMSI (the map card)
  *   -> 200 VesselsResponse (lib/vessels.ts), newest report first
  *   -> 400 { error, maxArea } on a bad box or one larger than maxArea square degrees
  *   -> 429 / 502 / 503 when Open Waters refuses, fails or our call budget is spent
@@ -43,7 +44,8 @@ const ODBL_NOTICE = "Contains information from the Open Waters AIS volunteer dat
 const DEFAULT_CREDIT = "Open Waters AIS (https://openwaters.io/ais/)";
 
 const CACHE_OK = "public, max-age=15, s-maxage=30, stale-while-revalidate=60";
-const VARY = "query=bbox|limit";
+const VARY = "query=bbox|limit|mmsi";
+const MAX_MMSI = 10;
 
 type Entry = { at: number; body: VesselsResponse };
 const cache = new Map<string, Entry>();
@@ -148,11 +150,18 @@ function takeBudget(now: number): boolean {
   return true;
 }
 
-async function load(bbox: [number, number, number, number], limit: number, maxArea: number, signal: AbortSignal): Promise<VesselsResponse> {
-  const [west, south, east, north] = bbox;
+type Query = { bbox: [number, number, number, number]; mmsi?: undefined } | { bbox: null; mmsi: number[] };
+
+async function load(query: Query, limit: number, maxArea: number, signal: AbortSignal): Promise<VesselsResponse> {
+  const { bbox } = query;
   const url = new URL(UPSTREAM);
-  url.searchParams.set("bbox", `${south},${west},${north},${east}`);
-  url.searchParams.set("kind", "vessel");
+  if (bbox) {
+    const [west, south, east, north] = bbox;
+    url.searchParams.set("bbox", `${south},${west},${north},${east}`);
+    url.searchParams.set("kind", "vessel");
+  } else {
+    url.searchParams.set("mmsi", query.mmsi.join(","));
+  }
   const headers: Record<string, string> = {
     "User-Agent": process.env.OPENWATERS_USER_AGENT?.trim() || DEFAULT_UA,
     Accept: "application/geo+json, application/json",
@@ -189,6 +198,16 @@ export async function GET(request: Request) {
 
   const maxArea = process.env.OPENWATERS_API_KEY?.trim() ? KEY_MAX_AREA : ANON_MAX_AREA;
   const params = new URL(request.url).searchParams;
+  const limitParam = Number(params.get("limit") ?? DEFAULT_LIMIT);
+  const limit = Number.isFinite(limitParam) ? Math.min(MAX_LIMIT, Math.max(1, Math.floor(limitParam))) : DEFAULT_LIMIT;
+
+  const mmsiParam = params.get("mmsi");
+  if (mmsiParam !== null) {
+    const list = [...new Set(mmsiParam.split(",").map((s) => s.trim()).filter(Boolean))];
+    if (!list.length || list.length > MAX_MMSI || list.some((s) => !/^[0-9]{1,9}$/.test(s))) return bad(`mmsi is a comma list of at most ${MAX_MMSI} MMSI numbers`, maxArea);
+    return answer({ bbox: null, mmsi: list.map(Number) }, `m:${list.join(",")}`, limit, maxArea);
+  }
+
   const parts = (params.get("bbox") ?? "").split(",").map((s) => Number(s.trim()));
   if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return bad("Use ?bbox=west,south,east,north in degrees", maxArea);
   const [west, south, east, north] = parts.map((n) => Math.round(n * 1000) / 1000);
@@ -198,10 +217,11 @@ export async function GET(request: Request) {
   const area = (east - west) * (north - south);
   if (area > maxArea + 1e-6) return bad(`The box covers ${Math.round(area)} square degrees; the limit is ${maxArea}. Zoom in.`, maxArea);
 
-  const limitParam = Number(params.get("limit") ?? DEFAULT_LIMIT);
-  const limit = Number.isFinite(limitParam) ? Math.min(MAX_LIMIT, Math.max(1, Math.floor(limitParam))) : DEFAULT_LIMIT;
   const bbox: [number, number, number, number] = [west, south, east, north];
-  const key = `${bbox.join(",")}|${limit}`;
+  return answer({ bbox }, `${bbox.join(",")}|${limit}`, limit, maxArea);
+}
+
+async function answer(query: Query, key: string, limit: number, maxArea: number) {
   const now = Date.now();
 
   const cached = cache.get(key);
@@ -215,7 +235,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Vessel data is busy, try again in a minute" }, { status: 503, headers: { "Retry-After": "30", "Cache-Control": "no-store" } });
     }
     // Not tied to this request's signal: other callers may be waiting on the same promise.
-    pending = load(bbox, limit, maxArea, new AbortController().signal);
+    pending = load(query, limit, maxArea, new AbortController().signal);
     inflight.set(key, pending);
     pending.finally(() => inflight.delete(key)).catch(() => undefined);
   }
@@ -231,7 +251,7 @@ export async function GET(request: Request) {
   } catch (e) {
     if (cached) return ok(cached.body);
     const status = e instanceof UpstreamError ? e.status : 0;
-    console.warn("[api/vessels]", JSON.stringify({ bbox, status, error: e instanceof Error ? e.message : String(e) }));
+    console.warn("[api/vessels]", JSON.stringify({ key, status, error: e instanceof Error ? e.message : String(e) }));
     if (status === 429) return tooManyRequests(e instanceof UpstreamError && e.retryAfter ? e.retryAfter : 60);
     if (status === 400 || status === 403) return NextResponse.json({ error: e instanceof Error ? e.message : "Open Waters refused the request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
     return NextResponse.json({ error: "Could not reach Open Waters AIS" }, { status: 502, headers: { "Cache-Control": "no-store" } });

@@ -44,7 +44,8 @@ export type VesselsResponse = {
   total: number;
   /** True when Open Waters or the limit left some vessels out. */
   truncated: boolean;
-  bbox: [number, number, number, number];
+  /** The box asked for; null for an MMSI lookup. */
+  bbox: [number, number, number, number] | null;
   /** The largest box this server accepts, square degrees. */
   maxArea: number;
   /** Credit lines for the sources in this answer. */

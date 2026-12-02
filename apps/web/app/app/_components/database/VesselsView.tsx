@@ -3,7 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef, FilterFn } from "@tanstack/react-table";
-import type { GeoJSONSource, Map as MlMap, MapLayerMouseEvent } from "maplibre-gl";
+import type { ExpressionSpecification, Map as MlMap, MapGeoJSONFeature, MapLayerMouseEvent, VectorTileSource } from "maplibre-gl";
 import { Crosshair, RotateCw, X } from "lucide-react";
 import { SortHeader, Table20, type Table20Action, type Table20ColumnMeta } from "@/components/ui/table-20";
 import { Button } from "@/components/ui/table-20-utils/button";
@@ -12,6 +12,9 @@ import {
   CATEGORY_COLOR,
   CATEGORY_LABEL,
   CATEGORY_ORDER,
+  navStatusLabel,
+  vesselCategory,
+  vesselTypeLabel,
   type Vessel,
   type VesselCategory,
   type VesselsResponse,
@@ -21,21 +24,34 @@ import { CardHeader } from "../shell/ui";
 
 /**
  * The Database workspace's Vessels view: live AIS positions from Open Waters
- * (GET /api/vessels) on a MapLibre map with OpenFreeMap tiles, or the same
- * vessels in a table. The map loads the visible box (snapped to a grid so
- * nearby views share the CDN's cached answers) half a second after it stops
- * moving and again every minute while the page is visible. Views larger than
- * the server's area limit ask to zoom in. Markers point along the heading
- * (or the course when there is none), coloured by vessel type; a vessel
- * without either is a dot. Below zoom 7 they gather into clusters.
+ * on a MapLibre map with OpenFreeMap tiles, or the same vessels in a table.
+ *
+ * The map draws Open Waters' vessel vector tiles
+ * (ais.openwaters.io/v1/vessels/tiles, CORS open, built for map clients), so
+ * every zoom shows vessels, from the whole world (Open Waters thins the
+ * points at low zooms) down to a harbour. The browser fetches them itself:
+ * a world view is 4 tiles, a full screen at any zoom about 6 to 20, each
+ * viewer has Open Waters' 600 tiles a minute, and no Netlify function runs.
+ * They reload every minute while the page is visible (Open Waters rebuilds
+ * them at most every 10 seconds and lets browsers cache them for 10).
+ * Markers point along the heading (or the course when moving), coloured by
+ * vessel type; a vessel with neither is a dot.
+ *
+ * Clicking a vessel opens a card from the tile's fields, completed by
+ * GET /api/vessels?mmsi= (IMO, call sign, destination, ETA, draught). The
+ * table lists the map's area from GET /api/vessels?bbox= when it covers at
+ * most the server's limit (100 square degrees without a key), else the
+ * vessels drawn on the map, without destinations.
  */
 
 type View = "map" | "table";
-type Status = { kind: "idle" | "loading" | "zoom" | "error"; text?: string };
+type TableState = { rows: Vessel[]; total: number; full: boolean; loading: boolean; error: string | null };
 
-const VIEW_KEY = "falcon.database.vessels.v1";
+const VIEW_KEY = "falcon.database.vessels.v2";
 const STYLE = { light: "https://tiles.openfreemap.org/styles/positron", dark: "https://tiles.openfreemap.org/styles/dark" };
 const START = { center: [3.4, 51.7] as [number, number], zoom: 7.2 };
+const TILES = "https://ais.openwaters.io/v1/vessels/tiles/{z}/{x}/{y}?kind=vessel";
+const LAYER = "vessels";
 const LIMIT = 3000;
 const REFRESH_MS = 60_000;
 const SOURCE = "vessels";
@@ -50,9 +66,6 @@ const DATA_CREDIT = [
   `Contains data under the Norwegian licence for Open Government data (${link("https://data.norge.no/nlod/en/2.0", "NLOD")}) distributed by the Norwegian Coastal Administration`,
   `Source: Fintraffic / digitraffic.fi, license ${link("https://creativecommons.org/licenses/by/4.0/", "CC 4.0 BY")}`,
 ].join(". ");
-
-type Point = { type: "Point"; coordinates: [number, number] };
-type FeatureCollection = { type: "FeatureCollection"; features: { type: "Feature"; geometry: Point; properties: Record<string, string | number> }[] };
 
 type Saved = { view?: View; center?: [number, number]; zoom?: number };
 
@@ -114,6 +127,76 @@ const utc = (iso: string) => {
 const knots = (v: number | null) => (v === null ? "" : `${v.toFixed(1)} kn`);
 const deg = (v: number | null) => (v === null ? "" : `${Math.round(v)}°`);
 
+/* ---------------------------------------------------------------- tiles */
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** A vessel from a tile feature's fields (no IMO, destination or ETA in tiles). */
+function fromTile(f: MapGeoJSONFeature, now: number): Vessel | null {
+  const p = f.properties ?? {};
+  const mmsi = num(p.mmsi);
+  if (mmsi === null || f.geometry.type !== "Point") return null;
+  const [lon, lat] = f.geometry.coordinates as [number, number];
+  const type = num(p.type);
+  const heading = num(p.heading);
+  const age = num(p.age_s) ?? 0;
+  return {
+    mmsi,
+    imo: null,
+    name: text(p.name),
+    callsign: null,
+    type,
+    typeLabel: vesselTypeLabel(type),
+    category: vesselCategory(type),
+    flag: text(p.flag),
+    lat,
+    lon,
+    speed: num(p.sog),
+    course: num(p.cog),
+    heading: heading !== null && heading < 360 ? heading : null,
+    navStatus: navStatusLabel(num(p.nav_status)),
+    destination: null,
+    eta: null,
+    etaAt: null,
+    length: num(p.length) || null,
+    beam: num(p.beam) || null,
+    draught: null,
+    seen: new Date(now - age * 1000).toISOString(),
+    source: text(p.source),
+  };
+}
+
+/** vesselCategory() (lib/vessels.ts) as a style expression on the tile's ITU type. */
+const TYPE = ["coalesce", ["get", "type"], -1] as ExpressionSpecification;
+const within = (lo: number, hi: number) => ["all", [">=", TYPE, lo], ["<=", TYPE, hi]] as ExpressionSpecification;
+const CATEGORY_EXPR = [
+  "case",
+  within(70, 79),
+  "cargo",
+  within(80, 89),
+  "tanker",
+  within(60, 69),
+  "passenger",
+  ["==", TYPE, 30],
+  "fishing",
+  ["any", ["==", TYPE, 36], ["==", TYPE, 37]],
+  "pleasure",
+  within(40, 49),
+  "highspeed",
+  ["any", within(31, 35), within(50, 59)],
+  "service",
+  "other",
+] as ExpressionSpecification;
+/** An arrow when the vessel has a heading or is moving with a course, else a dot. */
+const SHAPE_EXPR = [
+  "case",
+  ["has", "heading"],
+  "arrow",
+  ["all", ["has", "cog"], [">=", ["coalesce", ["get", "sog"], 0], 0.5]],
+  "arrow",
+  "dot",
+] as ExpressionSpecification;
 
 /* ---------------------------------------------------------------- map icons */
 
@@ -151,67 +234,34 @@ function addIcon(map: MlMap, id: string) {
   map.addImage(id, drawIcon(m[2] as "arrow" | "dot", CATEGORY_COLOR[cat] ?? CATEGORY_COLOR.other, isDark() ? "#0d0f12" : "#ffffff"), { pixelRatio: ICON_PX });
 }
 
-function toGeoJSON(vessels: Vessel[]): FeatureCollection {
-  return {
-    type: "FeatureCollection",
-    features: vessels.map((v) => {
-      const moving = v.speed !== null && v.speed >= 0.5;
-      const rot = v.heading ?? (moving ? v.course : null);
-      return {
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [v.lon, v.lat] },
-        properties: { mmsi: v.mmsi, name: v.name ?? "", cat: v.category, shape: rot === null ? "dot" : "arrow", rot: rot ?? 0 },
-      };
-    }),
-  };
-}
+const selectedFilter = (mmsi: number | null) => ["==", ["get", "mmsi"], mmsi ?? -1] as ExpressionSpecification;
 
 /** Our source and layers; the style drops them whenever it changes (theme), so this runs on every style load. */
-function addLayers(map: MlMap, data: FeatureCollection, selected: number | null) {
+function addLayers(map: MlMap, selected: number | null) {
   if (map.getSource(SOURCE)) return;
   const dark = isDark();
-  map.addSource(SOURCE, { type: "geojson", data, cluster: true, clusterMaxZoom: 6, clusterRadius: 36, attribution: DATA_CREDIT });
-  map.addLayer({
-    id: "vessel-clusters",
-    type: "circle",
-    source: SOURCE,
-    filter: ["has", "point_count"],
-    paint: {
-      "circle-color": dark ? "#3a4250" : "#33415c",
-      "circle-opacity": 0.85,
-      "circle-radius": ["step", ["get", "point_count"], 13, 50, 17, 300, 22, 1000, 27],
-      "circle-stroke-width": 2,
-      "circle-stroke-color": dark ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.9)",
-    },
-  });
-  map.addLayer({
-    id: "vessel-cluster-count",
-    type: "symbol",
-    source: SOURCE,
-    filter: ["has", "point_count"],
-    layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 11.5, "text-allow-overlap": true },
-    paint: { "text-color": "#ffffff" },
-  });
+  map.addSource(SOURCE, { type: "vector", tiles: [TILES], minzoom: 0, maxzoom: 14, attribution: DATA_CREDIT });
   map.addLayer({
     id: "vessel-selected",
     type: "circle",
     source: SOURCE,
-    filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "mmsi"], selected ?? -1]],
+    "source-layer": LAYER,
+    filter: selectedFilter(selected),
     paint: { "circle-radius": 15, "circle-color": "rgba(0,0,0,0)", "circle-stroke-width": 2.5, "circle-stroke-color": dark ? "#ffffff" : "#111827" },
   });
   map.addLayer({
     id: "vessel-points",
     type: "symbol",
     source: SOURCE,
-    filter: ["!", ["has", "point_count"]],
+    "source-layer": LAYER,
     layout: {
-      "icon-image": ["concat", "v-", ["get", "cat"], "-", ["get", "shape"]],
-      "icon-rotate": ["get", "rot"],
+      "icon-image": ["concat", "v-", CATEGORY_EXPR, "-", SHAPE_EXPR],
+      "icon-rotate": ["coalesce", ["get", "hdg"], 0],
       "icon-rotation-alignment": "map",
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.7, 9, 0.9, 13, 1.15],
-      "text-field": ["step", ["zoom"], "", 11, ["get", "name"]],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 0, 0.5, 4, 0.62, 8, 0.85, 13, 1.15],
+      "text-field": ["step", ["zoom"], "", 11, ["coalesce", ["get", "name"], ""]],
       "text-font": ["Noto Sans Regular"],
       "text-size": 11,
       "text-offset": [0, 1.3],
@@ -226,13 +276,24 @@ function addLayers(map: MlMap, data: FeatureCollection, selected: number | null)
   });
 }
 
-/* ---------------------------------------------------------------- bbox */
+/** The vessels drawn on screen, one per MMSI (a vessel near a tile edge can be in two tiles). */
+function rendered(map: MlMap, now: number): Vessel[] {
+  if (!map.getLayer("vessel-points")) return [];
+  const seen = new Map<number, Vessel>();
+  for (const f of map.queryRenderedFeatures({ layers: ["vessel-points"] })) {
+    const v = fromTile(f, now);
+    if (v && !seen.has(v.mmsi)) seen.set(v.mmsi, v);
+  }
+  return [...seen.values()];
+}
+
+/* ---------------------------------------------------------------- bbox (table) */
 
 type Box = [number, number, number, number];
 const area = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
 const clampBox = (b: Box): Box => [Math.max(-180, b[0]), Math.max(-90, b[1]), Math.min(180, b[2]), Math.min(90, b[3])];
 
-/** The visible box grown outward to a grid, so small pans reuse a cached answer; null when it is too large. */
+/** The visible box grown outward to a grid, so small pans reuse a cached answer; null when it is larger than the server takes. */
 function requestBox(map: MlMap, maxArea: number): Box | null {
   const b = map.getBounds();
   const raw = clampBox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
@@ -249,58 +310,62 @@ function requestBox(map: MlMap, maxArea: number): Box | null {
 
 /* ---------------------------------------------------------------- view */
 
+type Selected = { mmsi: number; base: Vessel };
+
 export function VesselsView() {
   const [view, setView] = useState<View>("map");
-  const [data, setData] = useState<VesselsResponse | null>(null);
-  const [status, setStatus] = useState<Status>({ kind: "loading" });
-  const [selected, setSelected] = useState<number | null>(null);
+  const [onMap, setOnMap] = useState<number | null>(null);
+  const [tileError, setTileError] = useState(false);
+  const [selected, setSelected] = useState<Selected | null>(null);
+  const [details, setDetails] = useState<Vessel | null>(null);
+  const [table, setTable] = useState<TableState>({ rows: [], total: 0, full: false, loading: false, error: null });
   const [query, setQuery] = useState("");
   const [now, setNow] = useState(() => Date.now());
 
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
-  const dataRef = useRef<FeatureCollection>({ type: "FeatureCollection", features: [] });
   const selectedRef = useRef<number | null>(null);
   const maxArea = useRef(ANON_MAX_AREA);
-  const abort = useRef<AbortController | null>(null);
-  const lastBox = useRef<string>("");
+  const tableReq = useRef<AbortController | null>(null);
+  const viewRef = useRef<View>("map");
 
   useEffect(() => {
-    const saved = readSaved();
-    if (saved.view === "table") setView("table");
+    if (readSaved().view === "table") setView("table");
   }, []);
 
-  const load = useCallback(async (force = false) => {
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  /** The table's rows: the full records for the map's area when the server takes it, else what the map draws. */
+  const loadTable = useCallback(async () => {
     const map = mapRef.current;
     if (!map) return;
+    tableReq.current?.abort();
+    const t = Date.now();
+    setNow(t);
     const box = requestBox(map, maxArea.current);
     if (!box) {
-      abort.current?.abort();
-      lastBox.current = "";
-      setStatus({ kind: "zoom", text: "Zoom in to load vessels" });
+      const rows = rendered(map, t);
+      // Until the tiles are in, the map idle event loads this again.
+      setTable({ rows, total: rows.length, full: false, loading: !rows.length && !map.areTilesLoaded(), error: null });
       return;
     }
-    const key = box.join(",");
-    if (!force && key === lastBox.current) return setStatus((s) => (s.kind === "zoom" ? { kind: "idle" } : s));
-    abort.current?.abort();
     const ctrl = new AbortController();
-    abort.current = ctrl;
-    setStatus({ kind: "loading" });
+    tableReq.current = ctrl;
+    setTable((s) => ({ ...s, loading: true, error: null }));
     try {
-      const res = await fetch(`/api/vessels?bbox=${key}&limit=${LIMIT}`, { signal: ctrl.signal });
+      const res = await fetch(`/api/vessels?bbox=${box.join(",")}&limit=${LIMIT}`, { signal: ctrl.signal });
       const body = (await res.json().catch(() => null)) as (VesselsResponse & { error?: string; maxArea?: number }) | null;
       if (typeof body?.maxArea === "number") maxArea.current = body.maxArea;
       if (!res.ok || !body?.vessels) throw new Error(body?.error ?? `Could not load vessels (HTTP ${res.status})`);
       if (ctrl.signal.aborted) return;
-      lastBox.current = key;
-      dataRef.current = toGeoJSON(body.vessels);
-      (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(dataRef.current);
-      setData(body);
-      setNow(Date.now());
-      setStatus({ kind: "idle" });
+      setTable({ rows: body.vessels, total: body.total, full: true, loading: false, error: null });
     } catch (e) {
       if (ctrl.signal.aborted) return;
-      setStatus({ kind: "error", text: e instanceof Error ? e.message : "Could not load vessels" });
+      // Fall back to the vessels the map draws.
+      const rows = rendered(map, t);
+      setTable({ rows, total: rows.length, full: false, loading: false, error: e instanceof Error ? e.message : "Could not load vessels" });
     }
   }, []);
 
@@ -308,7 +373,6 @@ export function VesselsView() {
   useEffect(() => {
     let cancelled = false;
     let observer: MutationObserver | null = null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     void import("maplibre-gl").then(({ default: maplibregl }) => {
       if (cancelled || !container.current) return;
       const saved = readSaved();
@@ -318,8 +382,9 @@ export function VesselsView() {
         style: dark ? STYLE.dark : STYLE.light,
         center: saved.center ?? START.center,
         zoom: saved.zoom ?? START.zoom,
-        minZoom: 1.5,
+        minZoom: 0,
         maxZoom: 17,
+        renderWorldCopies: false,
         dragRotate: false,
         pitchWithRotate: false,
         attributionControl: { compact: true },
@@ -329,35 +394,31 @@ export function VesselsView() {
       mapRef.current = map;
 
       map.on("styleimagemissing", (e) => addIcon(map, e.id));
-      map.on("style.load", () => addLayers(map, dataRef.current, selectedRef.current));
-      map.on("load", () => void load(true));
+      map.on("style.load", () => addLayers(map, selectedRef.current));
       map.on("moveend", () => {
         const c = map.getCenter();
         writeSaved({ center: [Math.round(c.lng * 1e4) / 1e4, Math.round(c.lat * 1e4) / 1e4], zoom: Math.round(map.getZoom() * 100) / 100 });
-        clearTimeout(timer);
-        timer = setTimeout(() => void load(), 500);
+      });
+      map.on("idle", () => {
+        setOnMap(rendered(map, Date.now()).length);
+        if (viewRef.current === "table") void loadTable();
+      });
+      map.on("error", (e) => {
+        if ((e as { sourceId?: string }).sourceId === SOURCE) setTileError(true);
+      });
+      map.on("data", (e) => {
+        if ((e as { sourceId?: string; tile?: unknown }).sourceId === SOURCE && (e as { tile?: unknown }).tile) setTileError(false);
       });
       map.on("click", "vessel-points", (e: MapLayerMouseEvent) => {
-        const mmsi = Number(e.features?.[0]?.properties?.mmsi);
-        if (Number.isFinite(mmsi)) setSelected(mmsi);
-      });
-      map.on("click", "vessel-clusters", (e: MapLayerMouseEvent) => {
         const f = e.features?.[0];
-        const id = Number(f?.properties?.cluster_id);
-        const src = map.getSource(SOURCE) as GeoJSONSource | undefined;
-        if (!f || !src || !Number.isFinite(id)) return;
-        void src.getClusterExpansionZoom(id).then((zoom) => {
-          const [lng, lat] = (f.geometry as Point).coordinates;
-          map.easeTo({ center: [lng, lat], zoom: Math.min(zoom, 17) });
-        });
+        const base = f ? fromTile(f, Date.now()) : null;
+        if (base) setSelected({ mmsi: base.mmsi, base });
       });
       map.on("click", (e) => {
-        if (!map.queryRenderedFeatures(e.point, { layers: ["vessel-points", "vessel-clusters"] }).length) setSelected(null);
+        if (!map.queryRenderedFeatures(e.point, { layers: ["vessel-points"] }).length) setSelected(null);
       });
-      for (const layer of ["vessel-points", "vessel-clusters"]) {
-        map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
-        map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
-      }
+      map.on("mouseenter", "vessel-points", () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", "vessel-points", () => (map.getCanvas().style.cursor = ""));
 
       observer = new MutationObserver(() => {
         const next = isDark();
@@ -369,27 +430,50 @@ export function VesselsView() {
     });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
       observer?.disconnect();
-      abort.current?.abort();
+      tableReq.current?.abort();
       mapRef.current?.remove();
       mapRef.current = null;
     };
-  }, [load]);
+  }, [loadTable]);
+
+  /** New tiles (Open Waters lets browsers cache them for 10 seconds, so this fetches fresh ones). */
+  const refresh = useCallback(() => {
+    const map = mapRef.current;
+    (map?.getSource(SOURCE) as VectorTileSource | undefined)?.setTiles([TILES]);
+    setNow(Date.now());
+  }, []);
 
   // Refresh every minute while the page is visible.
   useEffect(() => {
     const id = setInterval(() => {
-      if (document.visibilityState === "visible") void load(true);
+      if (document.visibilityState === "visible") refresh();
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [load]);
+  }, [refresh]);
 
-  // The selection ring.
+  // The table loads when it opens; afterwards the map's idle event keeps it current.
   useEffect(() => {
-    selectedRef.current = selected;
+    if (view === "table") void loadTable();
+  }, [view, loadTable]);
+
+  // The selection ring, and the full record for the card.
+  useEffect(() => {
+    const mmsi = selected?.mmsi ?? null;
+    selectedRef.current = mmsi;
     const map = mapRef.current;
-    if (map?.getLayer("vessel-selected")) map.setFilter("vessel-selected", ["all", ["!", ["has", "point_count"]], ["==", ["get", "mmsi"], selected ?? -1]]);
+    if (map?.getLayer("vessel-selected")) map.setFilter("vessel-selected", selectedFilter(mmsi));
+    setDetails(null);
+    if (mmsi === null) return;
+    const ctrl = new AbortController();
+    void fetch(`/api/vessels?mmsi=${mmsi}`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<VesselsResponse>) : null))
+      .then((body) => {
+        const v = body?.vessels.find((x) => x.mmsi === mmsi);
+        if (v && !ctrl.signal.aborted) setDetails(v);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
   }, [selected]);
 
   const chooseView = (v: View) => {
@@ -400,21 +484,20 @@ export function VesselsView() {
   const showOnMap = useCallback((v: Vessel) => {
     setView("map");
     writeSaved({ view: "map" });
-    setSelected(v.mmsi);
+    setSelected({ mmsi: v.mmsi, base: v });
     requestAnimationFrame(() => mapRef.current?.easeTo({ center: [v.lon, v.lat], zoom: Math.max(mapRef.current.getZoom(), 11) }));
   }, []);
 
-  const vessels = useMemo(() => data?.vessels ?? [], [data]);
-  const current = useMemo(() => (selected === null ? null : vessels.find((v) => v.mmsi === selected) ?? null), [selected, vessels]);
+  const current = details ?? selected?.base ?? null;
 
   const countText =
-    status.kind === "loading" && !data
-      ? "Loading vessels"
-      : data
-        ? data.total > vessels.length
-          ? `${vessels.length.toLocaleString("en-US")} of ${data.total.toLocaleString("en-US")} vessels`
-          : `${vessels.length.toLocaleString("en-US")}${data.truncated ? "+" : ""} vessels`
-        : "";
+    view === "table"
+      ? table.full && table.total > table.rows.length
+        ? `${table.rows.length.toLocaleString("en-US")} of ${table.total.toLocaleString("en-US")} vessels`
+        : `${table.rows.length.toLocaleString("en-US")} vessels`
+      : onMap === null
+        ? "Loading vessels"
+        : `${onMap.toLocaleString("en-US")} vessels on the map`;
 
   return (
     <>
@@ -425,7 +508,16 @@ export function VesselsView() {
           <>
             <span className="mr-2 hidden text-fs-12.5 tabular-nums text-quiet sm:inline">{countText}</span>
             <Segmented value={view} onChange={chooseView} />
-            <Button variant="ghost" size="sm" className="ml-1 h-8" onClick={() => void load(true)} disabled={status.kind === "loading"}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-1 h-8"
+              onClick={() => {
+                refresh();
+                if (view === "table") void loadTable();
+              }}
+              disabled={table.loading}
+            >
               <RotateCw aria-hidden />
               Refresh
             </Button>
@@ -440,13 +532,10 @@ export function VesselsView() {
             <div ref={container} className="h-full w-full" />
           </div>
 
-          {status.kind !== "idle" ? (
+          {tileError ? (
             <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
-              <span
-                className={`rounded-full border border-line/[0.08] bg-surface/95 px-3 py-1 text-fs-12.5 shadow-sm backdrop-blur ${status.kind === "error" ? "text-down" : "text-quiet"}`}
-                role="status"
-              >
-                {status.kind === "loading" ? "Loading vessels" : status.text}
+              <span className="rounded-full border border-line/[0.08] bg-surface/95 px-3 py-1 text-fs-12.5 text-down shadow-sm backdrop-blur" role="status">
+                Some vessel tiles did not load; the map retries every minute
               </span>
             </div>
           ) : null}
@@ -458,7 +547,7 @@ export function VesselsView() {
 
         {view === "table" ? (
           <div className="absolute inset-0 z-20 flex flex-col bg-surface px-4 pb-4">
-            <VesselTable vessels={vessels} now={now} query={query} onQuery={setQuery} loading={status.kind === "loading"} status={status} onShow={showOnMap} />
+            <VesselTable vessels={table.rows} now={now} query={query} onQuery={setQuery} loading={table.loading} full={table.full} error={table.error} onShow={showOnMap} />
           </div>
         ) : null}
       </div>
@@ -581,7 +670,8 @@ function VesselTable({
   query,
   onQuery,
   loading,
-  status,
+  full,
+  error,
   onShow,
 }: {
   vessels: Vessel[];
@@ -589,7 +679,8 @@ function VesselTable({
   query: string;
   onQuery: (q: string) => void;
   loading: boolean;
-  status: Status;
+  full: boolean;
+  error: string | null;
   onShow: (v: Vessel) => void;
 }) {
   const actions = useMemo<Table20Action<Vessel>[]>(() => [{ label: "Show on map", icon: Crosshair, onSelect: onShow }], [onShow]);
@@ -673,8 +764,12 @@ function VesselTable({
       pageSize={50}
       pageSizeOptions={[25, 50, 100, 200, 500]}
       loading={loading}
-      empty={status.kind === "zoom" || status.kind === "error" ? status.text : query.trim() ? `No vessels match ${query.trim()}` : "No vessels in this area"}
-      toolbar={<span className="text-fs-12.5 text-muted-foreground">Vessels in the current map area</span>}
+      empty={error ?? (query.trim() ? `No vessels match ${query.trim()}` : "No vessels in this area")}
+      toolbar={
+        <span className="text-fs-12.5 text-muted-foreground">
+          {full ? "Vessels in the map area" : "Vessels drawn on the map; destinations load for smaller areas"}
+        </span>
+      }
     />
   );
 }
