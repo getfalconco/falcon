@@ -19,6 +19,7 @@ import { GlossaryActions } from "./TermPopover";
 import { explicitTermKeys, replyLang, termKeysIn } from "@/lib/desk/glossary-match";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ToolSegment } from "./ChartBlock";
+import { MapBlock } from "./MapBlock";
 import { RunChip, RunSplit, useRunPanel } from "./RunPanel";
 import { AskCard } from "./AskCard";
 import type { AskAnswer } from "@/lib/desk/ask";
@@ -758,6 +759,12 @@ function Reply({
             <ToolSegment key={`x${i}`} tools={p.tools} all={m.tools ?? []} live={streaming} />
           ),
         )}
+        {/* A map (show_map) always follows the reply's text, wherever its call came in the stream, so it never sits above the figures. */}
+        {(m.tools ?? [])
+          .filter((t) => t.map)
+          .map((t) => (
+            <MapBlock key={`map-${t.id}`} id={t.id} spec={t.map!} live={streaming} />
+          ))}
         {m.ask ? <AskCard ask={m.ask} answerable={!!onAnswer} onAnswer={onAnswer} /> : null}
         {m.run?.result && onViewRun ? <RunChip run={m.run} active={runShown} onOpen={() => onViewRun(m.run!)} /> : null}
         {!streaming && extra ? extra(m) : null}

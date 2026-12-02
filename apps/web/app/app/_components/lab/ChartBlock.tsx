@@ -9,14 +9,14 @@ import { EASE_OUT, useCalmMotion, useNearScreen } from "./motion";
 import type { LabTool } from "./sessions";
 import { ToolGroup, superseded } from "./ToolRun";
 import { AppActionChip } from "./AppActionChip";
-import { MapBlock } from "./MapBlock";
 
 /**
  * Charts in a Desk reply. `ToolSegment` stands in for a run of tool rows
  * (LabChat): lookups stay rows (ToolRun), a `show_chart` call that drew a
- * chart becomes the chart itself, in the same place, and a `show_map` call
- * that took a vessel snapshot becomes the map (lab/MapBlock.tsx). A chart or
- * map that failed stays a row with its error.
+ * chart becomes the chart itself, in the same place. A `show_map` call that
+ * took a vessel snapshot shows no row here: its map goes at the end of the
+ * reply, after the text (LabChat Reply, lab/MapBlock.tsx). A chart or map that
+ * failed stays a row with its error.
  *
  * The 3D charts (three.js: surface, scatter) load on their own the first time
  * one is on screen, so the Desk bundle stays as it was for everyone else.
@@ -39,7 +39,6 @@ export function ToolSegment({ tools, all, live }: { tools: LabTool[]; all: LabTo
   // A second show_map in one reply draws nothing and needs no row (the route answers it with "already shown").
   const rows = tools.filter((t) => !t.chart && !t.map && !t.action && !superseded(t, all) && !(t.ok && t.cmd?.startsWith("/map")));
   const charts = tools.filter((t) => t.chart);
-  const maps = tools.filter((t) => t.map);
   // App actions Falcon AI took (lab/AppActionChip.tsx): a chip each, in place of a row.
   const actions = tools.filter((t) => t.action);
   return (
@@ -54,9 +53,6 @@ export function ToolSegment({ tools, all, live }: { tools: LabTool[]; all: LabTo
       ) : null}
       {charts.map((t) => (
         <ChartBlock key={t.id} id={t.id} spec={t.chart!} live={live} />
-      ))}
-      {maps.map((t) => (
-        <MapBlock key={t.id} id={t.id} spec={t.map!} live={live} />
       ))}
     </>
   );
