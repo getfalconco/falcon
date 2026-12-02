@@ -137,6 +137,24 @@ export async function finraSettlement(date: string, signal?: AbortSignal): Promi
   return out;
 }
 
+/**
+ * One symbol's rows between two dates (FINRA's spelling: BRKB, not BRK-B),
+ * every market class; one request (a year is 24 rows). Falcon AI's
+ * short_interest history when the stored table is missing.
+ */
+export async function finraSymbolHistory(symbol: string, from: string, to: string, signal?: AbortSignal): Promise<FinraRow[]> {
+  const { rows } = await finraQuery(
+    {
+      limit: 100,
+      fields: FINRA_FIELDS,
+      compareFilters: [{ compareType: "EQUAL", fieldName: "symbolCode", fieldValue: symbol }],
+      dateRangeFilters: [{ fieldName: "settlementDate", startDate: from, endDate: to }],
+    },
+    signal,
+  );
+  return rows;
+}
+
 /* ---------------------------------------------------------------------- SEC */
 
 export type SecTickers = {

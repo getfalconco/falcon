@@ -55,3 +55,26 @@ export type ShortResponse = {
   rows: ShortRow[];
   notes: string[];
 };
+
+/** One settlement date of one ticker (Falcon AI's short_interest history), newest first in a list. */
+export type ShortHistoryRow = {
+  settlementDate: string;
+  sharesShort: number;
+  prev: number | null;
+  change: number | null;
+  changePct: number | null;
+  /** FINRA's days to cover (at least 1.00), or ours when FINRA had no volume. */
+  dtc: number | null;
+  adv: number | null;
+  split: boolean;
+  revised: boolean;
+};
+
+export type ShortHistory = {
+  ticker: string;
+  /** The stored table, or FINRA's API read now for this one symbol. */
+  source: "stored" | "live";
+  name: string;
+  market: string;
+  rows: ShortHistoryRow[];
+};

@@ -7,6 +7,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { DeadlineError } from "@falcon/backtest/data";
+import { ATTENTION_DAYS_DEFAULT, ATTENTION_DAYS_MAX, ATTENTION_DAYS_MIN, ATTENTION_GROUPS, ATTENTION_LIST_DEFAULT, ATTENTION_LIST_MAX, ATTENTION_TOOL_NAME, attentionTool } from "./attention";
 import { CHOKEPOINTS_TOOL_NAME, CHOKEPOINT_DAYS_DEFAULT, CHOKEPOINT_DAYS_MAX, chokepointsTool } from "./chokepoints";
 import { earningsTool } from "./earnings";
 import { FORM_FILTERS, MAX_LIMIT, filingTextTool, filingsTool, type FormFilter } from "./filings";
@@ -18,6 +19,7 @@ import { IPO_TOOL_NAME, ipoPricingTool } from "./ipo";
 import { LOOKUP_DEFAULT, LOOKUP_MAX, lookupTool } from "./lookup";
 import { quoteTool } from "./quote";
 import { SecError } from "./sec";
+import { SHORT_INTEREST_TOOL_NAME, SHORT_PERIODS_DEFAULT, SHORT_PERIODS_MAX, SHORT_SCREEN_DEFAULT, SHORT_SCREEN_MAX, SHORT_SORTS, shortInterestTool } from "./short-interest";
 import { VESSELS_TOOL_NAME, VESSEL_CATEGORIES, VESSEL_LIST_MAX, vesselsTool } from "./vessels";
 import { DEFAULT_TOOL_TIMEOUT_MS, ToolError, deadline, fitResult, normalizeTicker, type DeskToolContext } from "./util";
 
@@ -170,6 +172,38 @@ export const DESK_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: SHORT_INTEREST_TOOL_NAME,
+    description:
+      "FINRA consolidated short interest for US exchange-listed stocks, settled twice a month (mid-month and month end) and published by FINRA about seven business days later. With ticker: the latest settlement's shares short, the prior settlement's and the change, FINRA's days to cover (shares short / FINRA's average daily volume, at least 1.00), short interest as % of SEC shares outstanding (not float; null for multi-class issuers and foreign filers), the settlement and publication dates, and the last `periods` settlement dates for the trend. Without ticker: a screen of the top `limit` stocks by sort (days_to_cover, pct_shares_out, change or shares_short) over all exchange-listed stocks or the S&P 500, price at least $1 and FINRA average volume at least 200,000 shares a day. Use it for short interest, short squeeze and days-to-cover questions.",
+    input_schema: {
+      type: "object",
+      properties: {
+        ticker: { ...ticker, description: "US stock ticker for one stock's short interest. Leave out for a screen." },
+        sort: { type: "string", enum: [...SHORT_SORTS], description: "Screen order (default days_to_cover)." },
+        order: { type: "string", enum: ["desc", "asc"], description: "Screen direction: desc (default, highest first) or asc (e.g. the largest falls in shares short with sort change)." },
+        universe: { type: "string", enum: ["all", "sp500"], description: "Screen universe: all exchange-listed stocks (default) or the S&P 500." },
+        limit: { type: "integer", minimum: 1, maximum: SHORT_SCREEN_MAX, description: `Screen rows (default ${SHORT_SCREEN_DEFAULT}).` },
+        periods: { type: "integer", minimum: 1, maximum: SHORT_PERIODS_MAX, description: `With ticker: settlement dates of history, newest first (default ${SHORT_PERIODS_DEFAULT}, about six months).` },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: ATTENTION_TOOL_NAME,
+    description:
+      "Public attention from Wikimedia pageviews: daily English Wikipedia readers (people only) for 594 subjects, the S&P 500 companies plus private companies (OpenAI, SpaceX), themes (AI, quantum computing, meme stocks), crypto, assets (gold, oil), macro (inflation, the Fed, tariffs) and geopolitical topics (Strait of Hormuz, Taiwan Strait). The multiple is readers that day / the median of the 90 days before, capped at 8x. With subject (a ticker such as NVDA or a name, matched loosely in English or Turkish): the latest day's readers, multiple and normal, the 7-day and 30-day averages, high days (1.5x or more) and top day, the window's peaks with dates, a daily series of readers and the multiple, and a `chart` for show_chart. Without subject: the latest day's subjects most above their normal (optionally one group). Readership is not sentiment or price direction.",
+    input_schema: {
+      type: "object",
+      properties: {
+        subject: { type: "string", maxLength: 80, description: "A ticker (NVDA), company name (Nvidia) or topic (Bitcoin, inflation, Hürmüz). Leave out for the day's most-above-normal list." },
+        days: { type: "integer", minimum: ATTENTION_DAYS_MIN, maximum: ATTENTION_DAYS_MAX, description: `With subject: days of daily series ending on the latest day (default ${ATTENTION_DAYS_DEFAULT}).` },
+        group: { type: "string", enum: [...ATTENTION_GROUPS], description: "Without subject: only this group's subjects." },
+        limit: { type: "integer", minimum: 1, maximum: ATTENTION_LIST_MAX, description: `Without subject: rows of the list (default ${ATTENTION_LIST_DEFAULT}).` },
+      },
+      additionalProperties: false,
+    },
+  },
 ] satisfies Anthropic.Beta.BetaTool[];
 
 export type DeskToolName = (typeof DESK_TOOLS)[number]["name"];
@@ -251,6 +285,12 @@ export function deskToolLabel(name: string, input: unknown, phase: "running" | "
       const where = str(i.area)?.trim() || "the area";
       return `${run ? "Checking" : "Checked"} vessels in ${where.length > 40 ? `${where.slice(0, 40)}...` : where}`;
     }
+    case SHORT_INTEREST_TOOL_NAME:
+      return str(i.ticker)?.trim() ? `${run ? "Reading" : "Read"} ${t} short interest from FINRA` : `${run ? "Screening" : "Screened"} FINRA short interest`;
+    case ATTENTION_TOOL_NAME: {
+      const n = str(i.subject)?.trim();
+      return n ? `${run ? "Checking" : "Checked"} Wikipedia readers for ${n.length > 40 ? `${n.slice(0, 40)}...` : n}` : `${run ? "Checking" : "Checked"} what drew the most attention`;
+    }
     default:
       return run ? `Running ${name}` : `Ran ${name}`;
   }
@@ -303,6 +343,10 @@ async function dispatch(name: string, input: Input, ctx: DeskToolContext, signal
       return chokepointsTool({ name: input.name, days: int(input.days) }, ctx, signal);
     case VESSELS_TOOL_NAME:
       return vesselsTool({ mmsi: input.mmsi, imo: input.imo, name: input.name, area: input.area, bbox: input.bbox, category: input.category, limit: int(input.limit) }, ctx, signal);
+    case SHORT_INTEREST_TOOL_NAME:
+      return shortInterestTool({ ticker: input.ticker, sort: input.sort, universe: input.universe, order: input.order, limit: int(input.limit), periods: int(input.periods) }, ctx, signal);
+    case ATTENTION_TOOL_NAME:
+      return attentionTool({ subject: input.subject, days: int(input.days), group: input.group, limit: int(input.limit) }, ctx, signal);
     default:
       throw new ToolError(`Unknown tool "${name}". Available: ${DESK_TOOL_NAMES.join(", ")}.`);
   }

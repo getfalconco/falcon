@@ -146,6 +146,8 @@ const DEFAULT_SOURCE: Record<string, string> = {
   lookup: "SEC company tickers, Nasdaq Trader symbol directory, Finnhub",
   chokepoints: "IMF PortWatch daily chokepoint transit calls",
   vessels: "Open Waters AIS live positions",
+  short_interest: "FINRA consolidated short interest",
+  attention: "Wikimedia pageviews, English Wikipedia",
   falcon_options: "OPRA via Databento",
   falcon_sightings: "Falcon Sightings",
   falcon_graph: "Falcon filing graph",

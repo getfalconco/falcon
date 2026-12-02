@@ -48,6 +48,8 @@ const TOOL_BY_COMMAND: Record<string, string | null> = {
   ipo: "ipo_pricing",
   chokepoints: "chokepoints",
   vessels: "vessels",
+  short: "short_interest",
+  attention: "attention",
   filings: "filings",
   filing: "filing_text",
   flow: "flow",

@@ -60,38 +60,55 @@ export async function storedDates(db: Db): Promise<Map<string, number> | null> {
   }
 }
 
+const SELECT_COLUMNS = `ticker, settlement_date::text as settlement_date, issue_name, market, shares_short, prev, avg_daily_volume, adv_source, days_to_cover,
+              shares_outstanding, shares_as_of::text as shares_as_of, pct_float, split_flag, revision_flag, fetched_at`;
+
+/** A stored row as a record. Pure. */
+function recordOf(r: Record<string, unknown>): ShortRecord {
+  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return {
+    ticker: String(r.ticker),
+    settlementDate: String(r.settlement_date),
+    name: String(r.issue_name ?? ""),
+    market: String(r.market ?? ""),
+    sharesShort: Number(r.shares_short),
+    prev: n(r.prev),
+    adv: n(r.avg_daily_volume),
+    advSource: (r.adv_source as ShortRecord["advSource"]) ?? "finra",
+    dtc: n(r.days_to_cover),
+    sharesOutstanding: n(r.shares_outstanding),
+    sharesAsOf: r.shares_as_of ? String(r.shares_as_of) : null,
+    pct: n(r.pct_float),
+    split: Boolean(r.split_flag),
+    revised: Boolean(r.revision_flag),
+  };
+}
+
+/** One ticker's newest `limit` settlement dates, newest first; null when the table is missing. */
+export async function readTickerHistory(db: Db, ticker: string, limit = 12): Promise<ShortRecord[] | null> {
+  try {
+    const res = await db.query(`select ${SELECT_COLUMNS} from public.short_interest where ticker = $1 order by settlement_date desc limit $2`, [ticker, limit]);
+    return res.rows.map(recordOf);
+  } catch (err) {
+    if (isMissingTable(err)) return null;
+    throw err;
+  }
+}
+
 /** One settlement date's rows (the latest when `date` is null); null when the table is missing. */
 export async function readSettlement(db: Db, date: string | null): Promise<{ date: string; fetchedAt: string; rows: ShortRecord[] } | null> {
   try {
     const d = date ?? String((await db.query(`select max(settlement_date)::text as d from public.short_interest`)).rows[0]?.d ?? "");
     if (!d || d === "null") return { date: "", fetchedAt: "", rows: [] };
     const res = await db.query(
-      `select ticker, settlement_date::text as settlement_date, issue_name, market, shares_short, prev, avg_daily_volume, adv_source, days_to_cover,
-              shares_outstanding, shares_as_of::text as shares_as_of, pct_float, split_flag, revision_flag, fetched_at
-         from public.short_interest where settlement_date = $1::date`,
+      `select ${SELECT_COLUMNS} from public.short_interest where settlement_date = $1::date`,
       [d],
     );
-    const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     let fetchedAt = "";
-    const rows = res.rows.map((r): ShortRecord => {
+    const rows = res.rows.map((r) => {
       const f = r.fetched_at instanceof Date ? r.fetched_at.toISOString() : String(r.fetched_at ?? "");
       if (f > fetchedAt) fetchedAt = f;
-      return {
-        ticker: String(r.ticker),
-        settlementDate: String(r.settlement_date),
-        name: String(r.issue_name ?? ""),
-        market: String(r.market ?? ""),
-        sharesShort: Number(r.shares_short),
-        prev: n(r.prev),
-        adv: n(r.avg_daily_volume),
-        advSource: (r.adv_source as ShortRecord["advSource"]) ?? "finra",
-        dtc: n(r.days_to_cover),
-        sharesOutstanding: n(r.shares_outstanding),
-        sharesAsOf: r.shares_as_of ? String(r.shares_as_of) : null,
-        pct: n(r.pct_float),
-        split: Boolean(r.split_flag),
-        revised: Boolean(r.revision_flag),
-      };
+      return recordOf(r);
     });
     return { date: d, fetchedAt, rows };
   } catch (err) {

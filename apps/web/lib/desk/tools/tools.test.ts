@@ -87,9 +87,10 @@ test("bad input and unknown tools come back as { error }, never thrown", async (
 
 test("tool definitions: unique names, closed schemas, ticker required where used", () => {
   const names = DESK_TOOLS.map((t) => t.name);
-  assert.deepEqual(names, ["quote", "history", "fundamentals", "earnings", "filings", "filing_text", "insiders", "flow", "lookup", "ipo_pricing", "chokepoints", "vessels"]);
-  // Every input of these is optional: chokepoints lists all 28 without a name; vessels takes one of several.
-  const allOptional = new Set(["chokepoints", "vessels"]);
+  assert.deepEqual(names, ["quote", "history", "fundamentals", "earnings", "filings", "filing_text", "insiders", "flow", "lookup", "ipo_pricing", "chokepoints", "vessels", "short_interest", "attention"]);
+  // Every input of these is optional: chokepoints lists all 28 without a name; vessels takes one of several;
+  // short_interest screens and attention lists the day's top without a ticker or subject.
+  const allOptional = new Set(["chokepoints", "vessels", "short_interest", "attention"]);
   for (const t of DESK_TOOLS) {
     assert.equal(t.input_schema.additionalProperties, false, t.name);
     assert.ok(t.description.length > 80, t.name);

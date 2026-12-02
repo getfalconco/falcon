@@ -25,10 +25,10 @@ import path from "node:path";
 import pg from "pg";
 import { sp500 } from "../../../../packages/engine/src/calendar/scope.ts";
 import { loadReference, settlementRecords } from "../../../../packages/engine/src/short-interest/build.ts";
-import { changeVsPrior, sharesAgree, type ShortRecord } from "../../../../packages/engine/src/short-interest/math.ts";
-import { DEFAULT_SEC_USER_AGENT, finraSettlementDates, nasdaqLastSales, secTickers, type NasdaqQuote } from "../../../../packages/engine/src/short-interest/sources.ts";
-import { readLastCloses, readSettlement } from "../../../../packages/engine/src/short-interest/store.ts";
-import type { ShortOrder, ShortResponse, ShortRow, ShortSort, ShortUniverse } from "./types";
+import { changeVsPrior, listedMarket, parseFinraRow, sharesAgree, type FinraRow, type ShortRecord } from "../../../../packages/engine/src/short-interest/math.ts";
+import { DEFAULT_SEC_USER_AGENT, finraSettlementDates, finraSymbolHistory, nasdaqLastSales, secTickers, type NasdaqQuote } from "../../../../packages/engine/src/short-interest/sources.ts";
+import { readLastCloses, readSettlement, readTickerHistory } from "../../../../packages/engine/src/short-interest/store.ts";
+import type { ShortHistory, ShortHistoryRow, ShortOrder, ShortResponse, ShortRow, ShortSort, ShortUniverse } from "./types";
 
 const STORED_TTL_MS = 10 * 60_000;
 const LIVE_TTL_MS = 6 * 3_600_000;
@@ -261,4 +261,82 @@ export async function loadShortInterest(q: ShortQuery & { signal?: AbortSignal }
     rows,
     notes: [...d.notes, ...p.notes],
   };
+}
+
+/* ------------------------------------------------------------------ one ticker */
+
+/**
+ * One ticker's row of the latest settlement (Falcon AI's short_interest),
+ * from the same dataset and prices as loadShortInterest but with no universe,
+ * price or volume filter; row null when the settlement has no such ticker.
+ */
+export async function loadShortTicker(ticker: string, signal?: AbortSignal): Promise<Pick<ShortResponse, "settlementDate" | "source" | "fetchedAt" | "notes"> & { row: ShortRow | null }> {
+  const sig = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(45_000)]);
+  const t = ticker.toUpperCase().replace(/[./]/g, "-");
+  const [d, p] = await Promise.all([loadDataset(sig), loadPrices(sig)]);
+  const rec = d.records.find((r) => r.ticker === t);
+  return { settlementDate: d.date, source: d.source, fetchedAt: d.fetchedAt, notes: [...d.notes, ...p.notes], row: rec ? toRow(rec, p.closes, p.nasdaq) : null };
+}
+
+/* ------------------------------------------------------------------ one ticker's history */
+
+const HISTORY_TTL_MS = 6 * 3_600_000;
+const histories = new Map<string, { at: number; value: ShortHistory }>();
+
+/** FINRA's symbol for a ticker: no class separator (BRK-B -> BRKB). Pure. */
+export const finraSymbol = (ticker: string) => ticker.toUpperCase().replace(/[-./]/g, "");
+
+/** FINRA rows of one symbol as history rows, one per settlement date (an exchange row first), newest first, at most `limit`. Pure. */
+export function historyFromFinra(rows: readonly FinraRow[], limit: number): { name: string; market: string; rows: ShortHistoryRow[] } {
+  const byDate = new Map<string, NonNullable<ReturnType<typeof parseFinraRow>>>();
+  for (const r of rows) {
+    const p = parseFinraRow(r);
+    if (!p) continue;
+    const had = byDate.get(p.settlementDate);
+    if (!had || (!listedMarket(had.market) && listedMarket(p.market))) byDate.set(p.settlementDate, p);
+  }
+  const list = [...byDate.values()].sort((a, b) => (a.settlementDate < b.settlementDate ? 1 : -1)).slice(0, limit);
+  return {
+    name: list[0]?.name ?? "",
+    market: list[0]?.market ?? "",
+    rows: list.map((p) => ({ settlementDate: p.settlementDate, sharesShort: p.sharesShort, prev: p.prev, ...changeVsPrior(p.sharesShort, p.prev), dtc: p.dtc, adv: p.adv > 0 ? p.adv : null, split: p.split, revised: p.revised })),
+  };
+}
+
+/**
+ * One ticker's last `limit` settlement dates (Falcon AI's short_interest):
+ * the stored table, else FINRA's API for that symbol (one request, kept six
+ * hours). Rows newest first; none when FINRA has no such symbol.
+ */
+export async function loadShortHistory(ticker: string, limit = 12, signal?: AbortSignal): Promise<ShortHistory> {
+  const t = ticker.toUpperCase().replace(/[./]/g, "-");
+  const key = `${t}:${limit}`;
+  const hit = histories.get(key);
+  if (hit && Date.now() - hit.at < HISTORY_TTL_MS) return hit.value;
+  const p = db();
+  if (p) {
+    try {
+      const stored = await readTickerHistory(p, t, limit);
+      if (stored?.length) {
+        const value: ShortHistory = {
+          ticker: t,
+          source: "stored",
+          name: stored[0]!.name,
+          market: stored[0]!.market,
+          rows: stored.map((r) => ({ settlementDate: r.settlementDate, sharesShort: r.sharesShort, prev: r.prev, ...changeVsPrior(r.sharesShort, r.prev), dtc: r.dtc, adv: r.adv, split: r.split, revised: r.revised })),
+        };
+        histories.set(key, { at: Date.now(), value });
+        return value;
+      }
+    } catch (err) {
+      console.info(`[short-interest] stored history not read (${msg(err)}): FINRA live`);
+    }
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  // Settlement dates fall twice a month: limit dates span about limit / 2 months, plus a margin.
+  const from = new Date(Date.now() - (Math.ceil(limit / 2) + 1) * 31 * 86_400_000).toISOString().slice(0, 10);
+  const got = historyFromFinra(await finraSymbolHistory(finraSymbol(t), from, today, signal), limit);
+  const value: ShortHistory = { ticker: t, source: "live", ...got };
+  histories.set(key, { at: Date.now(), value });
+  return value;
 }

@@ -106,6 +106,20 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
       if (Array.isArray(i.bbox)) return { cmd: `/map --bbox ${i.bbox.slice(0, 4).map((x) => (typeof x === "number" ? Math.round(x * 100) / 100 : "?")).join(",")}${extra}` };
       return { cmd: `/map${extra}` };
     }
+    case "short_interest": {
+      // lib/desk/tools/short-interest.ts: "/short GME", "/short", "/short --sort pct_shares_out --universe sp500"
+      if (str(i.ticker)) return { cmd: `/short ${ticker(i)}` };
+      const sort = str(i.sort) && i.sort !== "days_to_cover" ? ` --sort ${clip(str(i.sort)!, 16)}` : "";
+      const order = i.order === "asc" ? " --asc" : "";
+      const universe = i.universe === "sp500" ? " --universe sp500" : "";
+      return { cmd: `/short${sort}${order}${universe}` };
+    }
+    case "attention": {
+      // lib/desk/tools/attention.ts: "/attention NVDA", "/attention \"Strait of Hormuz\"", "/attention", "/attention --group crypto"
+      const n = str(i.subject);
+      if (n) return { cmd: `/attention ${/\s/.test(n) ? quoted(n) : clip(n)}` };
+      return { cmd: `/attention${str(i.group) ? ` --group ${clip(str(i.group)!, 12)}` : ""}` };
+    }
     case "lookup": {
       // lib/desk/tools/lookup.ts: "/lookup Palantir", "/lookup \"Space Exploration\""
       const q = str(i.query) ?? "?";
