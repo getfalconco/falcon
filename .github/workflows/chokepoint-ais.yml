@@ -8,7 +8,8 @@
 # public.chokepoint_transits_ais, which GET /api/chokepoints merges in as
 # preliminary days.
 #
-# Hourly: ships move about 37 km an hour, inside each gate's snapshot area,
+# Hourly (started by the Ticker workflow, ticker.yml; the cron below is a
+# fallback, GitHub drops most of its runs): ships move about 37 km an hour, inside each gate's snapshot area,
 # and tracks fill in what happened between runs, so a late or skipped run
 # loses little. The ships seen last run (state.json) ride in the Actions
 # cache; losing it only costs extra track calls on the next run.

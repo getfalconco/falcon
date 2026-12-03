@@ -3,7 +3,8 @@
 # judges each ripple with the Claude API and upserts the cards into Supabase
 # (public.sightings_cards), where /api/sightings serves them.
 #
-# Runs on weekdays at 11:00 UTC, before the US open (13:30 UTC in summer,
+# Runs on weekdays at 11:04 UTC (off the top of the hour, when GitHub drops the
+# most scheduled runs), before the US open (13:30 UTC in summer,
 # 14:30 UTC in winter), and on demand (Actions > Sightings > Run workflow).
 #
 # Repo secrets (Settings > Secrets and variables > Actions):
@@ -31,7 +32,7 @@ name: Sightings
 
 on:
   schedule:
-    - cron: "0 11 * * 1-5"
+    - cron: "4 11 * * 1-5"
     - cron: "30 12 * * 1-5"
     - cron: "30 17 * * 1-5"
     - cron: "30 22 * * 1-5"

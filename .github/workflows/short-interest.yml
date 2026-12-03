@@ -7,7 +7,8 @@
 # about seven business days later (in the evening, New York time; the
 # 2026-2027 dates fall on the 9th to 12th and the 24th to 27th). This runs the
 # morning after each likely publication day, 11:30 UTC on the 9th to 13th and
-# 24th to 28th; a run with nothing new reads two FINRA dates and stops. The
+# 24th to 28th (started by the Ticker workflow, ticker.yml; the cron below is
+# a fallback); a run with nothing new reads two FINRA dates and stops. The
 # first run backfills the year FINRA keeps online (24 settlement dates, about
 # 3 FINRA requests each). On demand: Actions > Short interest > Run workflow.
 #

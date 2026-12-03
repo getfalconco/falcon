@@ -20,7 +20,8 @@
 # a second, about two minutes.
 #
 # Runs here, not as a Netlify function (Netlify credits are tight). Once a day
-# before the US open (10:15 UTC), and on demand (Actions > Calendar daily >
+# before the US open (10:15 UTC, started by the Ticker workflow, ticker.yml;
+# the cron below is a fallback), and on demand (Actions > Calendar daily >
 # Run workflow). EDGAR documents are cached between runs, so a day's run only
 # downloads new filings. A source failure is logged and leaves that type's
 # stored rows as they were.

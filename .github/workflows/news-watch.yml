@@ -1,8 +1,13 @@
 # Watches that getfalcon.co is up and the news sweep is still filling
 # public.news_items. Every two hours it reads the newest article from
 # /api/news and fails when the site does not answer or that article is older
-# than MAX_AGE_HOURS. A failed scheduled run emails whoever last changed this
-# file's schedule (GitHub's default notification for scheduled workflows).
+# than MAX_AGE_HOURS. The Ticker workflow (ticker.yml) starts it on time; the
+# cron below is a fallback (GitHub drops most of its runs). A failed scheduled
+# run emails whoever last changed this file's schedule (GitHub's default
+# notification for scheduled workflows); a failed run the Ticker started
+# emails no one (its actor is github-actions), so it opens an issue "News
+# watch failed" instead, or comments on the open one; watchers of the repo
+# are notified. Close the issue once the sweep is back.
 #
 # Why: on 2026-11-24 the Netlify account ran out of credits and Netlify
 # disabled the whole site, scheduled functions included, for about 55 hours
@@ -19,7 +24,8 @@ on:
     - cron: "17 */2 * * *"
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  issues: write
 
 jobs:
   check:
@@ -38,4 +44,19 @@ jobs:
           echo "Newest article: $newest (${age}h old)"
           if [ "$age" -ge "$MAX_AGE_HOURS" ]; then
             echo "::error::Newest article is ${age}h old: the news sweep has stopped (check Netlify credits and function logs)"; exit 1
+          fi
+
+      - name: Open an issue (a run the Ticker started emails no one)
+        if: failure() && github.triggering_actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="News watch failed"
+          n=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --body "getfalcon.co/api/news is down or its newest article is too old: the news sweep may have stopped (check Netlify credits and the news-sweep function logs). Run: $RUN_URL. Close this issue once the sweep is back."
           fi

@@ -6,7 +6,8 @@
 # numbers into public.tsa_daily. GET /api/power-passengers serves them.
 #
 # EIA adds an hour every hour (and revises the last few); TSA posts the day
-# before each morning. Every three hours is plenty (8 runs a day, about a
+# before each morning. Every three hours (started by the Ticker workflow,
+# ticker.yml; the cron below is a fallback) is plenty (8 runs a day, about a
 # minute each: two EIA requests of ~30 s side by side, one TSA page). The first
 # run backfills from 2023-01-01: 4 daily pages, the 4 TSA year pages, ~2
 # minutes. On demand: Actions > Power and travel > Run workflow.

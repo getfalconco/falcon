@@ -1,0 +1,69 @@
+# Starts the frequent and daily data workflows on time. GitHub's own cron
+# drops or delays most scheduled runs of this repo (2026-12: chokepoint-ais,
+# hourly, got no scheduled run in 18 hours; news-watch, every two hours,
+# about one a day; daily jobs ran 1 to 21 hours late or not at all), so one
+# long run of this workflow keeps the clock instead
+# (.github/scripts/ticker.mjs holds the table):
+#
+#   news-classify      every 15 minutes (:07, :22, :37, :52)
+#   chokepoint-ais     hourly at :23
+#   news-watch         every 2 hours at :17
+#   power-passengers   every 3 hours at :25
+#   calendar-daily     10:15 daily
+#   short-interest     11:30 on the 9th-13th and 24th-28th
+#   options-daily      22:03 Mon-Fri, 01:30 and 05:30 Tue-Sat, 12:30 Mon-Fri
+#
+# Each minute the run starts the workflows due (workflow_dispatch through the
+# REST API with this job's GITHUB_TOKEN: GitHub lets GITHUB_TOKEN start
+# workflow_dispatch runs, so no extra credential is needed). After about 5h40m
+# it starts its own successor with the last minute it covered (input
+# `since`), so the handoff loses no slot, and exits; the concurrency group
+# keeps one ticker at a time. This workflow's own cron below only restarts the
+# chain if it ever breaks (a failed successor dispatch, a cancelled run); a
+# cron run that arrives while a ticker is running waits as the pending run
+# and takes over from it.
+#
+# The listed workflows keep their own cron as a fallback; a duplicate run of
+# a slot is harmless for each of them (they skip what is stored or cap their
+# spend). Sightings stays on its own cron only (each run pays for model calls).
+#
+# Cost: one standard runner held all day, mostly asleep. The repo is public,
+# so standard runners cost no Actions minutes. To stop it: disable this
+# workflow (Actions > Ticker > ... > Disable workflow) and cancel its run.
+name: Ticker
+
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Last minute the previous ticker covered (ISO time; set by the ticker itself)"
+        default: ""
+        required: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ticker
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Start the workflows that are due, then the successor
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TICKER_SINCE: ${{ inputs.since || '' }}
+          TICKER_REF: ${{ github.event.repository.default_branch }}
+          TICKER_RUN_MINUTES: "340"
+        run: node .github/scripts/ticker.mjs run
