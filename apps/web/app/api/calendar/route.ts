@@ -39,7 +39,9 @@ async function isFounderAdmin(): Promise<boolean> {
   }
 }
 
-const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: { "Cache-Control": "public, max-age=60, s-maxage=300" } });
+const VARY = `query=from|to|types|tickers|weeklies|scope,cookie=${ADMIN_COOKIE_NAME}`;
+// Netlify-Vary on errors too: without it the CDN keys the 400 on the bare path and serves it for every query.
+const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: { "Cache-Control": "public, max-age=60, s-maxage=300", "Netlify-Vary": VARY } });
 
 export async function GET(request: Request) {
   const limit = rateLimit(`calendar:${clientIp(request)}`, { limit: 60, windowMs: 60_000 });
@@ -81,7 +83,7 @@ export async function GET(request: Request) {
   const headers: Record<string, string> = {
     "Cache-Control": personal ? "private, no-store" : res.events.length ? CACHE_EVENTS : CACHE_EMPTY,
     // Netlify's CDN keys cached responses without the query string unless told.
-    "Netlify-Vary": `query=from|to|types|tickers|weeklies|scope,cookie=${ADMIN_COOKIE_NAME}`,
+    "Netlify-Vary": VARY,
   };
   if (personal) headers["Netlify-CDN-Cache-Control"] = "no-store";
   return NextResponse.json(res, { headers });
