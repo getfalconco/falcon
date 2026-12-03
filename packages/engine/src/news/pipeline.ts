@@ -64,20 +64,20 @@ export function prefilterLine(c: PrefilterCounts): string {
 }
 
 /**
- * The live job's window. Rows fetched since `fetchedSince` and not yet in a
- * story are read: since the last finished live run (less an overlap; rows
- * it read are linked, so nothing is labeled twice), or the last
- * `firstRunHours` on the first run, never more than `maxHours` back and
- * never before `floor`. Of the stories they make, those whose measure time
- * is at or after `keepFrom` are kept: `graceHours` before the window, for
- * articles Finnhub lists late, and never before `floor`. Older rows that a
- * news sweep fetches again (it refreshes fetched_at) stay out, so the live
- * job never backfills. Pure.
+ * The live job's window. Rows fetched in the last `hours` and not yet in a
+ * story are read (rows a run turned into stories are linked, so nothing is
+ * labeled twice), never before `floor`. Every run looks back the full
+ * `hours`, not just since the last run, so the rows of runs that were
+ * missed or cut short (GitHub drops scheduled runs) are picked up by the
+ * next one. Of the stories they make, those whose measure time is at or
+ * after `keepFrom` are kept: `graceHours` before the window, for articles
+ * Finnhub lists late, and never before `floor`. Older rows that a news
+ * sweep fetches again (it refreshes fetched_at) stay out, so the live job
+ * never backfills. Pure.
  */
-export function liveWindow(o: { now: number; floor: string; lastRunStart: string | null; maxHours: number; firstRunHours: number; overlapMinutes: number; graceHours: number }): { fetchedSince: string; keepFrom: string } {
+export function liveWindow(o: { now: number; floor: string; hours: number; graceHours: number }): { fetchedSince: string; keepFrom: string } {
   const floor = Date.parse(o.floor);
-  const cursor = o.lastRunStart ? Date.parse(o.lastRunStart) - o.overlapMinutes * 60_000 : o.now - o.firstRunHours * 3_600_000;
-  const since = Math.max(floor, o.now - o.maxHours * 3_600_000, cursor);
+  const since = Math.max(floor, o.now - o.hours * 3_600_000);
   return { fetchedSince: new Date(since).toISOString(), keepFrom: new Date(Math.max(floor, since - o.graceHours * 3_600_000)).toISOString() };
 }
 

@@ -409,17 +409,15 @@ describe("New York day and the live window", () => {
     assert.equal(storyCounts(day).rows, 1);
   });
 
-  it("the live window starts at the last run, never before the floor, and keeps only stories near it", () => {
+  it("the live window looks back a fixed number of hours, never before the floor, and keeps only stories near it", () => {
     const now = Date.parse("2026-12-04T12:00:00Z");
     const floor = "2026-12-02T05:00:00.000Z";
-    const base = { now, floor, maxHours: 6, firstRunHours: 1, overlapMinutes: 10, graceHours: 24 };
-    assert.deepEqual(liveWindow({ ...base, lastRunStart: "2026-12-04T11:45:00Z" }), { fetchedSince: "2026-12-04T11:35:00.000Z", keepFrom: "2026-12-03T11:35:00.000Z" });
-    // First run: the last hour only, so a push days later does not label the days in between.
-    assert.deepEqual(liveWindow({ ...base, lastRunStart: null }), { fetchedSince: "2026-12-04T11:00:00.000Z", keepFrom: "2026-12-03T11:00:00.000Z" });
-    // A long gap is capped at maxHours.
-    assert.equal(liveWindow({ ...base, lastRunStart: "2026-12-01T00:00:00Z" }).fetchedSince, "2026-12-04T06:00:00.000Z");
+    const base = { now, floor, hours: 36, graceHours: 24 };
+    // Every run reads the last 36 hours, so rows a missed run left behind are picked up.
+    assert.deepEqual(liveWindow(base), { fetchedSince: "2026-12-03T00:00:00.000Z", keepFrom: floor });
+    assert.deepEqual(liveWindow({ ...base, hours: 6 }), { fetchedSince: "2026-12-04T06:00:00.000Z", keepFrom: "2026-12-03T06:00:00.000Z" });
     // Close to the floor, nothing before it.
-    const early = liveWindow({ ...base, now: Date.parse("2026-12-02T15:00:00Z"), lastRunStart: null });
-    assert.deepEqual(early, { fetchedSince: "2026-12-02T14:00:00.000Z", keepFrom: floor });
+    const early = liveWindow({ ...base, now: Date.parse("2026-12-02T15:00:00Z") });
+    assert.deepEqual(early, { fetchedSince: floor, keepFrom: floor });
   });
 });

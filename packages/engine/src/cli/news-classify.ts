@@ -25,10 +25,11 @@
  *       seeded random draw) into JSON-lines files (no database writes;
  *       default .cache/news-classify/sample, kept out of git because it holds
  *       publishers' text), then outcomes and the report.
- *   pnpm --filter @falcon/engine run news-classify -- live [--hours 6] [--budget 1] [--daily-cap 2] [--floor 2026-12-02]
- *       The live job: store rows fetched since the last live run (at most
- *       --hours back) and not yet in a story become stories, labeled and
- *       written to the database, then pending outcomes. Never reaches before
+ *   pnpm --filter @falcon/engine run news-classify -- live [--hours 36] [--budget 1] [--daily-cap 2] [--floor 2026-12-02]
+ *       The live job: store rows fetched in the last --hours and not yet in
+ *       a story become stories, labeled and written to the database, then
+ *       pending outcomes. Every run looks back the full --hours, so rows
+ *       that missed or stopped runs left behind heal on the next run. Never reaches before
  *       the New York day --floor (LIVE_FLOOR_DAY) or, for rows fetched
  *       again, more than a day before its window (liveWindow): no backfill.
  *       Stories a stopped run left unlabeled (budget, cap) are picked up by
@@ -63,7 +64,6 @@ import {
   FileSink,
   finishRun,
   firstLiveRunStart,
-  lastLiveRunStart,
   liveSpendLast24h,
   PgSink,
   readKnownStories,
@@ -115,6 +115,8 @@ export const MARVELL_CASE = [
 export const DAY_SEED = "2026-12-02";
 /** The live job never labels a story that starts before this New York day. */
 export const LIVE_FLOOR_DAY = DAY_SEED;
+/** Each live run reads rows fetched this many hours back, so gaps from missed runs heal (the daily cap still bounds spend). */
+export const LIVE_LOOKBACK_HOURS = 36;
 /** Dedupe reaches this far back (stories.ts windows are at most 72 hours). */
 const DEDUPE_REACH_MS = 72 * 3_600_000;
 const isoMinus = (iso: string, ms: number) => new Date(Date.parse(iso) - ms).toISOString();
@@ -269,14 +271,14 @@ async function cmdLive() {
   const perRun = Number(arg("budget") ?? 1);
   const pool = createPool(dbUrl());
   try {
-    const lastRun = await lastLiveRunStart(pool);
     const run = await startRun(pool, "live");
     const sink = new PgSink(pool, run.id);
     const universe = await readUniverse(pool);
     const now = Date.now();
     const floor = nyDayBounds(arg("floor") ?? LIVE_FLOOR_DAY).start;
-    const w = liveWindow({ now, floor, lastRunStart: lastRun, maxHours: Number(arg("hours") ?? 6), firstRunHours: 1, overlapMinutes: 10, graceHours: 24 });
-    const rows = await readSourceRows(pool, { fetchedSince: w.fetchedSince, unlinkedOnly: true });
+    const w = liveWindow({ now, floor, hours: Number(arg("hours") ?? LIVE_LOOKBACK_HOURS), graceHours: 24 });
+    // Rows published before keepFrom could only make stories that are left out; skipping them keeps the read small (refetched old articles).
+    const rows = await readSourceRows(pool, { since: w.keepFrom, fetchedSince: w.fetchedSince, unlinkedOnly: true });
     // Stories a late row may join: the dedupe windows reach 72 hours back from the row's own time.
     const oldest = rows.reduce((m, r) => (r.publishedAt < m ? r.publishedAt : m), w.fetchedSince);
     const known = await readKnownStories(pool, isoMinus(oldest, DEDUPE_REACH_MS));
@@ -507,7 +509,7 @@ async function writeReport(sink: LabelSink, sampleDir: string | null) {
     );
   L.push(
     `- How it runs: the first run of the News classify workflow after the migration (\`news-classify -- day --date ${DAY_SEED} --once\`, live calls, 4 at a time, at most $3 and 10 minutes per run) labels the day; when a run stops early the next scheduled run continues, and once a finished run leaves nothing it is skipped (news_classify_runs). A call that gets no answer at all (rate limit, outage) is not stored, so a later run tries it again.`,
-    `- From then on the live job (every 15 minutes) labels only rows fetched since its last run, never stories that start before ${LIVE_FLOOR_DAY} or more than a day before its window (rows a news sweep fetches again keep their old time), at most $1 a run and $2 in any 24 hours of live spend; at the cap it logs a warning and labels nothing until the trailing 24 hours fall under it again. Stories a stopped run left unlabeled are picked up by later runs within 72 hours.`,
+    `- From then on the live job (every 15 minutes) labels rows fetched in the last 36 hours that are not yet in a story (so missed runs heal), never stories that start before ${LIVE_FLOOR_DAY} or more than a day before its window (rows a news sweep fetches again keep their old time), at most $1 a run and $2 in any 24 hours of live spend; at the cap it logs a warning and labels nothing until the trailing 24 hours fall under it again. Stories a stopped run left unlabeled are picked up by later runs within 72 hours.`,
     "",
   );
 

@@ -6,7 +6,8 @@
 # public.news_classifications, and labels whose price windows have closed get
 # their abnormal returns in public.news_outcomes.
 #
-# Every 15 minutes, while the repo variable NEWS_CLASSIFY_LIVE is "1"
+# Every 15 minutes (started by the Ticker workflow, ticker.yml; the cron
+# below is only a fallback, GitHub drops most of its runs), while the repo variable NEWS_CLASSIFY_LIVE is "1"
 # (Settings > Secrets and variables > Actions > Variables; set it to
 # anything else to pause). Each run:
 #   1. applies the migrations if the news classification tables are missing
@@ -14,9 +15,11 @@
 #   2. labels the stories of 2026-12-02 (New York day), the one past day the
 #      user chose, until a run finishes with none left; then the step is a
 #      single query (--once);
-#   3. labels the stories that arrived since the last run, never anything
-#      that starts before 2026-12-02 (no backfill), at most $1 a run and $2
-#      of live spend in any 24 hours; at the cap it logs a warning and
+#   3. labels the stories of rows fetched in the last 36 hours that are not
+#      yet in a story (every run looks back the full 36 hours, so rows that
+#      missed or stopped runs left behind heal on the next run), never
+#      anything that starts before 2026-12-02 (no backfill), at most $1 a run
+#      and $2 of live spend in any 24 hours; at the cap it logs a warning and
 #      labels nothing until the trailing 24 hours fall under it.
 # A run with nothing new makes no model call. Expected cost: about $0.35
 # for 2026-12-02 and $0.75 a day after that at list price.
@@ -29,12 +32,12 @@ name: News classify
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
     inputs:
       hours:
         description: "Longest look back, in hours, for rows not yet in a story"
-        default: "6"
+        default: "36"
         required: false
       budget:
         description: "Dollars of model calls this run may spend"
@@ -57,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      HOURS: ${{ inputs.hours || '6' }}
+      HOURS: ${{ inputs.hours || '36' }}
       BUDGET: ${{ inputs.budget || '1' }}
       DAILY_CAP: ${{ inputs.daily_cap || '2' }}
     steps:
