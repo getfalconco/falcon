@@ -24,8 +24,11 @@ import { readSplit } from "../../lib/news/schedule.ts";
  *   (lib/news/filings.ts), on even minutes, so an 8-K reaches the news flow
  *   about 3 minutes after EDGAR. EDGAR requests start FILINGS_SWEEP_GAP_MS
  *   apart (default 150 ms, under 7 a second; SEC's ceiling is 10) with
- *   Falcon's declared User-Agent; requests stop starting after 10 seconds and
- *   the rest stays pending for the next run.
+ *   Falcon's declared User-Agent; a feed request unanswered after 2 seconds
+ *   gets one hedged copy and gives up at 4.5 (EDGAR answers a few requests
+ *   in 5 to 13 seconds at random), so the feeds take about 1 to 6.5 seconds;
+ *   requests stop starting after 10 seconds and the rest stays pending for
+ *   the next run.
  *
  * Netlify bills a function's wall time (1024 MB, the only size on this plan),
  * so nothing here sleeps to pace calls: both sweeps burst, and running them in

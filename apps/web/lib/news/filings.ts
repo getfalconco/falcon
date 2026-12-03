@@ -57,6 +57,16 @@ export const FILING_FORMS = new Set([
 /** Feeds polled every batch, then the rarer ones in rotation (EDGAR's `type` is a prefix match; rows are cut to FILING_FORMS). */
 const FEEDS_ALWAYS = ["8-K", "6-K", "SCHEDULE 13D", "424B5"];
 const FEEDS_ROTATING = ["424B1", "424B3", "424B4", "424B7", "S-1", "S-3", "F-1", "F-3", "425", "SC TO-T", "SC 14D9"];
+/**
+ * A feed request gives up after FEED_TIMEOUT_MS; one still unanswered after
+ * FEED_HEDGE_MS gets a second copy (EdgarClient.getHedged). With 8 feeds a
+ * batch that is at most 16 requests, still FILINGS_SWEEP_GAP_MS apart, and
+ * the feeds take at most about 6.5 seconds (typically 1 to 3). A plain 5 s
+ * timeout lost one to five feeds on most batches (SEC answers some requests
+ * in 5 to 13 s at random).
+ */
+const FEED_TIMEOUT_MS = 4_500;
+const FEED_HEDGE_MS = 2_000;
 
 const is13D = (form: string) => /^(SC 13D|SCHEDULE 13D)/.test(form);
 
@@ -598,15 +608,15 @@ export class EdgarClient {
     this.signal = signal;
   }
 
-  async get(url: string, maxBytes = 4_000_000, timeoutMs = 15_000): Promise<EdgarResponse> {
+  async get(url: string, maxBytes = 4_000_000, timeoutMs = 15_000, cancel?: AbortSignal): Promise<EdgarResponse> {
     // Each request reserves the next start slot, so concurrent callers still start gapMs apart.
     const now = Date.now();
     const at = Math.max(now, this.next);
     this.next = at + this.gapMs;
     if (at > now) await sleep(at - now, this.signal);
-    if (this.signal?.aborted) throw new Error("aborted");
+    if (this.signal?.aborted || cancel?.aborted) throw new Error("aborted");
     this.calls++;
-    const signals = [AbortSignal.timeout(timeoutMs), ...(this.signal ? [this.signal] : [])];
+    const signals = [AbortSignal.timeout(timeoutMs), ...(this.signal ? [this.signal] : []), ...(cancel ? [cancel] : [])];
     const res = await fetch(url, { headers: { "User-Agent": SEC_USER_AGENT, Accept: "*/*" }, redirect: "follow", signal: AbortSignal.any(signals) });
     if (res.status === 403 || res.status === 429) {
       // A missing archive file (a holiday's daily index) is an S3 AccessDenied 403, not SEC's rate-limit page.
@@ -620,6 +630,51 @@ export class EdgarClient {
     }
     const bytes = await readCapped(res, maxBytes);
     return { status: res.status, text: new TextDecoder(/charset=["']?iso-8859-1|latin1|windows-1252/i.test(res.headers.get("content-type") ?? "") ? "latin1" : "utf-8").decode(bytes) };
+  }
+
+  /**
+   * get() with a hedge: when the first request has not answered after
+   * `hedgeMs` (or failed sooner), one more request for the same URL starts
+   * (still `gapMs` after the last). EDGAR's slow answers are random per
+   * request (most feeds answer in about a second, a few take 5 to 13), so the
+   * copy usually wins. The first answer is used and the other request is
+   * aborted; a rate limit rejects at once. At most two requests per call.
+   */
+  getHedged(url: string, maxBytes: number, timeoutMs: number, hedgeMs: number): Promise<EdgarResponse> {
+    const ctl = new AbortController();
+    return new Promise((resolve, reject) => {
+      let started = 0;
+      let running = 0;
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (fn: () => void) => {
+        settled = true;
+        clearTimeout(timer);
+        ctl.abort();
+        fn();
+      };
+      const start = () => {
+        if (settled || started >= 2) return;
+        started++;
+        running++;
+        this.get(url, maxBytes, timeoutMs, ctl.signal).then(
+          (res) => {
+            if (!settled) finish(() => resolve(res));
+          },
+          (err: unknown) => {
+            running--;
+            if (settled) return;
+            if (err instanceof EdgarLimited || this.signal?.aborted || (started >= 2 && running === 0)) finish(() => reject(err));
+            else if (started < 2) {
+              clearTimeout(timer);
+              start();
+            }
+          },
+        );
+      };
+      start();
+      timer = setTimeout(start, hedgeMs);
+    });
   }
 }
 
@@ -986,7 +1041,7 @@ export async function sweepFilings(pool: pg.Pool, opts: FilingSweepOptions): Pro
           if (stop()) return [];
           let res: EdgarResponse;
           try {
-            res = await edgar.get(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=${encodeURIComponent(type)}&company=&dateb=&owner=include&start=0&count=100&output=atom`, 2_000_000, 5_000);
+            res = await edgar.getHedged(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=${encodeURIComponent(type)}&company=&dateb=&owner=include&start=0&count=100&output=atom`, 2_000_000, FEED_TIMEOUT_MS, FEED_HEDGE_MS);
           } catch (err) {
             // A slow feed is polled again next batch (and the daily index heals any gap); only a rate limit ends the batch.
             if (err instanceof EdgarLimited || opts.signal?.aborted) throw err;
