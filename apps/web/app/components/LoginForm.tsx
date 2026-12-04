@@ -11,7 +11,6 @@ import {
   isOAuthReturn,
   requestPasswordReset,
   startOAuthSignIn,
-  startSsoSignIn,
   type OAuthProvider,
   type VerifyOtpResult,
 } from "@/lib/auth";
@@ -19,7 +18,7 @@ import { APP_URL, isAppHost } from "@/lib/app-host";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { tryOpenTalentAdminSession } from "@/lib/talent-admin";
 import { AUTH } from "@/lib/marketing-copy";
-import GetStartedButton, { BUTTON_TEXT_STYLE } from "./GetStartedButton";
+import GetStartedButton, { BUTTON_TEXT_STYLE, SECONDARY_BUTTON_CLASS } from "./GetStartedButton";
 import OtpForm from "./OtpForm";
 import SetPasswordForm from "./SetPasswordForm";
 
@@ -30,7 +29,7 @@ const FAILED_ATTEMPTS_BEFORE_FORGOT = 3;
 let oauthReturnHandled = false;
 
 /**
- * Where Google sends the visitor back: the login screen on the app
+ * Where Google and Apple send the visitor back: the login screen on the app
  * host (app.getfalcon.co, or app.localhost in development), which finishes
  * the sign-in in that same page load.
  */
@@ -40,18 +39,16 @@ function oauthRedirectUrl(): string {
   return `${base}/login`;
 }
 
-const oauthButtonClass =
-  "relative flex h-11 w-full items-center justify-center rounded-none bg-[#ececea] !text-[16px] !font-[450] !leading-6 text-[#1d1b1b] transition-colors hover:bg-[#e2e2df]";
+const oauthButtonClass = `relative flex h-11 w-full items-center justify-center ${SECONDARY_BUTTON_CLASS}`;
 
 const inputClass =
-  "w-full rounded-none border border-black/10 bg-transparent px-4 py-3 text-[16px] text-[#1d1b1b] outline-none transition placeholder:text-[#a3a3a3] focus:border-black/30";
+  "w-full rounded-lg border border-black/10 bg-transparent px-4 py-3 text-sm text-[#1d1b1b] outline-none transition placeholder:text-[#9a9a9a] focus:border-black/30";
 
 type Step =
   | { name: "login" }
   | { name: "otp"; email: string; otpType: EmailOtpType; title: string; subtitle: string }
   | { name: "set_password" }
-  | { name: "forgot" }
-  | { name: "sso" };
+  | { name: "forgot" };
 
 type Props = {
   onSuccess: () => void;
@@ -79,6 +76,14 @@ function GoogleIcon() {
         d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
         fill="#EA4335"
       />
+    </svg>
+  );
+}
+
+function AppleIcon() {
+  return (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
     </svg>
   );
 }
@@ -259,92 +264,6 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
     }
   }
 
-  async function handleSso() {
-    if (!email.trim() || loading) return;
-    setError(null);
-    if (!isSupabaseConfigured) {
-      setError("Supabase is not configured.");
-      return;
-    }
-    setLoading(true);
-    try {
-      await startSsoSignIn(requireSupabase(), email, oauthRedirectUrl());
-      // Leaving for the identity provider: keep the spinner until the page unloads.
-    } catch (err) {
-      setError(authMessage(err));
-      setLoading(false);
-    }
-  }
-
-  if (step.name === "sso") {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-1 flex-col items-center justify-center px-8">
-          <div className="w-full max-w-[420px]">
-            <header className="text-left">
-              <h1
-                className="text-[2.5rem] font-[550] leading-[1.1] tracking-[-0.025em] text-[#1d1b1b]"
-                style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
-              >
-                Single sign-on
-              </h1>
-              <p className="mt-3 text-[17px] leading-[1.6] text-[#6f6f6f]">
-                Enter your work email and we will send you to your company&apos;s sign-in.
-              </p>
-            </header>
-
-            <form
-              className="mt-8"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleSso();
-              }}
-            >
-              <input
-                id="email-sso"
-                name="email"
-                type="email"
-                autoComplete="email"
-                autoFocus
-                placeholder="user@getfalcon.co"
-                aria-label="Work email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className={inputClass}
-              />
-
-              {error ? <p className="mt-3 text-center text-xs text-red-600">{error}</p> : null}
-
-              <GetStartedButton
-                type="submit"
-                disabled={loading}
-                className="mt-3 h-11 w-full !rounded-none px-4 !text-[16px] !font-[450] !leading-6 disabled:!cursor-wait disabled:!opacity-100"
-                showArrow={false}
-                label={
-                  <>
-                    {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-                    Continue
-                  </>
-                }
-              />
-            </form>
-
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setStep({ name: "login" });
-              }}
-              className="mt-6 w-full text-center text-[16px] text-[#6f6f6f] transition hover:text-[#1d1b1b]"
-            >
-              Back
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (step.name === "otp") {
     return (
       <OtpForm
@@ -398,7 +317,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
                 name="email"
                 type="email"
                 autoComplete="email"
-                placeholder="user@getfalcon.co"
+                placeholder="Enter email address"
                 aria-label="Email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -441,30 +360,13 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center justify-center px-8">
         <div className="w-full max-w-[420px]">
-          <header className="text-left">
-            <span
-              aria-hidden
-              className="mb-6 block h-8 w-8 bg-[#1d1b1b]"
-              style={{
-                WebkitMaskImage: "url(/brand/falcon-icon-on-light.png)",
-                maskImage: "url(/brand/falcon-icon-on-light.png)",
-                WebkitMaskSize: "contain",
-                maskSize: "contain",
-                WebkitMaskRepeat: "no-repeat",
-                maskRepeat: "no-repeat",
-                WebkitMaskPosition: "left center",
-                maskPosition: "left center",
-              }}
-            />
-            <h1
-              className="text-[2.5rem] font-[550] leading-[1.1] tracking-[-0.025em] text-[#1d1b1b]"
-              style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
-            >
+          <header className="text-center">
+            <h1 className="font-serif text-[2rem] font-normal leading-[1.25] tracking-[0.01em] text-[#1d1b1b]">
               Welcome to
               <br />
               Falcon
             </h1>
-            <p className="mt-3 text-[17px] leading-[1.6] text-[#6f6f6f]">{AUTH.loginSubtitle}</p>
+            <p className="mt-3 text-sm text-[#767676]">{AUTH.loginSubtitle}</p>
           </header>
 
           <div className="mt-8 space-y-3">
@@ -476,7 +378,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
               aria-busy={oauthBusy === "google" || oauthBusy === "return"}
               onClick={() => void handleOAuth("google")}
             >
-              <span className="mr-2.5 inline-flex">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2">
                 {oauthBusy === "google" ? (
                   <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden />
                 ) : (
@@ -484,6 +386,24 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
                 )}
               </span>
               Continue with Google
+            </button>
+
+            <button
+              type="button"
+              className={oauthButtonClass}
+              style={BUTTON_TEXT_STYLE}
+              disabled={oauthBusy !== null || loading}
+              aria-busy={oauthBusy === "apple" || oauthBusy === "return"}
+              onClick={() => void handleOAuth("apple")}
+            >
+              <span className="absolute left-4 top-1/2 -translate-y-1/2">
+                {oauthBusy === "apple" ? (
+                  <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden />
+                ) : (
+                  <AppleIcon />
+                )}
+              </span>
+              Continue with Apple
             </button>
 
             {oauthBusy === "return" ? (
@@ -503,8 +423,8 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
             <div className="absolute inset-0 flex items-center">
               <div className="w-full border-t border-black/10" />
             </div>
-            <div className="relative flex justify-center text-[14px]">
-              <span className="bg-background px-4 text-[#a3a3a3]">or</span>
+            <div className="relative flex justify-center text-xs">
+              <span className="bg-background px-3 text-[#9a9a9a]">or</span>
             </div>
           </div>
 
@@ -513,7 +433,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
             name="email"
             type="email"
             autoComplete="email"
-            placeholder="user@getfalcon.co"
+            placeholder="Enter email address"
             aria-label="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -556,10 +476,9 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
 
           <GetStartedButton
             type="button"
-            disabled={loading}
+            disabled={!canContinue || loading}
             onClick={() => void handleContinue()}
-            className="mt-3 h-11 w-full !rounded-none px-4 !text-[16px] !font-[450] !leading-6 disabled:!cursor-wait disabled:!opacity-100"
-            showArrow={false}
+            className="mt-3 h-11 w-full pl-4 pr-3.5"
             label={
               <>
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
@@ -567,17 +486,6 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
               </>
             }
           />
-
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setStep({ name: "sso" });
-            }}
-            className="mt-6 w-full text-center text-[16px] font-[450] text-[#6f6f6f] transition hover:text-[#1d1b1b]"
-          >
-            Sign in with single sign-on
-          </button>
 
           <div className="mt-4 flex flex-col items-center gap-2 text-xs">
             {showForgotPassword ? (
@@ -596,7 +504,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
         </div>
       </div>
 
-      <footer className="shrink-0 px-6 pb-8 text-center text-[14px] leading-relaxed text-[#8a8a8a]">
+      <footer className="shrink-0 px-6 pb-8 text-center text-xs leading-relaxed text-[#8a8a8a]">
         By continuing you agree to the{" "}
         <a href="/terms" className="text-[#6f6f6f] underline underline-offset-2">
           Terms of Service

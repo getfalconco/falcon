@@ -214,7 +214,7 @@ export const DOWNLOAD = {
 } as const;
 
 export const AUTH = {
-  loginSubtitle: "Sign in or create an account through Google or your email",
+  loginSubtitle: "Sign in or create an account",
   waitlist: {
     title: "You're on the waitlist",
     body: "We're not open to everyone yet. Access is going out slowly, to traders who want depth over noise.",
