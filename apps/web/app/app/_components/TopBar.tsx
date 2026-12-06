@@ -1,10 +1,12 @@
 "use client";
 
+import { Fragment, type ReactNode } from "react";
 import { LogOut, Settings } from "lucide-react";
 import { isOwnAvatarPath } from "@/lib/account/avatar";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser, useAvatarUrl } from "@/lib/account/profile-client";
-import { Dropdown, ICON_BUTTON, SelectorLabel, selectorClass } from "./shell/ui";
+import BrandMark from "../../components/BrandMark";
+import { Dropdown, ICON_BUTTON } from "./shell/ui";
 import type { NavId } from "./Sidebar";
 import { TopSearch } from "./TopSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
@@ -17,14 +19,21 @@ const LINKS: { id: TopLink; label: string }[] = [
   { id: "docs", label: "Docs" },
 ];
 
+/** One page part of the breadcrumb after the workspace; `onClick` makes a parent part go back up to it. */
+export type Crumb = { id: string; label: ReactNode; title?: string; onClick?: () => void };
+
+const CRUMB = "inline-flex h-8 items-center rounded-lg px-1.5 text-fs-14 font-medium outline-none focus-visible:ring-2 focus-visible:ring-line/20";
+
 /**
- * Desktop top bar on the gray page: mark, "Falcon" and the workspace
- * switcher on the left, the stock search in the middle, text links, settings
- * and the account circle on the right.
+ * Desktop top bar on the gray page: the Falcon mark and the breadcrumb (the
+ * workspace switcher, then the open page, e.g. "Main / Falcon AI / <chat>")
+ * on the left, the stock search in the middle, text links, settings and the
+ * account circle on the right.
  */
 export function TopBar({
   email,
   workspaces,
+  crumbs,
   activeLink,
   onNav,
   onLink,
@@ -33,6 +42,8 @@ export function TopBar({
 }: {
   email: string | null;
   workspaces: WorkspaceSwitcherApi;
+  /** The focused pane's page after the workspace, from the rail's labels; empty with nothing open. */
+  crumbs: Crumb[];
   activeLink: TopLink;
   onNav: (id: NavId) => void;
   onLink: (id: TopLink) => void;
@@ -48,28 +59,34 @@ export function TopBar({
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
   return (
-    <header className="grid h-14 shrink-0 grid-cols-[1fr_minmax(180px,380px)_1fr] items-center gap-4 px-4">
-      <div className="flex min-w-0 items-center gap-1">
-        <span className="mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-solid text-fs-12.5 font-medium text-solid-ink" aria-hidden>
-          F
-        </span>
-        <Dropdown
-          label="Falcon"
-          kind="menu"
-          width={220}
-          groups={[{ label: "Falcon", items: [{ id: "site", label: "Open getfalcon.co", description: "The public site, in this tab" }] }]}
-          onSelect={() => window.location.assign("/")}
-          button={({ open, props }) => (
-            <button {...props} className={selectorClass(open)}>
-              <SelectorLabel>Falcon</SelectorLabel>
-            </button>
-          )}
-        />
-        <span className="px-0.5 text-fs-15 text-faint-3" aria-hidden>
-          /
-        </span>
-        <WorkspaceSwitcher api={workspaces} />
-      </div>
+    // The search narrows before the right side (links, gear, avatar: about 325px) would push it off center.
+    <header className="grid h-14 shrink-0 grid-cols-[1fr_minmax(180px,min(380px,calc(100%_-_700px)))_1fr] items-center gap-4 px-4">
+      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1">
+        <BrandMark size={24} className="mr-1.5" />
+        {/* The workspace keeps its full name up to a point; the page after it truncates first. */}
+        <div className="flex min-w-0 max-w-[11rem] shrink-0">
+          <WorkspaceSwitcher api={workspaces} />
+        </div>
+        {crumbs.map((c, i) => {
+          const last = i === crumbs.length - 1;
+          return (
+            <Fragment key={c.id}>
+              <span className="shrink-0 px-0.5 text-fs-15 text-faint-3" aria-hidden>
+                /
+              </span>
+              {c.onClick && !last ? (
+                <button type="button" onClick={c.onClick} title={c.title} className={`${CRUMB} shrink-0 text-quiet-2 transition-colors hover:bg-line/[0.05] hover:text-fore`}>
+                  {c.label}
+                </button>
+              ) : (
+                <span title={c.title} aria-current={last ? "page" : undefined} className={`${CRUMB} cursor-default ${last ? "min-w-0 text-fore" : "shrink-0 text-quiet-2"}`}>
+                  <span className="min-w-0 truncate">{c.label}</span>
+                </span>
+              )}
+            </Fragment>
+          );
+        })}
+      </nav>
 
       <TopSearch workspaces={workspaces} onNav={onNav} />
 

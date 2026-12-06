@@ -39,20 +39,21 @@ import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
 import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton } from "./shell/ui";
-import { RAILS, Sidebar, navTarget, type DatabaseTable, type NavId, type OpenItem } from "./Sidebar";
+import { NAV, RAILS, Sidebar, navTarget, type DatabaseTable, type NavId, type OpenItem } from "./Sidebar";
 import { DatabaseView, describeDatabaseTable } from "./database/DatabaseView";
 import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpChat";
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
-import { TopBar, type TopLink } from "./TopBar";
+import { TopBar, type Crumb, type TopLink } from "./TopBar";
+import { useOpenChat } from "./lab/open-chat";
 import type { WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { DashboardGreeting, DashboardTab } from "./tabs/DashboardTab";
 import { CalendarView } from "./tabs/CalendarView";
 import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
-import { TickerTab, TickerTitle } from "./tabs/TickerTab";
+import { TickerTab, TickerTitle, useCompanyName } from "./tabs/TickerTab";
 
 const IS_DEV = process.env.NODE_ENV === "development";
 
@@ -640,6 +641,41 @@ function WorkspaceScoped({
   const focusedKind = focusedTarget ? tabFromTarget(focusedTarget, layout.tabs)?.kind : undefined;
   const activeLink: TopLink = !database && focusedKind === "dashboard" ? "dashboard" : "workspace";
 
+  /* The top bar's breadcrumb after the workspace: the focused pane's page, named as on the rail (NAV is what RAILS.portfolio lists, plus Sightings). */
+  const focusedTab = focusedTarget ? tabFromTarget(focusedTarget, layout.tabs) : null;
+  const openChat = useOpenChat(focusedTab?.kind === "strategy" ? focusedTab.id : null);
+  const crumbs: Crumb[] = useMemo(() => {
+    const rail = (id: string) => NAV.find((n) => n.id === id)?.label ?? id;
+    if (database) {
+      const label = RAILS.database.find((r) => r.id === table)?.label ?? table;
+      return [{ id: table, label, title: label }];
+    }
+    if (!focusedTarget) return [];
+    if (focusedTarget === "sightings") return [{ id: "sightings", label: rail("sightings"), title: rail("sightings") }];
+    if (focusedTarget === "help") return [{ id: "help", label: "Help", title: "Help" }];
+    if (!focusedTab) return [];
+    switch (focusedTab.kind) {
+      case "dashboard":
+      case "graph":
+      case "calendar":
+        return [{ id: focusedTab.kind, label: rail(focusedTab.kind), title: rail(focusedTab.kind) }];
+      case "strategy": {
+        const ai = rail("strategy");
+        if (!openChat) return [{ id: "strategy", label: ai, title: ai }];
+        return [
+          { id: "strategy", label: ai, title: "Back to all chats", onClick: openChat.back },
+          { id: "chat", label: openChat.title, title: openChat.title },
+        ];
+      }
+      case "ticker":
+        return [{ id: focusedTab.id, label: <CompanyName ticker={focusedTab.ticker} />, title: focusedTab.ticker }];
+      case "sighting": {
+        const label = titleFor(focusedTab);
+        return [{ id: focusedTab.id, label, title: label }];
+      }
+    }
+  }, [database, focusedTab, focusedTarget, openChat, table, titleFor]);
+
   /** Lab (empty while it is rebuilt): an open Lab tab, else the stable "lab" one. */
   const labTarget = useCallback((): string => {
     const openOne = [...layout.tabs].reverse().find((t) => t.kind === "strategy");
@@ -850,7 +886,7 @@ function WorkspaceScoped({
     }
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return renderTarget(null, role);
-    if (tab.kind === "strategy") return <StrategyTab key={tab.id} headerExtra={extra} />;
+    if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} headerExtra={extra} />;
     return (
       <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
         <CardHeader
@@ -917,6 +953,7 @@ function WorkspaceScoped({
           <TopBar
             email={viewer.email}
             workspaces={workspaces}
+            crumbs={crumbs}
             activeLink={activeLink}
             onNav={nav}
             onLink={(id) => (id === "docs" ? openHelp() : database ? switchToMain(DASHBOARD_TAB) : nav("dashboard"))}
@@ -976,6 +1013,11 @@ function WorkspaceScoped({
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
+
+/** A ticker page's breadcrumb part: the company name once it loads, the ticker until then. */
+function CompanyName({ ticker }: { ticker: string }) {
+  return <>{useCompanyName(ticker) ?? ticker}</>;
+}
 
 /** One white card; in split view a pane whose header drags (out to undock, onto the other half to swap). */
 function Pane({
