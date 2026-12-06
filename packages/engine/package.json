@@ -15,6 +15,7 @@
     "short-interest-refresh": "node --import tsx src/cli/short-interest-refresh.ts",
     "chokepoint-ais": "node --import tsx src/cli/chokepoint-ais.ts",
     "news-classify": "node --import tsx src/cli/news-classify.ts",
+    "news-process-score": "node --import tsx src/cli/news-process-score.ts",
     "prices-daily": "node --import tsx src/cli/prices-daily.ts",
     "filing-passages": "node --import tsx scripts/filing-passages.ts",
     "build-graph": "node --import tsx scripts/build-graph.ts",

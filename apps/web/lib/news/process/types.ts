@@ -1,0 +1,329 @@
+/**
+ * News processing v1: the stored result of one processed story (the
+ * `result` column of public.news_processing, migration
+ * 20261209_news_processing.sql) and its checks.
+ *
+ * Every number in the result comes from code (prices, counts, Yahoo's
+ * consensus) or from the source text, where the verifier found it
+ * (lib/desk/citations.ts verifyCitation). The model writes words, picks
+ * companies and quotes the text; it never produces a number that is
+ * measured.
+ *
+ * Pure and client-safe (the popup card imports the types).
+ */
+
+export const PROCESS_MODEL = "claude-opus-5-5";
+export const PROCESS_PROMPT_VERSION = "process-v1.0";
+/** Fewer past events than this and a link counts as unmeasured. */
+export const MIN_LINK_EVENTS = 10;
+/** Claims are scored over this many sessions after the first open after processing. */
+export const CLAIM_WINDOW_SESSIONS = 5;
+
+export const EVENT_TYPES = [
+  "earnings_result",
+  "guidance_change",
+  "m_and_a",
+  "equity_offering_dilution",
+  "debt_financing",
+  "buyback_dividend",
+  "executive_change",
+  "activist_or_13d",
+  "insider_trade",
+  "regulatory_or_legal",
+  "fda_or_clinical",
+  "product_launch",
+  "contract_win_loss",
+  "supply_chain_disruption",
+  "analyst_rating",
+  "macro_policy",
+  "geopolitical",
+  "index_change",
+  "bankruptcy_or_going_concern",
+  "other",
+] as const;
+export const ROLES = ["primary", "supplier", "customer", "competitor", "peer", "partner", "other"] as const;
+export const DIRECTIONS = ["positive", "negative", "mixed", "unclear"] as const;
+export const CHANNELS = ["demand", "cost", "capital", "competition", "regulation", "sentiment", "other"] as const;
+export const VERDICTS = ["above", "in_line", "below", "mixed", "no_expectation"] as const;
+
+export type EventType = (typeof EVENT_TYPES)[number];
+export type Role = (typeof ROLES)[number];
+export type Direction = (typeof DIRECTIONS)[number];
+export type Channel = (typeof CHANNELS)[number];
+export type Verdict = (typeof VERDICTS)[number];
+
+export type ProcessStatus = "pending" | "running" | "done" | "failed";
+
+/** One document read for the analysis. `id` is what facts cite ("s1"). */
+export type SourceDoc = {
+  id: string;
+  role: "primary" | "same_day_filing" | "results_release" | "prior_guidance";
+  kind: "article" | "filing";
+  title: string;
+  url: string;
+  form?: string;
+  accession?: string;
+  publishedAt: string | null;
+  /** full_text: read in full (capped); summary_only: the page could not be read, the stored summary stands in; unavailable: nothing read. */
+  status: "full_text" | "summary_only" | "unavailable";
+  reason?: string;
+  chars: number;
+  truncated: boolean;
+  /** Filings: the documents read (main document and EX-99 exhibits). */
+  documents?: { type: string; url: string }[];
+};
+
+export type FactStatus = "verified" | "number_not_found" | "quote_not_found" | "unchecked";
+
+/** A key number from the source, as written there, and whether the verifier found it. */
+export type Fact = {
+  label: string;
+  /** The number exactly as the source writes it ("$2.08 billion"). */
+  value: string;
+  /** Source id ("s1"). */
+  source: string;
+  quote: string;
+  status: FactStatus;
+  note?: string;
+  /** The passage around the number in the source, when verified. */
+  excerpt?: string;
+};
+
+export type Consensus = {
+  /** Yahoo's quarter matched to the event (release date within 3 days). */
+  date: string;
+  fiscalQuarter: string | null;
+  epsEstimate: number | null;
+  epsActual: number | null;
+  surprisePct: number | null;
+  source: string;
+};
+
+export type Expectations = {
+  consensus: Consensus | null;
+  /** "no consensus available" with the reason, or how the consensus was matched. */
+  consensusNote: string;
+  /** The company's previous results release (its outlook passage), or null. */
+  priorGuidance: { source: string; filedAt: string; url: string; excerpt: string } | null;
+  priorGuidanceNote: string;
+};
+
+export type Surprise = {
+  verdict: Verdict;
+  versusConsensus: string;
+  versusGuidance: string;
+  /** Data-like numbers in the two sentences the verifier did not find in the sources or the expectations. */
+  unverifiedNumbers: string[];
+};
+
+/** A link's measured history: how the linked stock moved on the primary's past events of this kind. */
+export type LinkHistory = {
+  status: "measured" | "unmeasured";
+  /** Past events measured (the linked stock and its ETF priced on both ends). */
+  n: number;
+  /** Events where the linked stock's abnormal move had the sign the role implies. */
+  hits: number;
+  hitRate: number | null;
+  /** Mean of the linked stock's abnormal two-day return times the implied sign (positive: it moved the way the role implies). Fraction. */
+  meanAligned: number | null;
+  /** The sign the role implies relative to the primary's own abnormal move: supplier, customer, partner and peer move with it, a competitor against it. */
+  impliedSign: "same" | "opposite";
+  /** historical_events kinds used ("earnings"), or null when this event type has no stored history. */
+  eventKinds: string[] | null;
+  /** The link's first report date: events before it are not counted (point in time). */
+  firstSeen: string | null;
+  reason?: string;
+};
+
+export type GraphInfo = { relation: string; tier: string; firstSeen: string; basis: string; endedAt: string | null };
+
+export type AffectedCompany = {
+  ticker: string;
+  name: string | null;
+  link: "primary" | "graph" | "candidate";
+  role: Role;
+  direction: Direction;
+  channel: Channel;
+  reason: string;
+  graph: GraphInfo | null;
+  history: LinkHistory | null;
+  /** Where the text names the relationship (candidate links), and whether that quote is in the source. */
+  evidence: { source: string; quote: string; found: boolean } | null;
+};
+
+export type MarketMove = {
+  ticker: string;
+  etf: string;
+  /** Last regular close before the news (New York date) and the price then. */
+  refDate: string | null;
+  refClose: number | null;
+  etfRefClose: number | null;
+  price: number | null;
+  etfPrice: number | null;
+  /** ISO time of the latest price. */
+  priceTime: string | null;
+  basis: "intraday" | "close" | null;
+  /** Fractions (0.05 = 5%). */
+  stockReturn: number | null;
+  etfReturn: number | null;
+  abnormalReturn: number | null;
+  status: "ok" | "no_reference" | "no_price" | "no_etf" | "listing_cut";
+};
+
+export type MarketSoFar = {
+  asOf: string;
+  /** How the reference was chosen and what the latest price is. */
+  note: string;
+  moves: MarketMove[];
+};
+
+export type ClaimOutcome = {
+  entryDate: string | null;
+  exitDate: string | null;
+  stockReturn: number | null;
+  etfReturn: number | null;
+  abnormalReturn: number | null;
+  hit: boolean | null;
+  status: string;
+};
+
+export type Claim = {
+  ticker: string;
+  kind: "claim" | "hypothesis";
+  link: AffectedCompany["link"];
+  role: Role;
+  direction: "positive" | "negative";
+  windowSessions: number;
+  startsAfter: string;
+  etf: string;
+  statement: string;
+  linkN: number | null;
+  linkHits: number | null;
+  /** Filled when read back after scoring. */
+  outcome?: ClaimOutcome | null;
+};
+
+export type Catalyst = { date: string; type: string; ticker: string | null; title: string; timeLabel: string | null; source: string };
+export type WatchNote = { text: string; source: string; quote: string; found: boolean };
+
+export type Usage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; costUsd: number };
+
+export type ProcessResult = {
+  v: 1;
+  storyId: string;
+  processedAt: string;
+  model: string;
+  promptVersion: string;
+  story: { kind: "news" | "filing"; headline: string; url: string; publisher: string; publishedAt: string; eventAt: string; primary: string | null; symbols: string[] };
+  eventType: EventType;
+  summary: string;
+  sources: SourceDoc[];
+  facts: Fact[];
+  expectations: Expectations;
+  surprise: Surprise;
+  affected: AffectedCompany[];
+  market: MarketSoFar;
+  claims: Claim[];
+  watch: { catalysts: Catalyst[]; notes: WatchNote[]; note: string };
+  method: { facts: string; links: string; market: string; claims: string };
+  usage: Usage;
+  timingsMs: Record<string, number>;
+  warnings: string[];
+};
+
+/** What the API returns for a story (GET and POST /api/news/process). */
+export type ProcessView = {
+  storyId: string;
+  status: ProcessStatus | "none";
+  attempt: number;
+  createdAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+  result: ProcessResult | null;
+};
+
+// ---------------------------------------------------------------- copy rules
+
+const DASHES = /[‒–—―⸺⸻]/g;
+const EMOJI = /\p{Extended_Pictographic}/u;
+const AI_LABEL = /\b(ai[- ]generated|generated by ai|as an ai|ai summary|ai insight)\b/i;
+
+/** Copy problems in one text shown to members (empty when fine). Pure. */
+export function copyProblems(text: string): string[] {
+  const out: string[] = [];
+  if (new RegExp(DASHES.source).test(text)) out.push("has an em dash or en dash");
+  if (EMOJI.test(text)) out.push("has an emoji or pictograph");
+  if (AI_LABEL.test(text)) out.push("has an AI label");
+  return out;
+}
+
+/** The text with em and en dashes turned into commas and pictographs removed: the last resort after a retry. Pure. */
+export function cleanCopy(text: string): string {
+  return text
+    .replace(/\s*[‒–—―⸺⸻]\s*/g, ", ")
+    .replace(/\p{Extended_Pictographic}️?/gu, "")
+    .replace(/,\s*,/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+// ---------------------------------------------------------------- validation
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isNumOrNull = (v: unknown) => v === null || (typeof v === "number" && Number.isFinite(v));
+const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === "string" && (list as readonly string[]).includes(v);
+
+/**
+ * Structural check of a stored result (the API refuses to serve one that
+ * fails, and the unit tests run it on built results). Returns the problems,
+ * empty when the result is well formed. Pure.
+ */
+export function resultProblems(r: unknown): string[] {
+  const p: string[] = [];
+  if (!isObj(r)) return ["result is not an object"];
+  if (r.v !== 1) p.push("v must be 1");
+  for (const k of ["storyId", "processedAt", "model", "promptVersion", "summary"]) if (!isStr(r[k])) p.push(`${k} must be a string`);
+  if (!oneOf(EVENT_TYPES, r.eventType)) p.push("eventType is not in the list");
+  if (!isObj(r.story)) p.push("story missing");
+  if (!Array.isArray(r.sources)) p.push("sources must be an array");
+  else r.sources.forEach((s, i) => {
+    if (!isObj(s) || !isStr(s.id) || !isStr(s.url) || !oneOf(["full_text", "summary_only", "unavailable"] as const, s.status)) p.push(`sources[${i}] is malformed`);
+  });
+  if (!Array.isArray(r.facts)) p.push("facts must be an array");
+  else r.facts.forEach((f, i) => {
+    if (!isObj(f) || !isStr(f.label) || !isStr(f.value) || !isStr(f.source) || !oneOf(["verified", "number_not_found", "quote_not_found", "unchecked"] as const, f.status)) p.push(`facts[${i}] is malformed`);
+  });
+  if (!isObj(r.expectations) || !isStr(r.expectations.consensusNote)) p.push("expectations malformed");
+  if (!isObj(r.surprise) || !oneOf(VERDICTS, r.surprise.verdict)) p.push("surprise malformed");
+  if (!Array.isArray(r.affected)) p.push("affected must be an array");
+  else r.affected.forEach((a, i) => {
+    if (!isObj(a) || !isStr(a.ticker) || !oneOf(["primary", "graph", "candidate"] as const, a.link) || !oneOf(ROLES, a.role) || !oneOf(DIRECTIONS, a.direction) || !oneOf(CHANNELS, a.channel)) {
+      p.push(`affected[${i}] is malformed`);
+      return;
+    }
+    const h = a.history;
+    if (h !== null && (!isObj(h) || !oneOf(["measured", "unmeasured"] as const, h.status) || typeof h.n !== "number" || !isNumOrNull(h.hitRate))) p.push(`affected[${i}].history is malformed`);
+    if (isObj(h) && h.status === "measured" && (h.n as number) < MIN_LINK_EVENTS) p.push(`affected[${i}] is measured with fewer than ${MIN_LINK_EVENTS} events`);
+  });
+  if (!isObj(r.market) || !Array.isArray(r.market.moves) || !isStr(r.market.asOf)) p.push("market malformed");
+  else r.market.moves.forEach((m, i) => {
+    if (!isObj(m) || !isStr(m.ticker) || !isNumOrNull(m.abnormalReturn)) p.push(`market.moves[${i}] is malformed`);
+  });
+  if (!Array.isArray(r.claims)) p.push("claims must be an array");
+  else r.claims.forEach((c, i) => {
+    if (!isObj(c) || !isStr(c.ticker) || !oneOf(["claim", "hypothesis"] as const, c.kind) || !oneOf(["positive", "negative"] as const, c.direction) || typeof c.windowSessions !== "number") p.push(`claims[${i}] is malformed`);
+    else if (c.kind === "claim" && !(typeof c.linkN === "number" && c.linkN >= MIN_LINK_EVENTS)) p.push(`claims[${i}] is a claim without a measured link`);
+  });
+  if (!isObj(r.watch) || !Array.isArray(r.watch.catalysts)) p.push("watch malformed");
+  if (!isObj(r.usage) || typeof r.usage.costUsd !== "number") p.push("usage malformed");
+  // Copy rules on everything a member reads that the model wrote.
+  const texts: string[] = [];
+  if (isStr(r.summary)) texts.push(r.summary);
+  if (isObj(r.surprise)) for (const k of ["versusConsensus", "versusGuidance"]) if (isStr(r.surprise[k])) texts.push(r.surprise[k] as string);
+  if (Array.isArray(r.affected)) for (const a of r.affected) if (isObj(a) && isStr(a.reason)) texts.push(a.reason);
+  if (Array.isArray(r.facts)) for (const f of r.facts) if (isObj(f) && isStr(f.label)) texts.push(f.label);
+  if (isObj(r.watch) && Array.isArray(r.watch.notes)) for (const n of r.watch.notes) if (isObj(n) && isStr(n.text)) texts.push(n.text);
+  for (const t of texts) for (const c of copyProblems(t)) p.push(`text "${t.slice(0, 40)}" ${c}`);
+  return p;
+}

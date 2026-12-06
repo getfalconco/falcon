@@ -53,6 +53,8 @@ export type Table20Action<TData> = {
   label: string;
   icon?: React.ComponentType<{ className?: string }>;
   onSelect: (row: TData) => void;
+  /** Leaves the item out of this row's menu (an action that does not apply to it). */
+  hidden?: (row: TData) => boolean;
 };
 
 export type Table20ServerPaging = {
@@ -373,8 +375,8 @@ function RowMenu<TData>({ row, actions }: { row: Row<TData>; actions: Table20Act
           <MoreHorizontalIcon aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-40">
-        {actions.map((a) => (
+      <DropdownMenuContent align="end" className="min-w-40">
+        {actions.filter((a) => !a.hidden?.(row.original)).map((a) => (
           <DropdownMenuItem key={a.label} onSelect={() => a.onSelect(row.original)}>
             {a.icon ? <a.icon className="text-muted-foreground" /> : null}
             {a.label}

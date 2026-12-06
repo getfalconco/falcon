@@ -21,6 +21,11 @@
 #      anything that starts before 2026-12-02 (no backfill), at most $1 a run
 #      and $2 of live spend in any 24 hours; at the cap it logs a warning and
 #      labels nothing until the trailing 24 hours fall under it.
+#   4. scores the claims and hypotheses of processed news stories
+#      (public.news_claims, Database workspace "Process") whose window has
+#      closed, into public.news_claim_outcomes (src/cli/news-process-score.ts,
+#      no model call), applying the migrations first if those tables are
+#      missing.
 # A run with nothing new makes no model call. Expected cost: about $0.35
 # for 2026-12-02 and $0.75 a day after that at list price.
 #
@@ -122,3 +127,14 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           NEWS_CLASSIFY_LIVE: "1"
         run: pnpm --filter @falcon/engine run news-classify -- live --hours "$HOURS" --budget "$BUDGET" --daily-cap "$DAILY_CAP"
+
+      - name: Score processed news claims
+        # Runs even when classification failed: scoring needs only prices.
+        if: ${{ !cancelled() && env.skip == '0' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if ! pnpm --silent --filter @falcon/engine run news-process-score -- ready | grep -q 'ready=1'; then
+            pnpm --filter @falcon/engine run migrate
+          fi
+          pnpm --filter @falcon/engine run news-process-score

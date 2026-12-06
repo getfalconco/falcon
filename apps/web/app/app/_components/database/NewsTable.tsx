@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef, FilterFn, SortingState } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, Link2, RotateCw } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, FileSearch, Link2, RotateCw, ScanSearch } from "lucide-react";
 import type { NewsItem } from "@/app/api/news/route";
 import type { NewsAffected, NewsImpact } from "@/lib/news/labels";
+import type { ProcessStatus, ProcessView } from "@/lib/news/process/types";
+import { authHeaders } from "@/lib/workspace/api-auth";
 import { cn } from "@/lib/utils";
 import { SortHeader, Table20, type Table20Action, type Table20ColumnMeta } from "@/components/ui/table-20";
 import { Badge } from "@/components/ui/table-20-utils/badge";
@@ -21,6 +23,7 @@ import {
 import { useWorkspace } from "../context";
 import { MONO } from "../parts";
 import { CardHeader } from "../shell/ui";
+import { NewsProcessCard, type ProcessTarget } from "./NewsProcessCard";
 
 /**
  * The Database workspace's News table: the company news stored in
@@ -39,6 +42,11 @@ import { CardHeader } from "../shell/ui";
  * under Impact and leave Event and Affected empty. The Impact and Event
  * filters apply in the browser to the page loaded, so a filtered page can
  * be short; paging still walks every stored row.
+ *
+ * Each row's "..." menu has "Process" (a deep analysis of the story, run
+ * once and kept for everyone: NewsProcessCard.tsx, /api/news/process), or
+ * "View processed information" once it is done ("View progress" while it
+ * runs); the headline cell shows a small badge for processed rows.
  */
 
 const PAGE_SIZES = [25, 50, 100, 200, 500];
@@ -127,10 +135,15 @@ function copy(text: string) {
   void navigator.clipboard?.writeText(text).catch(() => undefined);
 }
 
-const ACTIONS: Table20Action<NewsItem>[] = [
-  { label: "Open article", icon: ExternalLink, onSelect: (n) => window.open(n.url, "_blank", "noopener,noreferrer") },
-  { label: "Copy link", icon: Link2, onSelect: (n) => copy(n.url) },
-];
+const rowKey = (n: Pick<NewsItem, "kind" | "id">) => `${n.kind}:${n.id}`;
+
+/** Processing status of a page's rows (GET /api/news/process?rows=...); rows never processed are absent. */
+async function fetchStatuses(items: NewsItem[]): Promise<Record<string, ProcessStatus>> {
+  if (!items.length) return {};
+  const res = await fetch(`/api/news/process?rows=${encodeURIComponent(items.map(rowKey).join(","))}`, { headers: await authHeaders(), cache: "no-store" });
+  const body = (await res.json().catch(() => null)) as { statuses?: Record<string, ProcessStatus> } | null;
+  return res.ok && body?.statuses ? body.statuses : {};
+}
 
 const meta = (m: Table20ColumnMeta) => m;
 
@@ -229,6 +242,10 @@ export function NewsTable() {
   const [impacts, setImpacts] = useState<ImpactFilter[]>([]);
   const [events, setEvents] = useState<string[]>([]);
   const request = useRef(0);
+  /** Processing status per row key ("news:123"). */
+  const [statuses, setStatuses] = useState<Record<string, ProcessStatus>>({});
+  /** The row whose processing card is open, and whether opening it starts the run. */
+  const [card, setCard] = useState<{ target: ProcessTarget; start: boolean } | null>(null);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -330,17 +347,34 @@ export function NewsTable() {
         header: "Headline",
         enableHiding: false,
         enableSorting: false,
-        cell: ({ row }) => (
-          <a
-            href={row.original.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={row.original.headline}
-            className="line-clamp-2 font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:underline"
-          >
-            {row.original.headline}
-          </a>
-        ),
+        cell: ({ row }) => {
+          const status = statuses[rowKey(row.original)];
+          return (
+            <span className="flex items-start gap-1.5">
+              {status === "done" || status === "pending" || status === "running" ? (
+                <button
+                  type="button"
+                  onClick={() => setCard({ target: { kind: row.original.kind, id: row.original.id, headline: row.original.headline }, start: false })}
+                  className="mt-px shrink-0 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  title={status === "done" ? "View processed information" : "Processing"}
+                >
+                  <Badge variant="outline" className={cn("whitespace-nowrap px-1.5 py-0 text-[11px] font-normal", status === "done" ? "border-up/30 text-up" : "text-muted-foreground")}>
+                    {status === "done" ? "Processed" : "Processing"}
+                  </Badge>
+                </button>
+              ) : null}
+              <a
+                href={row.original.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={row.original.headline}
+                className="line-clamp-2 font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:underline"
+              >
+                {row.original.headline}
+              </a>
+            </span>
+          );
+        },
         meta: meta({ label: "Headline", className: "min-w-[280px]" }),
       },
       {
@@ -439,11 +473,44 @@ export function NewsTable() {
         meta: meta({ label: "Category", className: "w-[116px]" }),
       },
     ],
-    [openTicker],
+    [openTicker, statuses],
   );
+
+  const actions = useMemo<Table20Action<NewsItem>[]>(() => {
+    const target = (n: NewsItem): ProcessTarget => ({ kind: n.kind, id: n.id, headline: n.headline });
+    const status = (n: NewsItem) => statuses[rowKey(n)];
+    return [
+      { label: "Open article", icon: ExternalLink, onSelect: (n) => window.open(n.url, "_blank", "noopener,noreferrer") },
+      { label: "Copy link", icon: Link2, onSelect: (n) => copy(n.url) },
+      { label: "Process", icon: ScanSearch, onSelect: (n) => setCard({ target: target(n), start: true }), hidden: (n) => ["done", "pending", "running"].includes(status(n) ?? "") },
+      { label: "View progress", icon: ScanSearch, onSelect: (n) => setCard({ target: target(n), start: false }), hidden: (n) => status(n) !== "pending" && status(n) !== "running" },
+      { label: "View processed information", icon: FileSearch, onSelect: (n) => setCard({ target: target(n), start: false }), hidden: (n) => status(n) !== "done" },
+    ];
+  }, [statuses]);
+
+  const onStatus = useCallback((key: string, view: ProcessView) => {
+    setStatuses((prev) => {
+      const next = { ...prev };
+      if (view.status === "none") delete next[key];
+      else next[key] = view.status;
+      return next;
+    });
+  }, []);
 
   const page = pages[pageIndex];
   const pageItems = useMemo(() => page?.items ?? [], [page]);
+
+  useEffect(() => {
+    let live = true;
+    fetchStatuses(pageItems)
+      .then((s) => {
+        if (live) setStatuses((prev) => ({ ...prev, ...s }));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [pageItems]);
   const data = useMemo(
     () =>
       pageItems.filter(
@@ -477,7 +544,7 @@ export function NewsTable() {
           columns={columns}
           data={data}
           getRowId={(n) => String(n.id)}
-          rowActions={ACTIONS}
+          rowActions={actions}
           selectionActions={(rows) => (
             <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => copy(rows.map((n) => n.url).join("\n"))}>
               <Link2 aria-hidden />
@@ -595,6 +662,7 @@ export function NewsTable() {
           }
         />
       </div>
+      <NewsProcessCard target={card?.target ?? null} start={card?.start ?? false} onClose={() => setCard(null)} onStatus={onStatus} openTicker={openTicker} />
     </>
   );
 }

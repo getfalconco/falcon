@@ -1,0 +1,363 @@
+/**
+ * News processing: where attempts and claims live, and the lock that makes
+ * a story processed once.
+ *
+ *   PgProcessStore    public.news_processing, news_claims and
+ *                     news_claim_outcomes (migration
+ *                     20261209_news_processing.sql). The claim is one
+ *                     INSERT ... ON CONFLICT DO NOTHING against the partial
+ *                     unique index on story_id (pending, running, done), so
+ *                     two clicks from any accounts get one row; start() is an
+ *                     atomic pending -> running update, so two workers never
+ *                     both run it.
+ *   FileProcessStore  development only, when the tables are missing (the
+ *                     migration is applied on deploy and the dev server reads
+ *                     the production database): one JSON file per story under
+ *                     packages/engine/.cache/news-process (git-ignored); the
+ *                     live attempt is locked with an exclusive create
+ *                     (open "wx") of <story>.live.
+ *
+ * A failed attempt is never changed; a retry inserts attempt + 1.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import type pg from "pg";
+import type { Claim, ClaimOutcome, ProcessResult, ProcessStatus, Usage } from "./types.ts";
+
+export type ProcessRow = {
+  id: string;
+  storyId: string;
+  sourceKey: string;
+  attempt: number;
+  status: ProcessStatus;
+  result: ProcessResult | null;
+  error: string | null;
+  costUsd: number;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type Finish = { result: ProcessResult; usage: Usage; timings: Record<string, number>; claims: Claim[] };
+
+export interface ProcessStore {
+  readonly kind: "db" | "file";
+  /** The live attempt (pending, running or done) of the story or of the clicked row; else the latest failed one; else null. */
+  find(storyId: string, sourceKey: string): Promise<ProcessRow | null>;
+  /** Claims the story: the new pending row (created) or the live one that already holds it. */
+  claim(input: { storyId: string; sourceKey: string; userId: string | null; model: string; promptVersion: string }): Promise<{ row: ProcessRow; created: boolean }>;
+  /** pending -> running, atomically; null when the row is not pending (another worker has it, or it is finished). */
+  start(id: string): Promise<ProcessRow | null>;
+  finish(id: string, f: Finish): Promise<void>;
+  fail(id: string, error: string, usage: Usage | null, timings: Record<string, number>): Promise<void>;
+  /** Status per source key for a page of rows (live attempts only, else failed). */
+  statuses(sourceKeys: string[], storyIds: string[]): Promise<Map<string, ProcessStatus>>;
+  /** Model dollars of attempts created in the last 24 hours. */
+  spentLast24h(): Promise<number>;
+  /** Scored outcomes of a done attempt's claims, by ticker. */
+  outcomes(processingId: string): Promise<Map<string, ClaimOutcome>>;
+}
+
+// ---------------------------------------------------------------- Postgres
+
+type DbRow = {
+  id: string;
+  story_id: string;
+  source_key: string;
+  attempt: number;
+  status: ProcessStatus;
+  result: ProcessResult | null;
+  error: string | null;
+  cost_usd: number;
+  created_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+};
+
+const COLS = "id::text as id, story_id, source_key, attempt, status, result, error, cost_usd, created_at, started_at, finished_at";
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+const toRow = (r: DbRow): ProcessRow => ({
+  id: r.id,
+  storyId: r.story_id,
+  sourceKey: r.source_key,
+  attempt: Number(r.attempt),
+  status: r.status,
+  result: r.result,
+  error: r.error,
+  costUsd: Number(r.cost_usd),
+  createdAt: r.created_at.toISOString(),
+  startedAt: iso(r.started_at),
+  finishedAt: iso(r.finished_at),
+});
+
+/** Whether the processing tables exist (the migration is applied). */
+export async function processTablesExist(pool: Pick<pg.Pool, "query">): Promise<boolean> {
+  const { rows } = await pool.query<{ t: string | null }>(`select to_regclass('public.news_processing')::text as t`);
+  return !!rows[0]?.t;
+}
+
+/** The claim: a new attempt unless a live one exists. Exported for the lock test. */
+export const CLAIM_SQL = `insert into public.news_processing (story_id, source_key, attempt, requested_by, model, prompt_version)
+  select $1, $2, coalesce(max(attempt), 0) + 1, $3::uuid, $4, $5 from public.news_processing where story_id = $1
+  on conflict do nothing
+  returning ${COLS}`;
+
+export const FIND_SQL = `select ${COLS} from public.news_processing
+  where story_id = $1 or source_key = $2
+  order by (status <> 'failed') desc, attempt desc, id desc limit 1`;
+
+export class PgProcessStore implements ProcessStore {
+  readonly kind = "db" as const;
+  constructor(private readonly pool: pg.Pool) {}
+
+  async find(storyId: string, sourceKey: string): Promise<ProcessRow | null> {
+    const { rows } = await this.pool.query<DbRow>(FIND_SQL, [storyId, sourceKey]);
+    return rows[0] ? toRow(rows[0]) : null;
+  }
+
+  async claim(input: { storyId: string; sourceKey: string; userId: string | null; model: string; promptVersion: string }): Promise<{ row: ProcessRow; created: boolean }> {
+    for (let i = 0; i < 3; i++) {
+      const { rows } = await this.pool.query<DbRow>(CLAIM_SQL, [input.storyId, input.sourceKey, input.userId, input.model, input.promptVersion]);
+      if (rows[0]) return { row: toRow(rows[0]), created: true };
+      // Lost the race (or a live attempt exists): read the winner.
+      const live = await this.find(input.storyId, input.sourceKey);
+      if (live && live.status !== "failed") return { row: live, created: false };
+    }
+    throw new Error("could not claim the story");
+  }
+
+  async start(id: string): Promise<ProcessRow | null> {
+    const { rows } = await this.pool.query<DbRow>(`update public.news_processing set status = 'running', started_at = now() where id = $1 and status = 'pending' returning ${COLS}`, [id]);
+    return rows[0] ? toRow(rows[0]) : null;
+  }
+
+  async finish(id: string, f: Finish): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("begin");
+      const { rows } = await client.query<{ story_id: string; created_at: Date }>(
+        `update public.news_processing set status = 'done', result = $2::jsonb, cost_usd = $3, input_tokens = $4, output_tokens = $5, timings = $6::jsonb, finished_at = now()
+          where id = $1 and status = 'running' returning story_id, created_at`,
+        [id, JSON.stringify(f.result), f.usage.costUsd, f.usage.inputTokens + f.usage.cacheReadTokens + f.usage.cacheWriteTokens, f.usage.outputTokens, JSON.stringify(f.timings)],
+      );
+      if (!rows[0]) throw new Error("attempt is no longer running");
+      for (const c of f.claims) {
+        await client.query(
+          `insert into public.news_claims (processing_id, story_id, ticker, kind, link, role, direction, window_sessions, starts_after, etf, link_n, link_hits, link_method, statement)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, $12, $13, $14) on conflict do nothing`,
+          [id, rows[0].story_id, c.ticker, c.kind, c.link, c.role, c.direction, c.windowSessions, c.startsAfter, c.etf, c.linkN, c.linkHits, c.kind === "claim" ? "historical_events pit v1" : null, c.statement],
+        );
+      }
+      await client.query("commit");
+    } catch (err) {
+      await client.query("rollback").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async fail(id: string, error: string, usage: Usage | null, timings: Record<string, number>): Promise<void> {
+    await this.pool.query(
+      `update public.news_processing set status = 'failed', error = $2, cost_usd = $3, input_tokens = $4, output_tokens = $5, timings = $6::jsonb, finished_at = now()
+        where id = $1 and status in ('pending', 'running')`,
+      [id, error.slice(0, 2000), usage?.costUsd ?? 0, usage ? usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens : 0, usage?.outputTokens ?? 0, JSON.stringify(timings)],
+    );
+  }
+
+  async statuses(sourceKeys: string[], storyIds: string[]): Promise<Map<string, ProcessStatus>> {
+    const out = new Map<string, ProcessStatus>();
+    if (!sourceKeys.length) return out;
+    const { rows } = await this.pool.query<{ source_key: string; story_id: string; status: ProcessStatus }>(
+      `select distinct on (story_id) source_key, story_id, status from public.news_processing
+        where source_key = any($1::text[]) or story_id = any($2::text[])
+        order by story_id, (status <> 'failed') desc, attempt desc`,
+      [sourceKeys, storyIds],
+    );
+    for (let i = 0; i < sourceKeys.length; i++) {
+      const hit = rows.find((r) => r.story_id === storyIds[i]) ?? rows.find((r) => r.source_key === sourceKeys[i]);
+      if (hit) out.set(sourceKeys[i]!, hit.status);
+    }
+    return out;
+  }
+
+  async spentLast24h(): Promise<number> {
+    const { rows } = await this.pool.query<{ s: number | null }>(`select coalesce(sum(cost_usd), 0)::float8 as s from public.news_processing where created_at > now() - interval '24 hours'`);
+    return Number(rows[0]?.s ?? 0);
+  }
+
+  async outcomes(processingId: string): Promise<Map<string, ClaimOutcome>> {
+    const { rows } = await this.pool.query<{ ticker: string; entry_date: string | null; exit_date: string | null; stock_return: number | null; etf_return: number | null; abnormal_return: number | null; hit: boolean | null; status: string }>(
+      `select c.ticker, o.entry_date::text as entry_date, o.exit_date::text as exit_date, o.stock_return, o.etf_return, o.abnormal_return, o.hit, o.status
+         from public.news_claims c join public.news_claim_outcomes o on o.claim_id = c.id where c.processing_id = $1`,
+      [processingId],
+    );
+    return new Map(rows.map((r) => [r.ticker, { entryDate: r.entry_date, exitDate: r.exit_date, stockReturn: r.stock_return, etfReturn: r.etf_return, abnormalReturn: r.abnormal_return, hit: r.hit, status: r.status }]));
+  }
+}
+
+// ---------------------------------------------------------------- files (development)
+
+type FileStory = { rows: (ProcessRow & { usage?: Usage; timings?: Record<string, number>; claims?: Claim[] })[] };
+
+const safe = (key: string) => key.replace(/[^A-Za-z0-9_-]+/g, "_");
+
+/**
+ * The development stand-in: same contract, files instead of tables. The
+ * exclusive create of <story>.live is the lock; a failed attempt removes it
+ * so a retry can claim again (the failed row stays in the story's file).
+ */
+export class FileProcessStore implements ProcessStore {
+  readonly kind = "file" as const;
+  constructor(readonly dir: string) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+
+  private file(storyId: string) {
+    return path.join(this.dir, `${safe(storyId)}.json`);
+  }
+  private read(storyId: string): FileStory {
+    try {
+      return JSON.parse(fs.readFileSync(this.file(storyId), "utf8")) as FileStory;
+    } catch {
+      return { rows: [] };
+    }
+  }
+  private write(storyId: string, s: FileStory) {
+    const tmp = `${this.file(storyId)}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(s));
+    fs.renameSync(tmp, this.file(storyId));
+  }
+  private sourceIndex(): Record<string, string> {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(this.dir, "_sources.json"), "utf8")) as Record<string, string>;
+    } catch {
+      return {};
+    }
+  }
+  private byId(id: string): { storyId: string; story: FileStory; row: FileStory["rows"][number] } | null {
+    const storyId = id.slice(0, id.lastIndexOf("#"));
+    const story = this.read(storyId);
+    const row = story.rows.find((r) => r.id === id);
+    return row ? { storyId, story, row } : null;
+  }
+
+  async find(storyId: string, sourceKey: string): Promise<ProcessRow | null> {
+    const pick = (s: FileStory) => [...s.rows].sort((a, b) => Number(b.status !== "failed") - Number(a.status !== "failed") || b.attempt - a.attempt)[0] ?? null;
+    const own = pick(this.read(storyId));
+    if (own) return strip(own);
+    const other = this.sourceIndex()[sourceKey];
+    if (other && other !== storyId) {
+      const r = pick(this.read(other));
+      if (r) return strip(r);
+    }
+    return null;
+  }
+
+  async claim(input: { storyId: string; sourceKey: string; userId: string | null; model: string; promptVersion: string }): Promise<{ row: ProcessRow; created: boolean }> {
+    const lock = path.join(this.dir, `${safe(input.storyId)}.live`);
+    try {
+      fs.closeSync(fs.openSync(lock, "wx"));
+    } catch {
+      const live = await this.find(input.storyId, input.sourceKey);
+      if (live && live.status !== "failed") return { row: live, created: false };
+      throw new Error("the story is locked but has no live attempt");
+    }
+    const story = this.read(input.storyId);
+    const attempt = story.rows.reduce((m, r) => Math.max(m, r.attempt), 0) + 1;
+    const row: ProcessRow = {
+      id: `${input.storyId}#${attempt}`,
+      storyId: input.storyId,
+      sourceKey: input.sourceKey,
+      attempt,
+      status: "pending",
+      result: null,
+      error: null,
+      costUsd: 0,
+      createdAt: new Date().toISOString(),
+      startedAt: null,
+      finishedAt: null,
+    };
+    story.rows.push(row);
+    this.write(input.storyId, story);
+    const index = this.sourceIndex();
+    index[input.sourceKey] = input.storyId;
+    fs.writeFileSync(path.join(this.dir, "_sources.json"), JSON.stringify(index));
+    return { row: { ...row }, created: true };
+  }
+
+  async start(id: string): Promise<ProcessRow | null> {
+    const hit = this.byId(id);
+    if (!hit || hit.row.status !== "pending") return null;
+    hit.row.status = "running";
+    hit.row.startedAt = new Date().toISOString();
+    this.write(hit.storyId, hit.story);
+    return strip(hit.row);
+  }
+
+  async finish(id: string, f: Finish): Promise<void> {
+    const hit = this.byId(id);
+    if (!hit || hit.row.status !== "running") throw new Error("attempt is no longer running");
+    Object.assign(hit.row, { status: "done", result: f.result, costUsd: f.usage.costUsd, usage: f.usage, timings: f.timings, claims: f.claims, finishedAt: new Date().toISOString() });
+    this.write(hit.storyId, hit.story);
+  }
+
+  async fail(id: string, error: string, usage: Usage | null, timings: Record<string, number>): Promise<void> {
+    const hit = this.byId(id);
+    if (!hit || (hit.row.status !== "pending" && hit.row.status !== "running")) return;
+    Object.assign(hit.row, { status: "failed", error: error.slice(0, 2000), costUsd: usage?.costUsd ?? 0, timings, finishedAt: new Date().toISOString() });
+    this.write(hit.storyId, hit.story);
+    fs.rmSync(path.join(this.dir, `${safe(hit.storyId)}.live`), { force: true });
+  }
+
+  async statuses(sourceKeys: string[], storyIds: string[]): Promise<Map<string, ProcessStatus>> {
+    const out = new Map<string, ProcessStatus>();
+    for (let i = 0; i < sourceKeys.length; i++) {
+      const r = await this.find(storyIds[i]!, sourceKeys[i]!);
+      if (r) out.set(sourceKeys[i]!, r.status);
+    }
+    return out;
+  }
+
+  async spentLast24h(): Promise<number> {
+    const since = Date.now() - 86_400_000;
+    let sum = 0;
+    for (const f of fs.readdirSync(this.dir)) {
+      if (!f.endsWith(".json") || f.startsWith("_")) continue;
+      try {
+        const s = JSON.parse(fs.readFileSync(path.join(this.dir, f), "utf8")) as FileStory;
+        for (const r of s.rows) if (Date.parse(r.createdAt) > since) sum += r.costUsd;
+      } catch {
+        // a file being written
+      }
+    }
+    return sum;
+  }
+
+  async outcomes(): Promise<Map<string, ClaimOutcome>> {
+    return new Map();
+  }
+}
+
+function strip(r: FileStory["rows"][number]): ProcessRow {
+  return { id: r.id, storyId: r.storyId, sourceKey: r.sourceKey, attempt: r.attempt, status: r.status, result: r.result, error: r.error, costUsd: r.costUsd, createdAt: r.createdAt, startedAt: r.startedAt, finishedAt: r.finishedAt };
+}
+
+/** The development file store's directory (packages/engine/.cache is git-ignored). */
+export function defaultFileDir(): string {
+  if (process.env.NEWS_PROCESS_DIR) return process.env.NEWS_PROCESS_DIR;
+  const candidates = [path.resolve(process.cwd(), "../../packages/engine/.cache/news-process"), path.resolve(process.cwd(), "packages/engine/.cache/news-process")];
+  return candidates.find((d) => fs.existsSync(path.dirname(path.dirname(d)))) ?? candidates[0]!;
+}
+
+/**
+ * The store for this server: the tables when they exist; in development
+ * only, the file store when they do not. Null in production without the
+ * tables (the API then answers 503).
+ */
+export async function openProcessStore(pool: pg.Pool): Promise<ProcessStore | null> {
+  if (await processTablesExist(pool)) return new PgProcessStore(pool);
+  if (process.env.NODE_ENV === "development") return new FileProcessStore(defaultFileDir());
+  return null;
+}
