@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { DATABASE_WORKSPACE_ID, MAIN_WORKSPACE_ID, MAX_WORKSPACES, isBuiltInWorkspace, MAX_WORKSPACE_NAME, type WorkspaceInfo, type useWorkspaceIndex } from "@/lib/workspace/workspaces";
+import { DATABASE_WORKSPACE_ID, MAX_WORKSPACES, isBuiltInWorkspace, MAX_WORKSPACE_NAME, type useWorkspaceIndex } from "@/lib/workspace/workspaces";
 import { SelectorLabel, selectorClass, usePopover } from "./shell/ui";
 
 export type WorkspaceSwitcherApi = ReturnType<typeof useWorkspaceIndex>;
@@ -13,13 +13,6 @@ const ROW_ICON =
   "flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-faint outline-none transition-colors hover:bg-line/[0.07] hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20";
 const INPUT =
   "h-8 w-full rounded-lg border border-line/20 bg-surface px-2.5 text-fs-13.5 text-fore outline-none placeholder:text-faint focus:border-line/40";
-
-function describe(w: WorkspaceInfo): string {
-  if (w.id === MAIN_WORKSPACE_ID) return "Portfolio synced with your account";
-  if (w.id === DATABASE_WORKSPACE_ID) return "Tables of the data Falcon collects";
-  const d = new Date(w.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  return `Created ${d}, this browser only`;
-}
 
 /**
  * The top bar's workspace selector: search, the workspaces with a check on
@@ -233,10 +226,7 @@ function Panel({ api, onClose }: { api: WorkspaceSwitcherApi; onClose: (refocus:
               onClick={() => pick(i)}
               className={`group flex cursor-default items-center gap-2 rounded-lg px-2 py-1.5 ${highlighted ? "bg-line/[0.05]" : ""}`}
             >
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-fs-13.5 leading-fs-20">{w.name}</div>
-                <div className="truncate text-fs-12 leading-fs-16 text-quiet-2">{describe(w)}</div>
-              </div>
+              <div className="min-w-0 flex-1 truncate text-fs-13.5 leading-fs-20">{w.name}</div>
               <span className={`flex shrink-0 items-center gap-0.5 ${highlighted ? "opacity-100" : "opacity-0"} transition-opacity focus-within:opacity-100 group-hover:opacity-100`}>
                 {fixedName ? null : (
                   <button
