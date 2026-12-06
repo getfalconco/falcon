@@ -43,7 +43,6 @@ import { sectorFor } from "../../../scripts/sic-sectors.mjs";
 import companySic from "../../../../../packages/engine/data/company-sic.json";
 import pitGraph from "../../../../../packages/engine/data/graph-pit.json";
 import { buildClaims, CLAIM_METHOD } from "./claims.ts";
-import { bigHeaderFetch } from "./http.ts";
 import { LINK_METHOD, dotted, historyKinds, linksAsOf, measureLinkHistory, roleOfRelation, type PastEvent, type PitEdge, type PrimaryLink } from "./links.ts";
 import { moveSince, referenceSession } from "./market.ts";
 import { MAX_COST_USD, MAX_TOKENS, OUTPUT_SCHEMA, SYSTEM_PROMPT, checkAnswer, opusCost, retryNote, userPrompt, worstCaseCost, type ModelAnswer, type PromptSource } from "./prompt.ts";
@@ -230,7 +229,7 @@ async function gatherSources(pool: pg.Pool, s: Subject, u: Universe, warnings: s
   } else {
     const base = { id: "s1", role: "primary" as const, kind: "article" as const, title: s.headline, url: s.url, publishedAt: s.publishedAt };
     try {
-      const { html, finalUrl } = await fetchArticleHtml(s.url, timeout(STEP_MS), { fetch: bigHeaderFetch });
+      const { html, finalUrl } = await fetchArticleHtml(s.url, timeout(STEP_MS));
       const { text } = extractArticleText(html);
       if (text.length < 400) throw new Error("too little readable text on the page (likely a paywall, a consent wall or a video page)");
       const capped = capText(text, MAIN_CHARS);

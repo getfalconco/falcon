@@ -15,7 +15,10 @@
  *   80/443, refuses hosts that resolve to private, loopback or link-local
  *   addresses (checked again on every redirect hop, at most MAX_REDIRECTS),
  *   sends no cookies, stops after ARTICLE_TIMEOUT_MS and reads at most
- *   MAX_HTML_BYTES. Paywalled or blocked pages come back as
+ *   MAX_HTML_BYTES. It goes through bigHeaderFetch (lib/news/http.ts), which
+ *   accepts response headers up to 256 KB for that one request (Yahoo's pages
+ *   exceed Node's 16 KB default); every other fetch keeps Node's limit.
+ *   Paywalled or blocked pages come back as
  *   `content: "unavailable"` with the summary, not as an error.
  *   Filings: the main document and its EX-99 exhibits, fetched only from the
  *   stored https://www.sec.gov/Archives/edgar/data/ URLs of that filing, with
@@ -31,6 +34,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import type pg from "pg";
+import { bigHeaderFetch } from "../../news/http";
 import { SEC_USER_AGENT, filingDocumentText, filingFolder, isEdgarArchiveUrl, lastSentenceEnd, parseHeader, pickDocuments, sentenceClip, type StoredDoc } from "../../news/filings";
 import { newsSourceLabel } from "../../news/label";
 import type { DeskToolOutcome } from "./index";
@@ -388,7 +392,7 @@ export type FetchDeps = { fetch?: typeof fetch; lookup?: Lookup };
 
 /** The page's HTML after following at most MAX_REDIRECTS redirects, each hop checked. Throws Unavailable. */
 export async function fetchArticleHtml(start: string, signal: AbortSignal, deps: FetchDeps = {}): Promise<{ html: string; finalUrl: string }> {
-  const doFetch = deps.fetch ?? fetch;
+  const doFetch = deps.fetch ?? bigHeaderFetch;
   let url: URL;
   try {
     url = new URL(start);

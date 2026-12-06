@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { fieldSource } from "../citations";
 import { deskToolCommand } from "./command";
@@ -142,6 +144,48 @@ test("get_news_article: a redirect to a private address, a paywall and an unknow
   const missing = await runNewsTool("get_news_article", { id: 999 }, { store, deps });
   assert.equal(missing.ok, false);
   assert.match(JSON.parse(missing.content).error, /No article or filing with id 999/);
+});
+
+test("get_news_article: reads a page whose response headers exceed Node's 16 KB default, keeping every hop check", async (t) => {
+  resetNewsCache();
+  // Yahoo-sized headers: ~40 KB of Set-Cookie and policy headers on every hop.
+  const big = Array.from({ length: 10 }, (_, i) => `c${i}=${"x".repeat(4000)}`);
+  const seenCookies: (string | undefined)[] = [];
+  const server = http.createServer((req, res) => {
+    seenCookies.push(req.headers.cookie);
+    res.setHeader("set-cookie", big);
+    if (req.url === "/redirect") return res.writeHead(302, { location: "http://finance.yahoo.example/news/story.html" }).end();
+    if (req.url === "/private") return res.writeHead(302, { location: "http://10.0.0.5/admin" }).end();
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<html><body><article>${`<p>${longText}</p>`.repeat(3)}</article></body></html>`);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  // Node's own fetch still refuses these headers: the larger limit is not global.
+  await assert.rejects(fetch(`${local}/story`));
+
+  // The default fetch path connects through http.request; route the public-looking hosts to the local server.
+  const original = http.request;
+  const options: http.RequestOptions[] = [];
+  t.mock.method(http, "request", ((url: URL, opts: http.RequestOptions, cb: (res: http.IncomingMessage) => void) => {
+    options.push(opts);
+    return original(`${local}${url.pathname === "/news/story.html" ? "/story" : url.pathname}`, opts, cb);
+  }) as unknown as typeof http.request);
+
+  const store = memoryStore([row(11, { url: "http://finnhub.example/redirect" }), row(12, { url: "http://finnhub.example/private" })]);
+  const ok = JSON.parse((await runNewsTool("get_news_article", { id: 11 }, { store, deps: { lookup: publicLookup } })).content);
+  assert.equal(ok.content, "full_text");
+  assert.equal(ok.url, "http://finance.yahoo.example/news/story.html");
+  assert.match(ok.text, /record services revenue/);
+  assert.equal(options.length, 2);
+  assert.ok(options.every((o) => o.maxHeaderSize === 256 * 1024 && !Object.keys(o.headers ?? {}).some((k) => k.toLowerCase() === "cookie")));
+  assert.deepEqual(seenCookies, [undefined, undefined, undefined]); // the plain fetch above, then both hops
+
+  const priv = JSON.parse((await runNewsTool("get_news_article", { id: 12 }, { store, deps: { lookup: publicLookup } })).content);
+  assert.equal(priv.content, "unavailable");
+  assert.equal(priv.reason, "private address");
+  assert.equal(options.length, 3);
 });
 
 test("summaries end at a sentence with a clipped marker; long texts end at a paragraph", () => {
