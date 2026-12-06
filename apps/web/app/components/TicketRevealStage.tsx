@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import AdmitOneTicket from "./ui/admit-one-ticket";
-import type { InviteRole } from "@/lib/admin-invites";
+import type { InviteRole } from "@/lib/invites";
 import { TIERS, TIER_CSS } from "./TierTickets";
 
 const GEIST = "var(--font-geist-sans), sans-serif";
@@ -159,9 +159,7 @@ export default function TicketRevealStage({
           className="mt-10 text-center text-sm text-[#767676]"
           style={{ fontFamily: GEIST }}
         >
-          {role === "talent_manager"
-            ? "Your Talent Manager access is active. Open Internships to manage the hiring funnel."
-            : `Your ${tier.label.toLowerCase()} access is active. Download the app to get started.`}
+          {`Your ${tier.label.toLowerCase()} access is active. Download the app to get started.`}
         </motion.p>
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -170,11 +168,11 @@ export default function TicketRevealStage({
           className="mt-5 flex justify-center"
         >
           <a
-            href={role === "talent_manager" ? "/admin/dashboard/jobs" : "/early-access"}
+            href="/early-access"
             className="inline-flex h-[45px] items-center justify-center rounded-full bg-[#1d1b1b] px-7 text-sm font-medium text-white transition hover:bg-black"
             style={{ fontFamily: GEIST }}
           >
-            {role === "talent_manager" ? "Open Internships" : "Download"}
+            Download
           </a>
         </motion.div>
       </motion.div>

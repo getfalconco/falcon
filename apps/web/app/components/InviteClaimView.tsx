@@ -3,11 +3,10 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import type { Session } from "@supabase/supabase-js";
 import { createBrowserSupabase } from "@/lib/supabase";
 import { resendSignupOtp, verifyEmailCode } from "@/lib/auth";
-import type { InviteRole, InviteStatus } from "@/lib/admin-invites";
-import { tryOpenTalentAdminSession } from "@/lib/talent-admin";
+import type { InviteRole, InviteStatus } from "@/lib/invites";
 import TicketRevealStage from "./TicketRevealStage";
 
 const GEIST = "var(--font-geist-sans), sans-serif";
@@ -69,7 +68,7 @@ export default function InviteClaimView({ token, status, role }: Props) {
       : role.charAt(0).toUpperCase() + role.slice(1);
 
   /** Consumes the invite for the signed-in account and shows the ticket. */
-  async function claimWithSession(supabase: SupabaseClient, session: Session, cleanEmail: string) {
+  async function claimWithSession(session: Session, cleanEmail: string) {
     const res = await fetch("/api/invite/claim", {
       method: "POST",
       headers: {
@@ -83,10 +82,6 @@ export default function InviteClaimView({ token, status, role }: Props) {
     if (!res.ok || !payload.ok || !payload.role) {
       setError(payload.error ?? "Could not claim this invite.");
       return;
-    }
-
-    if (payload.role === "talent_manager") {
-      await tryOpenTalentAdminSession(supabase);
     }
 
     setClaimed({ role: payload.role, name: payload.name ?? cleanEmail.split("@")[0] });
@@ -126,7 +121,7 @@ export default function InviteClaimView({ token, status, role }: Props) {
         return;
       }
 
-      await claimWithSession(supabase, data.session, cleanEmail);
+      await claimWithSession(data.session, cleanEmail);
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -148,7 +143,7 @@ export default function InviteClaimView({ token, status, role }: Props) {
         token: code,
         type: "signup",
       });
-      await claimWithSession(supabase, session, cleanEmail);
+      await claimWithSession(session, cleanEmail);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {

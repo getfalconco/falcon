@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { ADMIN_COOKIE_NAME, requireFounderAdmin } from "@/lib/admin-session";
 import { CALENDAR_TYPES, type CalendarType } from "@/lib/calendar/client";
 import { MAX_RANGE_DAYS, loadCalendar } from "@/lib/calendar/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
@@ -31,15 +30,7 @@ const MAX_TICKERS = 200;
 const CACHE_EVENTS = "public, max-age=300, s-maxage=900, stale-while-revalidate=1800";
 const CACHE_EMPTY = "public, max-age=0, s-maxage=60";
 
-async function isFounderAdmin(): Promise<boolean> {
-  try {
-    return (await requireFounderAdmin()) !== null;
-  } catch {
-    return false;
-  }
-}
-
-const VARY = `query=from|to|types|tickers|weeklies|scope,cookie=${ADMIN_COOKIE_NAME}`;
+const VARY = "query=from|to|types|tickers|weeklies|scope";
 // Netlify-Vary on errors too: without it the CDN keys the 400 on the bare path and serves it for every query.
 const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: { "Cache-Control": "public, max-age=60, s-maxage=300", "Netlify-Vary": VARY } });
 
@@ -64,8 +55,6 @@ export async function GET(request: Request) {
   const weeklies = params.get("weeklies") === "1";
 
   const mode = optionsDisplayMode();
-  const admin = mode === "admin" ? await isFounderAdmin() : false;
-  const personal = mode === "admin" && admin;
 
   const res = await loadCalendar({
     from,
@@ -74,17 +63,16 @@ export async function GET(request: Request) {
     tickers,
     weeklies,
     scope,
-    expectedMoves: canSeeOptions(mode, admin),
+    expectedMoves: canSeeOptions(mode, false),
     nowMs: Date.now(),
     signal: request.signal,
   });
   if (res.notes.length) console.info("[api/calendar]", JSON.stringify({ from, to, notes: res.notes.slice(0, 5) }));
 
   const headers: Record<string, string> = {
-    "Cache-Control": personal ? "private, no-store" : res.events.length ? CACHE_EVENTS : CACHE_EMPTY,
+    "Cache-Control": res.events.length ? CACHE_EVENTS : CACHE_EMPTY,
     // Netlify's CDN keys cached responses without the query string unless told.
     "Netlify-Vary": VARY,
   };
-  if (personal) headers["Netlify-CDN-Cache-Control"] = "no-store";
   return NextResponse.json(res, { headers });
 }

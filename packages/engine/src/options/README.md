@@ -114,8 +114,8 @@ licensing: OPRA's vendor and subscriber agreements (fees for displaying OPRA
 data, including derived data, to non-professional and professional users) and
 Databento's redistribution terms for the plan in use. This must be resolved
 before public launch. `OPTIONS_DISPLAY` (Netlify env, `all` by default) is
-read by `/api/sightings`; set `OPTIONS_DISPLAY=admin` (founder admin session
-only) or `off` (nobody) in Netlify to restrict it, in which case the API strips
+read by `/api/sightings`; set `OPTIONS_DISPLAY=off` (nobody; `admin` now
+means nobody too, the founder admin session is gone) in Netlify to restrict it, in which case the API strips
 `options` from every card and hit for anyone not allowed (apps/web
 `lib/sightings-options.ts`). The blocks are stored in Supabase with the cards
 (the table is not readable by clients). The iPhone app reads the same API.

@@ -22,8 +22,7 @@ import {
 } from "@/lib/auth";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { FUNNEL_TEST_MODE } from "@/lib/funnel-test-mode";
-// safeInternalPath keeps `?next=` same-origin (no open redirect via the login).
-import { memberDestination, needsWelcome, safeInternalPath } from "@/lib/onboarding";
+import { memberDestination, needsWelcome } from "@/lib/onboarding";
 
 type WaitlistStep = "login" | "name" | "waitlist";
 
@@ -115,7 +114,6 @@ function LoginPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextParam = searchParams.get("next");
-  const nextPath = nextParam ?? "/";
   const [step, setStep] = useState<WaitlistStep>("login");
   const [waitlistEmail, setWaitlistEmail] = useState<string | undefined>(undefined);
   // A member with a saved session skips the form (sessions are not kept in funnel test mode).
@@ -128,7 +126,7 @@ function LoginPageContent() {
       try {
         const client = requireSupabase();
         const session = (await client.auth.getSession()).data.session;
-        if (session && isApproved(session.user) && !nextParam?.startsWith("/admin")) {
+        if (session && isApproved(session.user)) {
           const target = memberDestination(nextParam);
           const welcome = await needsWelcome(client);
           if (live) router.replace(welcome ? `/welcome?next=${encodeURIComponent(target)}` : target);
@@ -145,7 +143,7 @@ function LoginPageContent() {
   }, [nextParam, resuming, router]);
 
   useEffect(() => {
-    // A deep-link target (e.g. /admin) means the visitor is trying to sign in,
+    // A deep-link target (e.g. /app) means the visitor is trying to sign in,
     // not to check waitlist status — never let a stale flag pre-empt the form.
     if (nextParam) {
       setWaitlistFlag(false);
@@ -224,17 +222,6 @@ function LoginPageContent() {
             className="flex h-full flex-col"
           >
             <LoginForm
-              onAdminSuccess={() => {
-                router.push(safeInternalPath(nextPath, "/admin/dashboard"));
-                router.refresh();
-              }}
-              onTalentSuccess={() => {
-                const dest = safeInternalPath(nextPath, "/admin/dashboard/jobs");
-                router.push(
-                  dest.startsWith("/admin") ? dest : "/admin/dashboard/jobs",
-                );
-                router.refresh();
-              }}
               onSuccess={async () => {
                 // Members land in the Workspace (or the member page in `next`);
                 // a client side move keeps the session in memory in funnel test mode.

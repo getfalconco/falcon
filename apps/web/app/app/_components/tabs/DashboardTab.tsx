@@ -7,6 +7,7 @@ import { fetchOptionsEarnings, type OptionsEarningsRelease } from "@/lib/options
 import { attentionSentence, earningsSoon } from "@/lib/workspace/attention";
 import { buildTodaySummary, mixByType, touchesPortfolio } from "@/lib/workspace/feed";
 import { greeting } from "@/lib/workspace/greeting";
+import { useLocalHour } from "@/lib/workspace/use-local-hour";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { marketStatus, type MarketStatus } from "@/lib/workspace/market-status";
@@ -98,22 +99,6 @@ function useGreetingNames(): { full: string; preferred: string } | null {
   if (user === undefined) return null;
   const p = readProfile(user?.user_metadata);
   return { full: p.fullName, preferred: p.preferredName };
-}
-
-/** The viewer's local hour, read on the client only and re-checked at every minute boundary; null before mount. */
-function useLocalHour(): number | null {
-  const [hour, setHour] = useState<number | null>(null);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      const now = new Date();
-      setHour(now.getHours());
-      timer = setTimeout(tick, 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50);
-    };
-    tick();
-    return () => clearTimeout(timer);
-  }, []);
-  return hour;
 }
 
 /** "Morning, Kuzey": held back until both the hour and the name are known, so no wrong greeting flashes. */

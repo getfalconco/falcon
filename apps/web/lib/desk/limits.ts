@@ -4,8 +4,8 @@
  *   DESK_DAILY_USD       5     dollars per member per day (0 = no cap)
  *   DESK_DAILY_REQUESTS  300   requests per member per day, resumes included (0 = no cap)
  *   DESK_UNLIMITED_USERS       comma-separated member ids with no daily cap
- * The founder is never capped: the admin cookie, and his member account
- * (FOUNDER_USERS) even without the env. Under `next dev` (localhost) there are
+ * The founder is never capped: his member account (FOUNDER_USERS) even
+ * without the env. Under `next dev` (localhost) there are
  * no Falcon AI limits at all and nothing is counted (limitsOff).
  *
  * Usage lives in Supabase public.desk_usage (migration

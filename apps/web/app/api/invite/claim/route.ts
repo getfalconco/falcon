@@ -4,7 +4,7 @@ import {
   claimInvite,
   InviteClaimError,
   InviteTableMissingError,
-} from "@/lib/admin-invites";
+} from "@/lib/invites";
 
 export const revalidate = 0;
 

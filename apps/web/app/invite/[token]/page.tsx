@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getInvite, type InviteRole, type InviteStatus } from "@/lib/admin-invites";
+import { getInvite, type InviteRole, type InviteStatus } from "@/lib/invites";
 import InviteClaimView from "@/app/components/InviteClaimView";
 
 export const dynamic = "force-dynamic";

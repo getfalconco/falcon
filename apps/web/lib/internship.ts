@@ -116,10 +116,6 @@ export function candidatePortalUrl(token: string): string {
   return `${siteOrigin()}/careers/portal/${token}`;
 }
 
-export function internPortalUrl(token: string): string {
-  return `${siteOrigin()}/careers/intern/${token}`;
-}
-
 function mapApplication(row: Record<string, unknown>): InternshipApplication {
   return {
     id: String(row.id),
@@ -251,47 +247,12 @@ export async function createApplication(input: {
   return mapApplication(data as Record<string, unknown>);
 }
 
-export async function listApplications(filters?: {
-  stage?: string;
-  department?: string;
-}): Promise<InternshipApplication[]> {
-  const admin = getSupabaseAdmin();
-  let q = admin
-    .from("internship_applications")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (filters?.stage) q = q.eq("stage", filters.stage);
-  if (filters?.department) q = q.eq("department", filters.department);
-
-  const { data, error } = await q;
-  if (error) {
-    if (isMissingTableError(error)) throw new InternshipTableMissingError();
-    throw error;
-  }
-  return (data ?? []).map((r) => mapApplication(r as Record<string, unknown>));
-}
-
 export async function getApplicationByToken(token: string): Promise<InternshipApplication | null> {
   const admin = getSupabaseAdmin();
   const { data, error } = await admin
     .from("internship_applications")
     .select("*")
     .eq("access_token", token)
-    .maybeSingle();
-  if (error) {
-    if (isMissingTableError(error)) throw new InternshipTableMissingError();
-    throw error;
-  }
-  return data ? mapApplication(data as Record<string, unknown>) : null;
-}
-
-export async function getApplicationById(id: string): Promise<InternshipApplication | null> {
-  const admin = getSupabaseAdmin();
-  const { data, error } = await admin
-    .from("internship_applications")
-    .select("*")
-    .eq("id", id)
     .maybeSingle();
   if (error) {
     if (isMissingTableError(error)) throw new InternshipTableMissingError();
@@ -351,65 +312,6 @@ function sanitizeDocxFileName(name: string): string {
   return base.toLowerCase().endsWith(".docx") ? base : `${base}.docx`;
 }
 
-export async function uploadDepartmentTaskDocx(
-  department: Department,
-  file: { buffer: Buffer; fileName: string; byteSize: number },
-  opts?: { title?: string },
-): Promise<TaskDoc> {
-  await ensureDefaultTaskDocs();
-  const admin = getSupabaseAdmin();
-
-  const existing = await getPublishedTaskDoc(department);
-  let docId = existing?.id;
-  if (!docId) {
-    const { data, error } = await admin
-      .from("internship_task_docs")
-      .insert({
-        department,
-        title: opts?.title?.trim() || DEFAULT_TASK_DOCS[department].title,
-        body_md: "",
-        rubric_md: "",
-        published: true,
-        version: 1,
-      })
-      .select("*")
-      .single();
-    if (error) throw error;
-    docId = String(data.id);
-  }
-
-  const safeName = sanitizeDocxFileName(file.fileName);
-  const path = `${department}/${docId}/${safeName}`;
-
-  if (existing?.docxPath && existing.docxPath !== path) {
-    await admin.storage.from(TASK_DOCX_BUCKET).remove([existing.docxPath]).catch(() => {});
-  }
-
-  const { error: upErr } = await admin.storage.from(TASK_DOCX_BUCKET).upload(path, file.buffer, {
-    contentType: DOCX_CONTENT_TYPE,
-    upsert: true,
-  });
-  if (upErr) throw upErr;
-
-  const { data, error } = await admin
-    .from("internship_task_docs")
-    .update({
-      title: opts?.title?.trim() || existing?.title || DEFAULT_TASK_DOCS[department].title,
-      body_md: "",
-      docx_path: path,
-      docx_file_name: safeName,
-      docx_byte_size: file.byteSize,
-      docx_uploaded_at: new Date().toISOString(),
-      published: true,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", docId)
-    .select("*")
-    .single();
-  if (error) throw error;
-  return mapTaskDoc(data as Record<string, unknown>);
-}
-
 export async function downloadTaskDocx(
   doc: TaskDoc,
 ): Promise<{ buffer: Buffer; fileName: string; contentType: string } | null> {
@@ -423,21 +325,6 @@ export async function downloadTaskDocx(
     fileName: doc.docxFileName ?? "task.docx",
     contentType: DOCX_CONTENT_TYPE,
   };
-}
-
-export async function listTaskDocs(): Promise<TaskDoc[]> {
-  await ensureDefaultTaskDocs();
-  const admin = getSupabaseAdmin();
-  const { data, error } = await admin
-    .from("internship_task_docs")
-    .select("*")
-    .order("department")
-    .order("version", { ascending: false });
-  if (error) {
-    if (isMissingTableError(error)) throw new InternshipTableMissingError();
-    throw error;
-  }
-  return (data ?? []).map((r) => mapTaskDoc(r as Record<string, unknown>));
 }
 
 export async function getPublishedTaskDoc(department: Department): Promise<TaskDoc | null> {
@@ -456,28 +343,6 @@ export async function getPublishedTaskDoc(department: Department): Promise<TaskD
     throw error;
   }
   return data ? mapTaskDoc(data as Record<string, unknown>) : null;
-}
-
-export async function updateTaskDoc(
-  id: string,
-  patch: { title?: string; bodyMd?: string; rubricMd?: string; published?: boolean; deadlineAt?: string | null },
-): Promise<TaskDoc> {
-  const admin = getSupabaseAdmin();
-  const { data, error } = await admin
-    .from("internship_task_docs")
-    .update({
-      ...(patch.title !== undefined ? { title: patch.title } : {}),
-      ...(patch.bodyMd !== undefined ? { body_md: patch.bodyMd } : {}),
-      ...(patch.rubricMd !== undefined ? { rubric_md: patch.rubricMd } : {}),
-      ...(patch.published !== undefined ? { published: patch.published } : {}),
-      ...(patch.deadlineAt !== undefined ? { deadline_at: patch.deadlineAt } : {}),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .select("*")
-    .single();
-  if (error) throw error;
-  return mapTaskDoc(data as Record<string, unknown>);
 }
 
 export async function submitTask(input: {
@@ -512,23 +377,6 @@ export async function getSubmission(applicationId: string) {
   return data;
 }
 
-export async function scoreApplication(input: {
-  id: string;
-  pass: boolean;
-  notes: string;
-  rubric: Record<string, unknown>;
-  scoredBy: string;
-}): Promise<InternshipApplication> {
-  const nextStage: ApplicationStage = input.pass ? "task_scored" : "rejected";
-  return updateApplicationStage(input.id, nextStage, {
-    score_pass: input.pass,
-    score_notes: input.notes,
-    score_rubric: input.rubric,
-    scored_at: new Date().toISOString(),
-    scored_by: input.scoredBy,
-  });
-}
-
 export async function listOpenSlots(): Promise<InterviewSlot[]> {
   const admin = getSupabaseAdmin();
   const { data, error } = await admin
@@ -545,42 +393,6 @@ export async function listOpenSlots(): Promise<InterviewSlot[]> {
   return (data ?? [])
     .map((r) => mapSlot(r as Record<string, unknown>))
     .filter((s) => s.bookedCount < s.capacity);
-}
-
-export async function listAllSlots(): Promise<InterviewSlot[]> {
-  const admin = getSupabaseAdmin();
-  const { data, error } = await admin
-    .from("internship_interview_slots")
-    .select("*")
-    .order("starts_at", { ascending: true })
-    .limit(200);
-  if (error) {
-    if (isMissingTableError(error)) throw new InternshipTableMissingError();
-    throw error;
-  }
-  return (data ?? []).map((r) => mapSlot(r as Record<string, unknown>));
-}
-
-export async function createInterviewSlot(input: {
-  startsAt: string;
-  endsAt: string;
-  timezone?: string;
-}): Promise<InterviewSlot> {
-  const admin = getSupabaseAdmin();
-  const { data, error } = await admin
-    .from("internship_interview_slots")
-    .insert({
-      starts_at: input.startsAt,
-      ends_at: input.endsAt,
-      timezone: input.timezone ?? "America/New_York",
-      capacity: 1,
-      booked_count: 0,
-      is_open: true,
-    })
-    .select("*")
-    .single();
-  if (error) throw error;
-  return mapSlot(data as Record<string, unknown>);
 }
 
 export async function bookInterview(applicationId: string, slotId: string): Promise<void> {
@@ -619,44 +431,6 @@ export async function bookInterview(applicationId: string, slotId: string): Prom
   });
 }
 
-export async function acceptApplication(id: string): Promise<Intern> {
-  const app = await getApplicationById(id);
-  if (!app) throw new Error("Application not found.");
-  await updateApplicationStage(id, "accepted");
-  const admin = getSupabaseAdmin();
-  const token = newToken();
-  const { data, error } = await admin
-    .from("internship_interns")
-    .upsert(
-      {
-        application_id: id,
-        department: app.department,
-        full_name: app.fullName,
-        email: app.email,
-        status: "active",
-        access_token: token,
-      },
-      { onConflict: "application_id" },
-    )
-    .select("*")
-    .single();
-  if (error) throw error;
-  return mapIntern(data as Record<string, unknown>);
-}
-
-export async function listInterns(): Promise<Intern[]> {
-  const admin = getSupabaseAdmin();
-  const { data, error } = await admin
-    .from("internship_interns")
-    .select("*")
-    .order("created_at", { ascending: false });
-  if (error) {
-    if (isMissingTableError(error)) throw new InternshipTableMissingError();
-    throw error;
-  }
-  return (data ?? []).map((r) => mapIntern(r as Record<string, unknown>));
-}
-
 export async function getInternByToken(token: string): Promise<Intern | null> {
   const admin = getSupabaseAdmin();
   const { data, error } = await admin
@@ -679,28 +453,6 @@ export async function listInternTasks(internId: string): Promise<InternTask[]> {
   return (data ?? []).map((r) => mapInternTask(r as Record<string, unknown>));
 }
 
-export async function createInternTask(input: {
-  internId: string;
-  title: string;
-  description?: string;
-  dueAt?: string | null;
-}): Promise<InternTask> {
-  const admin = getSupabaseAdmin();
-  const { data, error } = await admin
-    .from("internship_intern_tasks")
-    .insert({
-      intern_id: input.internId,
-      title: input.title.trim(),
-      description: input.description?.trim() ?? "",
-      due_at: input.dueAt ?? null,
-      status: "todo",
-    })
-    .select("*")
-    .single();
-  if (error) throw error;
-  return mapInternTask(data as Record<string, unknown>);
-}
-
 export async function updateInternTaskStatus(
   id: string,
   status: InternTask["status"],
@@ -713,12 +465,3 @@ export async function updateInternTaskStatus(
   if (error) throw error;
 }
 
-export async function funnelSummary(): Promise<Record<string, number>> {
-  const apps = await listApplications();
-  const counts: Record<string, number> = {};
-  for (const a of apps) {
-    counts[a.stage] = (counts[a.stage] ?? 0) + 1;
-  }
-  counts.total = apps.length;
-  return counts;
-}

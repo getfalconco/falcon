@@ -20,6 +20,7 @@ emails/supabase           Supabase auth email templates
 ```bash
 pnpm install
 pnpm dev:web     # http://localhost:3000
+                 # admin: http://admin.localhost:3000 (or localhost:3000/admin); needs ADMIN_EMAILS + ADMIN_SESSION_SECRET
 pnpm build:web
 pnpm dev:mobile  # iPhone app in the browser, http://localhost:8081
 pnpm mobile <script>   # any apps/mobile script, e.g. pnpm mobile lint

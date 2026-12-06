@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { ADMIN_COOKIE_NAME, requireFounderAdmin } from "@/lib/admin-session";
 import type { CardResult } from "@/lib/earnings-move";
 import { loadEarningsMoveCard } from "@/lib/earnings-move-server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
@@ -26,14 +25,6 @@ const CACHE_CARD = "public, max-age=300, s-maxage=900, stale-while-revalidate=36
 const CACHE_NONE = "public, max-age=0, s-maxage=60";
 const CACHE_ERROR = "public, max-age=0, s-maxage=60";
 
-async function isFounderAdmin(): Promise<boolean> {
-  try {
-    return (await requireFounderAdmin()) !== null;
-  } catch {
-    return false;
-  }
-}
-
 export async function GET(request: Request) {
   const limit = rateLimit(`earnings-move:${clientIp(request)}`, { limit: 120, windowMs: 60_000 });
   if (!limit.ok) return tooManyRequests(limit.retryAfter);
@@ -42,12 +33,10 @@ export async function GET(request: Request) {
   if (!TICKER.test(ticker)) return NextResponse.json({ error: "Use ?ticker=SYMBOL" }, { status: 400 });
 
   const mode = optionsDisplayMode();
-  const admin = mode === "admin" ? await isFounderAdmin() : false;
-  const personal = mode === "admin" && admin;
 
   let result: CardResult = { card: null, reason: "options data is not shown" };
   let cache = CACHE_NONE;
-  if (canSeeOptions(mode, admin)) {
+  if (canSeeOptions(mode, false)) {
     try {
       result = await loadEarningsMoveCard(ticker, Date.now(), AbortSignal.any([request.signal, AbortSignal.timeout(12_000)]));
       cache = result.card ? CACHE_CARD : CACHE_NONE;
@@ -59,9 +48,8 @@ export async function GET(request: Request) {
   }
 
   const headers: Record<string, string> = {
-    "Cache-Control": personal ? "private, no-store" : cache,
-    "Netlify-Vary": `query=ticker,cookie=${ADMIN_COOKIE_NAME}`,
+    "Cache-Control": cache,
+    "Netlify-Vary": "query=ticker",
   };
-  if (personal) headers["Netlify-CDN-Cache-Control"] = "no-store";
   return NextResponse.json({ ticker, ...result }, { headers });
 }

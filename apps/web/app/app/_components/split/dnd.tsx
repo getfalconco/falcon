@@ -41,6 +41,11 @@ export function useDragDock(): DragApi {
   return api;
 }
 
+/** The drag API when inside a DragDockProvider, else null (the rail outside the Workspace, e.g. the admin). */
+export function useOptionalDragDock(): DragApi | null {
+  return useContext(DragContext);
+}
+
 const THRESHOLD = 5;
 
 export function DragDockProvider({ areaRef, onDrop, children }: { areaRef: RefObject<HTMLElement>; onDrop: (r: DropResult) => void; children: ReactNode }) {

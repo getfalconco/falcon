@@ -27,7 +27,6 @@ import { CHART_TOOL, chartLabel, runChartTool } from "@/lib/desk/tools/chart";
 import { MAP_TOOL, mapLabel, runMapTool } from "@/lib/desk/tools/map";
 import { classify, firstEventWithRetry, logLine, startFailure, streamFailure } from "@/lib/desk/errors";
 import { checkBudget, limitsOff, recordUsage, unlimitedUser } from "@/lib/desk/limits";
-import { requireFounderAdmin } from "@/lib/admin-session";
 import { clientIp } from "@/lib/rate-limit";
 import { FORGET_TOOL, MEMORY_TOOL_NAMES, REMEMBER_TOOL, memoryLabel, runMemoryTool } from "@/lib/desk/tools/memory";
 import { cleanMemory, memoryBlock } from "@/lib/desk/memory";
@@ -278,11 +277,9 @@ export async function POST(request: Request) {
   if (!g.ok) return g.response;
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) return json({ error: "Falcon AI is not configured on this server." }, 503, g.origin);
-  // The member's daily budget (lib/desk/limits.ts); the dev preview (no member) counts per IP. The founder admin is never capped.
+  // The member's daily budget (lib/desk/limits.ts); the dev preview (no member) counts per IP. The founder (FOUNDER_USERS) is never capped.
   const usageKey = g.userId ?? `ip:${clientIp(request)}`;
-  // A valid founder admin session (lib/admin-session): never capped, and sees options under OPTIONS_DISPLAY=admin like /api/sightings.
-  const founderAdmin = (await requireFounderAdmin().catch(() => null)) !== null;
-  const budget = await checkBudget(usageKey, noLimits || unlimitedUser(g.userId) || founderAdmin);
+  const budget = await checkBudget(usageKey, noLimits || unlimitedUser(g.userId));
   if (!budget.ok) {
     console.info("[api/desk/chat]", JSON.stringify({ stop: "daily_limit", reason: budget.reason }));
     return json({ error: budget.error }, 429, g.origin);
@@ -645,7 +642,7 @@ export async function POST(request: Request) {
         const ivMs = history ? IV_HISTORY_TIMEOUT_MS : IV_TIMEOUT_MS;
         const falconMs = b.name !== IV_TOOL_NAME ? timeoutMs : wait ? Math.max(timeoutMs, remaining - HANDOFF_RESERVE_MS) : Math.max(timeoutMs, Math.min(ivMs, remaining - ANSWER_RESERVE_MS));
         const onProgress = history ? (progress: ToolProgress) => mark({ id: b.id, state: "running", label, progress }) : undefined;
-        const { action, pending: loading, ...r } = await runFalconTool(b.name, b.input, { app, weights, admin: founderAdmin, signal: ctl.signal, timeoutMs: Math.max(MIN_TOOL_MS, falconMs), onProgress });
+        const { action, pending: loading, ...r } = await runFalconTool(b.name, b.input, { app, weights, signal: ctl.signal, timeoutMs: Math.max(MIN_TOOL_MS, falconMs), onProgress });
         const ms = Date.now() - since;
         if (loading && wait && !ctl.signal.aborted) {
           deferred.add(b.id);

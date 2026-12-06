@@ -14,11 +14,11 @@ const MONO = "var(--font-geist-mono), monospace";
 const SECTIONS = [
   {
     title: "Open / close a cycle",
-    body: "Applications write into the open internship_cycles row. Keep one cycle open at a time. Closing is done in Supabase (set status=closed) until the admin UI gains a cycle toggle.",
+    body: "Applications write into the open internship_cycles row. Keep one cycle open at a time. Closing is done in Supabase (set status=closed).",
   },
   {
     title: "Score Stage 2",
-    body: "In Admin → Internships, open a submitted applicant. Use the department task rubric. Pass advances them; Fail rejects. Notes are stored on the application.",
+    body: "Open a submitted applicant. Use the department task rubric. Pass advances them; Fail rejects. Notes are stored on the application.",
   },
   {
     title: "Run interviews",
@@ -51,11 +51,9 @@ export default function JobsHandbookPage() {
           <Link href="/careers" className="underline">
             /jobs
           </Link>
-          . Admin:{" "}
-          <Link href="/admin/dashboard/jobs" className="underline">
-            /admin/dashboard/jobs
-          </Link>
-          .
+          . The admin screens for scoring, interview slots and accepting interns were removed with
+          the old admin panel on 2026-12-06. Until the new admin covers them, those steps are done in
+          Supabase.
         </p>
         <ol className="mt-12 space-y-8">
           {SECTIONS.map((s, i) => (

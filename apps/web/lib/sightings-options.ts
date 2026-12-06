@@ -8,7 +8,7 @@ import { withoutOptions, type RippleCard } from "@falcon/ripple";
  * launch. Set OPTIONS_DISPLAY=admin or off in Netlify to restrict.
  *
  *   OPTIONS_DISPLAY=all    (default) everyone
- *   OPTIONS_DISPLAY=admin  founder admin session only
+ *   OPTIONS_DISPLAY=admin  nobody for now (the founder admin session that saw them was removed with the old admin panel)
  *   OPTIONS_DISPLAY=off    nobody
  *
  * Server-side only: /api/sightings strips the blocks for anyone the mode

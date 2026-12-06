@@ -16,7 +16,6 @@ import {
 } from "@/lib/auth";
 import { APP_URL, isAppHost } from "@/lib/app-host";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
-import { tryOpenTalentAdminSession } from "@/lib/talent-admin";
 import { AUTH } from "@/lib/marketing-copy";
 import GetStartedButton, { BUTTON_TEXT_STYLE, SECONDARY_BUTTON_CLASS } from "./GetStartedButton";
 import OtpForm from "./OtpForm";
@@ -52,8 +51,6 @@ type Step =
 
 type Props = {
   onSuccess: () => void;
-  onAdminSuccess: () => void;
-  onTalentSuccess: () => void;
   onWaitlist: (email?: string) => void;
 };
 
@@ -93,7 +90,7 @@ function authMessage(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
-export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, onWaitlist }: Props) {
+export default function LoginForm({ onSuccess, onWaitlist }: Props) {
   const [step, setStep] = useState<Step>({ name: "login" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -107,16 +104,7 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
   const canContinue = email.trim().length > 0 && password.trim().length > 0;
   const showForgotPassword = failedAttempts >= FAILED_ATTEMPTS_BEFORE_FORGOT;
 
-  async function finishProductSignIn() {
-    if (!isSupabaseConfigured) {
-      onSuccess();
-      return;
-    }
-    const client = requireSupabase();
-    if (await tryOpenTalentAdminSession(client)) {
-      onTalentSuccess();
-      return;
-    }
+  function finishProductSignIn() {
     onSuccess();
   }
 
@@ -180,22 +168,6 @@ export default function LoginForm({ onSuccess, onAdminSuccess, onTalentSuccess, 
     setLoading(true);
 
     try {
-      const adminRes = await fetch("/api/admin/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-
-      if (adminRes.ok) {
-        onAdminSuccess();
-        return;
-      }
-
-      if (adminRes.status !== 401) {
-        const adminData = (await adminRes.json()) as { error?: string };
-        throw new Error(adminData.error ?? "Login failed.");
-      }
-
       if (!isSupabaseConfigured) {
         setError("Invalid email or password.");
         setFailedAttempts((n) => n + 1);

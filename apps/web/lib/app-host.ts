@@ -21,3 +21,10 @@ export function isAppHost(host: string | null | undefined): boolean {
   const name = host.split(":")[0].toLowerCase();
   return name === "app.getfalcon.co" || name === "app.localhost";
 }
+
+/** True for admin.getfalcon.co and admin.localhost (any port): the admin (app/admin), see middleware.ts. */
+export function isAdminHost(host: string | null | undefined): boolean {
+  if (!host) return false;
+  const name = host.split(":")[0].toLowerCase();
+  return name === "admin.getfalcon.co" || name === "admin.localhost";
+}

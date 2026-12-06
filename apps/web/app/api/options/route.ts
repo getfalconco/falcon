@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import type { RippleOptions } from "@falcon/ripple";
-import { ADMIN_COOKIE_NAME, requireFounderAdmin } from "@/lib/admin-session";
 import {
   allForViewer,
   compactOf,
@@ -34,7 +33,7 @@ export const revalidate = 0;
  * Reads public.options_latest / public.options_daily (written once a trading
  * day by .github/workflows/options-daily.yml) with the service role. The
  * OPTIONS_DISPLAY rule of /api/sightings applies: viewers it does not allow
- * get the empty shapes, and an admin-only answer is never cached by the CDN.
+ * get the empty shapes.
  * The data changes once a day: 10 minutes in the browser and at the CDN.
  */
 
@@ -129,15 +128,6 @@ async function loadEarnings(): Promise<OptionsEarnings> {
   return { source: OPTIONS_SOURCE, releases };
 }
 
-/** A valid founder admin session cookie (lib/admin-session); false on any error. */
-async function isFounderAdmin(): Promise<boolean> {
-  try {
-    return (await requireFounderAdmin()) !== null;
-  } catch {
-    return false;
-  }
-}
-
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS });
 }
@@ -159,9 +149,8 @@ export async function GET(request: Request) {
   }
 
   const mode = optionsDisplayMode();
-  const admin = mode === "admin" ? await isFounderAdmin() : false;
-  const personal = mode === "admin" && admin;
-  const allowed = mode === "all" || personal;
+  const admin = false;
+  const allowed = mode === "all";
 
   let body: OptionsAll | OptionsTicker | OptionsEarnings;
   let ok = false;
@@ -186,10 +175,8 @@ export async function GET(request: Request) {
 
   const headers: Record<string, string> = {
     ...CORS,
-    // An admin's answer carries data the public one does not: never kept by the CDN or shared caches.
-    "Cache-Control": personal ? "private, no-store" : ok ? CACHE_OK : CACHE_EMPTY,
-    "Netlify-Vary": `query=all|ticker|earnings,cookie=${ADMIN_COOKIE_NAME}`,
+    "Cache-Control": ok ? CACHE_OK : CACHE_EMPTY,
+    "Netlify-Vary": "query=all|ticker|earnings",
   };
-  if (personal) headers["Netlify-CDN-Cache-Control"] = "no-store";
   return NextResponse.json(body, { headers });
 }

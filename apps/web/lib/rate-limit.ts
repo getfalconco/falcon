@@ -3,10 +3,10 @@ import { NextResponse } from "next/server";
 /**
  * Best-effort in-memory rate limiter for unauthenticated API routes.
  *
- * These routes (waitlist, ensure-email, falcon-error, admin login) take no auth
+ * These routes (waitlist, ensure-email, falcon-error, admin session) take no auth
  * and several page through every Supabase user on each call, so without a limit
- * a single client can brute-force the admin password or amplify a cheap request
- * into an expensive one. The state is per server instance — on a serverless
+ * a single client can hammer a sign-in or amplify a cheap request into an
+ * expensive one. The state is per server instance — on a serverless
  * platform (Netlify) that means the ceiling is per warm lambda, not global — but
  * it still raises the bar for scripted abuse without adding external infra.
  * Swap in a shared store (Upstash/Redis) if a hard global limit is required.

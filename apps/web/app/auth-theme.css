@@ -72,9 +72,3 @@ html:has(.auth-theme-light.auth-fullscreen),
 html:has(.auth-theme-light.auth-fullscreen) body {
   background-color: #fdfdfd;
 }
-
-/* Admin dashboard uses the same light palette without fullscreen lock. */
-.auth-theme-admin {
-  background-color: #fdfdfd;
-  color: #111111;
-}

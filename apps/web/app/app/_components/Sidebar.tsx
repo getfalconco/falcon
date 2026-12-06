@@ -6,13 +6,14 @@ import { CalendarDays, Columns2, Eye, LayoutGrid, LifeBuoy, LineChart, LogOut, N
 import type { TabKind } from "@/lib/workspace/layout";
 import type { WorkspaceMode } from "@/lib/workspace/workspaces";
 import type { Icon } from "./shell/ui";
-import { useDragDock, type DragPayload } from "./split/dnd";
+import { useOptionalDragDock, type DragPayload } from "./split/dnd";
 
 /**
  * Desktop left rail on the gray page. Icons only by default (56px); hovering
  * or tabbing into it grows it in place to the full sidebar (the main area
  * narrows to make room). The workspace's views (`items`, from RAILS) and
- * secondary links at the bottom. With `split`, each item has a round split
+ * secondary links at the bottom (Help without `onHelp` and the account row
+ * with `account={false}` are left out). With `split`, each item has a round split
  * button on the rail's edge; the two items on screen in split view keep
  * theirs, marked in violet.
  */
@@ -118,6 +119,7 @@ export function Sidebar<T extends string>({
   split,
   onHelp,
   onSignOut,
+  account = true,
   status,
 }: {
   heading?: string;
@@ -127,8 +129,11 @@ export function Sidebar<T extends string>({
   onNav: (id: T) => void;
   /** Absent in workspaces without split view. */
   split?: RailSplit<T>;
-  onHelp: () => void;
+  /** Absent: no Help row. */
+  onHelp?: () => void;
   onSignOut: (() => void) | null;
+  /** False leaves out the Sign out (or Leave preview) row. */
+  account?: boolean;
   status: ReactNode;
 }) {
   const [hover, setHover] = useState(false);
@@ -152,7 +157,7 @@ export function Sidebar<T extends string>({
     };
   }, []);
   const { tip, show, hide } = useTip();
-  const { begin } = useDragDock();
+  const drag = useOptionalDragDock();
   const expanded = ((hover || focusIn) && !suppressed);
   /** Opacity for what shows only expanded, and for what shows only collapsed. */
   const wide = expanded ? "opacity-100" : "opacity-0";
@@ -216,8 +221,8 @@ export function Sidebar<T extends string>({
   };
 
   const dragStart = (e: React.PointerEvent, payload: DragPayload) => {
-    if ((e.target as HTMLElement).closest("[data-no-drag]")) return;
-    begin(e, payload);
+    if (!drag || (e.target as HTMLElement).closest("[data-no-drag]")) return;
+    drag.begin(e, payload);
   };
 
   return (
@@ -291,13 +296,16 @@ export function Sidebar<T extends string>({
         </nav>
 
         {/* Nothing here mounts or unmounts with the width: the divider grows with the rail and the labels fade. */}
+        {onHelp || account ? (
         <div className="flex shrink-0 flex-col gap-0.5 pt-3">
           <span className="mx-3 mb-1 h-px bg-line/[0.12]" aria-hidden />
-          <button type="button" onClick={onHelp} {...nameTip("Help")} className={`${ROW} text-fore-3 hover:bg-line/[0.04]`}>
-            <LifeBuoy width={16} height={16} strokeWidth={1.75} className="shrink-0 text-quiet" aria-hidden />
-            <span className={`${LABEL} ${wide}`}>Help</span>
-          </button>
-          {onSignOut ? (
+          {onHelp ? (
+            <button type="button" onClick={onHelp} {...nameTip("Help")} className={`${ROW} text-fore-3 hover:bg-line/[0.04]`}>
+              <LifeBuoy width={16} height={16} strokeWidth={1.75} className="shrink-0 text-quiet" aria-hidden />
+              <span className={`${LABEL} ${wide}`}>Help</span>
+            </button>
+          ) : null}
+          {!account ? null : onSignOut ? (
             <button type="button" onClick={onSignOut} {...nameTip("Sign out")} className={`${ROW} text-down hover:bg-down/[0.08]`}>
               <LogOut width={16} height={16} strokeWidth={1.75} className="shrink-0" aria-hidden />
               <span className={`${LABEL} ${wide}`}>Sign out</span>
@@ -318,6 +326,7 @@ export function Sidebar<T extends string>({
             </div>
           </div>
         </div>
+        ) : null}
       </aside>
       <TipBubble tip={tip} />
     </div>

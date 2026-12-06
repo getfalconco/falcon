@@ -1,29 +1,94 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { SITE_URL, isAppHost } from "@/lib/app-host";
+import { SITE_URL, isAdminHost, isAppHost } from "@/lib/app-host";
+import { ADMIN_COOKIE, adminBase, verifyAdminSession } from "@/lib/admin/session";
 
 /**
  * Paths the app host serves as-is: the login flow (sign in, early access,
  * reset password and email codes all run inside /login), the welcome flow
  * members see right after signing in, the Workspace (/app) it hands over to,
- * invite claims, the admin area the login hands off to, and the API routes
- * they call, plus the offline page the installed app falls back to.
+ * invite claims, and the API routes they call, plus the offline page the
+ * installed app falls back to.
  */
-const APP_HOST_PATHS = [/^\/offline$/, /^\/login(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/early-access(\/|$)/, /^\/invite(\/|$)/, /^\/admin(\/|$)/, /^\/api(\/|$)/];
+const APP_HOST_PATHS = [/^\/offline$/, /^\/login(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/early-access(\/|$)/, /^\/invite(\/|$)/, /^\/api(\/|$)/];
 
-export function middleware(request: NextRequest) {
+/** The admin's pages (app/admin) and API (app/api/admin): served only by the admin host. */
+const ADMIN_PAGES = /^\/admin(\/|$)/;
+const ADMIN_API = /^\/api\/admin(\/|$)/;
+/** The one admin API that works signed out (it signs in); it checks the session itself otherwise. */
+const ADMIN_SESSION_API = /^\/api\/admin\/session\/?$/;
+
+/** Static files (fonts, images, icons) are shared by every host. */
+const STATIC_FILE = /\.[^/]+$/;
+
+const IS_DEV = process.env.NODE_ENV === "development";
+
+function notFound(request: NextRequest): NextResponse {
+  // No page lives here: Next answers its 404 page with a 404 status.
+  return NextResponse.rewrite(new URL("/404", request.url));
+}
+
+async function hasAdminSession(request: NextRequest): Promise<boolean> {
+  return (await verifyAdminSession(request.cookies.get(ADMIN_COOKIE)?.value)) !== null;
+}
+
+/**
+ * The admin, gated. `page` is the admin page path under /admin, `base` where
+ * the admin's pages show in the address bar on this host.
+ */
+async function adminPage(request: NextRequest, page: string, base: { home: string; login: string }, rewrite: boolean): Promise<NextResponse> {
+  const signedIn = await hasAdminSession(request);
+  const isLogin = page === "/admin/login";
+  if (!signedIn && !isLogin) return NextResponse.redirect(new URL(base.login, request.url));
+  if (signedIn && isLogin) return NextResponse.redirect(new URL(base.home, request.url));
+  const url = request.nextUrl.clone();
+  url.pathname = page;
+  const response = rewrite ? NextResponse.rewrite(url) : NextResponse.next();
+  response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
+
+async function adminApi(request: NextRequest, pathname: string): Promise<NextResponse> {
+  if (!ADMIN_SESSION_API.test(pathname) && !(await hasAdminSession(request))) {
+    return NextResponse.json({ error: "Not signed in." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  }
+  const response = NextResponse.next();
+  response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  return response;
+}
+
+export async function middleware(request: NextRequest) {
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const hostname = (host ?? "").split(":")[0].toLowerCase();
   const { pathname, search } = request.nextUrl;
+
+  // admin.getfalcon.co (admin.localhost in development): the admin only, at the root.
+  if (isAdminHost(host)) {
+    if (STATIC_FILE.test(pathname)) return NextResponse.next();
+    if (ADMIN_API.test(pathname)) return adminApi(request, pathname);
+    if (pathname.startsWith("/api/")) return notFound(request);
+    // One address per page: /admin/login shows as /login here.
+    if (ADMIN_PAGES.test(pathname)) return NextResponse.redirect(new URL(`${pathname.slice("/admin".length) || "/"}${search}`, request.url), 308);
+    return adminPage(request, pathname === "/" ? "/admin" : `/admin${pathname}`, adminBase(true), true);
+  }
+
+  // Everywhere else the admin does not exist, except at localhost:3000/admin under `next dev`.
+  if (ADMIN_PAGES.test(pathname) || ADMIN_API.test(pathname)) {
+    const devFallback = IS_DEV && (hostname === "localhost" || hostname === "127.0.0.1");
+    if (!devFallback) return notFound(request);
+    return ADMIN_API.test(pathname) ? adminApi(request, pathname) : adminPage(request, pathname, adminBase(false), false);
+  }
+
   if (!isAppHost(host)) {
     // The Workspace lives on the app host; getfalcon.co/app goes there.
-    if (/^\/app(\/|$)/.test(pathname) && /^(www\.)?getfalcon\.co$/i.test((host ?? "").split(":")[0])) {
+    if (/^\/app(\/|$)/.test(pathname) && /^(www\.)?getfalcon\.co$/i.test(hostname)) {
       return NextResponse.redirect(`https://app.getfalcon.co${pathname}${search}`, 308);
     }
     return NextResponse.next();
   }
 
-  // Static files (fonts, images, icons) are shared by both hosts.
-  if (/\.[^/]+$/.test(pathname)) return NextResponse.next();
+  if (STATIC_FILE.test(pathname)) return NextResponse.next();
 
   let response: NextResponse;
 
