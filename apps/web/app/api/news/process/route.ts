@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type pg from "pg";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { logSystemError } from "@/lib/system-errors";
 import { createNewsPool } from "@/lib/news/store";
 import { guard, json, preflight, type MemberCheck } from "@/lib/strategy/guard";
 import { requireAdmin } from "@/lib/admin/api";
@@ -105,6 +106,7 @@ export async function POST(request: Request) {
     return json(out.view, out.started ? 202 : 200, g.origin);
   } catch (err) {
     console.error("[news-process] POST failed", err instanceof Error ? err.message : String(err));
+    await logSystemError("api/news/process", err, { route: "POST /api/news/process" });
     return json({ error: "Could not start processing. Try again in a minute." }, 503, g.origin);
   }
 }
@@ -135,6 +137,7 @@ export async function GET(request: Request) {
     return NextResponse.json(view, { headers: noStore });
   } catch (err) {
     console.error("[news-process] GET failed", err instanceof Error ? err.message : String(err));
+    await logSystemError("api/news/process", err, { route: "GET /api/news/process" });
     return NextResponse.json({ error: "Could not read processing." }, { status: 503, headers: noStore });
   }
 }

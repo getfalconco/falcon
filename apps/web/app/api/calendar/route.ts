@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { CALENDAR_TYPES, type CalendarType } from "@/lib/calendar/client";
 import { MAX_RANGE_DAYS, loadCalendar } from "@/lib/calendar/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { logSystemError } from "@/lib/system-errors";
 import { canSeeOptions, optionsDisplayMode } from "@/lib/sightings-options";
 
 export const dynamic = "force-dynamic";
@@ -56,17 +57,23 @@ export async function GET(request: Request) {
 
   const mode = optionsDisplayMode();
 
-  const res = await loadCalendar({
-    from,
-    to,
-    types: types as CalendarType[],
-    tickers,
-    weeklies,
-    scope,
-    expectedMoves: canSeeOptions(mode, false),
-    nowMs: Date.now(),
-    signal: request.signal,
-  });
+  let res: Awaited<ReturnType<typeof loadCalendar>>;
+  try {
+    res = await loadCalendar({
+      from,
+      to,
+      types: types as CalendarType[],
+      tickers,
+      weeklies,
+      scope,
+      expectedMoves: canSeeOptions(mode, false),
+      nowMs: Date.now(),
+      signal: request.signal,
+    });
+  } catch (err) {
+    await logSystemError("api/calendar", err, { route: "/api/calendar" });
+    return NextResponse.json({ error: "Could not load the calendar" }, { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
   if (res.notes.length) console.info("[api/calendar]", JSON.stringify({ from, to, notes: res.notes.slice(0, 5) }));
 
   const headers: Record<string, string> = {

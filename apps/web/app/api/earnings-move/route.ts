@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { CardResult } from "@/lib/earnings-move";
 import { loadEarningsMoveCard } from "@/lib/earnings-move-server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { logSystemError } from "@/lib/system-errors";
 import { canSeeOptions, optionsDisplayMode } from "@/lib/sightings-options";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
       cache = result.card ? CACHE_CARD : CACHE_NONE;
     } catch (error) {
       console.error("[api/earnings-move]", ticker, error instanceof Error ? error.message : String(error));
+      await logSystemError("api/earnings-move", error, { route: `/api/earnings-move?ticker=${ticker}` });
       result = { card: null, reason: "a source did not answer" };
       cache = CACHE_ERROR;
     }

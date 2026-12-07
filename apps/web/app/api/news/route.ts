@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type pg from "pg";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { logSystemError } from "@/lib/system-errors";
 import { shortForm } from "@/lib/news/filings";
 import { newsSourceLabel } from "@/lib/news/label";
 import { parseLabelFilter, type NewsLabel } from "@/lib/news/labels";
@@ -106,7 +107,8 @@ export async function GET(request: Request) {
     rows = page.rows;
     next = page.next;
     total = count;
-  } catch {
+  } catch (err) {
+    await logSystemError("api/news", err, { route: "/api/news" });
     return NextResponse.json({ error: "Could not read news" }, { status: 503, headers: noStore });
   }
 

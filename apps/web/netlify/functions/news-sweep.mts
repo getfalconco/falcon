@@ -1,6 +1,7 @@
 import { releaseFilingLease, sweepFilings } from "../../lib/news/filings.ts";
 import { createNewsPool, releaseLease, sweepBatch } from "../../lib/news/store.ts";
 import { readSplit } from "../../lib/news/schedule.ts";
+import { logSystemError } from "../../lib/system-errors.ts";
 
 /**
  * Netlify scheduled function, every minute, running two sweeps side by side:
@@ -74,6 +75,7 @@ async function news(url: string): Promise<Outcome> {
   } catch (err) {
     await releaseLease(pool, owner).catch(() => undefined);
     console.error(`[news-sweep] failed: ${err instanceof Error ? err.message : String(err)}`);
+    await logSystemError("news-sweep", err, { route: "netlify:news-sweep (news)" });
     return { error: "sweep failed" };
   } finally {
     await pool.end().catch(() => undefined);
@@ -105,6 +107,7 @@ async function filings(url: string): Promise<Outcome> {
   } catch (err) {
     await releaseFilingLease(pool, owner).catch(() => undefined);
     console.error(`[filings-sweep] failed: ${err instanceof Error ? err.message : String(err)}`);
+    await logSystemError("news-sweep", err, { route: "netlify:news-sweep (filings)" });
     return { error: "sweep failed" };
   } finally {
     await pool.end().catch(() => undefined);

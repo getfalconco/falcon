@@ -2,16 +2,16 @@
 
 import { useCallback } from "react";
 import { useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { LayoutGrid } from "lucide-react";
+import { Activity, LayoutGrid } from "lucide-react";
 import BrandMark from "../../components/BrandMark";
 import { Sidebar, type RailItem } from "../../app/_components/Sidebar";
 import { AccountMenu, CRUMB, Crumbs } from "../../app/_components/shell/topbar-parts";
 import { DATABASE_TABLES, isDatabaseTable, type DatabaseTable } from "../../app/_components/database/tables";
 
-type AdminView = "dashboard" | DatabaseTable;
+type AdminView = "dashboard" | "health" | DatabaseTable;
 
 /** The admin rail: the Dashboard, then the Database tables (News, Vessels, Attention, Short Interest, Power and travel). */
-const RAIL: RailItem<AdminView>[] = [{ id: "dashboard", label: "Dashboard", icon: LayoutGrid }, ...DATABASE_TABLES];
+const RAIL: RailItem<AdminView>[] = [{ id: "dashboard", label: "Dashboard", icon: LayoutGrid }, { id: "health", label: "System Health", icon: Activity }, ...DATABASE_TABLES];
 
 /**
  * The admin's desktop shell, built from the Workspace's pieces: the top bar
@@ -23,7 +23,7 @@ const RAIL: RailItem<AdminView>[] = [{ id: "dashboard", label: "Dashboard", icon
 export function AdminShell({ email, home, login, children }: { email: string; home: string; login: string; children: React.ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
-  const current: AdminView = isDatabaseTable(segment) ? segment : "dashboard";
+  const current: AdminView = segment === "health" ? "health" : isDatabaseTable(segment) ? segment : "dashboard";
   const label = RAIL.find((r) => r.id === current)?.label ?? "Dashboard";
 
   const signOut = useCallback(() => {

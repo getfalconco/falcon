@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { UpstreamError, cachedChokepoints, withSeriesDays } from "@/lib/chokepoints/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { logSystemError } from "@/lib/system-errors";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -38,6 +39,7 @@ export async function GET(request: Request) {
   } catch (e) {
     const message = e instanceof UpstreamError ? e.message : "Could not reach IMF PortWatch";
     console.error("[api/chokepoints]", e);
+    await logSystemError("api/chokepoints", e, { route: "/api/chokepoints" });
     return NextResponse.json({ error: message }, { status: 502, headers: { "Cache-Control": "no-store" } });
   }
 }

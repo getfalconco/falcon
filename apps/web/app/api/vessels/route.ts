@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { logSystemError } from "@/lib/system-errors";
 import { requireAdmin } from "@/lib/admin/api";
 import type { VesselsResponse } from "@/lib/vessels";
 import { DEFAULT_LIMIT, MAX_LIMIT, MAX_MMSI, VesselsError, fetchVessels, maxArea as maxAreaNow, type VesselsQuery } from "@/lib/vessels-server";
@@ -66,6 +67,7 @@ async function answer(query: VesselsQuery, limit: number) {
     return ok(await fetchVessels(query, limit));
   } catch (e) {
     const status = e instanceof VesselsError ? e.status : 0;
+    await logSystemError("api/vessels", e, { route: "/api/vessels" });
     if (status === 503) return NextResponse.json({ error: "Vessel data is busy, try again in a minute" }, { status: 503, headers: { "Retry-After": "30", "Cache-Control": "no-store" } });
     if (status === 429) return tooManyRequests(e instanceof VesselsError && e.retryAfter ? e.retryAfter : 60);
     if (status === 400 || status === 403) return NextResponse.json({ error: e instanceof Error ? e.message : "Open Waters refused the request" }, { status: 400, headers: { "Cache-Control": "no-store" } });

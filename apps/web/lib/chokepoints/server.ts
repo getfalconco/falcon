@@ -207,6 +207,27 @@ export async function cachedChokepoints(): Promise<{ body: LoadedChokepoints; st
   }
 }
 
+let newest: { at: number; day: string } | null = null;
+
+/**
+ * PortWatch's newest day (the admin's System Health): from the shared read
+ * when one is in memory, else one outStatistics query (no rows), kept 30 minutes.
+ */
+export async function portwatchNewestDay(signal?: AbortSignal): Promise<string> {
+  if (shared.memo?.body.dataThrough && Date.now() - shared.memo.at < MEMO_MS) return shared.memo.body.dataThrough;
+  if (newest && Date.now() - newest.at < MEMO_MS) return newest.day;
+  const from = addDays(new Date().toISOString().slice(0, 10), -60);
+  const stats = await query(
+    DAILY_LAYER,
+    { where: `date >= DATE '${from}'`, outStatistics: JSON.stringify([{ statisticType: "max", onStatisticField: "date", outStatisticFieldName: "max_date" }]) },
+    signal,
+  );
+  const day = dateOf(stats.features?.[0]?.attributes?.max_date);
+  if (!day) throw new UpstreamError("PortWatch returned no recent chokepoint data");
+  newest = { at: Date.now(), day };
+  return day;
+}
+
 /** The response with each series cut to its last `days` days (0 drops it); the tanker series stays on the server. */
 export function withSeriesDays(loaded: LoadedChokepoints, days: number): ChokepointsResponse {
   return {

@@ -1,0 +1,155 @@
+/**
+ * System Health (admin): the latest GitHub Actions run of each workflow and
+ * the failed runs of the last 24 hours, from the public REST API of
+ * getfalconco/falcon. Server only.
+ *
+ * Unauthenticated, GitHub allows 60 requests an hour per IP, so:
+ *   - the answer is kept for 5 minutes (one read at a time);
+ *   - one list of the repo's latest 100 runs covers the frequent workflows,
+ *     and only the workflows missing from it are asked for one by one
+ *     (/actions/workflows/{file}/runs?per_page=1), plus one list of failed runs;
+ *   - every request sends the ETag of its last answer: a 304 costs nothing
+ *     against the limit.
+ * That is about 2 to 4 counted requests per refresh. GITHUB_TOKEN, when set,
+ * is sent (5,000 an hour) but never required. When GitHub refuses (rate limit,
+ * outage) the last good answer comes back with a note.
+ */
+
+import type { RunInfo } from "./schedule";
+
+export const REPO = "getfalconco/falcon";
+const API = "https://api.github.com";
+const TTL_MS = 5 * 60_000;
+const TIMEOUT_MS = 8_000;
+
+type ApiRun = {
+  id: number;
+  name?: string;
+  path?: string;
+  status: string;
+  conclusion: string | null;
+  event: string;
+  created_at: string;
+  run_started_at?: string | null;
+  updated_at: string;
+  html_url: string;
+  run_number: number;
+};
+type RunsAnswer = { workflow_runs?: ApiRun[] };
+
+export type FailedRun = RunInfo & { workflow: string; name: string };
+export type GithubHealth = {
+  /** Latest run per workflow file (e.g. "ticker.yml"); null when it has none. */
+  latest: Record<string, RunInfo | null>;
+  /** Failed runs created in the last 24 hours, newest first. */
+  failures: FailedRun[];
+  fetchedAt: string;
+  /** Set when this is an older answer because GitHub could not be read. */
+  note: string | null;
+};
+
+type Memo = { at: number; body: GithubHealth } | null;
+type Cache = { memo: Memo; inflight: Promise<GithubHealth> | null; etags: Map<string, { etag: string; body: unknown }> };
+const g = globalThis as typeof globalThis & { __falconHealthGithub?: Cache };
+const cache: Cache = (g.__falconHealthGithub ??= { memo: null, inflight: null, etags: new Map() });
+
+async function getJson<T>(path: string): Promise<T> {
+  const url = `${API}${path}`;
+  const headers: Record<string, string> = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "falcon-admin-health" };
+  const token = process.env.GITHUB_TOKEN?.trim();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const known = cache.etags.get(url);
+  if (known) headers["If-None-Match"] = known.etag;
+  const res = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (res.status === 304 && known) return known.body as T;
+  if (!res.ok) {
+    const left = res.headers.get("x-ratelimit-remaining");
+    throw new Error(left === "0" ? "GitHub rate limit reached" : `GitHub answered HTTP ${res.status}`);
+  }
+  const body = (await res.json()) as T;
+  const etag = res.headers.get("etag");
+  if (etag) cache.etags.set(url, { etag, body });
+  return body;
+}
+
+const toRun = (r: ApiRun): RunInfo => ({
+  id: r.id,
+  status: r.status,
+  conclusion: r.conclusion,
+  event: r.event,
+  createdAt: r.created_at,
+  startedAt: r.run_started_at ?? null,
+  updatedAt: r.updated_at,
+  url: r.html_url,
+  runNumber: r.run_number,
+});
+
+/** "ticker.yml" from ".github/workflows/ticker.yml" (or with an @ref suffix). */
+export const workflowFile = (path: string | undefined) => (path ?? "").split("@")[0]!.split("/").pop() ?? "";
+
+const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
+
+/** Latest run per workflow from a list (newest first), and the failures in it since `sinceMs`. Pure. */
+export function digestRuns(runs: ApiRun[], sinceMs: number): { latest: Map<string, RunInfo>; failures: FailedRun[] } {
+  const latest = new Map<string, RunInfo>();
+  const failures: FailedRun[] = [];
+  const sorted = [...runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  for (const r of sorted) {
+    const file = workflowFile(r.path);
+    if (file && !latest.has(file)) latest.set(file, toRun(r));
+    if (r.conclusion && FAILED.has(r.conclusion) && Date.parse(r.created_at) >= sinceMs) failures.push({ ...toRun(r), workflow: file, name: r.name ?? file });
+  }
+  return { latest, failures };
+}
+
+async function load(workflows: string[]): Promise<GithubHealth> {
+  const now = Date.now();
+  const since = now - 24 * 3_600_000;
+  const [recent, failed] = await Promise.all([
+    getJson<RunsAnswer>(`/repos/${REPO}/actions/runs?per_page=100`),
+    getJson<RunsAnswer>(`/repos/${REPO}/actions/runs?status=failure&per_page=30`),
+  ]);
+  const a = digestRuns(recent.workflow_runs ?? [], since);
+  const b = digestRuns(failed.workflow_runs ?? [], since);
+  const missing = workflows.filter((w) => !a.latest.has(w));
+  const singles = await Promise.all(
+    missing.map(async (w) => [w, (await getJson<RunsAnswer>(`/repos/${REPO}/actions/workflows/${w}/runs?per_page=1`)).workflow_runs?.[0] ?? null] as const),
+  );
+  const latest: Record<string, RunInfo | null> = {};
+  for (const w of workflows) latest[w] = a.latest.get(w) ?? null;
+  for (const [w, r] of singles) latest[w] = r ? toRun(r) : null;
+  const seen = new Set<number>();
+  const failures = [...a.failures, ...b.failures]
+    .filter((f) => (seen.has(f.id) ? false : (seen.add(f.id), true)))
+    .sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
+  return { latest, failures, fetchedAt: new Date(now).toISOString(), note: null };
+}
+
+/** The GitHub part of the health answer, kept 5 minutes; an older answer with a note when GitHub fails. */
+export async function githubHealth(workflows: string[]): Promise<GithubHealth> {
+  if (cache.memo && Date.now() - cache.memo.at < TTL_MS) return cache.memo.body;
+  cache.inflight ??= load(workflows)
+    .then((body) => {
+      cache.memo = { at: Date.now(), body };
+      return body;
+    })
+    .finally(() => {
+      cache.inflight = null;
+    });
+  try {
+    return await cache.inflight;
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    let body: GithubHealth;
+    if (cache.memo) {
+      body = { ...cache.memo.body, note: `${why}; showing the answer from ${cache.memo.body.fetchedAt.slice(11, 16)} UTC` };
+    } else {
+      const latest: Record<string, RunInfo | null> = {};
+      for (const w of workflows) latest[w] = null;
+      body = { latest, failures: [], fetchedAt: new Date().toISOString(), note: `Could not read GitHub: ${why}` };
+    }
+    // Try again after the usual 5 minutes, not on every refresh (a rate limit would only get longer).
+    cache.memo = { at: Date.now(), body };
+    return body;
+  }
+}
