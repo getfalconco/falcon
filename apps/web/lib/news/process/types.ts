@@ -12,8 +12,9 @@
  * Pure and client-safe (the popup card imports the types).
  */
 
+
 export const PROCESS_MODEL = "claude-opus-5-5";
-export const PROCESS_PROMPT_VERSION = "process-v1.0";
+export const PROCESS_PROMPT_VERSION = "process-v1.1";
 /** Fewer past events than this and a link counts as unmeasured. */
 export const MIN_LINK_EVENTS = 10;
 /** Claims are scored over this many sessions after the first open after processing. */
@@ -57,7 +58,7 @@ export type ProcessStatus = "pending" | "running" | "done" | "failed";
 /** One document read for the analysis. `id` is what facts cite ("s1"). */
 export type SourceDoc = {
   id: string;
-  role: "primary" | "same_day_filing" | "results_release" | "prior_guidance";
+  role: "primary" | "same_day_filing" | "results_release" | "prior_guidance" | "press_release" | "original_event";
   kind: "article" | "filing";
   title: string;
   url: string;
@@ -140,7 +141,12 @@ export type GraphInfo = { relation: string; tier: string; firstSeen: string; bas
 export type AffectedCompany = {
   ticker: string;
   name: string | null;
-  link: "primary" | "graph" | "candidate";
+  /** primary; graph: a filing-graph link; related: a peer or curated value-chain neighbour (related.ts); candidate: named only in the text. */
+  link: "primary" | "graph" | "related" | "candidate";
+  /** Related companies (related.ts): where the row comes from, in words ("peer (same industry)"), why, and a former name ("Pure Storage" for P). */
+  sourceLabel?: string | null;
+  why?: string | null;
+  formerName?: string | null;
   role: Role;
   direction: Direction;
   channel: Channel;
@@ -172,6 +178,10 @@ export type MarketMove = {
 
 export type MarketSoFar = {
   asOf: string;
+  /** The time the move is measured from (the news, or the original event of a follow-up). */
+  measuredFrom?: string;
+  /** Regular sessions that traded between measuredFrom and processing; 0: the market has been closed since the news. */
+  sessionsSinceNews?: number;
   /** How the reference was chosen and what the latest price is. */
   note: string;
   moves: MarketMove[];
@@ -208,6 +218,74 @@ export type WatchNote = { text: string; source: string; quote: string; found: bo
 
 export type Usage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; costUsd: number };
 
+// ---------------------------------------------------------------- step zero (origin.ts)
+
+/** An earlier record about the company: a filing, an earnings date or an earlier story. */
+export type Anchor = {
+  /** What the model cites ("a3"). */
+  id: string;
+  kind: "filing" | "story" | "earnings";
+  /** ISO time of the record (a filing's acceptance, a story's event time, a report date's session time). */
+  at: string;
+  title: string;
+  /** The stored summary or body, clipped (only sent to the model). */
+  detail?: string;
+  url: string | null;
+  /** The record's story in Falcon's store, when it is stored: it can be processed or viewed. */
+  storyId: string | null;
+  /** The stored row behind it (what the card posts to process or view it). */
+  ref: { kind: "news" | "filing"; id: number } | null;
+  form?: string;
+  items?: string[];
+  publisher?: string;
+};
+
+/** What the model answers. */
+export type OriginAnswer = {
+  label: "new_event" | "recap" | "commentary" | "follow_up" | "unclear";
+  original_record: string;
+  original_date: string;
+  original_event: string;
+  date_quote: string;
+  new_developments: string[];
+  reason: string;
+};
+
+/** The stored record of step zero (ProcessResult.origin). */
+export type OriginCheck = {
+  decision: "new_event" | "follow_up";
+  /** The rule that decided, in plain words. */
+  rule: string;
+  label: OriginAnswer["label"] | "skipped" | "failed";
+  /** The original event in a few words (the model's), or null. */
+  originalEvent: string | null;
+  originalAt: string | null;
+  originalBasis: "filing" | "story" | "earnings_calendar" | "text" | null;
+  anchor: Omit<Anchor, "detail"> | null;
+  /** Hours from the original event to the item, or null. */
+  ageHours: number | null;
+  newDevelopments: string[];
+  reason: string;
+  recordsConsidered: number;
+  /** Developments the model called new that an earlier record had already reported more than a day before (pass two). */
+  reportedEarlier?: { text: string; at: string; title: string }[];
+  model: string | null;
+  usage: Usage;
+};
+
+/** A follow-up of an earlier event: what it was, when, and where it is in Falcon's store. */
+export type FollowUp = {
+  event: string;
+  at: string;
+  basis: NonNullable<OriginCheck["originalBasis"]>;
+  title: string | null;
+  url: string | null;
+  /** The original's story and stored row, when Falcon has it (it can be viewed or processed). */
+  storyId: string | null;
+  ref: { kind: "news" | "filing"; id: number } | null;
+  ageHours: number;
+};
+
 export type ProcessResult = {
   v: 1;
   storyId: string;
@@ -217,6 +295,16 @@ export type ProcessResult = {
   story: { kind: "news" | "filing"; headline: string; url: string; publisher: string; publishedAt: string; eventAt: string; primary: string | null; symbols: string[] };
   eventType: EventType;
   summary: string;
+  /** The three lines at the top of the card that the model writes (the third, who is affected and priced in, is code). */
+  brief?: { whatIsNew: string; surprise: string };
+  /** Step zero: when the event first happened (origin.ts). */
+  origin?: OriginCheck;
+  /** Set when the item is a follow-up of an older event: no analysis, no claims. */
+  followUp?: FollowUp | null;
+  /** Who started it: a member's click, or the news-classify job for mid and high impact stories. */
+  trigger?: "manual" | "auto";
+  /** Why no claims were made at all (claims.ts claimsAllowed), when that rule stopped them. */
+  claimsBlocked?: string | null;
   sources: SourceDoc[];
   facts: Fact[];
   expectations: Expectations;
@@ -225,7 +313,7 @@ export type ProcessResult = {
   market: MarketSoFar;
   claims: Claim[];
   watch: { catalysts: Catalyst[]; notes: WatchNote[]; note: string };
-  method: { facts: string; links: string; market: string; claims: string };
+  method: { facts: string; links: string; market: string; claims: string; watch?: string; origin?: string };
   usage: Usage;
   timingsMs: Record<string, number>;
   warnings: string[];
@@ -298,7 +386,7 @@ export function resultProblems(r: unknown): string[] {
   if (!isObj(r.surprise) || !oneOf(VERDICTS, r.surprise.verdict)) p.push("surprise malformed");
   if (!Array.isArray(r.affected)) p.push("affected must be an array");
   else r.affected.forEach((a, i) => {
-    if (!isObj(a) || !isStr(a.ticker) || !oneOf(["primary", "graph", "candidate"] as const, a.link) || !oneOf(ROLES, a.role) || !oneOf(DIRECTIONS, a.direction) || !oneOf(CHANNELS, a.channel)) {
+    if (!isObj(a) || !isStr(a.ticker) || !oneOf(["primary", "graph", "related", "candidate"] as const, a.link) || !oneOf(ROLES, a.role) || !oneOf(DIRECTIONS, a.direction) || !oneOf(CHANNELS, a.channel)) {
       p.push(`affected[${i}] is malformed`);
       return;
     }
@@ -316,10 +404,18 @@ export function resultProblems(r: unknown): string[] {
     else if (c.kind === "claim" && !(typeof c.linkN === "number" && c.linkN >= MIN_LINK_EVENTS)) p.push(`claims[${i}] is a claim without a measured link`);
   });
   if (!isObj(r.watch) || !Array.isArray(r.watch.catalysts)) p.push("watch malformed");
+  if (r.followUp !== undefined && r.followUp !== null) {
+    if (!isObj(r.followUp) || !isStr(r.followUp.event) || !isStr(r.followUp.at)) p.push("followUp malformed");
+    if (Array.isArray(r.claims) && r.claims.length) p.push("a follow-up makes no claims");
+    if (Array.isArray(r.facts) && r.facts.length) p.push("a follow-up is not analyzed");
+  }
+  if (r.brief !== undefined && (!isObj(r.brief) || !isStr(r.brief.whatIsNew) || !isStr(r.brief.surprise))) p.push("brief malformed");
   if (!isObj(r.usage) || typeof r.usage.costUsd !== "number") p.push("usage malformed");
   // Copy rules on everything a member reads that the model wrote.
   const texts: string[] = [];
   if (isStr(r.summary)) texts.push(r.summary);
+  if (isObj(r.brief)) for (const k of ["whatIsNew", "surprise"]) if (isStr(r.brief[k])) texts.push(r.brief[k] as string);
+  if (isObj(r.followUp) && isStr(r.followUp.event)) texts.push(r.followUp.event);
   if (isObj(r.surprise)) for (const k of ["versusConsensus", "versusGuidance"]) if (isStr(r.surprise[k])) texts.push(r.surprise[k] as string);
   if (Array.isArray(r.affected)) for (const a of r.affected) if (isObj(a) && isStr(a.reason)) texts.push(a.reason);
   if (Array.isArray(r.facts)) for (const f of r.facts) if (isObj(f) && isStr(f.label)) texts.push(f.label);

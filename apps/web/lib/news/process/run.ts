@@ -23,6 +23,13 @@
  *      next 30 days for the affected tickers, plus the macro releases of the
  *      next two weeks, and the dated events the sources mention.
  *
+ * Before all of it, step zero (origin.ts): when did the event first
+ * happen? A recap, commentary or follow-up of an event more than 24 hours
+ * older is linked to that event and not analyzed again (no model analysis,
+ * no claims; the market move is measured from the original event). When
+ * the article cannot be read and no same-day filing carries the event, the
+ * company's own press release is looked for (release.ts).
+ *
  * Server only. processAttempt never throws: a failure is stored on the row.
  */
 
@@ -41,10 +48,15 @@ import { addDays, nyseSessions } from "../../../../../packages/engine/src/study/
 import { MARKET_ETF, SECTOR_ETF } from "../../../../../packages/engine/src/study/earnings-events.ts";
 import { sectorFor } from "../../../scripts/sic-sectors.mjs";
 import companySic from "../../../../../packages/engine/data/company-sic.json";
+import companyIndustry from "../../../../../packages/engine/data/company-industry.json";
 import pitGraph from "../../../../../packages/engine/data/graph-pit.json";
-import { buildClaims, CLAIM_METHOD } from "./claims.ts";
-import { LINK_METHOD, dotted, historyKinds, linksAsOf, measureLinkHistory, roleOfRelation, type PastEvent, type PitEdge, type PrimaryLink } from "./links.ts";
-import { moveSince, referenceSession } from "./market.ts";
+import { buildClaims, claimsAllowed, CLAIM_METHOD } from "./claims.ts";
+import { checkOrigin, etDate, haikuOrigin, haikuUsage, type OriginAsker, type OriginCheck } from "./origin.ts";
+import { findPressRelease } from "./release.ts";
+import { RATE_MACRO, rateSensitivity } from "./watch.ts";
+import { LINK_METHOD, dotted, historyKinds, measureLinkHistory, roleOfRelation, type PastEvent, type PitEdge } from "./links.ts";
+import { RELATED_METHOD, relatedAsOf, type RelatedCompany } from "./related.ts";
+import { moveSince, referenceSession, sessionsSince } from "./market.ts";
 import { MAX_COST_USD, MAX_TOKENS, OUTPUT_SCHEMA, SYSTEM_PROMPT, checkAnswer, opusCost, retryNote, userPrompt, worstCaseCost, type ModelAnswer, type PromptSource } from "./prompt.ts";
 import type { ProcessStore } from "./store.ts";
 import { isMissing, sourceKeyOf } from "./keys.ts";
@@ -53,8 +65,10 @@ import {
   PROCESS_PROMPT_VERSION,
   cleanCopy,
   resultProblems,
+  EVENT_TYPES,
   type AffectedCompany,
   type Catalyst,
+  type EventType,
   type Expectations,
   type Fact,
   type MarketMove,
@@ -65,6 +79,9 @@ import {
 } from "./types.ts";
 
 const SIC: Record<string, number> = (companySic as { sic: Record<string, number> }).sic ?? {};
+const INDUSTRY_SIC: Record<string, [number, number | null]> = (companyIndustry as unknown as { companies: Record<string, [number, number | null]> }).companies ?? {};
+/** A ticker's SEC SIC code: company-sic.json, else the wider company-industry.json. */
+const sicOf = (t: string): number | null => SIC[t.replace(/\./g, "-")] ?? INDUSTRY_SIC[t]?.[0] ?? INDUSTRY_SIC[t.replace(/\./g, "-")]?.[0] ?? null;
 const PIT_EDGES = (pitGraph as unknown as { edges: PitEdge[] }).edges;
 
 const MAIN_CHARS = 24_000;
@@ -216,33 +233,39 @@ async function readFilingDoc(id: string, role: SourceDoc["role"], f: { id: numbe
 const accessionOf = (url: string) => /(\d{10}-\d{2}-\d{6})/.exec(url)?.[1] ?? /\/(\d{18})\//.exec(url)?.[1]?.replace(/^(\d{10})(\d{2})(\d{6})$/, "$1-$2-$3") ?? null;
 const SAME_DAY_FORMS = /^(8-K|8-K\/A|6-K|425|DEFA14A|SC TO|SC 14D9|SC 13D)/;
 
-async function gatherSources(pool: pg.Pool, s: Subject, u: Universe, warnings: string[]): Promise<Gathered & { priorGuidance: Expectations["priorGuidance"]; priorNote: string; earningsLike: boolean; releaseAt: string | null }> {
+/** The primary source: the filing with its exhibits, or the article's text (the stored summary when the page cannot be read). */
+async function readPrimary(s: Subject): Promise<{ doc: SourceDoc; text: string }> {
+  if (s.kind === "filing") {
+    return readFilingDoc("s1", "primary", { id: s.sourceId, url: s.url, form: s.form, items: s.items, headline: s.headline, publishedAt: s.eventAt, documents: s.documents, symbols: s.symbols, accession: accessionOf(s.url) ?? undefined }, MAIN_CHARS);
+  }
+  const base = { id: "s1", role: "primary" as const, kind: "article" as const, title: s.headline, url: s.url, publishedAt: s.publishedAt };
+  try {
+    const { html, finalUrl } = await fetchArticleHtml(s.url, timeout(STEP_MS));
+    const { text } = extractArticleText(html);
+    if (text.length < 400) throw new Error("too little readable text on the page (likely a paywall, a consent wall or a video page)");
+    const capped = capText(text, MAIN_CHARS);
+    return { doc: { ...base, url: finalUrl.slice(0, 400), status: "full_text", chars: text.length, truncated: capped.truncated }, text: capped.text };
+  } catch (err) {
+    const text = [s.headline, s.body].filter(Boolean).join("\n\n");
+    return { doc: { ...base, status: s.body ? "summary_only" : "unavailable", reason: errText(err), chars: text.length, truncated: false }, text };
+  }
+}
+
+const cikOfSubject = (s: Subject, u: Universe) => (s.kind === "filing" ? /\/edgar\/data\/(\d+)\//.exec(s.url)?.[1] : null) ?? (s.primary ? u.cikOf.get(s.primary) : undefined) ?? null;
+
+async function gatherSources(pool: pg.Pool, s: Subject, u: Universe, warnings: string[], primaryRead: { doc: SourceDoc; text: string }): Promise<Gathered & { priorGuidance: Expectations["priorGuidance"]; priorNote: string; earningsLike: boolean; releaseAt: string | null }> {
   const docs: SourceDoc[] = [];
   const texts = new Map<string, string>();
   const add = (d: { doc: SourceDoc; text: string }) => {
     docs.push(d.doc);
     texts.set(d.doc.id, d.text);
   };
-  // The primary source.
-  if (s.kind === "filing") {
-    add(await readFilingDoc("s1", "primary", { id: s.sourceId, url: s.url, form: s.form, items: s.items, headline: s.headline, publishedAt: s.eventAt, documents: s.documents, symbols: s.symbols, accession: accessionOf(s.url) ?? undefined }, MAIN_CHARS));
-  } else {
-    const base = { id: "s1", role: "primary" as const, kind: "article" as const, title: s.headline, url: s.url, publishedAt: s.publishedAt };
-    try {
-      const { html, finalUrl } = await fetchArticleHtml(s.url, timeout(STEP_MS));
-      const { text } = extractArticleText(html);
-      if (text.length < 400) throw new Error("too little readable text on the page (likely a paywall, a consent wall or a video page)");
-      const capped = capText(text, MAIN_CHARS);
-      add({ doc: { ...base, url: finalUrl.slice(0, 400), status: "full_text", chars: text.length, truncated: capped.truncated }, text: capped.text });
-    } catch (err) {
-      const text = [s.headline, s.body].filter(Boolean).join("\n\n");
-      add({ doc: { ...base, status: s.body ? "summary_only" : "unavailable", reason: errText(err), chars: text.length, truncated: false }, text });
-      warnings.push(`The article could not be read in full (${errText(err)}); the stored summary stands in.`);
-    }
-  }
+  // The primary source (read before step zero).
+  add(primaryRead);
+  const unreadArticle = s.kind === "news" && primaryRead.doc.status !== "full_text";
 
   // The primary company's other filings around the event.
-  const cik = (s.kind === "filing" ? /\/edgar\/data\/(\d+)\//.exec(s.url)?.[1] : null) ?? (s.primary ? u.cikOf.get(s.primary) : undefined) ?? null;
+  const cik = cikOfSubject(s, u);
   const eventMs = Date.parse(s.eventAt);
   const days = new Set([nyDay(eventMs)]);
   if (s.kind === "news") days.add(nyDay(eventMs - 86_400_000));
@@ -294,6 +317,22 @@ async function gatherSources(pool: pg.Pool, s: Subject, u: Universe, warnings: s
   const read = await Promise.all(picked.map((c, i) => readFilingDoc(`s${i + 2}`, "same_day_filing", c, OTHER_CHARS)));
   read.forEach(add);
   if (cands.size > picked.length) warnings.push(`${cands.size - picked.length} more same-day filing(s) were not read (at most ${MAX_SAME_DAY}).`);
+
+  // A paywalled article: the company's own release instead. The same-day 8-K's EX-99 exhibit when there is one,
+  // else the company's newsroom or a wire service (release.ts).
+  if (unreadArticle) {
+    const why = primaryRead.doc.reason ?? "the page could not be read";
+    const ex99 = read.find((r) => r.doc.status === "full_text" && r.doc.documents?.some((d) => /^EX-99/i.test(d.type)));
+    if (ex99) warnings.push(`The article could not be read (${why}); the company's own release was read instead: the EX-99 exhibit of its ${ex99.doc.form ?? "8-K"} filed ${ex99.doc.publishedAt ? et(ex99.doc.publishedAt) : "the same day"} (${ex99.doc.id}).`);
+    else if (s.primary) {
+      const search = await findPressRelease({ ticker: s.primary, company: u.names.get(s.primary) ?? s.primary, headline: s.headline, day: nyDay(eventMs), maxChars: OTHER_CHARS * 2 });
+      if (search.found) {
+        const f = search.found;
+        add({ doc: { id: `s${docs.length + 1}`, role: "press_release", kind: "article", title: f.title, url: f.url.slice(0, 400), publishedAt: null, status: "full_text", chars: f.chars, truncated: f.truncated }, text: f.text });
+        warnings.push(`The article could not be read (${why}); the company's press release from ${f.via} (${new URL(f.url).hostname}) was read instead (s${docs.length}).`);
+      } else warnings.push(`The article could not be read (${why}) and no press release was found (tried: ${search.tried.slice(0, 6).join("; ") || "nothing"}); the stored summary stands in.`);
+    } else warnings.push(`The article could not be read (${why}); the stored summary stands in.`);
+  }
 
   // The previous results release's outlook, for results and guidance stories.
   const earningsLike = s.items.includes("2.02") || s.eventType === "earnings_result" || s.eventType === "guidance_change" || picked.some((c) => c.items.includes("2.02")) || EARNINGS_LIKE.test(s.headline);
@@ -453,15 +492,14 @@ function cleanAnswer(a: ModelAnswer): ModelAnswer {
   return {
     ...a,
     summary: cleanCopy(a.summary),
+    what_is_new: cleanCopy(a.what_is_new),
+    surprise_line: cleanCopy(a.surprise_line),
     facts: a.facts.map((f) => ({ ...f, label: cleanCopy(f.label) })),
     surprise: { ...a.surprise, versus_consensus: cleanCopy(a.surprise.versus_consensus), versus_guidance: cleanCopy(a.surprise.versus_guidance) },
     affected: a.affected.map((x) => ({ ...x, reason: cleanCopy(x.reason) })),
     watch_notes: a.watch_notes.map((n) => ({ ...n, text: cleanCopy(n.text) })),
   };
 }
-
-/** Claude Haiku 5.5 list prices, US dollars per million tokens. */
-const HAIKU_PRICE = { input: 0.1, output: 0.5 } as const;
 
 /** Picks the company where a news article's event happened (a cheap call; null when it cannot tell). */
 export type PrimaryPicker = (input: { headline: string; body: string; tagged: string[] }) => Promise<{ ticker: string | null; usage: Usage }>;
@@ -489,10 +527,7 @@ export function haikuPrimary(client: Anthropic): PrimaryPicker {
     } catch {
       ticker = null;
     }
-    const u = res.usage;
-    const usage: Usage = { inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0, costUsd: 0 };
-    usage.costUsd = ((usage.inputTokens + usage.cacheReadTokens * 0.1 + usage.cacheWriteTokens * 1.25) * HAIKU_PRICE.input + usage.outputTokens * HAIKU_PRICE.output) / 1e6;
-    return { ticker, usage };
+    return { ticker, usage: haikuUsage(res.usage) };
   };
 }
 
@@ -639,7 +674,7 @@ async function marketSoFar(pool: pg.Pool, tickers: string[], measureAtIso: strin
 
 const CAL_TYPES = ["earnings", "fda", "lockup", "index", "dividend"];
 
-async function upcoming(pool: pg.Pool, tickers: string[], nowMs: number): Promise<{ catalysts: Catalyst[]; note: string }> {
+async function upcoming(pool: pg.Pool, tickers: string[], nowMs: number, macroWhy: string | null): Promise<{ catalysts: Catalyst[]; note: string }> {
   const from = nyDay(nowMs);
   const to = addDays(from, 30);
   const macroTo = addDays(from, 14);
@@ -674,15 +709,16 @@ async function upcoming(pool: pg.Pool, tickers: string[], nowMs: number): Promis
     if (!isMissing(err)) notes.push(`The earnings calendar could not be read (${errText(err)}).`);
   }
   out.sort((a, b) => a.date.localeCompare(b.date) || Number(a.type === "macro") - Number(b.type === "macro"));
-  const macro = out.filter((c) => c.type === "macro").slice(0, 8);
+  // FOMC and CPI only for a rate- or inflation-sensitive company (watch.ts); otherwise company and peer catalysts only.
+  const macro = macroWhy ? out.filter((c) => c.type === "macro" && RATE_MACRO.test(c.title)).slice(0, 6) : [];
   const catalysts = [...out.filter((c) => c.type !== "macro"), ...macro].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 30);
-  notes.push(`Falcon's market calendar from ${from} to ${to} for the affected companies (earnings, FDA decision dates, lock-up expirations, index changes, dividends) and the macro releases to ${macroTo}. Investor days and other company events are not in the calendar; the dated events the sources mention are listed as notes.`);
+  notes.push(`Falcon's market calendar from ${from} to ${to} for the affected companies (earnings, FDA decision dates, lock-up expirations, index changes, dividends). ${macroWhy ? `FOMC decisions and CPI reports to ${macroTo} are included because ${macroWhy}.` : "Macro releases (FOMC, CPI) are left out: the company is not specifically rate- or inflation-sensitive."} Investor days and other company events are not in the calendar; the dated events the sources mention are listed as notes.`);
   return { catalysts, note: notes.join(" ") };
 }
 
 // ---------------------------------------------------------------- the whole analysis
 
-export type AnalyzeDeps = { pool: pg.Pool; analyst: Analyst; picker?: PrimaryPicker; now?: () => number; log?: (l: string) => void };
+export type AnalyzeDeps = { pool: pg.Pool; analyst: Analyst; picker?: PrimaryPicker; origin?: OriginAsker; trigger?: "manual" | "auto"; now?: () => number; log?: (l: string) => void };
 
 /** Runs the analysis of one story. Throws on failure (with `usage` attached when the model was called). */
 export async function analyzeStory(storyId: string, sourceKey: string, deps: AnalyzeDeps): Promise<{ result: ProcessResult; timings: Record<string, number> }> {
@@ -721,15 +757,32 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   const measureAtIso = Date.parse(s.eventAt) <= Date.parse(s.publishedAt) ? s.eventAt : s.publishedAt;
   const asOfDay = nyDay(Date.parse(measureAtIso));
 
+  // 0. Step zero: when did the event first happen? A follow-up of an older event stops here.
+  const primaryRead = await lap("primary_source", () => readPrimary(s));
+  const { check: origin } = await lap("origin", () =>
+    checkOrigin(
+      deps.pool,
+      { storyId: s.storyId, kind: s.kind, itemAt: measureAtIso, publishedAt: s.publishedAt, publisher: s.publisher, headline: s.headline, body: s.body, text: primaryRead.text, primary: s.primary, primaryName: s.primary ? u.names.get(s.primary) ?? null : null, cik: cikOfSubject(s, u) },
+      deps.origin ?? null,
+      warnings,
+    ),
+  );
+  log(`[news-process] ${storyId}: step zero ${origin.decision} (${origin.label}, ${origin.ageHours ?? "n/a"} h, $${origin.usage.costUsd.toFixed(5)})`);
+  if (origin.decision === "follow_up") return followUpResult({ deps, s, u, primaryRead, origin, pickUsage, timings, warnings, lap, now });
+
   // 1. Sources, then 2. expectations (in parallel with the graph).
-  const g = await lap("sources", () => gatherSources(deps.pool, s, u, warnings));
+  const g = await lap("sources", () => gatherSources(deps.pool, s, u, warnings, primaryRead));
   // An article written after the results is measured from the release: the move since then, the consensus of that release.
-  const fromIso = g.releaseAt && Date.parse(g.releaseAt) < Date.parse(measureAtIso) ? g.releaseAt : measureAtIso;
+  // The same for an original event step zero found within the day before the story.
+  const originIso = origin.originalAt && Date.parse(origin.originalAt) < Date.parse(measureAtIso) && !origin.newDevelopments.length ? origin.originalAt : null;
+  const earliest = [measureAtIso, g.releaseAt, originIso].filter((x): x is string => !!x && Date.parse(x) <= Date.parse(measureAtIso)).sort()[0]!;
+  const fromIso = earliest;
   const consensus = await lap("consensus", () => readConsensus(s.primary, fromIso, g.earningsLike));
   const expectations: Expectations = { consensus: consensus.consensus, consensusNote: consensus.note, priorGuidance: g.priorGuidance, priorGuidanceNote: g.priorNote };
-  const links: PrimaryLink[] = s.primary ? linksAsOf(PIT_EDGES, s.primary, asOfDay) : [];
+  // Related companies (related.ts): filing-graph links, industry peers and curated value-chain neighbours, each labelled.
+  const links: RelatedCompany[] = s.primary ? relatedAsOf(PIT_EDGES, s.primary, asOfDay, { universe: u.tickers }) : [];
   const linkBy = new Map(links.map((l) => [l.ticker, l]));
-  const promptLinks = links.slice(0, 25).map((l) => ({ ticker: l.ticker, name: l.name ?? u.names.get(l.ticker) ?? null, relation: l.relation, tier: l.tier, firstSeen: l.firstSeen }));
+  const promptLinks = links.map((l) => ({ ticker: l.ticker, name: l.name ?? u.names.get(l.ticker) ?? null, relation: l.relation, tier: l.tier, firstSeen: l.firstSeen, source: l.source, why: l.why }));
   const names = new Map<string, string>();
   for (const t of [...s.symbols, ...(s.primary ? [s.primary] : []), ...links.map((l) => l.ticker)]) {
     const n = u.names.get(t) ?? linkBy.get(t)?.name;
@@ -754,6 +807,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     sources: promptSources,
     expectations: promptExpectations,
     links: promptLinks,
+    origin: origin.originalEvent && origin.originalAt && origin.decision === "new_event" && (origin.newDevelopments.length || originIso) ? `${origin.originalEvent}, ${etDate(origin.originalAt)}${origin.newDevelopments.length ? `; new in this story: ${origin.newDevelopments.join("; ")}` : ""}.` : null,
   });
 
   // 2-3. The model.
@@ -793,11 +847,11 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     }
     const named = s.symbols.includes(t) || mentionAt(allText, t, nameAliases(name ?? "")) >= 0;
     if (!isPrimary && !link && !named) {
-      warnings.push(`${t} left out: neither a graph link of ${s.primary ?? "the primary"} nor named in the sources.`);
+      warnings.push(`${t} left out: neither a related company of ${s.primary ?? "the primary"} nor named in the sources.`);
       continue;
     }
     seen.add(t);
-    const kind: AffectedCompany["link"] = isPrimary ? "primary" : link ? "graph" : "candidate";
+    const kind: AffectedCompany["link"] = isPrimary ? "primary" : link ? (link.source === "graph" ? "graph" : "related") : "candidate";
     const evidenceText = g.texts.get(x.evidence_source) ?? "";
     affected.push({
       ticker: t,
@@ -808,18 +862,25 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
       channel: x.channel,
       reason: x.reason,
       graph: link ? { relation: link.relation, tier: link.tier, firstSeen: link.firstSeen, basis: link.basis, endedAt: link.endedAt } : null,
+      ...(link ? { sourceLabel: link.sourceLabel, why: link.why, formerName: link.formerName } : {}),
       history: null,
       evidence: x.evidence_quote ? { source: x.evidence_source, quote: x.evidence_quote, found: quoteFound(x.evidence_quote, evidenceText) } : null,
     });
+  }
+  // Every related company is listed; those the model left out have no stated direction.
+  for (const l of links) {
+    if (seen.has(l.ticker) || l.ticker === s.primary) continue;
+    seen.add(l.ticker);
+    affected.push({ ticker: l.ticker, name: u.names.get(l.ticker) ?? l.name ?? null, link: l.source === "graph" ? "graph" : "related", role: roleOfRelation(l.relation), direction: "unclear", channel: "other", reason: "Related company; the sources give no reason for a direction.", graph: { relation: l.relation, tier: l.tier, firstSeen: l.firstSeen, basis: l.basis, endedAt: l.endedAt }, sourceLabel: l.sourceLabel, why: l.why, formerName: l.formerName, history: null, evidence: null });
   }
   if (s.primary && !seen.has(s.primary)) affected.unshift({ ticker: s.primary, name: u.names.get(s.primary) ?? null, link: "primary", role: "primary", direction: "unclear", channel: "other", reason: "The company where the event happened.", graph: null, history: null, evidence: null });
   affected.sort((x, y) => Number(y.link === "primary") - Number(x.link === "primary"));
   for (const c of affected.filter((x) => x.link === "candidate" && x.evidence && !x.evidence.found)) warnings.push(`The quote given for the candidate link ${c.ticker} is not in the sources.`);
 
-  // Measured history of each graph link.
+  // Measured history of every related company whose relation implies a sign (measurable).
   const kinds = historyKinds(a.event_type);
   await lap("links", async () => {
-    const graphAffected = affected.filter((x) => x.link === "graph");
+    const graphAffected = affected.filter((x) => (x.link === "graph" || x.link === "related") && linkBy.get(x.ticker)?.measurable);
     if (!graphAffected.length || !s.primary) return;
     const events = kinds ? await readPastEvents(deps.pool, s.primary, kinds, measureAtIso) : [];
     const sessions = events.length ? nyseSessions(addDays(events[0]!.eventDate, -10), addDays(events[events.length - 1]!.eventDate, 10)) : [];
@@ -840,15 +901,18 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   });
 
   // 4. Market so far.
-  const market = await lap("market", () => marketSoFar(deps.pool, affected.map((x) => x.ticker).slice(0, 12), fromIso));
-  if (fromIso !== measureAtIso) market.note = `Measured from the company's results release (${et(fromIso)}), before this article. ${market.note}`;
+  const market = await lap("market", () => marketSoFar(deps.pool, affected.map((x) => x.ticker).slice(0, 16), fromIso));
+  if (fromIso !== measureAtIso) market.note = `Measured from ${fromIso === g.releaseAt ? "the company's results release" : "the original event"} (${et(fromIso)}), before this article. ${market.note}`;
 
-  // 5. Claims and hypotheses: made now, scored from the next open.
+  // 5. Claims and hypotheses: made now, scored from the next open; never when processing is more than 24 h after the event.
   const processedAt = new Date(now()).toISOString();
-  const claims = buildClaims(affected, processedAt, etfOf);
+  const allowed = claimsAllowed(fromIso, processedAt);
+  const claims = allowed.ok ? buildClaims(affected, processedAt, etfOf) : [];
+  if (!allowed.ok) warnings.push(allowed.reason);
 
   // 6. What to watch.
-  const cal = await lap("calendar", () => upcoming(deps.pool, affected.map((x) => x.ticker), now()));
+  const macroWhy = rateSensitivity(s.primary ? sicOf(s.primary) : null, `${s.headline}\n${s.body}\n${a.summary}`);
+  const cal = await lap("calendar", () => upcoming(deps.pool, affected.map((x) => x.ticker), now(), macroWhy));
   const notes: WatchNote[] = a.watch_notes.map((n) => ({ text: n.text, source: n.source, quote: n.quote, found: quoteFound(n.quote, g.texts.get(n.source) ?? "") }));
 
   const result: ProcessResult = {
@@ -860,27 +924,93 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     story: { kind: s.kind, headline: s.headline, url: s.url, publisher: s.publisher, publishedAt: s.publishedAt, eventAt: s.eventAt, primary: s.primary, symbols: s.symbols },
     eventType: a.event_type,
     summary: a.summary,
+    brief: { whatIsNew: a.what_is_new, surprise: a.surprise_line },
+    origin,
+    followUp: null,
+    trigger: deps.trigger ?? "manual",
+    claimsBlocked: allowed.ok ? null : allowed.reason,
     sources: g.docs,
     facts,
     expectations,
     surprise: { verdict: a.surprise.verdict, versusConsensus: a.surprise.versus_consensus, versusGuidance: a.surprise.versus_guidance, unverifiedNumbers: unverified },
     affected,
-    market: { asOf: market.asOf, note: market.note, moves: market.moves },
+    market: { asOf: market.asOf, measuredFrom: fromIso, sessionsSinceNews: sessionsSince(Date.parse(fromIso), Date.parse(processedAt)), note: market.note, moves: market.moves },
     claims,
     watch: { catalysts: cal.catalysts, notes, note: cal.note },
     method: {
       facts: "The model quotes each key number with its source; Falcon AI's citation verifier then looks for the number in that source's text at the precision shown (units and table scales read), and the quote is matched against the text. Verified means both were found.",
-      links: LINK_METHOD,
+      links: `${RELATED_METHOD} ${LINK_METHOD}`,
       market: market.note,
-      claims: CLAIM_METHOD,
+      claims: allowed.ok ? CLAIM_METHOD : `${allowed.reason} ${CLAIM_METHOD}`,
+      watch: cal.note,
+      origin: ORIGIN_METHOD,
     },
-    usage: { inputTokens: asked.usage.inputTokens + pickUsage.inputTokens, outputTokens: asked.usage.outputTokens + pickUsage.outputTokens, cacheReadTokens: asked.usage.cacheReadTokens + pickUsage.cacheReadTokens, cacheWriteTokens: asked.usage.cacheWriteTokens + pickUsage.cacheWriteTokens, costUsd: asked.usage.costUsd + pickUsage.costUsd },
+    usage: [asked.usage, pickUsage, origin.usage].reduce(addUsage, { ...ZERO }),
     timingsMs: timings,
     warnings,
   };
   const problems = resultProblems(result);
   if (problems.length) throw Object.assign(new Error(`result failed its checks: ${problems.slice(0, 5).join("; ")}`), { usage: asked.usage });
   return { result, timings };
+}
+
+const ORIGIN_METHOD = "Before the analysis, Falcon looks for the original event: the company's filings of the last 45 days (Falcon's store and EDGAR), its last earnings report date and earlier stories with similar words, and a small model (Claude Haiku 5.5) classifies the item as a new event or a recap, commentary or follow-up of one of them. The item counts as a follow-up only when the model names no new development (new guidance figures, new deal terms, a new decision), the original event is one of the records found or a date the item itself states, and it is more than 24 hours older than the item. A follow-up is linked to the original event, not analyzed again and makes no claims; its market move is measured from the original event.";
+
+/** The stored result of a follow-up: the link to the original event, the move since it, the company's catalysts. No analysis, no claims. */
+async function followUpResult(x: {
+  deps: AnalyzeDeps;
+  s: Subject;
+  u: Universe;
+  primaryRead: { doc: SourceDoc; text: string };
+  origin: OriginCheck;
+  pickUsage: Usage;
+  timings: Record<string, number>;
+  warnings: string[];
+  lap: <T>(name: string, f: () => Promise<T>) => Promise<T>;
+  now: () => number;
+}): Promise<{ result: ProcessResult; timings: Record<string, number> }> {
+  const { deps, s, origin } = x;
+  const at = origin.originalAt!;
+  const anchor = origin.anchor;
+  const event = origin.originalEvent || anchor?.title || "an earlier event";
+  const sources: SourceDoc[] = [x.primaryRead.doc];
+  if (anchor?.url) sources.push({ id: "s2", role: "original_event", kind: anchor.kind === "filing" ? "filing" : "article", title: anchor.title, url: anchor.url, ...(anchor.form ? { form: anchor.form } : {}), publishedAt: anchor.at, status: "unavailable", reason: "linked as the original event, not read again", chars: 0, truncated: false });
+  const tickers = s.primary ? [s.primary] : [];
+  const market = tickers.length ? await x.lap("market", () => marketSoFar(deps.pool, tickers, at)) : { moves: [], asOf: new Date(x.now()).toISOString(), note: "No primary company, so no move is measured." };
+  market.note = `Measured from the original event (${et(at)}), not from this item. ${market.note}`;
+  const macroWhy = rateSensitivity(s.primary ? sicOf(s.primary) : null, `${s.headline}\n${s.body}`);
+  const cal = await x.lap("calendar", () => upcoming(deps.pool, tickers, x.now(), macroWhy));
+  const processedAt = new Date(x.now()).toISOString();
+  const eventType: EventType = (EVENT_TYPES as readonly string[]).includes(s.eventType ?? "") ? (s.eventType as EventType) : "other";
+  const summary = cleanCopy(`This item is a ${origin.label.replace("_", "-")} of ${event}, from ${etDate(at)}. It reports no new development, so Falcon links it to that event instead of analyzing it again and makes no new claims.`);
+  const result: ProcessResult = {
+    v: 1,
+    storyId: s.storyId,
+    processedAt,
+    model: origin.model ?? PROCESS_MODEL,
+    promptVersion: PROCESS_PROMPT_VERSION,
+    story: { kind: s.kind, headline: s.headline, url: s.url, publisher: s.publisher, publishedAt: s.publishedAt, eventAt: s.eventAt, primary: s.primary, symbols: s.symbols },
+    eventType,
+    summary,
+    origin,
+    followUp: { event: cleanCopy(event), at, basis: origin.originalBasis!, title: anchor?.title ?? null, url: anchor?.url ?? null, storyId: anchor?.storyId ?? null, ref: anchor?.ref ?? null, ageHours: origin.ageHours ?? 0 },
+    trigger: deps.trigger ?? "manual",
+    sources,
+    facts: [],
+    expectations: { consensus: null, consensusNote: "Not compared: a follow-up of an earlier event.", priorGuidance: null, priorGuidanceNote: "Not read: a follow-up of an earlier event." },
+    surprise: { verdict: "no_expectation", versusConsensus: "Not compared: a follow-up of an earlier event.", versusGuidance: "Not compared: a follow-up of an earlier event.", unverifiedNumbers: [] },
+    affected: s.primary ? [{ ticker: s.primary, name: x.u.names.get(s.primary) ?? null, link: "primary", role: "primary", direction: "unclear", channel: "other", reason: "The company where the original event happened.", graph: null, history: null, evidence: null }] : [],
+    market: { asOf: market.asOf, measuredFrom: at, sessionsSinceNews: sessionsSince(Date.parse(at), Date.parse(processedAt)), note: market.note, moves: market.moves },
+    claims: [],
+    watch: { catalysts: cal.catalysts, notes: [], note: cal.note },
+    method: { facts: "Not analyzed: a follow-up.", links: "Not analyzed: a follow-up.", market: market.note, claims: "A follow-up makes no claims or hypotheses.", watch: cal.note, origin: ORIGIN_METHOD },
+    usage: addUsage(x.pickUsage, origin.usage),
+    timingsMs: x.timings,
+    warnings: x.warnings,
+  };
+  const problems = resultProblems(result);
+  if (problems.length) throw Object.assign(new Error(`result failed its checks: ${problems.slice(0, 5).join("; ")}`), { usage: result.usage });
+  return { result, timings: x.timings };
 }
 
 /**
@@ -899,9 +1029,9 @@ export async function processAttempt(store: ProcessStore, id: string, deps: Omit
       if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
       const client = new Anthropic({ apiKey: key, maxRetries: 2, timeout: 300_000 });
       analyst = opusAnalyst(client);
-      deps = { ...deps, picker: deps.picker ?? haikuPrimary(client) };
+      deps = { ...deps, picker: deps.picker ?? haikuPrimary(client), origin: deps.origin ?? haikuOrigin(client) };
     }
-    const { result, timings } = await analyzeStory(row.storyId, row.sourceKey, { ...deps, analyst });
+    const { result, timings } = await analyzeStory(row.storyId, row.sourceKey, { ...deps, analyst, trigger: deps.trigger ?? row.trigger });
     timings.total = Date.now() - t0;
     result.timingsMs = timings;
     await store.finish(id, { result, usage: result.usage, timings, claims: result.claims });

@@ -16,6 +16,7 @@
     "chokepoint-ais": "node --import tsx src/cli/chokepoint-ais.ts",
     "news-classify": "node --import tsx src/cli/news-classify.ts",
     "news-process-score": "node --import tsx src/cli/news-process-score.ts",
+    "news-process-auto": "node --import tsx src/cli/news-process-auto.ts",
     "prices-daily": "node --import tsx src/cli/prices-daily.ts",
     "filing-passages": "node --import tsx scripts/filing-passages.ts",
     "build-graph": "node --import tsx scripts/build-graph.ts",

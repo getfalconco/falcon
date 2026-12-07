@@ -16,7 +16,7 @@
  * Pure.
  */
 
-import { lastCloseIndex, nyseSessions, addDays } from "../../../../../packages/engine/src/study/abnormal.ts";
+import { lastCloseIndex, nyseSessions, addDays, sessionCloseMs, sessionOpenMs } from "../../../../../packages/engine/src/study/abnormal.ts";
 import type { MarketMove } from "./types.ts";
 
 /** The New York date of the last regular close at or before `ms`, or null. Pure. */
@@ -77,3 +77,17 @@ export function pctText(x: number | null | undefined, digits = 1): string {
   const v = x * 100;
   return `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(digits)}%`;
 }
+
+/**
+ * Regular NYSE sessions that traded between the news and `toMs`: a session
+ * counts when its open is before `toMs` and its close after the news (news
+ * during a session counts that session). Zero means the market has been
+ * closed since the news (overnight, a weekend, a holiday). Pure.
+ */
+export function sessionsSince(newsMs: number, toMs: number): number {
+  if (!(toMs > newsMs)) return 0;
+  const from = new Date(newsMs).toISOString().slice(0, 10);
+  const to = new Date(toMs).toISOString().slice(0, 10);
+  return nyseSessions(addDays(from, -1), addDays(to, 1)).filter((d) => sessionOpenMs(d) < toMs && sessionCloseMs(d) > newsMs).length;
+}
+

@@ -26,8 +26,22 @@
 #      closed, into public.news_claim_outcomes (src/cli/news-process-score.ts,
 #      no model call), applying the migrations first if those tables are
 #      missing.
+#   5. processes every story classified since the cutover with impact mid or
+#      high, once (src/cli/news-process-auto.ts, apps/web/lib/news/process/
+#      auto.ts): the same claim and pipeline as the Database workspace's
+#      "Process" item, run here rather than in the Netlify background
+#      function. Step zero runs first, so recaps and follow-ups of older
+#      events are linked to them for about $0.001 and skip the analysis.
+#      Its own daily cap (repo variable NEWS_PROCESS_AUTO_DAILY_CAP_USD,
+#      default $10), high impact first; stories older than 24 hours or from
+#      before the cutover (NEWS_PROCESS_AUTO_FROM, default in auto.ts) are
+#      never processed automatically. Set NEWS_PROCESS_AUTO to 0 to pause.
 # A run with nothing new makes no model call. Expected cost: about $0.35
-# for 2026-12-02 and $0.75 a day after that at list price.
+# for 2026-12-02 and $0.75 a day after that at list price. Automatic
+# processing: 450 to 800 mid or high stories on a weekday (Dec 3 and 4, 2026),
+# under 70 on weekend days; about $0.09 for a full analysis and $0.001 for a
+# follow-up, so roughly $25 to $45 on a weekday uncapped; the $10 default cap
+# covers the high impact stories (90 to 210 a weekday) and the newest mid ones.
 #
 # Runs here, not as a Netlify function: model calls inside the minute news
 # sweep would add Netlify wall time, and Netlify credits are tight.
@@ -63,7 +77,7 @@ concurrency:
 jobs:
   classify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       HOURS: ${{ inputs.hours || '36' }}
       BUDGET: ${{ inputs.budget || '1' }}
@@ -98,8 +112,9 @@ jobs:
           cache: pnpm
 
       - name: Install engine dependencies
+        # The website's too: automatic processing runs apps/web/lib/news/process (Anthropic SDK, @falcon/backtest).
         if: env.skip == '0'
-        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..." --filter "web..."
 
       - name: Apply migrations if the tables are missing
         if: env.skip == '0'
@@ -138,3 +153,13 @@ jobs:
             pnpm --filter @falcon/engine run migrate
           fi
           pnpm --filter @falcon/engine run news-process-score
+
+      - name: Process new mid and high impact stories
+        # Runs after scoring, which applies the processing migration when it is missing.
+        if: ${{ !cancelled() && env.skip == '0' && vars.NEWS_PROCESS_AUTO != '0' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NEWS_PROCESS_AUTO_DAILY_CAP_USD: ${{ vars.NEWS_PROCESS_AUTO_DAILY_CAP_USD }}
+          NEWS_PROCESS_AUTO_FROM: ${{ vars.NEWS_PROCESS_AUTO_FROM }}
+        run: pnpm --filter @falcon/engine run news-process-auto -- --max-minutes 8

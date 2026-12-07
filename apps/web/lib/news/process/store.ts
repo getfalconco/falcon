@@ -31,6 +31,8 @@ export type ProcessRow = {
   sourceKey: string;
   attempt: number;
   status: ProcessStatus;
+  /** manual: a click; auto: the news-classify job (auto.ts). */
+  trigger: "manual" | "auto";
   result: ProcessResult | null;
   error: string | null;
   costUsd: number;
@@ -39,6 +41,8 @@ export type ProcessRow = {
   finishedAt: string | null;
 };
 
+export type ClaimInput = { storyId: string; sourceKey: string; userId: string | null; model: string; promptVersion: string; trigger?: "manual" | "auto" };
+
 export type Finish = { result: ProcessResult; usage: Usage; timings: Record<string, number>; claims: Claim[] };
 
 export interface ProcessStore {
@@ -46,15 +50,15 @@ export interface ProcessStore {
   /** The live attempt (pending, running or done) of the story or of the clicked row; else the latest failed one; else null. */
   find(storyId: string, sourceKey: string): Promise<ProcessRow | null>;
   /** Claims the story: the new pending row (created) or the live one that already holds it. */
-  claim(input: { storyId: string; sourceKey: string; userId: string | null; model: string; promptVersion: string }): Promise<{ row: ProcessRow; created: boolean }>;
+  claim(input: ClaimInput): Promise<{ row: ProcessRow; created: boolean }>;
   /** pending -> running, atomically; null when the row is not pending (another worker has it, or it is finished). */
   start(id: string): Promise<ProcessRow | null>;
   finish(id: string, f: Finish): Promise<void>;
   fail(id: string, error: string, usage: Usage | null, timings: Record<string, number>): Promise<void>;
   /** Status per source key for a page of rows (live attempts only, else failed). */
   statuses(sourceKeys: string[], storyIds: string[]): Promise<Map<string, ProcessStatus>>;
-  /** Model dollars of attempts created in the last 24 hours. */
-  spentLast24h(): Promise<number>;
+  /** Model dollars of attempts created in the last 24 hours (of one trigger when given). */
+  spentLast24h(trigger?: "manual" | "auto"): Promise<number>;
   /** Scored outcomes of a done attempt's claims, by ticker. */
   outcomes(processingId: string): Promise<Map<string, ClaimOutcome>>;
 }
@@ -67,6 +71,7 @@ type DbRow = {
   source_key: string;
   attempt: number;
   status: ProcessStatus;
+  trigger: "manual" | "auto" | null;
   result: ProcessResult | null;
   error: string | null;
   cost_usd: number;
@@ -75,7 +80,7 @@ type DbRow = {
   finished_at: Date | null;
 };
 
-const COLS = "id::text as id, story_id, source_key, attempt, status, result, error, cost_usd, created_at, started_at, finished_at";
+const COLS = "id::text as id, story_id, source_key, attempt, status, trigger, result, error, cost_usd, created_at, started_at, finished_at";
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const toRow = (r: DbRow): ProcessRow => ({
   id: r.id,
@@ -83,6 +88,7 @@ const toRow = (r: DbRow): ProcessRow => ({
   sourceKey: r.source_key,
   attempt: Number(r.attempt),
   status: r.status,
+  trigger: r.trigger === "auto" ? "auto" : "manual",
   result: r.result,
   error: r.error,
   costUsd: Number(r.cost_usd),
@@ -98,8 +104,8 @@ export async function processTablesExist(pool: Pick<pg.Pool, "query">): Promise<
 }
 
 /** The claim: a new attempt unless a live one exists. Exported for the lock test. */
-export const CLAIM_SQL = `insert into public.news_processing (story_id, source_key, attempt, requested_by, model, prompt_version)
-  select $1, $2, coalesce(max(attempt), 0) + 1, $3::uuid, $4, $5 from public.news_processing where story_id = $1
+export const CLAIM_SQL = `insert into public.news_processing (story_id, source_key, attempt, requested_by, model, prompt_version, trigger)
+  select $1, $2, coalesce(max(attempt), 0) + 1, $3::uuid, $4, $5, $6 from public.news_processing where story_id = $1
   on conflict do nothing
   returning ${COLS}`;
 
@@ -116,9 +122,9 @@ export class PgProcessStore implements ProcessStore {
     return rows[0] ? toRow(rows[0]) : null;
   }
 
-  async claim(input: { storyId: string; sourceKey: string; userId: string | null; model: string; promptVersion: string }): Promise<{ row: ProcessRow; created: boolean }> {
+  async claim(input: ClaimInput): Promise<{ row: ProcessRow; created: boolean }> {
     for (let i = 0; i < 3; i++) {
-      const { rows } = await this.pool.query<DbRow>(CLAIM_SQL, [input.storyId, input.sourceKey, input.userId, input.model, input.promptVersion]);
+      const { rows } = await this.pool.query<DbRow>(CLAIM_SQL, [input.storyId, input.sourceKey, input.userId, input.model, input.promptVersion, input.trigger ?? "manual"]);
       if (rows[0]) return { row: toRow(rows[0]), created: true };
       // Lost the race (or a live attempt exists): read the winner.
       const live = await this.find(input.storyId, input.sourceKey);
@@ -182,8 +188,11 @@ export class PgProcessStore implements ProcessStore {
     return out;
   }
 
-  async spentLast24h(): Promise<number> {
-    const { rows } = await this.pool.query<{ s: number | null }>(`select coalesce(sum(cost_usd), 0)::float8 as s from public.news_processing where created_at > now() - interval '24 hours'`);
+  async spentLast24h(trigger?: "manual" | "auto"): Promise<number> {
+    const { rows } = await this.pool.query<{ s: number | null }>(
+      `select coalesce(sum(cost_usd), 0)::float8 as s from public.news_processing where created_at > now() - interval '24 hours' and ($1::text is null or trigger = $1)`,
+      [trigger ?? null],
+    );
     return Number(rows[0]?.s ?? 0);
   }
 
@@ -255,7 +264,7 @@ export class FileProcessStore implements ProcessStore {
     return null;
   }
 
-  async claim(input: { storyId: string; sourceKey: string; userId: string | null; model: string; promptVersion: string }): Promise<{ row: ProcessRow; created: boolean }> {
+  async claim(input: ClaimInput): Promise<{ row: ProcessRow; created: boolean }> {
     const lock = path.join(this.dir, `${safe(input.storyId)}.live`);
     try {
       fs.closeSync(fs.openSync(lock, "wx"));
@@ -272,6 +281,7 @@ export class FileProcessStore implements ProcessStore {
       sourceKey: input.sourceKey,
       attempt,
       status: "pending",
+      trigger: input.trigger ?? "manual",
       result: null,
       error: null,
       costUsd: 0,
@@ -320,14 +330,14 @@ export class FileProcessStore implements ProcessStore {
     return out;
   }
 
-  async spentLast24h(): Promise<number> {
+  async spentLast24h(trigger?: "manual" | "auto"): Promise<number> {
     const since = Date.now() - 86_400_000;
     let sum = 0;
     for (const f of fs.readdirSync(this.dir)) {
       if (!f.endsWith(".json") || f.startsWith("_")) continue;
       try {
         const s = JSON.parse(fs.readFileSync(path.join(this.dir, f), "utf8")) as FileStory;
-        for (const r of s.rows) if (Date.parse(r.createdAt) > since) sum += r.costUsd;
+        for (const r of s.rows) if (Date.parse(r.createdAt) > since && (!trigger || (r.trigger ?? "manual") === trigger)) sum += r.costUsd;
       } catch {
         // a file being written
       }
@@ -341,7 +351,7 @@ export class FileProcessStore implements ProcessStore {
 }
 
 function strip(r: FileStory["rows"][number]): ProcessRow {
-  return { id: r.id, storyId: r.storyId, sourceKey: r.sourceKey, attempt: r.attempt, status: r.status, result: r.result, error: r.error, costUsd: r.costUsd, createdAt: r.createdAt, startedAt: r.startedAt, finishedAt: r.finishedAt };
+  return { id: r.id, storyId: r.storyId, sourceKey: r.sourceKey, attempt: r.attempt, status: r.status, trigger: r.trigger ?? "manual", result: r.result, error: r.error, costUsd: r.costUsd, createdAt: r.createdAt, startedAt: r.startedAt, finishedAt: r.finishedAt };
 }
 
 /** The development file store's directory (packages/engine/.cache is git-ignored). */
@@ -360,4 +370,28 @@ export async function openProcessStore(pool: pg.Pool): Promise<ProcessStore | nu
   if (await processTablesExist(pool)) return new PgProcessStore(pool);
   if (process.env.NODE_ENV === "development") return new FileProcessStore(defaultFileDir());
   return null;
+}
+
+/**
+ * Development only: sets a story's attempts aside in the file store so it
+ * can be processed again (scripts/news-process-reset.ts). Nothing is
+ * deleted: the story's file is renamed to <story>.reset-<time>.json (which
+ * the store no longer reads) and its lock and source-index entries are
+ * dropped. The Postgres store has no such path: done attempts there never
+ * change.
+ */
+export function resetFileStory(dir: string, storyId: string): boolean {
+  const file = path.join(dir, `${safe(storyId)}.json`);
+  if (!fs.existsSync(file)) return false;
+  fs.renameSync(file, path.join(dir, `${safe(storyId)}.reset-${new Date().toISOString().replace(/[:.]/g, "-")}.json`));
+  fs.rmSync(path.join(dir, `${safe(storyId)}.live`), { force: true });
+  const indexFile = path.join(dir, "_sources.json");
+  try {
+    const index = JSON.parse(fs.readFileSync(indexFile, "utf8")) as Record<string, string>;
+    for (const [k, v] of Object.entries(index)) if (v === storyId) delete index[k];
+    fs.writeFileSync(indexFile, JSON.stringify(index));
+  } catch {
+    // no index yet
+  }
+  return true;
 }

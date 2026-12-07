@@ -258,6 +258,8 @@ test("model answers: unknown sources and copy rules are caught", () => {
   const base = {
     event_type: "earnings_result",
     summary: "Marvell reported record revenue.",
+    what_is_new: "Record revenue.",
+    surprise_line: "No expectation to compare with.",
     facts: [{ label: "Revenue", value: "$3.155 billion", source: "s1", quote: "q" }],
     surprise: { verdict: "in_line", versus_consensus: "No consensus available.", versus_guidance: "No prior guidance available." },
     affected: [{ ticker: "mrvl", link_type: "primary", role: "primary", direction: "positive", channel: "demand", reason: "Results.", evidence_source: "", evidence_quote: "" }],

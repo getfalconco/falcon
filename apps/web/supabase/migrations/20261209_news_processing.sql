@@ -24,6 +24,11 @@
 -- each once (a trigger refuses anything else). A done or failed row is never
 -- updated again; story_id, attempt, source_key and created_at never change.
 --
+-- trigger: manual (a member's click) or auto (the news-classify job processes
+-- every newly classified mid or high impact story after the cutover in
+-- apps/web/lib/news/process/auto.ts; never older ones). Auto attempts have
+-- their own daily spending cap; manual clicks keep theirs.
+--
 -- news_claims: the testable claims and hypotheses of a done attempt, one row
 -- per ticker, written with the done row. kind 'claim' for a graph link with
 -- a measured history (n >= 10 past events), 'hypothesis' otherwise. The
@@ -64,6 +69,8 @@ create table if not exists public.news_processing (
   attempt smallint not null default 1,
   status text not null default 'pending' check (status in ('pending', 'running', 'done', 'failed')),
   requested_by uuid,
+  -- manual: a member's click (or the dev preview); auto: the news-classify job, for mid and high impact stories.
+  trigger text not null default 'manual' check (trigger in ('manual', 'auto')),
   model text not null,
   prompt_version text not null,
   result jsonb,
@@ -77,6 +84,7 @@ create table if not exists public.news_processing (
   finished_at timestamptz
 );
 
+create index if not exists news_processing_trigger_idx on public.news_processing (trigger, created_at desc);
 create unique index if not exists news_processing_live_story_idx on public.news_processing (story_id) where status <> 'failed';
 create unique index if not exists news_processing_attempt_idx on public.news_processing (story_id, attempt);
 create index if not exists news_processing_source_idx on public.news_processing (source_key);
@@ -88,7 +96,7 @@ create table if not exists public.news_claims (
   story_id text not null,
   ticker text not null,
   kind text not null check (kind in ('claim', 'hypothesis')),
-  link text not null check (link in ('primary', 'graph', 'candidate')),
+  link text not null check (link in ('primary', 'graph', 'related', 'candidate')),
   role text not null,
   direction text not null check (direction in ('positive', 'negative')),
   window_sessions smallint not null check (window_sessions between 1 and 20),
@@ -121,8 +129,9 @@ create or replace function public.news_processing_guard() returns trigger
   language plpgsql as $$
 begin
   if new.story_id is distinct from old.story_id or new.attempt is distinct from old.attempt
-     or new.source_key is distinct from old.source_key or new.created_at is distinct from old.created_at then
-    raise exception 'news_processing: story_id, attempt, source_key and created_at never change';
+     or new.source_key is distinct from old.source_key or new.created_at is distinct from old.created_at
+     or new.trigger is distinct from old.trigger then
+    raise exception 'news_processing: story_id, attempt, source_key, trigger and created_at never change';
   end if;
   if old.status = 'pending' and new.status in ('running', 'failed') then return new; end if;
   if old.status = 'running' and new.status in ('done', 'failed') then return new; end if;

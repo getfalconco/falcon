@@ -24,7 +24,7 @@ import { holdReturn, splitFactor, windowSessions } from "../../../../../packages
 import type { DayBar, Listing, Split } from "../../../../../packages/engine/src/news/store.ts";
 import { CLAIM_WINDOW_SESSIONS, MIN_LINK_EVENTS, type AffectedCompany, type Claim, type ClaimOutcome } from "./types.ts";
 
-const LINK_WORDS: Record<AffectedCompany["link"], string> = { primary: "the primary company", graph: "a graph link", candidate: "a candidate link" };
+const LINK_WORDS: Record<AffectedCompany["link"], string> = { primary: "the primary company", graph: "a graph link", related: "a related company outside the filing graph", candidate: "a candidate link" };
 
 /** Claims and hypotheses for the affected companies. `etfOf` gives each ticker's sector ETF. Pure. */
 export function buildClaims(affected: readonly AffectedCompany[], processedAt: string, etfOf: (ticker: string) => string, windowSessions = CLAIM_WINDOW_SESSIONS): Claim[] {
@@ -87,3 +87,19 @@ export function scoreClaim(input: ScoreInput): ClaimOutcome | null {
 }
 
 export const CLAIM_METHOD = `Claims are made only for graph links with a measured history (${MIN_LINK_EVENTS} or more past events) and a clear direction; every other clear direction is kept as a hypothesis. Both are scored the same way: from the first NYSE open after processing to the close of the ${CLAIM_WINDOW_SESSIONS}th session, the stock's buy-and-hold return (prices_daily, splits applied, listing cuts honored) minus its SPDR sector ETF's (Yahoo daily bars); a hit when the sign of that abnormal return is the claimed direction.`;
+
+/** Claims are made only this soon after the event (their window starts at the next open after processing). */
+export const CLAIM_MAX_DELAY_HOURS = 24;
+
+/**
+ * Whether claims and hypotheses may be made: only when processing comes
+ * within CLAIM_MAX_DELAY_HOURS of the event. Later, the window (from the
+ * next open after processing) would start long after the event, after the
+ * market has had its say, and the claim would test something else. Pure.
+ */
+export function claimsAllowed(eventAt: string, processedAt: string): { ok: boolean; reason: string } {
+  const hours = (Date.parse(processedAt) - Date.parse(eventAt)) / 3_600_000;
+  if (!Number.isFinite(hours)) return { ok: false, reason: "No claims: the event time is unknown." };
+  if (hours > CLAIM_MAX_DELAY_HOURS) return { ok: false, reason: `No claims or hypotheses: processing came ${Math.round(hours)} hours after the event (more than ${CLAIM_MAX_DELAY_HOURS}), so a window starting at the next open would begin long after the market reacted.` };
+  return { ok: true, reason: "" };
+}

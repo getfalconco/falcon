@@ -100,7 +100,7 @@ export async function startProcessing(pool: pg.Pool, store: ProcessStore, ref: S
   const table = keys.kind === "filing" ? "news_filings" : "news_items";
   const { rows } = await pool.query(`select 1 from public.${table} where id = $1 union all select 1 from public.news_stories where id = $2 limit 1`, [keys.sourceId, keys.storyId]).catch(async () => pool.query(`select 1 from public.${table} where id = $1`, [keys.sourceId]));
   if (!rows.length) return { ok: false, status: 404, error: "That row is no longer stored." };
-  const spent = await store.spentLast24h();
+  const spent = await store.spentLast24h("manual");
   if (spent >= dailyCap()) return { ok: false, status: 429, error: `Processing is paused: the daily spending cap ($${dailyCap().toFixed(2)}) is reached. Try again later.` };
   const { row, created } = await store.claim({ storyId: keys.storyId, sourceKey: keys.sourceKey, userId, model: PROCESS_MODEL, promptVersion: PROCESS_PROMPT_VERSION });
   if (created) {

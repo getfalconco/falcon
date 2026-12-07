@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
 import { authHeaders, SESSION_ENDED } from "@/lib/workspace/api-auth";
 import type { AffectedCompany, Claim, Fact, LinkHistory, MarketMove, ProcessResult, ProcessView } from "@/lib/news/process/types";
+import { MARKET_CLOSED_TEXT, briefLines, marketClosedSinceNews } from "@/lib/news/process/summary";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/table-20-utils/badge";
 import { Button } from "@/components/ui/table-20-utils/button";
@@ -13,11 +14,16 @@ import { MONO } from "../parts";
 /**
  * The News table's processed-story card (Database workspace): starts the
  * processing of a story (POST /api/news/process) or opens the stored result,
- * polls every 3 seconds while it runs, and shows the six sections of the
- * analysis (lib/news/process/types.ts ProcessResult): sources read, facts
- * and surprise, affected companies with their measured link history, the
- * market so far, claims and hypotheses (with their outcome once scored) and
- * what to watch. Tickers open the ticker page (openTicker).
+ * polls every 3 seconds while it runs, and shows the analysis
+ * (lib/news/process/types.ts ProcessResult): three lines on top (what is
+ * new, the surprise, who is affected and whether it is priced in), then
+ * sources read, facts and surprise, affected companies with their measured
+ * link history, the market so far, claims and hypotheses (with their
+ * outcome once scored) and what to watch; the measurement methods sit
+ * behind one "How we measure" toggle at the end. A follow-up of an older
+ * event shows the link to the original instead, with "View processed
+ * information" for it when it has a result and "Process the original"
+ * otherwise. Tickers open the ticker page (openTicker).
  */
 
 const POLL_MS = 3_000;
@@ -51,8 +57,8 @@ export function historyText(h: LinkHistory | null): string {
 }
 
 export function NewsProcessCard({
-  target,
-  start,
+  target: outerTarget,
+  start: outerStart,
   onClose,
   onStatus,
   openTicker,
@@ -64,6 +70,11 @@ export function NewsProcessCard({
   onStatus: (key: string, view: ProcessView) => void;
   openTicker: (ticker: string) => void;
 }) {
+  // The card can switch to a follow-up's original event (view it or process it).
+  const [inner, setInner] = useState<{ target: ProcessTarget; start: boolean } | null>(null);
+  useEffect(() => setInner(null), [outerTarget]);
+  const target = inner?.target ?? outerTarget;
+  const start = inner?.start ?? outerStart;
   const [view, setView] = useState<ProcessView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState(Date.now());
@@ -143,6 +154,7 @@ export function NewsProcessCard({
                 onClose();
                 openTicker(t);
               }}
+              openStory={(t, startIt) => setInner({ target: t, start: startIt })}
             />
           ) : null}
         </div>
@@ -151,16 +163,46 @@ export function NewsProcessCard({
   );
 }
 
-function Section({ n, title, children, note }: { n: number; title: string; children: React.ReactNode; note?: string }) {
+function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
     <section className="mb-6">
       <h3 className="mb-2 font-semibold text-foreground">
         {n}. {title}
       </h3>
       {children}
-      {note ? <p className="mt-2 text-xs text-muted-foreground">{note}</p> : null}
     </section>
   );
+}
+
+/** The measurement methods, once, behind one toggle. */
+function HowWeMeasure({ r }: { r: ProcessResult }) {
+  const items: [string, string | undefined][] = [
+    ["When the event happened", r.method.origin],
+    ["Facts", r.method.facts],
+    ["Related companies and their history", r.method.links],
+    ["Market so far", r.method.market],
+    ["Claims and hypotheses", r.method.claims],
+    ["What to watch", r.method.watch ?? r.watch.note],
+  ];
+  return (
+    <details className="mb-4 rounded-lg border border-line/10 p-3 text-xs text-muted-foreground">
+      <summary className="cursor-pointer select-none font-medium text-foreground">How we measure</summary>
+      <dl className="mt-2 space-y-2">
+        {items
+          .filter((x): x is [string, string] => !!x[1])
+          .map(([k, v]) => (
+            <div key={k}>
+              <dt className="font-medium">{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+      </dl>
+    </details>
+  );
+}
+
+function tickerLabel(a: Pick<AffectedCompany, "ticker" | "formerName">): string | undefined {
+  return a.formerName ? `formerly ${a.formerName}` : undefined;
 }
 
 function Ticker({ t, openTicker }: { t: string; openTicker: (t: string) => void }) {
@@ -182,53 +224,227 @@ const FACT_BADGE: Record<Fact["status"], { text: string; cls: string }> = {
 };
 
 const VERDICT: Record<string, string> = { above: "Above expectations", in_line: "In line with expectations", below: "Below expectations", mixed: "Mixed against expectations", no_expectation: "No expectations to compare with" };
-const LINK_NAME: Record<AffectedCompany["link"], string> = { primary: "Primary", graph: "Graph link", candidate: "Candidate link" };
+const LINK_NAME: Record<AffectedCompany["link"], string> = { primary: "Primary", graph: "Graph link", related: "Related", candidate: "Candidate link" };
+const SOURCE_ROLE: Record<string, string> = { primary: "primary source", same_day_filing: "same-day filing", results_release: "results release", prior_guidance: "prior outlook", press_release: "company press release", original_event: "original event" };
 const DIRECTION_TEXT: Record<string, string> = { positive: "Positive", negative: "Negative", mixed: "Mixed", unclear: "Unclear" };
 
-function Result({ r, openTicker }: { r: ProcessResult; openTicker: (t: string) => void }) {
+function Watch({ r, openTicker }: { r: ProcessResult; openTicker: (t: string) => void }) {
+  return (
+    <>
+    {r.watch.catalysts.length ? (
+      <ul className="space-y-1">
+        {r.watch.catalysts.map((c, i) => (
+          <li key={i} className="flex gap-2">
+            <span className="w-24 shrink-0 tabular-nums text-muted-foreground">{c.date}</span>
+            <span>
+              {c.ticker ? <Ticker t={c.ticker} openTicker={openTicker} /> : null}
+              {c.ticker ? " " : ""}
+              {c.ticker && c.title.startsWith(`${c.ticker} `) ? c.title.slice(c.ticker.length + 1) : c.title}
+              {c.timeLabel && !c.title.includes(`(${c.timeLabel})`) ? <span className="text-muted-foreground"> ({c.timeLabel})</span> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p className="text-muted-foreground">No catalysts in Falcon&apos;s calendar for the next 30 days.</p>
+    )}
+    {r.watch.notes.length ? (
+      <div className="mt-3">
+        <div className="text-xs font-medium text-muted-foreground">From the sources</div>
+        <ul className="mt-1 list-disc space-y-1 pl-5">
+          {r.watch.notes.map((n, i) => (
+            <li key={i} title={n.quote}>
+              {n.text}
+              <span className="text-xs text-muted-foreground"> ({n.source}{n.found ? "" : ", quote not found"})</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null}
+    </>
+  );
+}
+
+function Market({ r, openTicker }: { r: ProcessResult; openTicker: (t: string) => void }) {
+  if (marketClosedSinceNews(r.market)) {
+    return (
+      <p>
+        {MARKET_CLOSED_TEXT} <span className="text-xs text-muted-foreground">(as of {et(r.processedAt)})</span>
+      </p>
+    );
+  }
+  return (
+    <>
+    <p className="mb-2 text-xs text-muted-foreground">As of {et(r.market.asOf)}.</p>
+    <table className="w-full border-collapse">
+      <thead>
+        <tr className="border-b border-line/10">
+          <th className={th}>Ticker</th>
+          <th className={th}>Since</th>
+          <th className={th}>Stock</th>
+          <th className={th}>Sector ETF</th>
+          <th className={th}>vs sector</th>
+          <th className={th}>Basis</th>
+        </tr>
+      </thead>
+      <tbody>
+        {r.market.moves.map((m: MarketMove) => (
+          <tr key={m.ticker} className="border-b border-line/5 tabular-nums">
+            <td className={td}>
+              <Ticker t={m.ticker} openTicker={openTicker} />
+            </td>
+            <td className={td}>{m.refDate ? `${m.refDate} close` : "n/a"}</td>
+            <td className={cn(td, tone(m.stockReturn))}>{pct(m.stockReturn)}</td>
+            <td className={cn(td, tone(m.etfReturn))}>
+              {m.etf} {pct(m.etfReturn)}
+            </td>
+            <td className={cn(td, "font-medium", tone(m.abnormalReturn))}>{m.status === "ok" ? pct(m.abnormalReturn) : m.status.replace(/_/g, " ")}</td>
+            <td className={cn(td, "text-xs text-muted-foreground")}>{m.basis === "intraday" ? `intraday, ${et(m.priceTime)}` : m.basis === "close" ? `close, ${et(m.priceTime)}` : "n/a"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    </>
+  );
+}
+
+function Sources({ r }: { r: ProcessResult }) {
+  return (
+    <ul className="space-y-1.5">
+      {r.sources.map((s) => (
+        <li key={s.id} className="grid grid-cols-[28px_1fr] items-baseline">
+          <span className="text-xs text-muted-foreground" style={{ fontFamily: MONO }}>
+            {s.id}
+          </span>
+          <span>
+          <a href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-foreground underline-offset-2 hover:underline">
+            {s.title}
+            <ExternalLink className="size-3" aria-hidden />
+          </a>
+          <span className="ml-2 text-xs text-muted-foreground">
+            {SOURCE_ROLE[s.role] ?? s.role}
+            {s.form ? `, ${s.form}` : ""}
+            {s.status === "full_text" ? `, ${s.chars.toLocaleString("en-US")} characters${s.truncated ? " (cut)" : ""}` : s.status === "summary_only" ? `, summary only (${s.reason ?? "page not readable"})` : `, not read (${s.reason ?? "unavailable"})`}
+          </span>
+          {s.documents?.length ? (
+            <span className="block text-xs text-muted-foreground">
+              Read:{" "}
+              {s.documents.map((d, i) => (
+                <a key={d.url} href={d.url} target="_blank" rel="noopener noreferrer" className="mr-2 underline-offset-2 hover:underline">
+                  {d.type || `document ${i + 1}`}
+                </a>
+              ))}
+            </span>
+          ) : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Processed({ r }: { r: ProcessResult }) {
+  return (
+    <p className="mb-5 text-xs text-muted-foreground">
+      {r.trigger === "auto" ? "Processed automatically" : "Processed"} {et(r.processedAt)} with {r.model}, {r.usage.costUsd < 0.01 ? "under $0.01" : `$${r.usage.costUsd.toFixed(2)}`}. Story published {et(r.story.publishedAt)}.
+    </p>
+  );
+}
+
+const ET_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", dateStyle: "medium" });
+
+/** A follow-up of an older event: the link to it, the move since it, and the original's processed result or the offer to process it. */
+function FollowUpView({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t: string) => void; openStory: (t: ProcessTarget, start: boolean) => void }) {
+  const f = r.followUp!;
+  const [original, setOriginal] = useState<ProcessView | null>(null);
+  const refKind = f.ref?.kind;
+  const refId = f.ref?.id;
+  const headline = f.title ?? f.event;
+  useEffect(() => {
+    if (!refKind || !refId) return;
+    let off = false;
+    void call("GET", { kind: refKind, id: refId, headline })
+      .then((v) => {
+        if (!off) setOriginal(v);
+      })
+      .catch(() => undefined);
+    return () => {
+      off = true;
+    };
+  }, [refKind, refId, headline]);
+  const target = refKind && refId ? { kind: refKind, id: refId, headline } : null;
+  const date = ET_DATE.format(new Date(f.at));
+  return (
+    <div>
+      <div className="mb-3 rounded-lg border border-line/10 p-3">
+        <div className="font-medium text-foreground">
+          Follow-up of {f.event} on{" "}
+          {f.url ? (
+            <a href={f.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2">
+              {date}
+              <ExternalLink className="size-3" aria-hidden />
+            </a>
+          ) : (
+            date
+          )}
+        </div>
+        {f.title ? <p className="mt-1 text-xs text-muted-foreground">Original: {f.title}</p> : null}
+        {r.origin?.reason ? <p className="mt-2">{r.origin.reason}</p> : null}
+        <p className="mt-1 text-xs text-muted-foreground">Not analyzed again and no new claims: the item adds no new development.</p>
+        {r.origin?.reportedEarlier?.length ? (
+          <p className="mt-1 text-xs text-muted-foreground">Also reported earlier: {r.origin.reportedEarlier.map((k) => `${k.text} (${ET_DATE.format(new Date(k.at))})`).join("; ")}.</p>
+        ) : null}
+        {target ? (
+          <div className="mt-3">
+            {original?.status === "done" || original?.status === "pending" || original?.status === "running" ? (
+              <Button variant="outline" size="sm" onClick={() => openStory(target, false)}>
+                {original.status === "done" ? "View processed information" : "Open the original (processing)"}
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => openStory(target, true)}>
+                Process the original instead
+              </Button>
+            )}
+          </div>
+        ) : null}
+      </div>
+      <Processed r={r} />
+      <Section n={1} title={`Market since the original event (${date})`}>
+        <Market r={r} openTicker={openTicker} />
+      </Section>
+      <Section n={2} title="Sources">
+        <Sources r={r} />
+      </Section>
+      <Section n={3} title="What to watch">
+        <Watch r={r} openTicker={openTicker} />
+      </Section>
+      <HowWeMeasure r={r} />
+    </div>
+  );
+}
+
+function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t: string) => void; openStory: (t: ProcessTarget, start: boolean) => void }) {
+  if (r.followUp) return <FollowUpView r={r} openTicker={openTicker} openStory={openStory} />;
   const src = new Map(r.sources.map((s) => [s.id, s]));
   const candidates = r.affected.filter((a) => a.link === "candidate");
   return (
     <div>
+      <dl className="mb-3 space-y-1.5 rounded-lg border border-line/10 p-3">
+        {briefLines(r).map((l) => (
+          <div key={l.label} className="grid grid-cols-[96px_1fr] gap-2">
+            <dt className="text-muted-foreground">{l.label}</dt>
+            <dd className="text-foreground">{l.text}</dd>
+          </div>
+        ))}
+      </dl>
       <p className="mb-1 text-foreground">{r.summary}</p>
-      <p className="mb-5 text-xs text-muted-foreground">
-        Processed {et(r.processedAt)} with {r.model}, {r.usage.costUsd < 0.01 ? "under $0.01" : `$${r.usage.costUsd.toFixed(2)}`}. Story published {et(r.story.publishedAt)}.
-      </p>
+      <Processed r={r} />
 
       <Section n={1} title="Sources read">
-        <ul className="space-y-1.5">
-          {r.sources.map((s) => (
-            <li key={s.id} className="grid grid-cols-[28px_1fr] items-baseline">
-              <span className="text-xs text-muted-foreground" style={{ fontFamily: MONO }}>
-                {s.id}
-              </span>
-              <span>
-              <a href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-foreground underline-offset-2 hover:underline">
-                {s.title}
-                <ExternalLink className="size-3" aria-hidden />
-              </a>
-              <span className="ml-2 text-xs text-muted-foreground">
-                {s.role === "primary" ? "primary source" : s.role === "same_day_filing" ? "same-day filing" : s.role === "results_release" ? "results release" : "prior outlook"}
-                {s.form ? `, ${s.form}` : ""}
-                {s.status === "full_text" ? `, ${s.chars.toLocaleString("en-US")} characters${s.truncated ? " (cut)" : ""}` : s.status === "summary_only" ? `, summary only (${s.reason ?? "page not readable"})` : `, not read (${s.reason ?? "unavailable"})`}
-              </span>
-              {s.documents?.length ? (
-                <span className="block text-xs text-muted-foreground">
-                  Read:{" "}
-                  {s.documents.map((d, i) => (
-                    <a key={d.url} href={d.url} target="_blank" rel="noopener noreferrer" className="mr-2 underline-offset-2 hover:underline">
-                      {d.type || `document ${i + 1}`}
-                    </a>
-                  ))}
-                </span>
-              ) : null}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <Sources r={r} />
       </Section>
 
-      <Section n={2} title="Facts and surprise" note={r.method.facts}>
+      <Section n={2} title="Facts and surprise">
         {r.facts.length ? (
           <table className="mb-3 w-full border-collapse">
             <thead>
@@ -288,12 +504,12 @@ function Result({ r, openTicker }: { r: ProcessResult; openTicker: (t: string) =
         </div>
       </Section>
 
-      <Section n={3} title="Affected companies" note={r.method.links}>
+      <Section n={3} title="Affected companies">
         <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-line/10">
               <th className={th}>Ticker</th>
-              <th className={th}>Link</th>
+              <th className={th}>Source</th>
               <th className={th}>Role</th>
               <th className={th}>Direction</th>
               <th className={th}>Channel</th>
@@ -306,9 +522,10 @@ function Result({ r, openTicker }: { r: ProcessResult; openTicker: (t: string) =
               <tr key={a.ticker} className="border-b border-line/5">
                 <td className={td} title={a.name ?? undefined}>
                   <Ticker t={a.ticker} openTicker={openTicker} />
+                  {a.formerName ? <span className="text-xs text-muted-foreground">, {tickerLabel(a)}</span> : null}
                 </td>
-                <td className={cn(td, "whitespace-nowrap text-muted-foreground")} title={a.graph ? `${a.graph.tier}, first stated ${a.graph.firstSeen}` : undefined}>
-                  {LINK_NAME[a.link]}
+                <td className={cn(td, "text-muted-foreground")} title={a.why ?? (a.graph?.firstSeen ? `${a.graph.tier}, first stated ${a.graph.firstSeen}` : undefined)}>
+                  {a.sourceLabel ?? LINK_NAME[a.link]}
                 </td>
                 <td className={td}>{a.role}</td>
                 <td className={cn(td, a.direction === "positive" ? "text-up" : a.direction === "negative" ? "text-down" : "text-muted-foreground")}>{DIRECTION_TEXT[a.direction] ?? a.direction}</td>
@@ -337,39 +554,11 @@ function Result({ r, openTicker }: { r: ProcessResult; openTicker: (t: string) =
         ) : null}
       </Section>
 
-      <Section n={4} title="Market so far" note={r.market.note}>
-        <p className="mb-2 text-xs text-muted-foreground">As of {et(r.market.asOf)}.</p>
-        <table className="w-full border-collapse">
-          <thead>
-            <tr className="border-b border-line/10">
-              <th className={th}>Ticker</th>
-              <th className={th}>Since</th>
-              <th className={th}>Stock</th>
-              <th className={th}>Sector ETF</th>
-              <th className={th}>vs sector</th>
-              <th className={th}>Basis</th>
-            </tr>
-          </thead>
-          <tbody>
-            {r.market.moves.map((m: MarketMove) => (
-              <tr key={m.ticker} className="border-b border-line/5 tabular-nums">
-                <td className={td}>
-                  <Ticker t={m.ticker} openTicker={openTicker} />
-                </td>
-                <td className={td}>{m.refDate ? `${m.refDate} close` : "n/a"}</td>
-                <td className={cn(td, tone(m.stockReturn))}>{pct(m.stockReturn)}</td>
-                <td className={cn(td, tone(m.etfReturn))}>
-                  {m.etf} {pct(m.etfReturn)}
-                </td>
-                <td className={cn(td, "font-medium", tone(m.abnormalReturn))}>{m.status === "ok" ? pct(m.abnormalReturn) : m.status.replace(/_/g, " ")}</td>
-                <td className={cn(td, "text-xs text-muted-foreground")}>{m.basis === "intraday" ? `intraday, ${et(m.priceTime)}` : m.basis === "close" ? `close, ${et(m.priceTime)}` : "n/a"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <Section n={4} title="Market so far">
+        <Market r={r} openTicker={openTicker} />
       </Section>
 
-      <Section n={5} title="Claims and hypotheses" note={r.method.claims}>
+      <Section n={5} title="Claims and hypotheses">
         {r.claims.length ? (
           <ul className="space-y-1.5">
             {r.claims.map((c: Claim) => (
@@ -390,41 +579,12 @@ function Result({ r, openTicker }: { r: ProcessResult; openTicker: (t: string) =
             ))}
           </ul>
         ) : (
-          <p className="text-muted-foreground">No company has a clear direction, so there is nothing to test.</p>
+          <p className="text-muted-foreground">{r.claimsBlocked ?? "No company has a clear direction, so there is nothing to test."}</p>
         )}
       </Section>
 
-      <Section n={6} title="What to watch" note={r.watch.note}>
-        {r.watch.catalysts.length ? (
-          <ul className="space-y-1">
-            {r.watch.catalysts.map((c, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="w-24 shrink-0 tabular-nums text-muted-foreground">{c.date}</span>
-                <span>
-                  {c.ticker ? <Ticker t={c.ticker} openTicker={openTicker} /> : null}
-                  {c.ticker ? " " : ""}
-                  {c.title}
-                  {c.timeLabel ? <span className="text-muted-foreground"> ({c.timeLabel})</span> : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-muted-foreground">No catalysts in Falcon&apos;s calendar for the next 30 days.</p>
-        )}
-        {r.watch.notes.length ? (
-          <div className="mt-3">
-            <div className="text-xs font-medium text-muted-foreground">From the sources</div>
-            <ul className="mt-1 list-disc space-y-1 pl-5">
-              {r.watch.notes.map((n, i) => (
-                <li key={i} title={n.quote}>
-                  {n.text}
-                  <span className="text-xs text-muted-foreground"> ({n.source}{n.found ? "" : ", quote not found"})</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+      <Section n={6} title="What to watch">
+        <Watch r={r} openTicker={openTicker} />
       </Section>
 
       {r.warnings.length ? (
@@ -437,6 +597,7 @@ function Result({ r, openTicker }: { r: ProcessResult; openTicker: (t: string) =
           </ul>
         </div>
       ) : null}
+      <HowWeMeasure r={r} />
     </div>
   );
 }

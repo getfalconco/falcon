@@ -29,6 +29,8 @@ What to do
 1. event_type: the one type that best describes the underlying event, from the list in the schema.
 
 2. summary: two plain sentences at most saying what happened and why it matters for the primary company, using only facts in the sources.
+what_is_new: one short sentence (under 25 words) saying what is new in this story, the fact a reader most needs.
+surprise_line: one short sentence (under 25 words) saying what the surprise is against expectations, or that there is no expectation to compare with.
 
 3. facts: up to 10 key numbers that drive the story (revenue, earnings per share, guidance ranges, deal values, trial results, share counts, prices). For each:
 - label: what the number is, in a few words ("Q3 revenue", "Q4 revenue outlook midpoint").
@@ -41,9 +43,9 @@ What to do
 - versus_consensus: one or two sentences comparing the reported figures with the consensus given. If the expectations block says no consensus is available, write exactly "No consensus available." Never state a consensus figure that is not in the expectations block.
 - versus_guidance: one or two sentences comparing with the company's previous outlook given in the prior guidance source. If there is none, write exactly "No prior guidance available." Use only numbers that appear in the sources or the expectations block.
 
-5. affected: the companies whose stock this news should move, primary company first, at most 10.
+5. affected: the companies whose stock this news should move, primary company first, at most 14. Go through every related company in the graph block (filing links, industry peers and value-chain neighbours) and include each one the news plausibly reaches; use unclear when the sources give no reason for a direction.
 - ticker: the US ticker. Use the tickers given in the context; for a company the sources name without a ticker in the context, give its US ticker only if you are certain of it.
-- link_type: primary for the company where the event happened; graph when the company is listed among the primary's graph links in the context; new when the sources name a business relationship with the primary (supplier, customer, competitor, partner) that the graph does not list. Do not list a company that is neither a graph link nor named in the sources.
+- link_type: primary for the company where the event happened; graph when the company is listed in the graph block of the context (a filing link, a peer or a value-chain neighbour); new when the sources name a business relationship with the primary (supplier, customer, competitor, partner) that the graph does not list. Do not list a company that is neither a graph link nor named in the sources.
 - role, always relative to the primary company: supplier sells to it, customer buys from it, competitor competes with it, partner works with it, peer is in the same industry and tends to move with it, other is any other counterparty. For a graph link use the relation the context gives.
 - direction: the expected effect of this news on that company's stock: positive, negative, mixed or unclear. Use unclear when the sources give no reason for a direction.
 - channel: how the news reaches that company: demand, cost, capital, competition, regulation, sentiment or other.
@@ -60,10 +62,12 @@ Be conservative: when the sources are thin, say less and use unclear.`;
 export const OUTPUT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["event_type", "summary", "facts", "surprise", "affected", "watch_notes"],
+  required: ["event_type", "summary", "what_is_new", "surprise_line", "facts", "surprise", "affected", "watch_notes"],
   properties: {
     event_type: { type: "string", enum: [...EVENT_TYPES] },
     summary: { type: "string" },
+    what_is_new: { type: "string" },
+    surprise_line: { type: "string" },
     facts: {
       type: "array",
       items: {
@@ -114,6 +118,8 @@ export type ModelAffected = { ticker: string; link_type: "primary" | "graph" | "
 export type ModelAnswer = {
   event_type: EventType;
   summary: string;
+  what_is_new: string;
+  surprise_line: string;
   facts: ModelFact[];
   surprise: { verdict: Verdict; versus_consensus: string; versus_guidance: string };
   affected: ModelAffected[];
@@ -121,7 +127,7 @@ export type ModelAnswer = {
 };
 
 export type PromptSource = { id: string; role: string; title: string; publishedAt: string | null; form?: string; text: string };
-export type PromptLink = { ticker: string; name: string | null; relation: string; tier: string; firstSeen: string };
+export type PromptLink = { ticker: string; name: string | null; relation: string; tier: string; firstSeen: string; source?: "graph" | "peer" | "value_chain"; why?: string };
 
 /** The user message: the story, its sources (untrusted), the expectations and the graph context. Pure. */
 export function userPrompt(input: {
@@ -136,6 +142,8 @@ export function userPrompt(input: {
   sources: PromptSource[];
   expectations: unknown;
   links: PromptLink[];
+  /** Step zero's note when the story builds on an earlier event (a new development). */
+  origin?: string | null;
 }): string {
   const nm = (t: string) => (input.names.get(t) ? `${t} (${input.names.get(t)})` : t);
   const lines: string[] = [
@@ -143,6 +151,7 @@ export function userPrompt(input: {
     `Headline: ${input.headline}`,
     `Primary company (chosen by code from the headline; correct it in affected if the sources clearly show another): ${input.primary ? `${input.primary}${input.primaryName ? ` (${input.primaryName})` : ""}` : "none"}`,
     `Tickers the news feed tagged: ${input.tagged.length ? input.tagged.map(nm).join(", ") : "none"}`,
+    ...(input.origin ? [`Earlier event (found by Falcon's check): ${input.origin} Analyze what is new in this story; do not restate the earlier event as news.`] : []),
     "",
   ];
   for (const s of input.sources) {
@@ -151,7 +160,12 @@ export function userPrompt(input: {
   lines.push("<expectations>", JSON.stringify(input.expectations, null, 1), "</expectations>", "");
   lines.push(`<graph primary="${input.primary ?? ""}">`);
   if (!input.links.length) lines.push("No links recorded for the primary company.");
-  for (const l of input.links) lines.push(`- ${l.ticker}${l.name ? ` (${l.name})` : ""} is a ${l.relation} of ${input.primary} (${l.tier}, first stated in an annual report filed ${l.firstSeen})`);
+  for (const l of input.links)
+    lines.push(
+      !l.source || l.source === "graph"
+        ? `- ${l.ticker}${l.name ? ` (${l.name})` : ""} is a ${l.relation} of ${input.primary} (${l.tier}, first stated in an annual report filed ${l.firstSeen})`
+        : `- ${l.ticker}${l.name ? ` (${l.name})` : ""}: ${l.source === "peer" ? "a peer in the same industry" : `a ${l.relation} in Falcon's curated value-chain map`} (${l.why ?? ""})`,
+    );
   lines.push("</graph>");
   return lines.join("\n");
 }
@@ -168,6 +182,9 @@ export function checkAnswer(json: unknown, sourceIds: ReadonlySet<string>): { va
   if (!oneOf(EVENT_TYPES, o.event_type)) errors.push("event_type is not in the list");
   const summary = str(o.summary);
   if (!summary) errors.push("summary is empty");
+  const whatIsNew = str(o.what_is_new) ?? "";
+  const surpriseLine = str(o.surprise_line) ?? "";
+  if (!whatIsNew || !surpriseLine) errors.push("what_is_new and surprise_line must not be empty");
   const facts: ModelFact[] = [];
   if (!Array.isArray(o.facts)) errors.push("facts must be an array");
   else
@@ -187,7 +204,7 @@ export function checkAnswer(json: unknown, sourceIds: ReadonlySet<string>): { va
   const affected: ModelAffected[] = [];
   if (!Array.isArray(o.affected)) errors.push("affected must be an array");
   else
-    o.affected.slice(0, 12).forEach((a, i) => {
+    o.affected.slice(0, 16).forEach((a, i) => {
       const x = (a ?? {}) as Record<string, unknown>;
       const ticker = (str(x.ticker) ?? "").replace(/^\$/, "").toUpperCase();
       if (!/^[A-Z][A-Z0-9]{0,6}([.-][A-Z0-9]{1,3})?$/.test(ticker)) return errors.push(`affected[${i}].ticker is not a ticker`);
@@ -203,11 +220,11 @@ export function checkAnswer(json: unknown, sourceIds: ReadonlySet<string>): { va
       const text = str(x.text);
       if (text) notes.push({ text, source: str(x.source) ?? "", quote: str(x.quote) ?? "" });
     }
-  const texts = [summary ?? "", vc, vg, ...facts.map((f) => f.label), ...affected.map((a) => a.reason), ...notes.map((n) => n.text)];
+  const texts = [summary ?? "", whatIsNew, surpriseLine, vc, vg, ...facts.map((f) => f.label), ...affected.map((a) => a.reason), ...notes.map((n) => n.text)];
   for (const t of texts) for (const c of copyProblems(t)) copy.push(`"${t.slice(0, 50)}" ${c}`);
   if (errors.length) return { value: null, errors, copy };
   return {
-    value: { event_type: o.event_type as EventType, summary: summary!, facts, surprise: { verdict: s.verdict as Verdict, versus_consensus: vc, versus_guidance: vg }, affected, watch_notes: notes },
+    value: { event_type: o.event_type as EventType, summary: summary!, what_is_new: whatIsNew, surprise_line: surpriseLine, facts, surprise: { verdict: s.verdict as Verdict, versus_consensus: vc, versus_guidance: vg }, affected, watch_notes: notes },
     errors,
     copy,
   };
