@@ -1,0 +1,500 @@
+{
+ "generatedAt": "2026-12-07",
+ "method": "Each graph-pit.json link's counterparty ticker checked against SEC company_tickers_exchange (ticker -> CIK and title), that CIK's former names (submissions), prices_listings cuts (a ticker reused after the link was stated) and the graph resolver's aliases; see apps/web/lib/news/process/ticker-audit.ts. Dropped: reused tickers and mismatches confirmed by reading the filing. Renamed: companies renamed since 2024 (their former name is shown beside the ticker).",
+ "counts": {
+  "ok_name": 3517,
+  "ok_alias": 1727,
+  "renamed": 1,
+  "listed_later": 56,
+  "reused": 0,
+  "not_listed": 5,
+  "mismatch": 0,
+  "links": 5306,
+  "tickers": 1335
+ },
+ "drop": [],
+ "flagged": [
+  {
+   "id": "ADT:competitor:ROKU",
+   "ticker": "ROKU",
+   "toName": "Roku, Inc.",
+   "verdict": "not_listed",
+   "reason": "ROKU is not in SEC company_tickers_exchange (delisted or changed)"
+  },
+  {
+   "id": "AMD:supplier:GFS",
+   "ticker": "GFS",
+   "toName": "GLOBALFOUNDRIES Inc.",
+   "verdict": "listed_later",
+   "reason": "\"GLOBALFOUNDRIES Inc.\" was stated 2014-02-18, before GFS's SEC registrant GLOBALFOUNDRIES Inc. first filed (2017-06-12)"
+  },
+  {
+   "id": "AMD:supplier:ARM",
+   "ticker": "ARM",
+   "toName": "ARM Holdings",
+   "verdict": "listed_later",
+   "reason": "\"ARM Holdings\" was stated 2014-02-18, before ARM's SEC registrant ARM HOLDINGS PLC /UK first filed (2023-04-28)"
+  },
+  {
+   "id": "ANET:supplier:AVGO",
+   "ticker": "AVGO",
+   "toName": "Broadcom",
+   "verdict": "listed_later",
+   "reason": "\"Broadcom\" was stated 2015-03-12, before AVGO's SEC registrant Broadcom Inc. first filed (2018-02-06)"
+  },
+  {
+   "id": "ANET:supplier:HNHPF",
+   "ticker": "HNHPF",
+   "toName": "Foxconn Hon Hai",
+   "verdict": "not_listed",
+   "reason": "HNHPF is not in SEC company_tickers_exchange (delisted or changed)"
+  },
+  {
+   "id": "ANET:competitor:HPE",
+   "ticker": "HPE",
+   "toName": "Hewlett Packard Enterprise",
+   "verdict": "listed_later",
+   "reason": "\"Hewlett Packard Enterprise\" was stated 2015-03-12, before HPE's SEC registrant Hewlett Packard Enterprise Co first filed (2015-07-01)"
+  },
+  {
+   "id": "ANET:competitor:AVGO",
+   "ticker": "AVGO",
+   "toName": "Broadcom",
+   "verdict": "listed_later",
+   "reason": "\"Broadcom\" was stated 2017-02-17, before AVGO's SEC registrant Broadcom Inc. first filed (2018-02-06)"
+  },
+  {
+   "id": "AVGO:supplier:HNHPF",
+   "ticker": "HNHPF",
+   "toName": "Foxconn Technology Group",
+   "verdict": "not_listed",
+   "reason": "HNHPF is not in SEC company_tickers_exchange (delisted or changed)"
+  },
+  {
+   "id": "BIIB:partner:CTY",
+   "ticker": "CTY",
+   "toName": "City Therapeutics, Inc.",
+   "verdict": "listed_later",
+   "reason": "\"City Therapeutics, Inc.\" was stated 2026-02-06, before CTY's SEC registrant CITY THERAPEUTICS, INC. first filed (2026-07-15)"
+  },
+  {
+   "id": "CDNS:supplier:ARM",
+   "ticker": "ARM",
+   "toName": "ARM Holdings plc",
+   "verdict": "listed_later",
+   "reason": "\"ARM Holdings plc\" was stated 2014-02-20, before ARM's SEC registrant ARM HOLDINGS PLC /UK first filed (2023-04-28)"
+  },
+  {
+   "id": "CF:partner:XOM",
+   "ticker": "XOM",
+   "toName": "ExxonMobil",
+   "verdict": "listed_later",
+   "reason": "\"ExxonMobil\" was stated 2026-02-25, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "CLH:competitor:NVRI",
+   "ticker": "NVRI",
+   "toName": "Enviri Corporation",
+   "verdict": "listed_later",
+   "reason": "\"Enviri Corporation\" was stated 2026-02-18, before NVRI's SEC registrant Enviri Corp first filed (2026-03-20)"
+  },
+  {
+   "id": "COHR:customer:GOOGL",
+   "ticker": "GOOGL",
+   "toName": "Google, Inc.",
+   "verdict": "listed_later",
+   "reason": "\"Google, Inc.\" was stated 2014-08-28, before GOOGL's SEC registrant Alphabet Inc. first filed (2015-10-02)"
+  },
+  {
+   "id": "COHR:competitor:AVGO",
+   "ticker": "AVGO",
+   "toName": "Broadcom Ltd.",
+   "verdict": "listed_later",
+   "reason": "\"Broadcom Ltd.\" was stated 2017-08-21, before AVGO's SEC registrant Broadcom Inc. first filed (2018-02-06)"
+  },
+  {
+   "id": "CYTK:competitor:BRVE",
+   "ticker": "BRVE",
+   "toName": "Braveheart Bio",
+   "verdict": "listed_later",
+   "reason": "\"Braveheart Bio\" was stated 2026-02-26, before BRVE's SEC registrant Braveheart Bio, Inc. first filed (2026-04-29)"
+  },
+  {
+   "id": "CYTK:competitor:KARD",
+   "ticker": "KARD",
+   "toName": "Kardigan, Inc.",
+   "verdict": "listed_later",
+   "reason": "\"Kardigan, Inc.\" was stated 2026-02-26, before KARD's SEC registrant Kardigan, Inc. first filed (2026-03-26)"
+  },
+  {
+   "id": "ECHO:competitor:SPCX",
+   "ticker": "SPCX",
+   "toName": "Space Exploration Technologies Corp.",
+   "verdict": "listed_later",
+   "reason": "\"Space Exploration Technologies Corp.\" was stated 2026-03-02, before SPACE EXPLORATION TECHNOLOGIES CORP listed as SPCX (2026-06-12); earlier SPCX bars are another security's"
+  },
+  {
+   "id": "ECHO:partner:SPCX",
+   "ticker": "SPCX",
+   "toName": "Space Exploration Technologies Corp.",
+   "verdict": "listed_later",
+   "reason": "\"Space Exploration Technologies Corp.\" was stated 2026-03-02, before SPACE EXPLORATION TECHNOLOGIES CORP listed as SPCX (2026-06-12); earlier SPCX bars are another security's"
+  },
+  {
+   "id": "EWTX:competitor:BRVE",
+   "ticker": "BRVE",
+   "toName": "Braveheart Bio",
+   "verdict": "listed_later",
+   "reason": "\"Braveheart Bio\" was stated 2026-02-26, before BRVE's SEC registrant Braveheart Bio, Inc. first filed (2026-04-29)"
+  },
+  {
+   "id": "EXE:supplier:XOM",
+   "ticker": "XOM",
+   "toName": "ExxonMobil Low Carbon Solutions Onshore Storage, LLC",
+   "verdict": "listed_later",
+   "reason": "\"ExxonMobil Low Carbon Solutions Onshore Storage, LLC\" was stated 2026-02-18, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "FCEL:partner:XOM",
+   "ticker": "XOM",
+   "toName": "ExxonMobil Technology and Engineering Company",
+   "verdict": "listed_later",
+   "reason": "\"ExxonMobil Technology and Engineering Company\" was stated 2025-12-18, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "GM:partner:LYFT",
+   "ticker": "LYFT",
+   "toName": "Lyft, Inc.",
+   "verdict": "listed_later",
+   "reason": "\"Lyft, Inc.\" was stated 2016-02-03, before LYFT's SEC registrant Lyft, Inc. first filed (2018-12-06)"
+  },
+  {
+   "id": "GSAT:supplier:SPCX",
+   "ticker": "SPCX",
+   "toName": "Space Exploration Technologies Corp.",
+   "verdict": "listed_later",
+   "reason": "\"Space Exploration Technologies Corp.\" was stated 2026-02-27, before SPACE EXPLORATION TECHNOLOGIES CORP listed as SPCX (2026-06-12); earlier SPCX bars are another security's"
+  },
+  {
+   "id": "HPE:competitor:RXT",
+   "ticker": "RXT",
+   "toName": "Rackspace Inc.",
+   "verdict": "listed_later",
+   "reason": "\"Rackspace Inc.\" was stated 2017-12-15, before RXT's SEC registrant Rackspace Technology, Inc. first filed (2020-05-06)"
+  },
+  {
+   "id": "HPE:competitor:INGM",
+   "ticker": "INGM",
+   "toName": "Ingram Micro",
+   "verdict": "listed_later",
+   "reason": "\"Ingram Micro\" was stated 2019-12-13, before INGM's SEC registrant Ingram Micro Holding Corp first filed (2022-04-13)"
+  },
+  {
+   "id": "IMO:customer:XOM",
+   "ticker": "XOM",
+   "toName": "Exxon Mobil Corporation",
+   "verdict": "listed_later",
+   "reason": "\"Exxon Mobil Corporation\" was stated 2026-02-18, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "IMO:partner:XOM",
+   "ticker": "XOM",
+   "toName": "ExxonMobil Canada Properties",
+   "verdict": "listed_later",
+   "reason": "\"ExxonMobil Canada Properties\" was stated 2026-02-18, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "INTC:competitor:GOOGL",
+   "ticker": "GOOGL",
+   "toName": "Google",
+   "verdict": "listed_later",
+   "reason": "\"Google\" was stated 2015-02-13, before GOOGL's SEC registrant Alphabet Inc. first filed (2015-10-02)"
+  },
+  {
+   "id": "INTC:competitor:ARM",
+   "ticker": "ARM",
+   "toName": "ARM",
+   "verdict": "listed_later",
+   "reason": "\"ARM\" was stated 2014-02-14, before ARM's SEC registrant ARM HOLDINGS PLC /UK first filed (2023-04-28)"
+  },
+  {
+   "id": "INTC:customer:SKHY",
+   "ticker": "SKHY",
+   "toName": "SK hynix",
+   "verdict": "listed_later",
+   "reason": "\"SK hynix\" was stated 2021-01-22, before SKHY's SEC registrant SK hynix Inc. first filed (2026-03-24)"
+  },
+  {
+   "id": "INTC:supplier:SKHY",
+   "ticker": "SKHY",
+   "toName": "SK hynix Inc.",
+   "verdict": "listed_later",
+   "reason": "\"SK hynix Inc.\" was stated 2022-01-27, before SKHY's SEC registrant SK hynix Inc. first filed (2026-03-24)"
+  },
+  {
+   "id": "INTC:partner:SKHY",
+   "ticker": "SKHY",
+   "toName": "SK hynix Inc.",
+   "verdict": "listed_later",
+   "reason": "\"SK hynix Inc.\" was stated 2025-01-31, before SKHY's SEC registrant SK hynix Inc. first filed (2026-03-24)"
+  },
+  {
+   "id": "LGND:customer:ANEB",
+   "ticker": "ANEB",
+   "toName": "Anebulo Pharmaceuticals, Inc.",
+   "verdict": "not_listed",
+   "reason": "ANEB is not in SEC company_tickers_exchange (delisted or changed)"
+  },
+  {
+   "id": "MSFT:competitor:GOOGL",
+   "ticker": "GOOGL",
+   "toName": "Google",
+   "verdict": "listed_later",
+   "reason": "\"Google\" was stated 2014-07-31, before GOOGL's SEC registrant Alphabet Inc. first filed (2015-10-02)"
+  },
+  {
+   "id": "MSFT:partner:INGM",
+   "ticker": "INGM",
+   "toName": "Ingram Micro",
+   "verdict": "listed_later",
+   "reason": "\"Ingram Micro\" was stated 2014-07-31, before INGM's SEC registrant Ingram Micro Holding Corp first filed (2022-04-13)"
+  },
+  {
+   "id": "MSFT:customer:INGM",
+   "ticker": "INGM",
+   "toName": "Ingram Micro",
+   "verdict": "listed_later",
+   "reason": "\"Ingram Micro\" was stated 2015-07-31, before INGM's SEC registrant Ingram Micro Holding Corp first filed (2022-04-13)"
+  },
+  {
+   "id": "NE:customer:XOM",
+   "ticker": "XOM",
+   "toName": "Exxon Mobil Corporation",
+   "verdict": "listed_later",
+   "reason": "\"Exxon Mobil Corporation\" was stated 2026-02-12, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "NUE:supplier:XOM",
+   "ticker": "XOM",
+   "toName": "ExxonMobil Corporation",
+   "verdict": "listed_later",
+   "reason": "\"ExxonMobil Corporation\" was stated 2026-02-25, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "NVDA:competitor:AVGO",
+   "ticker": "AVGO",
+   "toName": "Broadcom",
+   "verdict": "listed_later",
+   "reason": "\"Broadcom\" was stated 2014-03-13, before AVGO's SEC registrant Broadcom Inc. first filed (2018-02-06)"
+  },
+  {
+   "id": "NVDA:supplier:HNHPF",
+   "ticker": "HNHPF",
+   "toName": "Hon Hai Precision Industry Co., Ltd.",
+   "verdict": "not_listed",
+   "reason": "HNHPF is not in SEC company_tickers_exchange (delisted or changed)"
+  },
+  {
+   "id": "NVDA:supplier:HXSCL",
+   "ticker": "HXSCL",
+   "toName": "SK Hynix Inc.",
+   "verdict": "listed_later",
+   "reason": "\"SK Hynix Inc.\" was stated 2026-02-25, before HXSCL's SEC registrant SK hynix Inc. first filed (2026-03-24)"
+  },
+  {
+   "id": "NVDA:supplier:SKHY",
+   "ticker": "SKHY",
+   "toName": "SK Hynix Inc.",
+   "verdict": "listed_later",
+   "reason": "\"SK Hynix Inc.\" was stated 2017-03-01, before SKHY's SEC registrant SK hynix Inc. first filed (2026-03-24)"
+  },
+  {
+   "id": "NVDA:competitor:ARM",
+   "ticker": "ARM",
+   "toName": "ARM Holdings plc",
+   "verdict": "listed_later",
+   "reason": "\"ARM Holdings plc\" was stated 2014-03-13, before ARM's SEC registrant ARM HOLDINGS PLC /UK first filed (2023-04-28)"
+  },
+  {
+   "id": "NVDA:competitor:MBLY",
+   "ticker": "MBLY",
+   "toName": "Mobileye N.V.",
+   "verdict": "listed_later",
+   "reason": "\"Mobileye N.V.\" was stated 2017-03-01, before MBLY's SEC registrant Mobileye Global Inc. first filed (2022-03-02)"
+  },
+  {
+   "id": "NVDA:partner:ARM",
+   "ticker": "ARM",
+   "toName": "Arm Limited",
+   "verdict": "listed_later",
+   "reason": "\"Arm Limited\" was stated 2021-02-26, before ARM's SEC registrant ARM HOLDINGS PLC /UK first filed (2023-04-28)"
+  },
+  {
+   "id": "NVDA:supplier:ARM",
+   "ticker": "ARM",
+   "toName": "Arm Limited",
+   "verdict": "listed_later",
+   "reason": "\"Arm Limited\" was stated 2021-02-26, before ARM's SEC registrant ARM HOLDINGS PLC /UK first filed (2023-04-28)"
+  },
+  {
+   "id": "PFE:partner:BHVN",
+   "ticker": "BHVN",
+   "toName": "Biohaven",
+   "verdict": "listed_later",
+   "reason": "\"Biohaven\" was stated 2022-02-24, before BHVN's SEC registrant Biohaven Ltd. first filed (2022-07-01)"
+  },
+  {
+   "id": "PL:supplier:SPCX",
+   "ticker": "SPCX",
+   "toName": "Space Exploration Technologies Corp.",
+   "verdict": "listed_later",
+   "reason": "\"Space Exploration Technologies Corp.\" was stated 2026-03-23, before SPACE EXPLORATION TECHNOLOGIES CORP listed as SPCX (2026-06-12); earlier SPCX bars are another security's"
+  },
+  {
+   "id": "PUMP:customer:XOM",
+   "ticker": "XOM",
+   "toName": "Exxon Mobil Corporation",
+   "verdict": "listed_later",
+   "reason": "\"Exxon Mobil Corporation\" was stated 2026-02-19, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "RMBS:customer:AVGO",
+   "ticker": "AVGO",
+   "toName": "Broadcom",
+   "verdict": "listed_later",
+   "reason": "\"Broadcom\" was stated 2015-02-20, before AVGO's SEC registrant Broadcom Inc. first filed (2018-02-06)"
+  },
+  {
+   "id": "RMBS:customer:MRVL",
+   "ticker": "MRVL",
+   "toName": "Marvell Technology",
+   "verdict": "listed_later",
+   "reason": "\"Marvell Technology\" was stated 2018-02-23, before MRVL's SEC registrant Marvell Technology, Inc. first filed (2020-12-22)"
+  },
+  {
+   "id": "RMBS:customer:SKHY",
+   "ticker": "SKHY",
+   "toName": "SK hynix",
+   "verdict": "listed_later",
+   "reason": "\"SK hynix\" was stated 2014-02-21, before SKHY's SEC registrant SK hynix Inc. first filed (2026-03-24)"
+  },
+  {
+   "id": "RMBS:partner:SKHY",
+   "ticker": "SKHY",
+   "toName": "SK hynix",
+   "verdict": "listed_later",
+   "reason": "\"SK hynix\" was stated 2016-02-19, before SKHY's SEC registrant SK hynix Inc. first filed (2026-03-24)"
+  },
+  {
+   "id": "RMBS:competitor:ARM",
+   "ticker": "ARM",
+   "toName": "Arm",
+   "verdict": "listed_later",
+   "reason": "\"Arm\" was stated 2020-02-26, before ARM's SEC registrant ARM HOLDINGS PLC /UK first filed (2023-04-28)"
+  },
+  {
+   "id": "SHEL:partner:XOM",
+   "ticker": "XOM",
+   "toName": "ExxonMobil",
+   "verdict": "listed_later",
+   "reason": "\"ExxonMobil\" was stated 2026-03-12, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "TALO:customer:XOM",
+   "ticker": "XOM",
+   "toName": "Exxon Mobil Corporation",
+   "verdict": "listed_later",
+   "reason": "\"Exxon Mobil Corporation\" was stated 2026-02-25, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "TRGP:partner:XOM",
+   "ticker": "XOM",
+   "toName": "Exxon Mobil Corporation",
+   "verdict": "listed_later",
+   "reason": "\"Exxon Mobil Corporation\" was stated 2026-02-19, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "VG:competitor:XOM",
+   "ticker": "XOM",
+   "toName": "ExxonMobil",
+   "verdict": "listed_later",
+   "reason": "\"ExxonMobil\" was stated 2026-03-02, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "VNOM:customer:XOM",
+   "ticker": "XOM",
+   "toName": "Exxon Mobil Corporation",
+   "verdict": "listed_later",
+   "reason": "\"Exxon Mobil Corporation\" was stated 2026-02-25, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  },
+  {
+   "id": "WFRD:competitor:XPRO",
+   "ticker": "XPRO",
+   "toName": "Expro Group Holdings",
+   "verdict": "listed_later",
+   "reason": "\"Expro Group Holdings\" was stated 2026-02-04, before XPRO's SEC registrant Expro Ltd first filed (2026-04-01)"
+  },
+  {
+   "id": "WLK:competitor:XOM",
+   "ticker": "XOM",
+   "toName": "ExxonMobil Chemical Company",
+   "verdict": "listed_later",
+   "reason": "\"ExxonMobil Chemical Company\" was stated 2026-02-26, before XOM's SEC registrant ExxonMobil Holdings Corp first filed (2026-07-01)"
+  }
+ ],
+ "renamed": {
+  "ARDT": "Ardent Health Partners",
+  "B": "Barrick Gold",
+  "BKH": "Black Hills",
+  "BLK": "BlackRock Funding",
+  "BTC": "Grayscale Bitcoin Mini Trust (BTC)",
+  "BXP": "Boston Properties",
+  "CALY": "Topgolf Callaway Brands",
+  "CGEM": "Cullinan Oncology",
+  "CIFR": "Cipher Mining",
+  "CNR": "CONSOL Energy",
+  "CPAY": "Fleetcor Technologies",
+  "CPB": "Campbell Soup",
+  "CRCL": "Circle Internet Financial",
+  "DFTX": "Mind Medicine (MindMed)",
+  "ETH": "Grayscale Ethereum Mini Trust ETF",
+  "EXE": "Chesapeake Energy",
+  "FRNM": "Perceptive Capital Solutions",
+  "FSM": "Fortuna Silver Mines",
+  "GBTC": "Grayscale Bitcoin Trust (BTC)",
+  "IMDX": "Oncocyte",
+  "INFQ": "Churchill Capital X/Cayman",
+  "IREN": "Iris Energy",
+  "JBTM": "John Bean Technologies",
+  "KEEL": "Bitfarms",
+  "LH": "Laboratory Of America Holdings",
+  "LUCK": "Bowlero",
+  "MARA": "Marathon Digital Holdings",
+  "MKSI": "Mks Instruments",
+  "MOD": "Modine Manufacturing",
+  "MSGK": "Madison Square Garden Sports",
+  "MSTR": "MICROSTRATEGY",
+  "NBIS": "Yandex",
+  "NVRI": "Enviri II",
+  "NXT": "Nextracker",
+  "ONC": "BeiGene",
+  "OR": "Osisko Gold Royalties",
+  "ORKA": "ARCA biopharma",
+  "P": "Pure Storage",
+  "PENG": "SMART Global Holdings",
+  "PPLI": "IAC",
+  "PTHS": "Channel Therapeutics",
+  "QXO": "SilverSun Technologies",
+  "RAL": "NPTG Holdings",
+  "RJET": "Mesa Air Group",
+  "SBET": "SharpLink Gaming",
+  "SEI": "Solaris Oilfield Infrastructure",
+  "SER": "AgeX Therapeutics",
+  "SKYD": "Paramount Skydance",
+  "SLB": "Schlumberger Limited",
+  "SOLV": "3M Health Care",
+  "SUPN": "Indivior Pharmaceuticals",
+  "XIFR": "NextEra Energy Partners",
+  "ZM": "Zoom Video Communications"
+ }
+}

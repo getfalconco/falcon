@@ -29,9 +29,27 @@
  */
 
 import { MIN_LINK_EVENTS, type GraphInfo, type LinkHistory, type Role } from "./types.ts";
+import tickerAudit from "../../../../../packages/engine/data/graph-ticker-audit.json";
+import type { TickerAuditFile } from "./ticker-audit.ts";
+
+/**
+ * The graph's ticker audit (scripts/graph-ticker-audit.mts, ticker-audit.ts):
+ * links whose ticker is not the company the filing named are dropped here,
+ * and a company renamed since a filing named it keeps its former name
+ * ("P" is Everpure, Inc., formerly Pure Storage, ticker PSTG until 2026).
+ */
+const AUDIT = tickerAudit as unknown as TickerAuditFile;
+const DROPPED = new Set(AUDIT.drop.map((d) => d.id));
+
+/** The name a company had before a rename since 2024 (P -> "Pure Storage"), or null. Pure. */
+export function formerNameOf(ticker: string): string | null {
+  const t = ticker.toUpperCase();
+  return AUDIT.renamed[t] ?? AUDIT.renamed[t.replace(/\./g, "-")] ?? null;
+}
 
 /** One edge as graph-pit.json stores it (the fields read here). */
 export type PitEdge = {
+  id?: string;
   from: string;
   to: string | null;
   toName?: string | null;
@@ -56,13 +74,14 @@ const firstSeenOf = (e: PitEdge) => (typeof e.firstSeen === "string" ? e.firstSe
 /**
  * The primary's links known on `asOf` (YYYY-MM-DD): first stated on or
  * before it and not dropped by then, one per company (the strongest tier),
- * strongest first. Pure.
+ * strongest first. Links the ticker audit dropped are left out. Pure.
  */
 export function linksAsOf(edges: readonly PitEdge[], primary: string, asOf: string): PrimaryLink[] {
   const p = dotted(primary);
   const out = new Map<string, PrimaryLink>();
   for (const e of edges) {
     if (!e.to) continue;
+    if (e.id && DROPPED.has(e.id)) continue;
     const from = dotted(e.from);
     const to = dotted(e.to);
     if (from !== p && to !== p) continue;
@@ -79,9 +98,9 @@ export function linksAsOf(edges: readonly PitEdge[], primary: string, asOf: stri
   return [...out.values()].sort((a, b) => (TIER_RANK[a.tier] ?? 3) - (TIER_RANK[b.tier] ?? 3) || a.ticker.localeCompare(b.ticker));
 }
 
-/** The role a graph relation gives the linked company. Pure. */
+/** The role a relation gives the linked company (graph relations, and "peer" from related.ts). Pure. */
 export function roleOfRelation(relation: string): Role {
-  return relation === "supplier" || relation === "customer" || relation === "competitor" || relation === "partner" ? relation : "other";
+  return relation === "supplier" || relation === "customer" || relation === "competitor" || relation === "partner" || relation === "peer" ? relation : "other";
 }
 
 /** +1 when the role implies moving with the primary, -1 against it (a competitor). Pure. */
