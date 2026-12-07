@@ -3,7 +3,8 @@
  * Opus 5.5 reads the sources Falcon gathered (untrusted text), the
  * expectations Falcon found (Yahoo's consensus, the prior outlook passage)
  * and the primary's graph links, and returns structured output (JSON
- * schema): the key facts quoted from the text, the surprise against the
+ * schema): the key facts quoted from the text (numbers, and a few names
+ * such as an approval or a counterparty), the surprise against the
  * expectations, the affected companies with a reason each, and notes on
  * what to watch. Code checks everything after (run.ts): the numbers against
  * the source text, the quotes, the tickers.
@@ -32,9 +33,10 @@ What to do
 what_is_new: one short sentence (under 25 words) saying what is new in this story, the fact a reader most needs.
 surprise_line: one short sentence (under 25 words) saying what the surprise is against expectations, or that there is no expectation to compare with.
 
-3. facts: up to 10 key numbers that drive the story (revenue, earnings per share, guidance ranges, deal values, trial results, share counts, prices). For each:
-- label: what the number is, in a few words ("Q3 revenue", "Q4 revenue outlook midpoint").
-- value: the number exactly as the source writes it, with its unit and sign as written ("$2.08 billion", "$0.76", "52%", "$(60.8) million"). Never round, convert, add up or compute a number. If the source gives a range, copy the range as written.
+3. facts: up to 10 key facts that drive the story. Most are numbers (revenue, earnings per share, guidance ranges, deal values, trial results, share counts, prices); a few key facts are not numbers (a named regulatory approval, the counterparty of a deal, the new chief executive). For each:
+- kind: number when the value is a number; text when it is a name or a short phrase with no number.
+- label: what the fact is, in a few words ("Q3 revenue", "Q4 revenue outlook midpoint", "Merger counterparty").
+- value: for a number, the number exactly as the source writes it, with its unit and sign as written ("$2.08 billion", "$0.76", "52%", "$(60.8) million"). Never round, convert, add up or compute a number. If the source gives a range, copy the range as written. For text, a few words copied from the source ("Acme Corp.", "FDA approval").
 - source: the id of the source it comes from ("s1").
 - quote: a short exact passage from that source (one sentence or one table row, under 300 characters) that contains the value. Copy it character for character.
 
@@ -73,8 +75,8 @@ export const OUTPUT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["label", "value", "source", "quote"],
-        properties: { label: { type: "string" }, value: { type: "string" }, source: { type: "string" }, quote: { type: "string" } },
+        required: ["kind", "label", "value", "source", "quote"],
+        properties: { kind: { type: "string", enum: ["number", "text"] }, label: { type: "string" }, value: { type: "string" }, source: { type: "string" }, quote: { type: "string" } },
       },
     },
     surprise: {
@@ -113,7 +115,8 @@ export const OUTPUT_SCHEMA = {
   },
 } as const;
 
-export type ModelFact = { label: string; value: string; source: string; quote: string };
+/** number: checked by the citation verifier and the quote; text (a name or phrase): the quote only. */
+export type ModelFact = { kind: "number" | "text"; label: string; value: string; source: string; quote: string };
 export type ModelAffected = { ticker: string; link_type: "primary" | "graph" | "new"; role: Role; direction: Direction; channel: Channel; reason: string; evidence_source: string; evidence_quote: string };
 export type ModelAnswer = {
   event_type: EventType;
@@ -173,11 +176,16 @@ export function userPrompt(input: {
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === "string" && (list as readonly string[]).includes(v);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : null);
 
-/** Schema and copy check of the model's JSON. Copy problems are listed apart, so a last answer can be cleaned instead of failed. Pure. */
-export function checkAnswer(json: unknown, sourceIds: ReadonlySet<string>): { value: ModelAnswer | null; errors: string[]; copy: string[] } {
+/**
+ * Schema and copy check of the model's JSON. Copy problems are listed apart, so a last answer can be cleaned instead of
+ * failed. One malformed fact is dropped with a note (`dropped`) rather than failing the answer; a fact marked number
+ * whose value has no digit is kept as a text fact. Pure.
+ */
+export function checkAnswer(json: unknown, sourceIds: ReadonlySet<string>): { value: ModelAnswer | null; errors: string[]; copy: string[]; dropped: string[] } {
   const errors: string[] = [];
   const copy: string[] = [];
-  if (!json || typeof json !== "object" || Array.isArray(json)) return { value: null, errors: ["answer is not a JSON object"], copy };
+  const dropped: string[] = [];
+  if (!json || typeof json !== "object" || Array.isArray(json)) return { value: null, errors: ["answer is not a JSON object"], copy, dropped };
   const o = json as Record<string, unknown>;
   if (!oneOf(EVENT_TYPES, o.event_type)) errors.push("event_type is not in the list");
   const summary = str(o.summary);
@@ -191,10 +199,13 @@ export function checkAnswer(json: unknown, sourceIds: ReadonlySet<string>): { va
     o.facts.slice(0, 12).forEach((f, i) => {
       const x = (f ?? {}) as Record<string, unknown>;
       const [label, value, source, quote] = [str(x.label), str(x.value), str(x.source), str(x.quote)];
-      if (!label || !value || !source || quote === null) return errors.push(`facts[${i}] is missing a field`);
-      if (!sourceIds.has(source)) return errors.push(`facts[${i}].source "${source}" is not a source id`);
-      if (!/\d/.test(value)) return errors.push(`facts[${i}].value has no number`);
-      facts.push({ label, value, source, quote });
+      const name = label ? `"${label.slice(0, 40)}"` : `facts[${i}]`;
+      if (!label || !value || !source || quote === null) return dropped.push(`Fact ${name} left out: a field is missing.`);
+      if (!sourceIds.has(source)) return dropped.push(`Fact ${name} left out: "${source.slice(0, 20)}" is not a source id.`);
+      // A number needs a digit; a name or phrase (no digit) is a text fact, checked by its quote only.
+      const kind: ModelFact["kind"] = x.kind === "text" || !/\d/.test(value) ? "text" : "number";
+      if (kind === "text" && !quote) return dropped.push(`Fact ${name} left out: a text fact needs a quote.`);
+      facts.push({ kind, label, value, source, quote });
     });
   const s = (o.surprise ?? {}) as Record<string, unknown>;
   if (!oneOf(VERDICTS, s.verdict)) errors.push("surprise.verdict is not in the list");
@@ -222,11 +233,12 @@ export function checkAnswer(json: unknown, sourceIds: ReadonlySet<string>): { va
     }
   const texts = [summary ?? "", whatIsNew, surpriseLine, vc, vg, ...facts.map((f) => f.label), ...affected.map((a) => a.reason), ...notes.map((n) => n.text)];
   for (const t of texts) for (const c of copyProblems(t)) copy.push(`"${t.slice(0, 50)}" ${c}`);
-  if (errors.length) return { value: null, errors, copy };
+  if (errors.length) return { value: null, errors, copy, dropped };
   return {
     value: { event_type: o.event_type as EventType, summary: summary!, what_is_new: whatIsNew, surprise_line: surpriseLine, facts, surprise: { verdict: s.verdict as Verdict, versus_consensus: vc, versus_guidance: vg }, affected, watch_notes: notes },
     errors,
     copy,
+    dropped,
   };
 }
 

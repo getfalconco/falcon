@@ -10,7 +10,7 @@ import { moveSince, referenceSession } from "./market.ts";
 import { checkAnswer } from "./prompt.ts";
 import { CLAIM_SQL, FileProcessStore, PgProcessStore } from "./store.ts";
 import { MIN_LINK_EVENTS, cleanCopy, copyProblems, resultProblems, type AffectedCompany, type ProcessResult } from "./types.ts";
-import { checkFact, quoteFound, sourceEntry } from "./run.ts";
+import { askAnalyst, checkFact, quoteFound, sourceEntry, type Analyst } from "./run.ts";
 import { nyseSessions } from "../../../../../packages/engine/src/study/abnormal.ts";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "news-process-"));
@@ -254,6 +254,53 @@ test("facts are checked against their source text with the citation verifier", (
   assert.ok(!quoteFound("EPS", text));
 });
 
+// The production failure (CAPN 8-K, process-v1.1): facts[2] was a named approval, not a number, and the whole run failed
+// with "facts[2].value has no number". A text fact is kept and checked by its quote only.
+test("CAPN 8-K: a non-numeric key fact (a named approval, a counterparty) does not fail the answer", async () => {
+  const text =
+    "On December 4, 2026, the Company entered into a License Agreement with Northwind Pharma AG. Under the agreement the Company will receive an upfront payment of $25.0 million. " +
+    "The U.S. Food and Drug Administration granted Breakthrough Therapy designation to CAP-104 for the treatment of Duchenne muscular dystrophy.";
+  const answer = {
+    event_type: "fda_or_clinical",
+    summary: "The company licensed CAP-104 to Northwind Pharma and received FDA Breakthrough Therapy designation.",
+    what_is_new: "A license deal with an upfront payment and a new FDA designation.",
+    surprise_line: "No expectation to compare with.",
+    facts: [
+      { kind: "number", label: "Upfront payment", value: "$25.0 million", source: "s1", quote: "the Company will receive an upfront payment of $25.0 million" },
+      { kind: "text", label: "Licensing counterparty", value: "Northwind Pharma AG", source: "s1", quote: "entered into a License Agreement with Northwind Pharma AG" },
+      // Marked number by mistake, as in production: kept as a text fact.
+      { kind: "number", label: "FDA designation", value: "Breakthrough Therapy designation", source: "s1", quote: "The U.S. Food and Drug Administration granted Breakthrough Therapy designation to CAP-104" },
+      { kind: "text", label: "Made-up approval", value: "full approval", source: "s1", quote: "The FDA granted full approval to CAP-104" },
+    ],
+    surprise: { verdict: "no_expectation", versus_consensus: "No consensus available.", versus_guidance: "No prior guidance available." },
+    affected: [{ ticker: "CAPN", link_type: "primary", role: "primary", direction: "positive", channel: "capital", reason: "An upfront payment funds the program.", evidence_source: "", evidence_quote: "" }],
+    watch_notes: [],
+  };
+  const c = checkAnswer(answer, new Set(["s1"]));
+  assert.deepEqual(c.errors, []);
+  assert.deepEqual(c.value?.facts.map((f) => f.kind), ["number", "text", "text", "text"]);
+
+  // Through the analyst loop: one call, no retry, no failure.
+  let calls = 0;
+  const analyst: Analyst = async () => {
+    calls++;
+    return { json: answer, stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 } };
+  };
+  const asked = await askAnalyst(analyst, "story", new Set(["s1"]));
+  assert.equal(calls, 1);
+  assert.equal(asked.answer.facts.length, 4);
+
+  // Checks: the number through the citation verifier, text facts by their quote only.
+  const entry = sourceEntry("s1", "8-K", text);
+  const checked = asked.answer.facts.map((f) => checkFact(f, entry, text));
+  assert.deepEqual(checked.map((f) => [f.kind, f.status]), [["number", "verified"], ["text", "verified"], ["text", "verified"], ["text", "quote_not_found"]]);
+  // A quote that is in the text but does not contain the value is not verified.
+  assert.equal(checkFact({ kind: "text", label: "Counterparty", value: "Contoso Ltd", source: "s1", quote: "entered into a License Agreement with Northwind Pharma AG" }, entry, text).status, "quote_not_found");
+  const r = validResult();
+  r.facts = checked;
+  assert.deepEqual(resultProblems(r), []);
+});
+
 test("model answers: unknown sources and copy rules are caught", () => {
   const base = {
     event_type: "earnings_result",
@@ -268,7 +315,14 @@ test("model answers: unknown sources and copy rules are caught", () => {
   const ok = checkAnswer(base, new Set(["s1"]));
   assert.deepEqual(ok.errors, []);
   assert.equal(ok.value?.affected[0]!.ticker, "MRVL");
-  assert.match(checkAnswer({ ...base, facts: [{ ...base.facts[0], source: "s9" }] }, new Set(["s1"])).errors.join(), /not a source id/);
+  // One fact citing an unknown source is left out with a note; the answer stands.
+  const bad = checkAnswer({ ...base, facts: [{ ...base.facts[0], source: "s9" }] }, new Set(["s1"]));
+  assert.deepEqual(bad.errors, []);
+  assert.equal(bad.value?.facts.length, 0);
+  assert.match(bad.dropped.join(), /not a source id/);
+  // The core structure still fails.
+  assert.match(checkAnswer({ ...base, facts: "none" }, new Set(["s1"])).errors.join(), /facts must be an array/);
+  assert.match(checkAnswer({ ...base, affected: [{ ...base.affected[0], ticker: "not a ticker" }] }, new Set(["s1"])).errors.join(), /not a ticker/);
   assert.match(checkAnswer({ ...base, summary: "Revenue rose — a record." }, new Set(["s1"])).copy.join(), /em dash/);
   assert.equal(cleanCopy("Revenue rose — a record 🚀"), "Revenue rose, a record");
   assert.deepEqual(copyProblems("Plain text, no dashes."), []);

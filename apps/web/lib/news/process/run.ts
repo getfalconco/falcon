@@ -11,7 +11,8 @@
  *      release (8-K Item 2.02).
  *   2. Facts and surprise: the model quotes the key numbers; each is checked
  *      against its source text by Falcon AI's citation verifier
- *      (lib/desk/citations.ts verifyCitation). Consensus is Yahoo's EPS
+ *      (lib/desk/citations.ts verifyCitation); a key fact that is not a
+ *      number (an approval, a counterparty) is checked by its quote only. Consensus is Yahoo's EPS
  *      estimate for the matching quarter (the Desk's earnings tool), never
  *      invented: "no consensus available" otherwise.
  *   3. Affected companies: the primary, its point-in-time graph links
@@ -462,10 +463,10 @@ export function opusAnalyst(client: Anthropic): Analyst {
 }
 
 /** One call, one retry with the problems listed; copy problems left after the retry are cleaned, anything else fails. Never past MAX_COST_USD. */
-export async function askAnalyst(analyst: Analyst, user: string, sourceIds: ReadonlySet<string>): Promise<{ answer: ModelAnswer; usage: Usage; attempts: number; cleaned: boolean }> {
+export async function askAnalyst(analyst: Analyst, user: string, sourceIds: ReadonlySet<string>): Promise<{ answer: ModelAnswer; usage: Usage; attempts: number; cleaned: boolean; dropped: string[] }> {
   let usage = { ...ZERO };
   let note: string | undefined;
-  let last: { value: ModelAnswer | null; problems: string[] } = { value: null, problems: [] };
+  let last: { value: ModelAnswer | null; problems: string[]; dropped: string[] } = { value: null, problems: [], dropped: [] };
   const worst = worstCaseCost(user.length + 12_000);
   for (let attempt = 1; attempt <= 2; attempt++) {
     if (usage.costUsd + worst > MAX_COST_USD) break;
@@ -474,18 +475,20 @@ export async function askAnalyst(analyst: Analyst, user: string, sourceIds: Read
     if (a.stopReason === "refusal") throw Object.assign(new Error("the model declined to analyze this story"), { usage });
     const problems: string[] = [];
     let value: ModelAnswer | null = null;
+    let dropped: string[] = [];
     if (a.stopReason === "max_tokens") problems.push("the answer was cut off");
     else if (a.json === undefined) problems.push("the answer was not valid JSON");
     else {
       const c = checkAnswer(a.json, sourceIds);
       value = c.value;
+      dropped = c.dropped;
       problems.push(...c.errors, ...c.copy);
     }
-    if (value && !problems.length) return { answer: value, usage, attempts: attempt, cleaned: false };
-    last = { value, problems };
+    if (value && !problems.length) return { answer: value, usage, attempts: attempt, cleaned: false, dropped };
+    last = { value, problems, dropped };
     note = retryNote(problems);
   }
-  if (last.value && last.problems.every((p) => /em dash|en dash|emoji|AI label/.test(p))) return { answer: cleanAnswer(last.value), usage, attempts: 2, cleaned: true };
+  if (last.value && last.problems.every((p) => /em dash|en dash|emoji|AI label/.test(p))) return { answer: cleanAnswer(last.value), usage, attempts: 2, cleaned: true, dropped: last.dropped };
   throw Object.assign(new Error(`the model's answer failed validation: ${last.problems.slice(0, 6).join("; ") || "cost guard reached"}`), { usage });
 }
 
@@ -556,12 +559,16 @@ export function sourceEntry(id: string, title: string, text: string): SourceEntr
   return { id, name: "news_source", input: {}, ok: true, data: { title, text }, source: { label: title } };
 }
 
-/** Checks one fact: the number in its source (citation verifier) and the quote. Pure. */
-export function checkFact(f: { label: string; value: string; source: string; quote: string }, entry: SourceEntry | undefined, text: string): Fact {
+/** Checks one fact: a number in its source (citation verifier) and the quote; a text fact (no number) by its quote only. Pure. */
+export function checkFact(f: { kind?: "number" | "text"; label: string; value: string; source: string; quote: string }, entry: SourceEntry | undefined, text: string): Fact {
+  if (f.kind === "text") {
+    const quoted = quoteFound(f.quote, text) && norm(f.quote).includes(norm(f.value));
+    return { label: f.label, value: f.value, source: f.source, quote: f.quote, kind: "text", status: quoted ? "verified" : "quote_not_found", ...(quoted ? {} : { note: "The quote, with this value in it, is not in the source text." }) };
+  }
   const c = verifyCitation({ label: f.value, ref: f.source }, entry);
   const found = quoteFound(f.quote, text);
   const status: Fact["status"] = c.status === "verified" ? (found ? "verified" : "quote_not_found") : c.status === "unchecked" ? "unchecked" : "number_not_found";
-  return { ...f, status, ...(c.note ? { note: c.note } : {}), ...(c.status === "verified" && c.excerpt ? { excerpt: c.excerpt.slice(0, 500) } : {}) };
+  return { label: f.label, value: f.value, source: f.source, quote: f.quote, kind: "number", status, ...(c.note ? { note: c.note } : {}), ...(c.status === "verified" && c.excerpt ? { excerpt: c.excerpt.slice(0, 500) } : {}) };
 }
 
 /** Data-like numbers in model prose that no source (nor the expectations) contains. Pure. */
@@ -816,6 +823,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   const asked = await lap("model", () => askAnalyst(deps.analyst, user, sourceIds));
   const a = asked.answer;
   if (asked.cleaned) warnings.push("Dashes or symbols in the model's text were replaced after a retry.");
+  warnings.push(...asked.dropped);
 
   // Checks: facts, prose numbers, quotes.
   const entries = new Map(g.docs.map((d) => [d.id, sourceEntry(d.id, d.title, g.texts.get(d.id) ?? "")]));
@@ -939,7 +947,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     claims,
     watch: { catalysts: cal.catalysts, notes, note: cal.note },
     method: {
-      facts: "The model quotes each key number with its source; Falcon AI's citation verifier then looks for the number in that source's text at the precision shown (units and table scales read), and the quote is matched against the text. Verified means both were found.",
+      facts: "The model quotes each key number with its source; Falcon AI's citation verifier then looks for the number in that source's text at the precision shown (units and table scales read), and the quote is matched against the text. Verified means both were found. A key fact that is not a number (an approval, a counterparty) is verified when its quote, containing the value, is found in the source text.",
       links: `${RELATED_METHOD} ${LINK_METHOD}`,
       market: market.note,
       claims: allowed.ok ? CLAIM_METHOD : `${allowed.reason} ${CLAIM_METHOD}`,

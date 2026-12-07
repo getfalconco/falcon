@@ -222,6 +222,8 @@ const FACT_BADGE: Record<Fact["status"], { text: string; cls: string }> = {
   number_not_found: { text: "Not found in source", cls: "border-transparent bg-down/15 text-down" },
   unchecked: { text: "Not checked", cls: "text-muted-foreground" },
 };
+/** A text fact (an approval, a counterparty) is checked by its quote only. */
+const factBadge = (f: Fact) => (f.kind === "text" && f.status === "quote_not_found" ? { text: "Quote not found in source", cls: FACT_BADGE.number_not_found.cls } : FACT_BADGE[f.status]);
 
 const VERDICT: Record<string, string> = { above: "Above expectations", in_line: "In line with expectations", below: "Below expectations", mixed: "Mixed against expectations", no_expectation: "No expectations to compare with" };
 const LINK_NAME: Record<AffectedCompany["link"], string> = { primary: "Primary", graph: "Graph link", related: "Related", candidate: "Candidate link" };
@@ -459,7 +461,7 @@ function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t
               {r.facts.map((f, i) => (
                 <tr key={i} className="border-b border-line/5">
                   <td className={td}>{f.label}</td>
-                  <td className={cn(td, "whitespace-nowrap tabular-nums")} title={f.quote}>
+                  <td className={cn(td, f.kind === "text" ? "" : "whitespace-nowrap tabular-nums")} title={f.quote}>
                     {f.value}
                   </td>
                   <td className={td}>
@@ -472,8 +474,8 @@ function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t
                     )}
                   </td>
                   <td className={td} title={f.note ?? f.excerpt ?? ""}>
-                    <Badge variant="outline" className={cn("whitespace-nowrap", FACT_BADGE[f.status].cls)}>
-                      {FACT_BADGE[f.status].text}
+                    <Badge variant="outline" className={cn("whitespace-nowrap", factBadge(f).cls)}>
+                      {factBadge(f).text}
                     </Badge>
                   </td>
                 </tr>
@@ -481,7 +483,7 @@ function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t
             </tbody>
           </table>
         ) : (
-          <p className="mb-3 text-muted-foreground">No key numbers in the sources.</p>
+          <p className="mb-3 text-muted-foreground">No key facts in the sources.</p>
         )}
         <div className="space-y-1.5 rounded-lg border border-line/10 p-3">
           <div className="font-medium">{VERDICT[r.surprise.verdict] ?? r.surprise.verdict}</div>

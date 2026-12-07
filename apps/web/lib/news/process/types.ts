@@ -14,7 +14,7 @@
 
 
 export const PROCESS_MODEL = "claude-opus-5-5";
-export const PROCESS_PROMPT_VERSION = "process-v1.1";
+export const PROCESS_PROMPT_VERSION = "process-v1.2";
 /** Fewer past events than this and a link counts as unmeasured. */
 export const MIN_LINK_EVENTS = 10;
 /** Claims are scored over this many sessions after the first open after processing. */
@@ -76,10 +76,12 @@ export type SourceDoc = {
 
 export type FactStatus = "verified" | "number_not_found" | "quote_not_found" | "unchecked";
 
-/** A key number from the source, as written there, and whether the verifier found it. */
+/** A key fact from the source, as written there, and whether the verifier found it. */
 export type Fact = {
+  /** number: checked by the citation verifier and the quote; text (an approval, a counterparty): the quote only. Absent before process-v1.2 (numbers). */
+  kind?: "number" | "text";
   label: string;
-  /** The number exactly as the source writes it ("$2.08 billion"). */
+  /** The number exactly as the source writes it ("$2.08 billion"), or for a text fact the words copied from it. */
   value: string;
   /** Source id ("s1"). */
   source: string;
@@ -380,7 +382,7 @@ export function resultProblems(r: unknown): string[] {
   });
   if (!Array.isArray(r.facts)) p.push("facts must be an array");
   else r.facts.forEach((f, i) => {
-    if (!isObj(f) || !isStr(f.label) || !isStr(f.value) || !isStr(f.source) || !oneOf(["verified", "number_not_found", "quote_not_found", "unchecked"] as const, f.status)) p.push(`facts[${i}] is malformed`);
+    if (!isObj(f) || !isStr(f.label) || !isStr(f.value) || !isStr(f.source) || !oneOf(["verified", "number_not_found", "quote_not_found", "unchecked"] as const, f.status) || (f.kind !== undefined && !oneOf(["number", "text"] as const, f.kind))) p.push(`facts[${i}] is malformed`);
   });
   if (!isObj(r.expectations) || !isStr(r.expectations.consensusNote)) p.push("expectations malformed");
   if (!isObj(r.surprise) || !oneOf(VERDICTS, r.surprise.verdict)) p.push("surprise malformed");
