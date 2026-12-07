@@ -30,11 +30,11 @@ import { env } from "../env.ts";
 import { createPool } from "../news/store.ts";
 import { AUTO_CONCURRENCY, AUTO_MAX_AGE_HOURS, AUTO_PER_RUN, autoDailyCap, autoFrom, autoSummaryLine, runAuto } from "../../../../apps/web/lib/news/process/auto.ts";
 import { FileProcessStore, PgProcessStore, defaultFileDir, processTablesExist } from "../../../../apps/web/lib/news/process/store.ts";
-import type { ProcessStore } from "../../../../apps/web/lib/news/process/store.ts";
+import type { AutoAttempt } from "../../../../apps/web/lib/news/process/auto.ts";
 
-// The pipeline is loaded at run time by path: the engine's type check stays out of the website's Desk modules
-// (they use the website's "@/" paths), which run.ts reaches.
-type ProcessAttempt = (store: ProcessStore, id: string, deps: { pool: import("pg").Pool; trigger: "auto"; log: (l: string) => void }) => Promise<"done" | "failed" | "skipped">;
+// The pipeline is loaded at run time by path, never imported statically: a static import pulls run.ts and the
+// website's Desk modules behind it ("@/" paths, extensionless imports, @falcon/backtest/data) into the engine's
+// type check, about 90 errors. Typed by auto.ts AutoAttempt, which run.ts checks itself against.
 const RUN_MODULE = "../../../../apps/web/lib/news/process/run.ts";
 
 const log = (l: string) => console.log(l);
@@ -71,7 +71,7 @@ async function main() {
       return;
     }
     const store = fileStore ? new FileProcessStore(defaultFileDir()) : new PgProcessStore(pool);
-    const { processAttempt } = (await import(RUN_MODULE)) as { processAttempt: ProcessAttempt };
+    const { processAttempt } = (await import(RUN_MODULE)) as { processAttempt: AutoAttempt };
     const summary = await runAuto(
       { pool, store, log, process: (id) => processAttempt(store, id, { pool, trigger: "auto", log }) },
       {

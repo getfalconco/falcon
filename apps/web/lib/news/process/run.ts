@@ -59,6 +59,7 @@ import { RELATED_METHOD, relatedAsOf, type RelatedCompany } from "./related.ts";
 import { moveSince, referenceSession, sessionsSince } from "./market.ts";
 import { MAX_COST_USD, MAX_TOKENS, OUTPUT_SCHEMA, SYSTEM_PROMPT, checkAnswer, opusCost, retryNote, userPrompt, worstCaseCost, type ModelAnswer, type PromptSource } from "./prompt.ts";
 import type { ProcessStore } from "./store.ts";
+import type { AutoAttempt } from "./auto.ts";
 import { isMissing, sourceKeyOf } from "./keys.ts";
 import {
   PROCESS_MODEL,
@@ -1044,3 +1045,6 @@ export async function processAttempt(store: ProcessStore, id: string, deps: Omit
     return "failed";
   }
 }
+
+// The engine CLI news-process-auto calls processAttempt through auto.ts AutoAttempt (loaded by path, untyped otherwise).
+processAttempt satisfies AutoAttempt;

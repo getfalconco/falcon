@@ -116,6 +116,15 @@ export async function readAutoCandidates(pool: Pick<pg.Pool, "query">, from: str
   return rows.map((r) => ({ storyId: r.id, headline: r.headline, impact: r.impact, classifiedAt: r.classified_at.toISOString(), earliestAt: r.earliest.toISOString() }));
 }
 
+/**
+ * The shape of run.ts processAttempt as the engine CLI news-process-auto calls
+ * it. The CLI loads run.ts at run time by path and types it with this, so the
+ * engine's type check never reaches run.ts and the website's Desk modules
+ * behind it (they use the website's "@/" paths and bundler resolution, which
+ * the engine's NodeNext check cannot follow); run.ts checks that it matches.
+ */
+export type AutoAttempt = (store: ProcessStore, id: string, deps: { pool: pg.Pool; trigger: "auto"; log: (l: string) => void }) => Promise<"done" | "failed" | "skipped">;
+
 export type AutoDeps = {
   pool: pg.Pool;
   store: ProcessStore;
