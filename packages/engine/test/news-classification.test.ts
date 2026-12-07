@@ -8,6 +8,7 @@ import {
   classifyStory,
   filterTickers,
   messageParams,
+  normalizeSummary,
   summaryProblems,
   SYSTEM_PROMPT,
   PROMPT_VERSION,
@@ -288,6 +289,43 @@ describe("schema validation and retry", () => {
     assert.ok(summaryProblems("Marvell raised its outlook. Shares fell.", text).some((p) => p.includes("one sentence")));
     assert.ok(summaryProblems("Marvell raised its outlook to $25 billion.", text).some((p) => p.includes("25")));
     assert.ok(summaryProblems("Summary: Marvell raised its outlook.", text).some((p) => p.includes("label")));
+    // Abbreviations, initials and company suffixes do not end a sentence.
+    for (const one of [
+      "Sen. John Kennedy said Congress may act against Nvidia.",
+      "Rep. Debbie Dingell sold a Coca-Cola stake.",
+      "Methode will hold its call at 10:00 a.m. Eastern Time on Dec. 9.",
+      "Shares of e.l.f. Beauty rose after the report.",
+      "Brookfield will present at the Goldman Sachs U.S. Financial Services Conference.",
+      "CN Energy Group. Inc. filed a prospectus supplement.",
+      "Royal Philips N.V. reported results.",
+    ])
+      assert.ok(!summaryProblems(one, [one]).some((p) => p.includes("one sentence")), one);
+  });
+
+  it("format-only slips are repaired, not failed: the first sentence is kept", () => {
+    const two = "Marvell raised its fiscal 2028 outlook to more than $22 billion. Shares rose after hours.";
+    assert.equal(normalizeSummary(two), "Marvell raised its fiscal 2028 outlook to more than $22 billion.");
+    const answer = validateAnswer({ ...good, summary: two }, text);
+    assert.ok(answer.ok);
+    assert.equal(answer.ok && answer.value.summary, "Marvell raised its fiscal 2028 outlook to more than $22 billion.");
+    // Line breaks, a leading label and a numeric range dash.
+    assert.equal(normalizeSummary("Summary: Marvell raised\nits outlook."), "Marvell raised its outlook.");
+    assert.equal(normalizeSummary("Rep. William Keating sold an Amazon stake worth $15,001–$50,000."), "Rep. William Keating sold an Amazon stake worth $15,001 to $50,000.");
+    assert.equal(normalizeSummary("Revenue grew 5%—7% in the quarter, the company said."), "Revenue grew 5% to 7% in the quarter, the company said.");
+    // A first sentence too short to stand alone keeps the failure.
+    assert.equal(normalizeSummary("Marvell rose. Shares rose after it raised its outlook."), "Marvell rose. Shares rose after it raised its outlook.");
+    assert.ok(!validateAnswer({ ...good, summary: "Marvell rose. Shares rose after it raised its outlook." }, text).ok);
+  });
+
+  it("copy rules still hold after the repair", () => {
+    const failsWith = (summary: string, word: string) => {
+      const r = validateAnswer({ ...good, summary }, text);
+      assert.ok(!r.ok && r.errors.some((e) => e.includes(word)), summary);
+    };
+    failsWith("Marvell raised its outlook — shares fell after hours.", "dash");
+    failsWith("Marvell raised its fiscal 2028 outlook \u{1F680}. Shares rose.", "emoji");
+    // The kept first sentence is checked like any summary.
+    failsWith("Marvell raised its fiscal 2028 outlook to $25 billion. Shares rose.", "25");
   });
 
   const story = { id: "news:1", kind: "news" as const, headline: text[0]!, body: text[1]!, source: "Yahoo", url: "", form: "", items: [], symbols: ["MRVL"], eventAt: "2026-12-01T21:05:00Z", eventAtBasis: "published_at" as const, publishedAt: "2026-12-01T21:05:00Z", prefilter: null, sources: [], primary: "MRVL" };

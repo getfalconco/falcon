@@ -226,7 +226,21 @@ export function messageParams(user: string, retryNote?: string): Anthropic.Messa
 
 const DASHES = /[‒–—―⸺⸻]/;
 const EMOJI = /\p{Extended_Pictographic}/u;
-const ABBREV = /\b(inc|corp|co|ltd|plc|llc|u\.s|u\.k|dr|mr|ms|mrs|jr|sr|st|no|vs|approx|est|dept|e\.g|i\.e)\./gi;
+// Words whose trailing period does not end a sentence: company suffixes, titles (Sen., Rep., Gov.), months, units.
+const ABBREV =
+  /\b(inc|corp|co|cos|ltd|plc|llc|lp|bros|dr|mr|ms|mrs|jr|sr|st|mt|ft|no|nos|vs|approx|est|dept|sen|sens|rep|reps|gov|govt|gen|lt|col|sgt|capt|cmdr|adm|pres|prof|rev|hon|atty|supt|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|fig|vol|ave|blvd|cf|al)\./gi;
+// Dotted initials and acronyms (U.S., a.m., p.m., e.g., N.V., e.l.f.) and a single capital initial (John F. Kennedy).
+const INITIALS = /\b(?:[A-Za-z]\.){2,}|\b[A-Z]\./g;
+// A sentence end: . ! or ? (and closing quotes), space, then a capital that does not start a company suffix ("Group. Inc.").
+const SENTENCE_END = /[.!?]["”’')\]]*\s+(?=["“‘(]?[A-Z])(?!(?:Inc|Corp|Co|Ltd|LLC|PLC|Limited|Holdings|N\.V|S\.A|AG|SE)\b)/g;
+
+/** Where sentences after the first start in `s` (indices), abbreviation periods aside. Pure. */
+function sentenceStarts(s: string): number[] {
+  // The mask keeps indices and is not a word character, so "Inc·" still ends a word.
+  const mask = (m: string) => m.replace(/\./g, "·");
+  const masked = s.replace(ABBREV, mask).replace(INITIALS, mask);
+  return [...masked.matchAll(SENTENCE_END)].map((m) => m.index! + m[0].length);
+}
 
 /** Problems with a summary sentence, empty when fine. Pure. */
 export function summaryProblems(summary: string, sources: string[]): string[] {
@@ -239,10 +253,31 @@ export function summaryProblems(summary: string, sources: string[]): string[] {
   if (EMOJI.test(s)) out.push("summary has an emoji or symbol");
   if (/^\s*(summary|ai[- ]generated|breaking)\s*:/i.test(s)) out.push("summary starts with a label");
   // One sentence: no sentence end followed by a new capitalized sentence (common abbreviations aside).
-  if (/[.!?]\s+["“(]?[A-Z]/.test(s.replace(ABBREV, (m) => m.replace(/\./g, "")).replace(/\b([A-Z])\./g, "$1"))) out.push("summary is more than one sentence");
+  if (sentenceStarts(s).length) out.push("summary is more than one sentence");
   const invented = inventedNumbers(s, sources);
   if (invented.length) out.push(`summary has numbers not written that way in the story text: ${invented.join(", ")} (copy numbers exactly as the text writes them, or leave them out)`);
   return out;
+}
+
+/**
+ * Repairs format-only slips in a model summary before it is checked, so a
+ * usable label is not failed over them: line breaks become spaces, a leading
+ * "Summary:" label goes, a dash between two numbers (a range such as
+ * "$15,001–$50,000") becomes " to ", and when the text runs past one sentence
+ * the first sentence is kept if it stands on its own (ends with . ! or ?, at
+ * least 4 words and 20 characters). Content problems are left for
+ * summaryProblems: any other dash, emoji, invented numbers, length. Pure.
+ */
+export function normalizeSummary(summary: string): string {
+  let s = summary.replace(/\s*[\r\n]+\s*/g, " ").trim();
+  s = s.replace(/^(?:summary|ai[- ]generated|breaking)\s*:\s*/i, "");
+  s = s.replace(/(\d%?)\s*[‒–—―]\s*(?=[$€£]?\d)/g, "$1 to ");
+  const starts = sentenceStarts(s);
+  if (starts.length) {
+    const first = s.slice(0, starts[0]).trim();
+    if (/[.!?]["”’')\]]*$/.test(first) && first.length >= 20 && first.split(/\s+/).length >= 4) s = first;
+  }
+  return s;
 }
 
 const isOneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === "string" && (list as readonly string[]).includes(v);
@@ -256,8 +291,9 @@ export function validateAnswer(json: unknown, sources: string[]): { ok: true; va
   if (!isOneOf(IMPACTS, o.impact)) errors.push(`impact must be one of ${IMPACTS.join(", ")}`);
   if (!isOneOf(EVENT_TYPES, o.event_type)) errors.push("event_type is not in the list");
   if (!isOneOf(CONFIDENCES, o.confidence)) errors.push(`confidence must be one of ${CONFIDENCES.join(", ")}`);
+  const summary = typeof o.summary === "string" ? normalizeSummary(o.summary) : "";
   if (typeof o.summary !== "string") errors.push("summary must be a string");
-  else errors.push(...summaryProblems(o.summary, sources));
+  else errors.push(...summaryProblems(summary, sources));
   const affected: Affected[] = [];
   if (!Array.isArray(o.affected)) errors.push("affected must be an array");
   else {
@@ -273,7 +309,7 @@ export function validateAnswer(json: unknown, sources: string[]): { ok: true; va
     });
   }
   if (errors.length) return { ok: false, errors };
-  return { ok: true, value: { impact: o.impact as Impact, event_type: o.event_type as EventType, affected, summary: (o.summary as string).trim(), confidence: o.confidence as Confidence } };
+  return { ok: true, value: { impact: o.impact as Impact, event_type: o.event_type as EventType, affected, summary, confidence: o.confidence as Confidence } };
 }
 
 /**

@@ -27,7 +27,7 @@ export const TICKER_TABLE: { workflow: string; cron: string }[] = [
 ];
 
 /** ticker.yml's own cron (restarts the chain) and how long one Ticker run keeps the clock (TICKER_RUN_MINUTES). */
-export const TICKER_CRON = "41 */3 * * *";
+export const TICKER_CRON = "11,41 * * * *";
 export const TICKER_RUN_MINUTES = 340;
 
 export type JobDef = {

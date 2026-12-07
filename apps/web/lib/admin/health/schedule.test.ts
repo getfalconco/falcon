@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { TABLE, cronMatches as tickerCronMatches } from "../../../../../.github/scripts/ticker.mjs";
+import { CATCH_UP, TABLE, catchUpDue, cronMatches as tickerCronMatches, gateDecision, lastSlots } from "../../../../../.github/scripts/ticker.mjs";
 import { JOBS, TICKER_TABLE, cronMatches, jobVerdict, nextCronMs, nextRunMs, slotsBetween, type RunInfo } from "./schedule.ts";
-import { digestRuns } from "./github.ts";
+import { digestRuns, liveTicker } from "./github.ts";
 
 const at = (s: string) => Date.parse(s);
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -93,4 +93,62 @@ test("GitHub runs: the latest per workflow and the failures of the last day", ()
   assert.equal(latest.get("news-classify.yml")?.id, 2);
   assert.equal(latest.get("ticker.yml")?.conclusion, "failure");
   assert.deepEqual(failures.map((f) => f.id), [1, 3]);
+});
+
+test("a fresh Ticker catches up missed slots of the safe jobs, once", () => {
+  // Run #26 lost its runner after 10:52 on Monday 2026-12-07; the chain came back at 14:08.
+  const restart = at("2026-12-07T14:07:00Z");
+  assert.equal(iso(lastSlots(restart - 12 * 3_600_000, restart).get("options-daily.yml") ?? null), "2026-12-07T12:30:00.000Z");
+  const latest = new Map<string, number | null>([
+    ["options-daily.yml", at("2026-12-07T05:30:40Z")],
+    ["news-classify.yml", at("2026-12-07T11:32:12Z")],
+    ["chokepoint-ais.yml", at("2026-12-07T13:39:47Z")],
+    ["calendar-daily.yml", at("2026-12-07T10:15:03Z")],
+  ]);
+  assert.deepEqual(catchUpDue(restart, latest).sort(), ["news-classify.yml", "options-daily.yml"]);
+  // Idempotent: once a run exists after the latest slot, nothing is due; an unknown latest run (lookup failed) is left alone.
+  for (const w of CATCH_UP) latest.set(w, restart);
+  assert.deepEqual(catchUpDue(restart, latest), []);
+  assert.deepEqual(catchUpDue(restart, new Map(CATCH_UP.map((w) => [w, Infinity]))), []);
+  // A workflow with no run at all is due when it has a slot in the window; only CATCH_UP workflows are ever caught up.
+  assert.ok(catchUpDue(restart, new Map()).every((w) => CATCH_UP.includes(w)));
+  assert.ok(catchUpDue(restart, new Map()).includes("news-classify.yml"));
+  // Saturday 12:00: options' last slot is 05:30, already run.
+  assert.deepEqual(catchUpDue(at("2026-12-05T12:00:00Z"), new Map([...CATCH_UP.map((w) => [w, at("2026-12-05T11:59:00Z")] as const), ["options-daily.yml", at("2026-12-05T05:31:00Z")]])), []);
+});
+
+test("the gate: one ticker at a time, a stalled one replaced", () => {
+  const now = at("2026-12-07T11:41:00Z");
+  // Nothing going: start.
+  assert.deepEqual(gateDecision({ live: [], waiting: [], lastDispatchMs: null }, now), { cancel: [], start: true });
+  // A healthy ticker (dispatched 10:52 + 15 min ago is too old, 11:22 is fine): skip.
+  assert.deepEqual(gateDecision({ live: [{ id: 26, startedMs: at("2026-12-07T09:41:08Z") }], waiting: [], lastDispatchMs: at("2026-12-07T11:22:03Z") }, now), { cancel: [], start: false });
+  // Run #26 after its runner died: nothing since 10:52, so it is cancelled and a new ticker starts.
+  assert.deepEqual(gateDecision({ live: [{ id: 26, startedMs: at("2026-12-07T09:41:08Z") }], waiting: [], lastDispatchMs: at("2026-12-07T10:52:03Z") }, now), { cancel: [26], start: true });
+  // A ticker that just started has not dispatched yet: healthy.
+  assert.deepEqual(gateDecision({ live: [{ id: 27, startedMs: at("2026-12-07T11:30:00Z") }], waiting: [], lastDispatchMs: null }, now), { cancel: [], start: false });
+  // A dispatch from before the live ticker started does not vouch for it.
+  assert.deepEqual(gateDecision({ live: [{ id: 27, startedMs: at("2026-12-07T11:00:00Z") }], waiting: [], lastDispatchMs: at("2026-12-07T10:59:00Z") }, now).start, true);
+  // A successor waiting in the concurrency group takes over: skip, even when the running one is cancelled.
+  assert.deepEqual(gateDecision({ live: [{ id: 26, startedMs: at("2026-12-07T09:41:08Z") }], waiting: [{ id: 28 }], lastDispatchMs: null }, now), { cancel: [26], start: false });
+});
+
+test("System Health reads the live Ticker, not the newest skipped gate run", () => {
+  const api = (id: number, created: string, status: string, conclusion: string | null) => ({
+    id,
+    name: "Ticker",
+    path: ".github/workflows/ticker.yml",
+    status,
+    conclusion,
+    event: "schedule",
+    created_at: created,
+    run_started_at: created,
+    updated_at: created,
+    html_url: `https://github.com/x/${id}`,
+    run_number: id,
+  });
+  const runs = [api(3, "2026-12-07T15:41:00Z", "completed", "success"), api(2, "2026-12-07T15:11:00Z", "in_progress", null), api(1, "2026-12-07T14:08:00Z", "in_progress", null)];
+  assert.equal(liveTicker(runs)?.id, 1);
+  assert.equal(digestRuns(runs, 0).latest.get("ticker.yml")?.id, 1);
+  assert.equal(digestRuns([runs[0]!], 0).latest.get("ticker.yml")?.id, 3);
 });

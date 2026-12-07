@@ -7,7 +7,8 @@
  *   - the answer is kept for 5 minutes (one read at a time);
  *   - one list of the repo's latest 100 runs covers the frequent workflows,
  *     and only the workflows missing from it are asked for one by one
- *     (/actions/workflows/{file}/runs?per_page=1), plus one list of failed runs;
+ *     (/actions/workflows/{file}/runs?per_page=1), plus one list of failed runs
+ *     and, when the newest Ticker run is finished, its in-progress runs;
  *   - every request sends the ETag of its last answer: a 304 costs nothing
  *     against the limit.
  * That is about 2 to 4 counted requests per refresh. GITHUB_TOKEN, when set,
@@ -89,7 +90,17 @@ export const workflowFile = (path: string | undefined) => (path ?? "").split("@"
 
 const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
 
-/** Latest run per workflow from a list (newest first), and the failures in it since `sinceMs`. Pure. */
+/**
+ * The Ticker run that keeps the clock: the oldest one still going. Its cron
+ * starts a short run every 30 minutes that skips at once while a ticker is
+ * going (the gate job), so the newest run is usually not the live one. Pure.
+ */
+export function liveTicker(runs: ApiRun[]): ApiRun | null {
+  const going = runs.filter((r) => workflowFile(r.path) === "ticker.yml" && r.status !== "completed");
+  return going.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0] ?? null;
+}
+
+/** Latest run per workflow from a list (newest first; for the Ticker, the live run when one is going), and the failures in it since `sinceMs`. Pure. */
 export function digestRuns(runs: ApiRun[], sinceMs: number): { latest: Map<string, RunInfo>; failures: FailedRun[] } {
   const latest = new Map<string, RunInfo>();
   const failures: FailedRun[] = [];
@@ -99,6 +110,8 @@ export function digestRuns(runs: ApiRun[], sinceMs: number): { latest: Map<strin
     if (file && !latest.has(file)) latest.set(file, toRun(r));
     if (r.conclusion && FAILED.has(r.conclusion) && Date.parse(r.created_at) >= sinceMs) failures.push({ ...toRun(r), workflow: file, name: r.name ?? file });
   }
+  const ticker = liveTicker(runs);
+  if (ticker) latest.set("ticker.yml", toRun(ticker));
   return { latest, failures };
 }
 
@@ -118,6 +131,11 @@ async function load(workflows: string[]): Promise<GithubHealth> {
   const latest: Record<string, RunInfo | null> = {};
   for (const w of workflows) latest[w] = a.latest.get(w) ?? null;
   for (const [w, r] of singles) latest[w] = r ? toRun(r) : null;
+  // A live Ticker older than the 100 runs listed above.
+  if (workflows.includes("ticker.yml") && latest["ticker.yml"]?.status === "completed") {
+    const going = liveTicker((await getJson<RunsAnswer>(`/repos/${REPO}/actions/workflows/ticker.yml/runs?status=in_progress&per_page=10`)).workflow_runs ?? []);
+    if (going) latest["ticker.yml"] = toRun(going);
+  }
   const seen = new Set<number>();
   const failures = [...a.failures, ...b.failures]
     .filter((f) => (seen.has(f.id) ? false : (seen.add(f.id), true)))

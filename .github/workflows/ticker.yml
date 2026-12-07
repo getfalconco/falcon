@@ -17,11 +17,22 @@
 # REST API with this job's GITHUB_TOKEN: GitHub lets GITHUB_TOKEN start
 # workflow_dispatch runs, so no extra credential is needed). After about 5h40m
 # it starts its own successor with the last minute it covered (input
-# `since`), so the handoff loses no slot, and exits; the concurrency group
-# keeps one ticker at a time. This workflow's own cron below only restarts the
-# chain if it ever breaks (a failed successor dispatch, a cancelled run); a
-# cron run that arrives while a ticker is running waits as the pending run
-# and takes over from it.
+# `since`), so the handoff loses no slot, and exits once GitHub lists the
+# successor (retried each minute for up to 10 more minutes). A failed
+# dispatch or API error is retried with backoff and never stops the loop.
+#
+# This workflow's own cron below (every 30 minutes) only restarts the chain if
+# it breaks: on 2026-12-07 run #26 lost its hosted runner (GitHub: "The hosted
+# runner lost communication with the server") after 10:52, and with the old
+# three-hourly cron, which GitHub delayed, nothing started jobs until 14:08.
+# The "gate" job of a cron or manual start checks the other runs: if a tick
+# job is already running or waiting it skips at once (the run ends green in
+# seconds, nothing queues); a running ticker that dispatched nothing for 35
+# minutes (a dead runner) is force-cancelled and replaced. A fresh ticker
+# first starts the missed slots of the jobs that are safe to catch up
+# (options-daily, news-classify, chokepoint-ais, calendar-daily: see CATCH_UP
+# in ticker.mjs). The tick job's concurrency group keeps one ticker at a time
+# and never cancels the running one; a handoff skips the gate's check.
 #
 # The listed workflows keep their own cron as a fallback; a duplicate run of
 # a slot is harmless for each of them (they skip what is stored or cap their
@@ -34,7 +45,7 @@ name: Ticker
 
 on:
   schedule:
-    - cron: "41 */3 * * *"
+    - cron: "11,41 * * * *"
   workflow_dispatch:
     inputs:
       since:
@@ -46,14 +57,33 @@ permissions:
   actions: write
   contents: read
 
-concurrency:
-  group: ticker
-  cancel-in-progress: false
-
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      start: ${{ steps.gate.outputs.start }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Skip when a ticker is already running
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TICKER_SINCE: ${{ inputs.since || '' }}
+        run: node .github/scripts/ticker.mjs gate
+
   tick:
+    needs: gate
+    if: needs.gate.outputs.start == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    concurrency:
+      group: ticker
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
