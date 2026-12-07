@@ -16,6 +16,8 @@
  * Pure; run by Node directly through store.ts, so type-only TypeScript.
  */
 
+import { FORMER_NAMES } from "./former-names.ts";
+
 /** Words too generic to stand alone as a company's short name: the alias takes the next word too. */
 const GENERIC = new Set(
   (
@@ -141,16 +143,30 @@ const NAME_STOP = new Set(
 );
 
 /**
+ * Short names of the company's former names (SEC formerNames, former-names.ts):
+ * news services keep writing an old name beside the ticker for years
+ * ("Adherex Technologies (FENC)" for Fennec Pharmaceuticals, "Spartacus
+ * Acquisition (NN)" for NextNav), and that name is still this company's.
+ */
+function formerAliases(symbol: string): string[] {
+  return (FORMER_NAMES[symbol] ?? []).flatMap(nameAliases);
+}
+
+/**
  * Whether the name written right before a ticker form is this company's:
  * true when one of its words is, contains or is contained in a word of the
  * company's aliases or brands, starts the ticker ("HP (HPQ)") or is the
  * aliases' initials ("TSMC" for Taiwan Semiconductor Manufacturing); false
  * when it names something else; null when there is no name to compare, or
- * the company has no alias to compare it with.
+ * the company has no alias to compare it with. Former names (formerAliases)
+ * count as the company's too.
  */
 function nameFits(before: string, symbol: string, aliases: string[]): boolean | null {
-  const company = new Set([...aliases, ...(BRANDS[symbol] ?? [])].flatMap((a) => a.toLowerCase().split(/\s+/)).filter((w) => w.length >= 2));
-  if (!company.size) return null;
+  const wordsOf = (names: string[]) => names.flatMap((a) => a.toLowerCase().split(/\s+/)).filter((w) => w.length >= 2);
+  const current = wordsOf([...aliases, ...(BRANDS[symbol] ?? [])]);
+  // Former names only add matches: a company whose current name gives nothing to compare ("Q2 Holdings") stays unjudged.
+  if (!current.length) return null;
+  const company = new Set([...current, ...wordsOf(formerAliases(symbol))]);
   const m = /((?:[A-Z0-9][\w.&'’+,/-]*\s+){1,4})$/.exec(/\s$/.test(before) ? before : `${before} `);
   if (!m) return null;
   // "... Looks Even Bigger. (SPCX)": the ticker starts a new sentence, so no name comes before it ("Inc." and the like aside).
@@ -265,6 +281,8 @@ const BRANDS: Record<string, string[]> = {
   NFLX: ["netflix"],
   TSLA: ["tesla"],
   NVDA: ["nvidia"],
+  // EDAP TMS SA trades as FOCL under its new name, which SEC does not list yet.
+  FOCL: ["focaltherics"],
 };
 
 /** At most this many symbols come from the summary's first sentence. */

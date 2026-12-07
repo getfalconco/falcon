@@ -271,3 +271,30 @@ test("a ticker written as another company's listing does not map to the US compa
   assert.deepEqual(relevantSymbols(["HPQ"], "HP (HPQ) Tops Q4 Earnings and Revenue Estimates", "", listed), ["HPQ"]);
   assert.equal(misnamedTicker("Shopify (TSX:SHOP) Stock Rises", "SHOP", companyAliases("SHOP", "Shopify Inc.")), false);
 });
+
+test("a renamed company keeps its ticker under its former or new name", () => {
+  const listed = new Map([
+    ["FENC", "FENNEC PHARMACEUTICALS INC."],
+    ["FOCL", "EDAP TMS SA"],
+    ["NN", "NEXTNAV INC."],
+    ["ROP", "ROPER TECHNOLOGIES INC"],
+    ["MX", "MAGNACHIP SEMICONDUCTOR Corp"],
+  ]);
+  // Fennec Pharmaceuticals was Adherex Technologies until 2014 (SEC formerNames).
+  const fenc = "Wall Street Analysts Predict a 29.13% Upside in Adherex Technologies (FENC): Here's What You Should Know";
+  assert.deepEqual(relevantSymbols(["FENC"], fenc, "", listed), ["FENC"]);
+  assert.deepEqual(dropMisnamed(["FENC"], fenc, listed), ["FENC"]);
+  assert.equal(misnamedTicker("Here's Why Momentum in Adherex Technologies (FENC) Should Keep going", "FENC", companyAliases("FENC", listed.get("FENC")!)), false);
+  // NextNav was Spartacus Acquisition Shelf Corp. in 2021.
+  const nn = "Wall Street Analysts Predict an 189.62% Upside in Spartacus Acquisition (NN): Here's What You Should Know";
+  assert.deepEqual(relevantSymbols(["NN"], nn, "", listed), ["NN"]);
+  assert.deepEqual(dropMisnamed(["NN"], nn, listed), ["NN"]);
+  // EDAP TMS trades as FOCL under its new name FocalTherics.
+  const focl = "FocalTherics (FOCL) Moves to Buy: Rationale Behind the Upgrade";
+  assert.deepEqual(relevantSymbols(["FOCL"], focl, "", listed), ["FOCL"]);
+  assert.deepEqual(dropMisnamed(["FOCL"], focl, listed), ["FOCL"]);
+  // Another company's name or listing is still not these tickers, nor Roper or Magnachip.
+  assert.deepEqual(relevantSymbols(["NN"], "Nordic Nanovector (NN) shares fall", "", listed), []);
+  assert.deepEqual(dropMisnamed(["ROP"], "Roche Holding (SWX:ROP) Wins FDA Approval", listed), []);
+  assert.deepEqual(dropMisnamed(["MX"], "Earnings Beat Might Change The Case For Investing In Methanex Stock (TSX:MX)", listed), []);
+});

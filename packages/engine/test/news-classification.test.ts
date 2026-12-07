@@ -426,6 +426,27 @@ describe("ticker filtering and context", () => {
     assert.equal(shop.misnamed.size, 0);
   });
 
+  it("a renamed company written under its former or new name keeps its ticker (FENC, NN, FOCL)", () => {
+    const names = new Map([
+      ["FENC", "FENNEC PHARMACEUTICALS INC."],
+      ["NN", "NEXTNAV INC."],
+      ["FOCL", "EDAP TMS SA"],
+    ]);
+    const idx = indexNames(names, new Set(names.keys()));
+    const graph = indexGraph({ edges: [] });
+    for (const [t, headline] of [
+      ["FENC", "Here's Why Momentum in Adherex Technologies (FENC) Should Keep going"],
+      ["NN", "Wall Street Analysts Predict an 189.62% Upside in Spartacus Acquisition (NN): Here's What You Should Know"],
+      ["FOCL", "FocalTherics (FOCL) Moves to Buy: Rationale Behind the Upgrade"],
+    ] as const) {
+      const ctx = storyContext({ headline, body: "", symbols: [t], primary: t }, graph, idx);
+      assert.equal(ctx.primary, t, headline);
+      assert.equal(ctx.misnamed.size, 0, headline);
+      const { kept } = filterTickers([{ ticker: t, role: "primary", direction: "positive", channel: "other" }], new Set([t]), ctx.grounded, ctx.textual, ctx.misnamed);
+      assert.equal(kept.length, 1, headline);
+    }
+  });
+
   it("the code-chosen primary: a filing's filer, else the first ticker the headline names", () => {
     const names = new Map([["MRVL", "Marvell Technology, Inc."], ["LITE", "Lumentum Holdings Inc."]]);
     assert.equal(primaryTicker({ kind: "filing", headline: "LITE 425: Merger communication", body: "", symbols: ["LITE", "MRVL"] }, names), "LITE");
