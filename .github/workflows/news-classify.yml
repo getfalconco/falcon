@@ -158,7 +158,8 @@ jobs:
 
       - name: Process new mid and high impact stories
         # Runs after scoring, which applies the processing migration when it is missing.
-        if: ${{ !cancelled() && env.skip == '0' && vars.NEWS_PROCESS_AUTO != '0' }}
+        # An unset variable is null, and null != '0' is false (both coerce to the number 0), so default it to '1'.
+        if: ${{ !cancelled() && env.skip == '0' && (vars.NEWS_PROCESS_AUTO || '1') != '0' }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
