@@ -48,7 +48,10 @@ jobs:
           cache: pnpm
 
       - name: Install site dependencies
-        run: pnpm install --frozen-lockfile --filter web...
+        # The engine's too: the site imports engine sources (news/measure.ts and the
+        # modules it type-checks, classify.ts and store.ts) that resolve
+        # @anthropic-ai/sdk and pg from packages/engine/node_modules.
+        run: pnpm install --frozen-lockfile --filter web... --filter "@falcon/engine..."
 
       - name: Build and deploy to production
         run: npx -y netlify-cli@26.2.0 deploy --build --prod --filter web --message "GitHub Actions ${{ github.sha }}"
