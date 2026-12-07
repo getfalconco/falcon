@@ -3,6 +3,7 @@ import { GROUP_IDS } from "../../../../../packages/engine/src/attention/curated.
 import { WINDOWS, type AttentionWindow } from "@/lib/attention/math";
 import { loadAttention } from "@/lib/attention/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { requireAdmin } from "@/lib/admin/api";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -18,18 +19,21 @@ export const revalidate = 0;
  *      out or outside the window)
  *   -> 400 { error } on a bad window, group or day
  *
- * The data changes once a day: the CDN keeps an answer for an hour (two in
- * the background); a live read that came back empty for a minute.
+ * Admin only (the admin's Database tables): middleware.ts answers 404 on
+ * every other host and requireAdmin checks the session. The data changes
+ * once a day: the browser keeps an answer for 5 minutes, never the CDN.
  */
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const CACHE_OK = "public, max-age=300, s-maxage=3600, stale-while-revalidate=7200";
-const CACHE_EMPTY = "public, max-age=0, s-maxage=60";
+const CACHE_OK = "private, max-age=300";
+const CACHE_EMPTY = "private, max-age=0";
 const VARY = "query=window|group|day";
 
-const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: { "Cache-Control": "public, max-age=60, s-maxage=300", "Netlify-Vary": VARY } });
+const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: { "Cache-Control": "private, max-age=60", "Netlify-Vary": VARY } });
 
 export async function GET(request: Request) {
+  const admin = await requireAdmin();
+  if (!admin.ok) return admin.response;
   const limit = rateLimit(`attention:${clientIp(request)}`, { limit: 60, windowMs: 60_000 });
   if (!limit.ok) return tooManyRequests(limit.retryAfter);
 

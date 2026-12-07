@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { requireAdmin } from "@/lib/admin/api";
 import type { VesselsResponse } from "@/lib/vessels";
 import { DEFAULT_LIMIT, MAX_LIMIT, MAX_MMSI, VesselsError, fetchVessels, maxArea as maxAreaNow, type VesselsQuery } from "@/lib/vessels-server";
 
@@ -16,18 +17,22 @@ export const revalidate = 0;
  *   -> 429 / 502 / 503 when Open Waters refuses, fails or our call budget is spent
  *
  * The upstream call, its 20-second cache and this instance's call budget live
- * in lib/vessels-server.ts (shared with Falcon AI's `vessels` tool). Answers
- * are kept on the CDN for 30 seconds (the browser snaps boxes to a grid so
- * neighbours share them).
+ * in lib/vessels-server.ts (shared with Falcon AI's `vessels` tool).
+ *
+ * Admin only (the admin's Database tables): middleware.ts answers 404 on
+ * every other host and requireAdmin checks the session. The browser keeps
+ * an answer for 15 seconds, never the CDN.
  */
 
-const CACHE_OK = "public, max-age=15, s-maxage=30, stale-while-revalidate=60";
+const CACHE_OK = "private, max-age=15";
 const VARY = "query=bbox|limit|mmsi";
 
 const bad = (error: string, maxArea: number) =>
-  NextResponse.json({ error, maxArea }, { status: 400, headers: { "Cache-Control": "public, max-age=60, s-maxage=300", "Netlify-Vary": VARY } });
+  NextResponse.json({ error, maxArea }, { status: 400, headers: { "Cache-Control": "private, max-age=60", "Netlify-Vary": VARY } });
 
 export async function GET(request: Request) {
+  const admin = await requireAdmin();
+  if (!admin.ok) return admin.response;
   const limited = rateLimit(`vessels:${clientIp(request)}`, { limit: 40, windowMs: 60_000 });
   if (!limited.ok) return tooManyRequests(limited.retryAfter);
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { SITE_URL, isAdminHost, isAppHost } from "@/lib/app-host";
-import { ADMIN_COOKIE, adminBase, verifyAdminSession } from "@/lib/admin/session";
+import { SITE_URL, isAdminHost, isAppHost } from "./lib/app-host";
+import { ADMIN_COOKIE, adminBase, verifyAdminSession } from "./lib/admin/session";
 
 /**
  * Paths the app host serves as-is: the login flow (sign in, early access,
@@ -18,10 +18,26 @@ const ADMIN_API = /^\/api\/admin(\/|$)/;
 /** The one admin API that works signed out (it signs in); it checks the session itself otherwise. */
 const ADMIN_SESSION_API = /^\/api\/admin\/session\/?$/;
 
+/**
+ * The data APIs behind the admin's Database tables (app/admin/(panel)/database).
+ * The admin host serves them to a signed-in admin only.
+ */
+const DATABASE_API = /^\/api\/(news|news\/process|vessels|chokepoints|attention|short-interest|power-passengers)\/?$/;
+/**
+ * Of those, the ones nothing outside the admin calls: every other host answers
+ * 404 (localhost under `next dev` serves them to a signed-in admin, for
+ * localhost:3000/admin). /api/news stays public elsewhere (the news-watch
+ * workflow reads it on getfalcon.co) and /api/chokepoints too (Falcon AI's map
+ * card in the app draws the chokepoints from it). The routes check the admin
+ * session again (lib/admin/api.ts).
+ */
+const ADMIN_ONLY_API = /^\/api\/(news\/process|vessels|attention|short-interest|power-passengers)\/?$/;
+
 /** Static files (fonts, images, icons) are shared by every host. */
 const STATIC_FILE = /\.[^/]+$/;
 
-const IS_DEV = process.env.NODE_ENV === "development";
+/** Read per request (Next inlines it at build time), so tests can switch it. */
+const isDev = () => process.env.NODE_ENV === "development";
 
 function notFound(request: NextRequest): NextResponse {
   // No page lives here: Next answers its 404 page with a 404 status.
@@ -66,7 +82,7 @@ export async function middleware(request: NextRequest) {
   // admin.getfalcon.co (admin.localhost in development): the admin only, at the root.
   if (isAdminHost(host)) {
     if (STATIC_FILE.test(pathname)) return NextResponse.next();
-    if (ADMIN_API.test(pathname)) return adminApi(request, pathname);
+    if (ADMIN_API.test(pathname) || DATABASE_API.test(pathname)) return adminApi(request, pathname);
     if (pathname.startsWith("/api/")) return notFound(request);
     // One address per page: /admin/login shows as /login here.
     if (ADMIN_PAGES.test(pathname)) return NextResponse.redirect(new URL(`${pathname.slice("/admin".length) || "/"}${search}`, request.url), 308);
@@ -74,10 +90,10 @@ export async function middleware(request: NextRequest) {
   }
 
   // Everywhere else the admin does not exist, except at localhost:3000/admin under `next dev`.
-  if (ADMIN_PAGES.test(pathname) || ADMIN_API.test(pathname)) {
-    const devFallback = IS_DEV && (hostname === "localhost" || hostname === "127.0.0.1");
+  if (ADMIN_PAGES.test(pathname) || ADMIN_API.test(pathname) || ADMIN_ONLY_API.test(pathname)) {
+    const devFallback = isDev() && (hostname === "localhost" || hostname === "127.0.0.1");
     if (!devFallback) return notFound(request);
-    return ADMIN_API.test(pathname) ? adminApi(request, pathname) : adminPage(request, pathname, adminBase(false), false);
+    return ADMIN_PAGES.test(pathname) ? adminPage(request, pathname, adminBase(false), false) : adminApi(request, pathname);
   }
 
   if (!isAppHost(host)) {

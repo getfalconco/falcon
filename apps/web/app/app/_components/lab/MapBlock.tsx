@@ -3,18 +3,15 @@
 import { useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
-import { ArrowUpRight } from "lucide-react";
 import { mapCaption, type MapSpec } from "@/lib/desk/map-spec";
 import { VesselLegend } from "../database/vessel-map";
-import { canOpenVessels, openVesselsAt, type VesselsPlace } from "./app-bridge";
 import { EASE_OUT, useCalmMotion, useNearScreen } from "./motion";
 
 /**
  * A map in a Desk reply (`show_map`, lib/desk/tools/map.ts): the vessel
  * snapshot the server took when the tool ran, stored with the reply, so it
  * shows the same ships whenever the reply is opened again. "Live" swaps the
- * snapshot for Open Waters' live vessel tiles; "Open in Vessels" opens the
- * Database workspace's Vessels map at the same place.
+ * snapshot for Open Waters' live vessel tiles.
  *
  * MapLibre (and its CSS) load only when a map comes near the screen
  * (VesselSnapshotMap is a separate chunk), so the chat stays as it was for
@@ -39,7 +36,6 @@ export function MapBlock({ id, spec: incoming, live: streaming }: { id: string; 
   const [fresh] = useState(streaming);
   const [ref, near] = useNearScreen<HTMLDivElement>();
   const [liveTiles, setLiveTiles] = useState(false);
-  const place = useRef<VesselsPlace | null>(null);
   const categories = [...new Set(spec.vessels.map((v) => v.category))];
 
   return (
@@ -56,30 +52,11 @@ export function MapBlock({ id, spec: incoming, live: streaming }: { id: string; 
         </figcaption>
         <div className="flex shrink-0 items-center gap-1.5">
           <SnapshotLiveToggle live={liveTiles} onChange={setLiveTiles} />
-          {canOpenVessels() ? (
-            <button
-              type="button"
-              onClick={() => {
-                const [w, s, e, n] = spec.area.bbox;
-                openVesselsAt(place.current ?? { center: [(w + e) / 2, (s + n) / 2], zoom: 7 });
-              }}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-fs-12.5 text-quiet outline-none transition-colors hover:bg-line/[0.05] hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
-            >
-              Open in Vessels
-              <ArrowUpRight size={13} aria-hidden />
-            </button>
-          ) : null}
         </div>
       </div>
       <div ref={ref} className="relative min-w-0 overflow-hidden rounded-lg border border-line/[0.08]" style={{ height: MAP_H }}>
         {near ? (
-          <VesselSnapshotMap
-            spec={spec}
-            live={liveTiles}
-            onPlace={(p) => {
-              place.current = p;
-            }}
-          />
+          <VesselSnapshotMap spec={spec} live={liveTiles} />
         ) : null}
       </div>
       {categories.length && !liveTiles ? <VesselLegend categories={categories} overlay={false} /> : liveTiles ? <VesselLegend overlay={false} /> : null}

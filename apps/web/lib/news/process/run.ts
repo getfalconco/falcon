@@ -1,6 +1,6 @@
 /**
  * News processing: one story in, one stored analysis out (types.ts
- * ProcessResult). Steps, as the Database workspace's "Process" item
+ * ProcessResult). Steps, as the admin News table's "Process" item
  * promises them:
  *
  *   1. Sources: the article's full text (the Desk's safe article reader,

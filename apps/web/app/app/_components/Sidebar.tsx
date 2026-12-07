@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { CalendarDays, Columns2, Eye, LayoutGrid, LifeBuoy, LineChart, LogOut, Newspaper, PlugZap, Ship, Sparkles, TrendingDown, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, Columns2, LayoutGrid, LifeBuoy, LineChart, LogOut, Sparkles, Waypoints, X, Zap } from "lucide-react";
 import type { TabKind } from "@/lib/workspace/layout";
-import type { WorkspaceMode } from "@/lib/workspace/workspaces";
 import type { Icon } from "./shell/ui";
 import { useOptionalDragDock, type DragPayload } from "./split/dnd";
 
@@ -29,7 +28,7 @@ export const TAB_ICON: Record<TabKind, Icon> = {
   strategy: Sparkles,
 };
 
-/** One rail button. Each workspace mode has its own list (RAILS). */
+/** One rail button (the admin's rail uses the same shape, app/admin/_components/AdminShell.tsx). */
 export type RailItem<T extends string = string> = { id: T; label: string; icon: Icon };
 
 export const NAV: RailItem<NavId>[] = [
@@ -40,23 +39,10 @@ export const NAV: RailItem<NavId>[] = [
   { id: "strategy", label: "Falcon AI", icon: Sparkles },
 ];
 
-/** The tables the Database workspace browses; add one here and in DatabaseView. */
-export type DatabaseTable = "news" | "vessels" | "attention" | "short-interest" | "power-passengers";
-
-/**
- * The rail per workspace mode (lib/workspace/workspaces.ts). Portfolio
- * workspaces leave Sightings out: it opens from See all on the Dashboard.
- */
+/** The workspace rail: NAV without Sightings, which opens from See all on the Dashboard. */
 export const RAILS = {
   portfolio: NAV.filter((n) => n.id !== "sightings"),
-  database: [
-    { id: "news", label: "News", icon: Newspaper },
-    { id: "vessels", label: "Vessels", icon: Ship },
-    { id: "attention", label: "Attention", icon: Eye },
-    { id: "short-interest", label: "Short Interest", icon: TrendingDown },
-    { id: "power-passengers", label: "Power and travel", icon: PlugZap },
-  ] as RailItem<DatabaseTable>[],
-} satisfies Record<WorkspaceMode, RailItem[]>;
+};
 
 /** The view a nav item shows; Strategy Lab depends on which strategy, so it has none. */
 export function navTarget(id: NavId): string | null {

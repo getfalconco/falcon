@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
-import { authHeaders, SESSION_ENDED } from "@/lib/workspace/api-auth";
+import { SESSION_ENDED } from "@/lib/workspace/api-auth";
 import type { AffectedCompany, Claim, Fact, LinkHistory, MarketMove, ProcessResult, ProcessView } from "@/lib/news/process/types";
 import { MARKET_CLOSED_TEXT, briefLines, marketClosedSinceNews } from "@/lib/news/process/summary";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ import { BlurOverlay } from "../shell/BlurOverlay";
 import { MONO } from "../parts";
 
 /**
- * The News table's processed-story card (Database workspace): starts the
+ * The News table's processed-story card (the admin's Database > News): starts the
  * processing of a story (POST /api/news/process) or opens the stored result,
  * polls every 3 seconds while it runs, and shows the analysis
  * (lib/news/process/types.ts ProcessResult): three lines on top (what is
@@ -23,7 +23,7 @@ import { MONO } from "../parts";
  * behind one "How we measure" toggle at the end. A follow-up of an older
  * event shows the link to the original instead, with "View processed
  * information" for it when it has a result and "Process the original"
- * otherwise. Tickers open the ticker page (openTicker).
+ * otherwise. Tickers open the ticker page in the member app (openTicker).
  */
 
 const POLL_MS = 3_000;
@@ -31,7 +31,8 @@ const POLL_MS = 3_000;
 export type ProcessTarget = { kind: "news" | "filing"; id: number; headline: string };
 
 async function call(method: "GET" | "POST", target: ProcessTarget): Promise<ProcessView> {
-  const headers = { "Content-Type": "application/json", ...(await authHeaders()) };
+  // The admin session cookie goes along (same origin); the route is admin only.
+  const headers = { "Content-Type": "application/json" };
   const res =
     method === "POST"
       ? await fetch("/api/news/process", { method, headers, body: JSON.stringify({ kind: target.kind, id: target.id }), cache: "no-store" })

@@ -102,7 +102,8 @@ export type Limits = readonly (readonly [suffix: string, limit: number, windowMs
 
 /**
  * Origin, member, rate limits and a size-capped JSON object body. Returns the
- * body or a response to send. Per-IP limits run before the token check (so
+ * body or a response to send. `identify` says who is calling (requireMember
+ * unless given; the admin-only news Process route passes the admin session). Per-IP limits run before the token check (so
  * strangers cannot make it call Supabase without limit); the per-member and
  * instance-wide limits only count members, so 401s cannot use them up.
  */
@@ -111,6 +112,7 @@ export async function guard(
   route: string,
   limits: Limits,
   maxBytes: number,
+  identify: (request: Request) => Promise<MemberCheck> = (r) => requireMember(r),
 ): Promise<{ ok: true; body: Record<string, unknown>; origin: string | null; userId: string | null } | { ok: false; response: NextResponse }> {
   const o = originAllowed(request);
   if (!o.ok) return { ok: false, response: json({ error: "This origin is not allowed." }, 403) };
@@ -128,7 +130,7 @@ export async function guard(
     const hit = perIp ? limited(`${route}-${suffix}:${ip}`, limit, windowMs) : null;
     if (hit) return hit;
   }
-  const member = await requireMember(request);
+  const member = await identify(request);
   if (!member.ok) return { ok: false, response: json({ error: member.error }, member.status, o.origin) };
   for (const [suffix, limit, windowMs, perIp] of limits) {
     const key = perIp ? (member.userId ? `${route}-${suffix}:user:${member.userId}` : null) : `${route}-${suffix}`;

@@ -6,7 +6,6 @@ import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, FileSearch, Link2, Rotat
 import type { NewsItem } from "@/app/api/news/route";
 import type { NewsAffected, NewsImpact } from "@/lib/news/labels";
 import type { ProcessStatus, ProcessView } from "@/lib/news/process/types";
-import { authHeaders } from "@/lib/workspace/api-auth";
 import { cn } from "@/lib/utils";
 import { SortHeader, Table20, type Table20Action, type Table20ColumnMeta } from "@/components/ui/table-20";
 import { Badge } from "@/components/ui/table-20-utils/badge";
@@ -20,15 +19,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/table-20-utils/dropdown-menu";
-import { useWorkspace } from "../context";
+import { useDatabaseHost } from "./host";
 import { MONO } from "../parts";
 import { CardHeader } from "../shell/ui";
 import { NewsProcessCard, type ProcessTarget } from "./NewsProcessCard";
 
 /**
- * The Database workspace's News table: the company news stored in
+ * The admin's Database > News table: the company news stored in
  * news_items from Finnhub (GET /api/news?kind=news, so SEC filings stay out),
- * 25 to 500 rows a page (kept per workspace in this browser). The Time
+ * 25 to 500 rows a page (kept in this browser). The Time
  * column sorts on the server across everything stored: newest first pages
  * back with the API's `before` cursor, oldest first starts at the oldest
  * stored row and pages forward with `after`. Pages already seen are kept.
@@ -143,7 +142,7 @@ const rowKey = (n: Pick<NewsItem, "kind" | "id">) => `${n.kind}:${n.id}`;
 /** Processing status of a page's rows (GET /api/news/process?rows=...); rows never processed are absent. */
 async function fetchStatuses(items: NewsItem[]): Promise<Record<string, ProcessStatus>> {
   if (!items.length) return {};
-  const res = await fetch(`/api/news/process?rows=${encodeURIComponent(items.map(rowKey).join(","))}`, { headers: await authHeaders(), cache: "no-store" });
+  const res = await fetch(`/api/news/process?rows=${encodeURIComponent(items.map(rowKey).join(","))}`, { cache: "no-store" });
   const body = (await res.json().catch(() => null)) as { statuses?: Record<string, ProcessStatus> } | null;
   return res.ok && body?.statuses ? body.statuses : {};
 }
@@ -229,8 +228,8 @@ function toggle<T>(list: T[], value: T, on: boolean): T[] {
 }
 
 export function NewsTable() {
-  const { userId, openTicker } = useWorkspace();
-  const settingsKey = `${SETTINGS_KEY}:${userId}`;
+  const { storageScope, openTicker } = useDatabaseHost();
+  const settingsKey = `${SETTINGS_KEY}:${storageScope}`;
   const [pageSize, setPageSize] = useState(() => readPageSize(settingsKey));
   const [order, setOrder] = useState<Order>("desc");
   const [query, setQuery] = useState("");

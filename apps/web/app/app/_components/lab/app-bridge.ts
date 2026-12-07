@@ -12,9 +12,7 @@ import type { AppAction, AppContext, GraphFilterToken } from "@/lib/desk/app-act
  * prompt for the Desk to pick up (askFalconAI / usePendingAsk).
  */
 
-/** A place on the Database Vessels map. */
-export type VesselsPlace = { center: [number, number]; zoom: number };
-type Bridge = { run: (a: AppAction) => void; snapshot: () => AppContext | null; openDesk: () => void; openVessels?: (at: VesselsPlace) => void };
+type Bridge = { run: (a: AppAction) => void; snapshot: () => AppContext | null; openDesk: () => void };
 let bridge: Bridge | null = null;
 
 export function useAppBridge(b: Bridge): void {
@@ -31,22 +29,6 @@ export function runAppAction(a: AppAction): boolean {
   if (!bridge) return false;
   try {
     bridge.run(a);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Whether the workspace can open the Database Vessels map (a reply's map shows "Open in Vessels" then). */
-export function canOpenVessels(): boolean {
-  return !!bridge?.openVessels;
-}
-
-/** Opens the Database workspace's Vessels map at `at` (a reply's map, lab/MapBlock.tsx); false when no workspace is mounted. */
-export function openVesselsAt(at: VesselsPlace): boolean {
-  if (!bridge?.openVessels) return false;
-  try {
-    bridge.openVessels(at);
     return true;
   } catch {
     return false;

@@ -6,7 +6,7 @@ import type { ChokepointsResponse } from "@/lib/chokepoints/stats";
 import { MONO } from "../parts";
 
 /**
- * The vessel map pieces shared by the Database workspace's Vessels view
+ * The vessel map pieces shared by the admin's Vessels view
  * (VesselsView.tsx) and the maps Falcon AI shows in a reply
  * (lab/VesselSnapshotMap.tsx): the OpenFreeMap styles (light and dark), Open
  * Waters' vessel vector tiles and their credit lines, the canvas arrow and dot

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { DATABASE_WORKSPACE_ID, MAX_WORKSPACES, isBuiltInWorkspace, MAX_WORKSPACE_NAME, type useWorkspaceIndex } from "@/lib/workspace/workspaces";
+import { MAX_WORKSPACES, isBuiltInWorkspace, MAX_WORKSPACE_NAME, type useWorkspaceIndex } from "@/lib/workspace/workspaces";
 import { SelectorLabel, selectorClass, usePopover } from "./shell/ui";
 
 export type WorkspaceSwitcherApi = ReturnType<typeof useWorkspaceIndex>;
@@ -16,8 +16,7 @@ const INPUT =
 
 /**
  * The top bar's workspace selector: search, the workspaces with a check on
- * the active one, rename and delete per item (Main cannot be deleted,
- * Database can be neither renamed nor deleted), and
+ * the active one, rename and delete per item (Main cannot be deleted), and
  * "New workspace" with an inline name.
  */
 export function WorkspaceSwitcher({ api }: { api: WorkspaceSwitcherApi }) {
@@ -105,7 +104,7 @@ function Panel({ api, onClose }: { api: WorkspaceSwitcherApi; onClose: (refocus:
     } else if (e.key === "Enter") {
       e.preventDefault();
       pick(active);
-    } else if (e.key === "F2" && shown[active] && shown[active].id !== DATABASE_WORKSPACE_ID) {
+    } else if (e.key === "F2" && shown[active]) {
       e.preventDefault();
       setDraft(shown[active].name);
       setMode({ kind: "rename", id: shown[active].id });
@@ -160,7 +159,6 @@ function Panel({ api, onClose }: { api: WorkspaceSwitcherApi; onClose: (refocus:
         {shown.length ? null : <p className="px-2 py-1.5 text-fs-12.5 text-faint">No matches</p>}
         {shown.map((w, i) => {
           const builtIn = isBuiltInWorkspace(w.id);
-          const fixedName = w.id === DATABASE_WORKSPACE_ID;
           const on = w.id === activeId;
           if (mode.kind === "rename" && mode.id === w.id) {
             const commit = () => {
@@ -228,21 +226,19 @@ function Panel({ api, onClose }: { api: WorkspaceSwitcherApi; onClose: (refocus:
             >
               <div className="min-w-0 flex-1 truncate text-fs-13.5 leading-fs-20">{w.name}</div>
               <span className={`flex shrink-0 items-center gap-0.5 ${highlighted ? "opacity-100" : "opacity-0"} transition-opacity focus-within:opacity-100 group-hover:opacity-100`}>
-                {fixedName ? null : (
-                  <button
-                    type="button"
-                    aria-label={`Rename ${w.name}`}
-                    title="Rename"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDraft(w.name);
-                      setMode({ kind: "rename", id: w.id });
-                    }}
-                    className={ROW_ICON}
-                  >
-                    <Pencil width={13} height={13} strokeWidth={1.75} aria-hidden />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-label={`Rename ${w.name}`}
+                  title="Rename"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDraft(w.name);
+                    setMode({ kind: "rename", id: w.id });
+                  }}
+                  className={ROW_ICON}
+                >
+                  <Pencil width={13} height={13} strokeWidth={1.75} aria-hidden />
+                </button>
                 {builtIn ? null : (
                   <button
                     type="button"

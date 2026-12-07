@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { loadShortInterest } from "@/lib/short-interest/server";
 import { DEFAULT_MIN_PRICE, DEFAULT_MIN_VOLUME, MAX_LIMIT, SORTS, type ShortSort } from "@/lib/short-interest/types";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { requireAdmin } from "@/lib/admin/api";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -22,14 +23,18 @@ export const revalidate = 0;
  *
  * Defaults keep illiquid micro-caps out: price at least $1 and FINRA's
  * average daily volume at least 200,000 shares (min_price=0&min_volume=0
- * lifts them). FINRA publishes twice a month, so the CDN keeps an answer for
- * three hours (six in the background); an error is not cached.
+ * lifts them).
+ *
+ * Admin only (the admin's Database tables): middleware.ts answers 404 on
+ * every other host and requireAdmin checks the session. FINRA publishes
+ * twice a month: the browser keeps an answer for 10 minutes, never the CDN;
+ * an error is not cached.
  */
 
-const CACHE_OK = "public, max-age=600, s-maxage=10800, stale-while-revalidate=21600";
+const CACHE_OK = "private, max-age=600";
 const VARY = "query=sort|order|limit|offset|universe|min_price|min_volume|q";
 
-const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: { "Cache-Control": "public, max-age=60, s-maxage=300", "Netlify-Vary": VARY } });
+const bad = (error: string) => NextResponse.json({ error }, { status: 400, headers: { "Cache-Control": "private, max-age=60", "Netlify-Vary": VARY } });
 
 function numberParam(raw: string | null, fallback: number, min: number, max: number): number | null {
   if (raw === null || raw.trim() === "") return fallback;
@@ -38,6 +43,8 @@ function numberParam(raw: string | null, fallback: number, min: number, max: num
 }
 
 export async function GET(request: Request) {
+  const admin = await requireAdmin();
+  if (!admin.ok) return admin.response;
   const limited = rateLimit(`short-interest:${clientIp(request)}`, { limit: 60, windowMs: 60_000 });
   if (!limited.ok) return tooManyRequests(limited.retryAfter);
 
@@ -60,7 +67,7 @@ export async function GET(request: Request) {
 
   try {
     const res = await loadShortInterest({ sort, order: orderRaw, universe: universeRaw, limit, offset, minPrice, minVolume, q, signal: request.signal });
-    return NextResponse.json(res, { headers: { "Cache-Control": res.settlementDate ? CACHE_OK : "public, max-age=0, s-maxage=60", "Netlify-Vary": VARY } });
+    return NextResponse.json(res, { headers: { "Cache-Control": res.settlementDate ? CACHE_OK : "private, max-age=0", "Netlify-Vary": VARY } });
   } catch (err) {
     console.error("[api/short-interest]", err instanceof Error ? err.message.replace(/postgres(ql)?:\/\/\S+/g, "postgres://***") : err);
     return NextResponse.json({ error: "Could not load short interest" }, { status: 502, headers: { "Cache-Control": "no-store" } });

@@ -1,14 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Database, LayoutGrid, MessagesSquare, Search, Waypoints } from "lucide-react";
+import { CalendarDays, LayoutGrid, MessagesSquare, Search, Waypoints } from "lucide-react";
 import { Spotlight, type SpotlightItem, type SpotlightShortcut } from "@/components/ui/spotlight";
-import { DATABASE_WORKSPACE_ID } from "@/lib/workspace/workspaces";
 import { rememberName, searchStocks, type SymbolResult } from "@/lib/workspace/symbols";
 import { useWorkspace } from "./context";
 import { MONO } from "./parts";
 import type { NavId } from "./Sidebar";
-import type { WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 
 const DEBOUNCE_MS = 120;
 
@@ -21,7 +19,6 @@ const SHORTCUTS: SpotlightShortcut[] = [
   { id: "graph", label: "Graph", icon: <Waypoints {...ICON} /> },
   { id: "calendar", label: "Calendar", icon: <CalendarDays {...ICON} /> },
   { id: "strategy", label: "Falcon AI", icon: <MessagesSquare {...ICON} /> },
-  { id: "database", label: "Database", icon: <Database {...ICON} /> },
 ];
 
 const TYPE_LABEL: Record<string, string> = {
@@ -45,18 +42,16 @@ function describe(r: SymbolResult): string {
  * The top bar's stock search: a compact trigger that opens the Spotlight
  * overlay (components/ui/spotlight.tsx) on click or Cmd/Ctrl+K. A ticker or
  * company name matches the symbol lists (GET /api/tickers?q=); arrows and
- * Enter open one as a ticker tab (from the Database workspace, in Main),
- * Escape closes. With the input empty, the shortcuts go to the workspace's
- * views and the Database workspace.
+ * Enter open one as a ticker tab, Escape closes. With the input empty, the
+ * shortcuts go to the workspace's views.
  */
-export function TopSearch({ workspaces, onNav }: { workspaces: WorkspaceSwitcherApi; onNav: (id: NavId) => void }) {
-  const { openTicker, openTab } = useWorkspace();
+export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
+  const { openTicker } = useWorkspace();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<State>({ q: "", results: [], status: "idle" });
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  const inDatabase = workspaces.active.id === DATABASE_WORKSPACE_ID;
 
   // Debounced search; a newer query cancels the one in flight.
   useEffect(() => {
@@ -133,19 +128,12 @@ export function TopSearch({ workspaces, onNav }: { workspaces: WorkspaceSwitcher
     const r = results[i];
     if (!r) return;
     rememberName(r.ticker, r.name);
-    // From the Database workspace this opens the ticker in Main and switches there.
     openTicker(r.ticker);
     close();
   };
 
   const shortcut = (id: string) => {
-    if (id === "database") {
-      if (!inDatabase) workspaces.switchTo(DATABASE_WORKSPACE_ID);
-    } else if (id === "dashboard" || id === "graph" || id === "calendar" || id === "strategy") {
-      // The rail's own navigation; from the Database workspace the view opens in Main.
-      if (inDatabase) openTab(id);
-      else onNav(id);
-    }
+    if (id === "dashboard" || id === "graph" || id === "calendar" || id === "strategy") onNav(id);
     close();
   };
 

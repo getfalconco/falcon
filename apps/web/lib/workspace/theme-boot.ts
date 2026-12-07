@@ -12,3 +12,10 @@ export const LIGHT_THEME_COLOR = "#fdfdfd";
 export const DARK_THEME_COLOR = "#0d0d0d";
 
 export const THEME_BOOT_SCRIPT = `(function(){try{var p=null;try{p=localStorage.getItem(${JSON.stringify(THEME_LAST_KEY)})}catch(e){}if(p!=="light"&&p!=="dark")p=window.matchMedia(${JSON.stringify(DARK_QUERY)}).matches?"dark":"light";var r=document.documentElement;if(p==="dark")r.classList.add("dark");else r.classList.remove("dark");r.style.colorScheme=p;r.setAttribute("data-f-theme",p);var m=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++)m[i].setAttribute("content",p==="dark"?${JSON.stringify(DARK_THEME_COLOR)}:${JSON.stringify(LIGHT_THEME_COLOR)})}catch(e){}})();`;
+
+/**
+ * The admin (app/admin) is always light, whatever the system or the
+ * Workspace's saved theme: this takes any `.dark` off <html> before the first
+ * paint (AdminLightTheme keeps it off after hydration).
+ */
+export const LIGHT_ONLY_SCRIPT = `(function(){try{var r=document.documentElement;r.classList.remove("dark");r.style.colorScheme="light";r.setAttribute("data-f-theme","light");var m=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++)m[i].setAttribute("content",${JSON.stringify(LIGHT_THEME_COLOR)})}catch(e){}})();`;

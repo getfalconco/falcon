@@ -2,7 +2,7 @@
  * Chokepoint transit statistics from IMF PortWatch's Daily_Chokepoints_Data
  * (one row per chokepoint and day: transit calls by vessel type). Pure; the
  * route (app/api/chokepoints/route.ts) fetches the rows; the chokepoint
- * popup on the Database workspace's Vessels map shows the result. Safe in
+ * popup on the admin's Vessels map shows the result. Safe in
  * the browser.
  *
  * Windows, all in calendar days ending on a chokepoint's last complete day

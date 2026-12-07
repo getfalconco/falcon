@@ -5,7 +5,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as 
 import { ArrowLeft, ArrowRight, ExternalLink, RotateCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/table-20-utils/button";
 import { CAP, HIGH, WINDOWS, daySummary, formatMultiple, formatReaders, fromTenths, type AttentionResponse, type AttentionSubject, type AttentionWindow } from "@/lib/attention/math";
-import { useWorkspace } from "../context";
+import { useDatabaseHost } from "./host";
 import { MONO } from "../parts";
 import { CardHeader } from "../shell/ui";
 
@@ -123,7 +123,7 @@ function writeSettings(s: { window: AttentionWindow; sort: Sort }) {
 const isTyping = (el: Element | null) => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || (el as HTMLElement).isContentEditable);
 
 export function AttentionView() {
-  const { openTicker, portfolioSet } = useWorkspace();
+  const { openTicker, portfolioSet } = useDatabaseHost();
   const [settings, setSettings] = useState(() => (typeof window === "undefined" ? { window: 90 as AttentionWindow, sort: "order" as Sort } : readSettings()));
   const [data, setData] = useState<AttentionResponse | null>(null);
   const [loading, setLoading] = useState(true);

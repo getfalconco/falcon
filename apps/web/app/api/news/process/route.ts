@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import type pg from "pg";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { createNewsPool } from "@/lib/news/store";
-import { guard, json, preflight, requireMember } from "@/lib/strategy/guard";
+import { guard, json, preflight, type MemberCheck } from "@/lib/strategy/guard";
+import { requireAdmin } from "@/lib/admin/api";
+import { getAdminSession } from "@/lib/admin/server";
 import { openProcessStore, type ProcessStore } from "@/lib/news/process/store";
 import { dispatcher, readProcessing, readStatuses, startProcessing } from "@/lib/news/process/server";
 import type { SubjectRef } from "@/lib/news/process/keys";
@@ -12,7 +14,7 @@ export const revalidate = 0;
 export const runtime = "nodejs";
 
 /**
- * News processing (Database workspace, News table, "Process"): a deep
+ * News processing (the admin's Database > News table, "Process"): a deep
  * analysis of one story, run once and kept (lib/news/process).
  *
  *   POST /api/news/process { kind: "news" | "filing", id } | { storyId }
@@ -32,11 +34,14 @@ export const runtime = "nodejs";
  * attempt, and the client polls GET until it is done. A failed attempt is
  * kept and a POST retries it as a new attempt.
  *
- * Auth as the other member routes (lib/strategy/guard.ts): an approved
- * member's bearer token; only `next dev` (the /app?preview=1 preview) works
- * without one. POST: 6 a minute and 30 an hour per IP and per member; the
- * spend is capped per day (NEWS_PROCESS_DAILY_CAP_USD, default $10) and per
- * story ($1, lib/news/process/prompt.ts).
+ * Admin only: the admin session cookie (lib/admin), on the admin host
+ * (middleware.ts answers 404 on every other host but localhost under
+ * `next dev`). Member tokens are not accepted. Automatic processing (GitHub
+ * Actions, lib/news/process/run.ts) does not come through here. POST: 6 a
+ * minute and 30 an hour per IP and per admin email; the spend is capped per
+ * day (NEWS_PROCESS_DAILY_CAP_USD) and per story ($1,
+ * lib/news/process/prompt.ts). Manual runs are stored without
+ * `requested_by` (a member's uuid; admins have none).
  */
 
 let pool: pg.Pool | null = null;
@@ -67,6 +72,12 @@ const originOf = (request: Request) => {
   return host ? `${proto}://${host}` : new URL(request.url).origin;
 };
 
+/** The signed-in admin, as guard() counts callers: rate limits per admin email. */
+async function adminCaller(): Promise<MemberCheck> {
+  const session = await getAdminSession();
+  return session ? { ok: true, userId: `admin:${session.email}` } : { ok: false, status: 401, error: "Not signed in." };
+}
+
 export function OPTIONS(request: Request) {
   return preflight(request);
 }
@@ -81,6 +92,7 @@ export async function POST(request: Request) {
       ["instance", 300, 3_600_000, false],
     ],
     2_000,
+    adminCaller,
   );
   if (!g.ok) return g.response;
   const ref = refFrom(g.body);
@@ -88,7 +100,7 @@ export async function POST(request: Request) {
   const o = await open();
   if ("error" in o) return json({ error: o.error }, 503, g.origin);
   try {
-    const out = await startProcessing(o.pool, o.store, ref, g.userId, dispatcher(o.store, o.pool, originOf(request)));
+    const out = await startProcessing(o.pool, o.store, ref, null, dispatcher(o.store, o.pool, originOf(request)));
     if (!out.ok) return json({ error: out.error }, out.status, g.origin);
     return json(out.view, out.started ? 202 : 200, g.origin);
   } catch (err) {
@@ -101,8 +113,8 @@ export async function GET(request: Request) {
   const limited = rateLimit(`news-process-get:${clientIp(request)}`, { limit: 240, windowMs: 60_000 });
   const noStore = { "Cache-Control": "no-store" };
   if (!limited.ok) return NextResponse.json({ error: "Too many requests." }, { status: 429, headers: { ...noStore, "Retry-After": String(limited.retryAfter) } });
-  const member = await requireMember(request);
-  if (!member.ok) return NextResponse.json({ error: member.error }, { status: member.status, headers: noStore });
+  const admin = await requireAdmin();
+  if (!admin.ok) return admin.response;
   const o = await open();
   if ("error" in o) return NextResponse.json({ error: o.error }, { status: 503, headers: noStore });
   const params = new URL(request.url).searchParams;

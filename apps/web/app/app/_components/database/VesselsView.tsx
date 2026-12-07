@@ -43,7 +43,7 @@ import {
 } from "./vessel-map";
 
 /**
- * The Database workspace's Vessels view: live AIS positions from Open Waters
+ * The admin's Database > Vessels view: live AIS positions from Open Waters
  * on a MapLibre map with OpenFreeMap tiles, or the same vessels in a table.
  *
  * The map draws Open Waters' vessel vector tiles

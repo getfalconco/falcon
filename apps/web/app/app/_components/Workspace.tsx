@@ -20,13 +20,13 @@ import {
   type PortfolioItem,
 } from "@/lib/workspace/focus";
 import { setTokenGetter } from "@/lib/workspace/api-auth";
-import { DASHBOARD_TAB, MAX_TABS, readLayout, tabId, writeLayout, type Tab, type WorkspaceLayout } from "@/lib/workspace/layout";
+import { MAX_TABS, readLayout, tabId, writeLayout, type Tab, type WorkspaceLayout } from "@/lib/workspace/layout";
 import { markSightingOpened } from "@/lib/workspace/own-card";
+import { takeTickerParam } from "@/lib/workspace/ticker-link";
 import { TEST_PORTFOLIO_ON, holdingsMode, useHoldings } from "@/lib/workspace/holdings";
 import { FIXTURE_TICKERS } from "@/lib/workspace/fixture-positions";
 import { useSightings } from "@/lib/workspace/sightings";
-import { DATABASE_WORKSPACE_ID, MAIN_WORKSPACE_ID, storageScope, useWorkspaceIndex, workspaceMode, type WorkspaceMode } from "@/lib/workspace/workspaces";
-import { writeVesselsSaved } from "./database/vessel-map";
+import { MAIN_WORKSPACE_ID, storageScope, useWorkspaceIndex } from "@/lib/workspace/workspaces";
 import { AppearanceContext, useAppearanceState } from "@/lib/workspace/appearance";
 import { deleteStrategy, useStrategies } from "@/lib/workspace/strategies";
 import BrandMark from "../../components/BrandMark";
@@ -34,13 +34,12 @@ import { CompactToday } from "./CompactToday";
 import { HowToReadDialog, HowToReadFirstVisit } from "./explain";
 import { WorkspaceContext, type WorkspaceApi } from "./context";
 import { showInGraphFilters, type AppAction } from "@/lib/desk/app-actions";
-import { pushGraphFilters, useAppBridge, type VesselsPlace } from "./lab/app-bridge";
+import { pushGraphFilters, useAppBridge } from "./lab/app-bridge";
 import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
 import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton } from "./shell/ui";
-import { NAV, RAILS, Sidebar, navTarget, type DatabaseTable, type NavId, type OpenItem } from "./Sidebar";
-import { DatabaseView, describeDatabaseTable } from "./database/DatabaseView";
+import { NAV, RAILS, Sidebar, navTarget, type NavId, type OpenItem } from "./Sidebar";
 import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpChat";
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
@@ -316,7 +315,6 @@ function WorkspaceReady({ viewer }: { viewer: Viewer }) {
         viewer={viewer}
         scope={storageScope(viewer.userId, id)}
         main={id === MAIN_WORKSPACE_ID}
-        mode={workspaceMode(id)}
         workspaces={workspaces}
       />
     </AppearanceContext.Provider>
@@ -325,63 +323,28 @@ function WorkspaceReady({ viewer }: { viewer: Viewer }) {
 
 type PaneRole = "single" | "primary" | "other";
 
-/** The Database workspace's open table, kept in this browser. */
-const DATABASE_TABLE_KEY = "falcon.database.v1";
-
-function useDatabaseTable(scope: string) {
-  const key = `${DATABASE_TABLE_KEY}:${scope}`;
-  const [table, setTable] = useState<DatabaseTable>(() => {
-    try {
-      const saved = typeof window === "undefined" ? null : localStorage.getItem(key);
-      const known = RAILS.database.find((r) => r.id === saved);
-      if (known) return known.id;
-    } catch {
-      // Storage blocked: start on the first table.
-    }
-    return RAILS.database[0].id;
-  });
-  const choose = useCallback(
-    (next: DatabaseTable) => {
-      setTable(next);
-      try {
-        localStorage.setItem(key, next);
-      } catch {
-        // Storage blocked: the choice lasts for this visit.
-      }
-    },
-    [key],
-  );
-  return [table, choose] as const;
-}
-
 function WorkspaceScoped({
   viewer,
   scope,
   main,
-  mode,
   workspaces,
 }: {
   viewer: Viewer;
   /** Storage key for this workspace's portfolio, tabs and strategies. */
   scope: string;
   main: boolean;
-  /** "database" shows the stored tables instead of the portfolio views and tabs. */
-  mode: WorkspaceMode;
   workspaces: WorkspaceSwitcherApi;
 }) {
-  const database = mode === "database";
   const getToken = useAccessToken(viewer.client);
   const preview = viewer.userId === "preview";
   const { items: portfolio, loaded: portfolioLoaded, update: setPortfolio } = usePortfolio({ scope, server: main && !preview, sample: main && preview }, getToken);
   const portfolioTickers = useMemo(() => portfolio.map((f) => f.ticker), [portfolio]);
   const portfolioSet = useMemo(() => new Set(portfolioTickers), [portfolioTickers]);
-  // The Database workspace has no portfolio views, so it loads no Sightings or prices.
-  const sightings = useSightings(portfolioTickers, { getToken, enabled: portfolioLoaded && !database });
+  const sightings = useSightings(portfolioTickers, { getToken, enabled: portfolioLoaded });
   // Sizes and live prices: the stored portfolio for the signed-in main workspace, quotes only elsewhere (lib/workspace/holdings.ts).
-  const holdingsApi = useHoldings({ mode: holdingsMode({ main, preview, signedIn: viewer.client !== null }), tickers: portfolioTickers, enabled: portfolioLoaded && !database }, getToken);
+  const holdingsApi = useHoldings({ mode: holdingsMode({ main, preview, signedIn: viewer.client !== null }), tickers: portfolioTickers, enabled: portfolioLoaded }, getToken);
   const [layout, setLayout] = useLayout(scope);
   const strategies = useStrategies(scope);
-  const [table, setTable] = useDatabaseTable(scope);
   // Sightings and Help open in the card without being tabs; any tab action returns to the tab.
   const [section, setSection] = useState<Section>("tab");
   const [guideOpen, setGuideOpen] = useState(false);
@@ -480,16 +443,7 @@ function WorkspaceScoped({
     [goPrimary, setOther],
   );
 
-  /** From the Database workspace (the top search, the Dashboard link): opens the view in Main and switches there. */
-  const switchToMain = useCallback(
-    (tab: Tab) => {
-      const mainScope = storageScope(viewer.userId, MAIN_WORKSPACE_ID);
-      writeLayout(mainScope, openIn(readLayout(mainScope), tab));
-      workspaces.switchTo(MAIN_WORKSPACE_ID);
-    },
-    [viewer.userId, workspaces],
-  );
-  const open = useCallback((tab: Tab) => (database ? switchToMain(tab) : navigate(tab.id)), [database, navigate, switchToMain]);
+  const open = useCallback((tab: Tab) => navigate(tab.id), [navigate]);
   const openStrategy = useCallback(
     (strategyId: string) => open({ id: tabId({ kind: "strategy", strategyId }), kind: "strategy", strategyId }),
     [open],
@@ -566,6 +520,13 @@ function WorkspaceScoped({
     [close, portfolio, portfolioLoaded, portfolioSet, getToken, holdingsApi.holdings, holdingsApi.saveImport, holdingsApi.clearHoldings, holdingsApi.refreshHoldings, holdingsApi.createPaper, holdingsApi.clearPaper, openSettings, navigate, open, openStrategy, scope, setPortfolio, setLayout, sightings.feed, sightings.loadedAt, sightings.sample, sightings.status, strategies],
   );
 
+  // `/app?ticker=AAPL` (the admin's ticker links, lib/workspace/ticker-link.ts) opens that ticker page once.
+  useEffect(() => {
+    const ticker = takeTickerParam();
+    if (ticker) api.openTicker(ticker);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const titleFor = useCallback(
     (tab: Tab): string => {
       switch (tab.kind) {
@@ -618,7 +579,7 @@ function WorkspaceScoped({
     },
     [layout.tabs, sightings.feed, titleFor],
   );
-  const helpView = database ? describeDatabaseTable(table) : describe(focusedTarget === "help" ? (focused === "other" ? primary : split?.other ?? null) : focusedTarget);
+  const helpView = describe(focusedTarget === "help" ? (focused === "other" ? primary : split?.other ?? null) : focusedTarget);
 
   const signOut = useMemo(() => {
     const client = viewer.client;
@@ -639,17 +600,13 @@ function WorkspaceScoped({
 
   const current = navOf(focusedTarget, layout.tabs);
   const focusedKind = focusedTarget ? tabFromTarget(focusedTarget, layout.tabs)?.kind : undefined;
-  const activeLink: TopLink = !database && focusedKind === "dashboard" ? "dashboard" : "workspace";
+  const activeLink: TopLink = focusedKind === "dashboard" ? "dashboard" : "workspace";
 
   /* The top bar's breadcrumb after the workspace: the focused pane's page, named as on the rail (NAV is what RAILS.portfolio lists, plus Sightings). */
   const focusedTab = focusedTarget ? tabFromTarget(focusedTarget, layout.tabs) : null;
   const openChat = useOpenChat(focusedTab?.kind === "strategy" ? focusedTab.id : null);
   const crumbs: Crumb[] = useMemo(() => {
     const rail = (id: string) => NAV.find((n) => n.id === id)?.label ?? id;
-    if (database) {
-      const label = RAILS.database.find((r) => r.id === table)?.label ?? table;
-      return [{ id: table, label, title: label }];
-    }
     if (!focusedTarget) return [];
     if (focusedTarget === "sightings") return [{ id: "sightings", label: rail("sightings"), title: rail("sightings") }];
     if (focusedTarget === "help") return [{ id: "help", label: "Help", title: "Help" }];
@@ -674,7 +631,7 @@ function WorkspaceScoped({
         return [{ id: focusedTab.id, label, title: label }];
       }
     }
-  }, [database, focusedTab, focusedTarget, openChat, table, titleFor]);
+  }, [focusedTab, focusedTarget, openChat, titleFor]);
 
   /** Lab (empty while it is rebuilt): an open Lab tab, else the stable "lab" one. */
   const labTarget = useCallback((): string => {
@@ -768,29 +725,17 @@ function WorkspaceScoped({
         if (p && p !== t && splitRef.current?.other !== t && !isDesk(p) && p !== "help") return setOther(t, "right");
         navigate(t);
       },
-      // "Open in Vessels" on a reply's map: the Database workspace's Vessels map at that place.
-      openVessels: (at: VesselsPlace) => {
-        writeVesselsSaved({ view: "map", center: at.center, zoom: at.zoom });
-        if (database) return setTable("vessels");
-        try {
-          localStorage.setItem(`${DATABASE_TABLE_KEY}:${storageScope(viewer.userId, DATABASE_WORKSPACE_ID)}`, "vessels");
-        } catch {
-          // Storage blocked: the Database workspace opens on its last table.
-        }
-        workspaces.switchTo(DATABASE_WORKSPACE_ID);
-      },
     }),
-    [database, isDesk, labTarget, navigate, scope, setLayout, setOther, setTable, showFromDesk, viewer.userId, workspaces],
+    [isDesk, labTarget, navigate, scope, setLayout, setOther, showFromDesk],
   );
   useAppBridge(bridge);
 
-  const helpOnScreen = !database && (primary === "help" || split?.other === "help");
+  const helpOnScreen = primary === "help" || split?.other === "help";
   const openHelp = useCallback(() => {
-    if (database) return setHelpFloating(true);
     if (primaryRef.current === "help") return setFocused("primary");
     if (splitRef.current?.other === "help") return setFocused("other");
     setHelpFloating(true);
-  }, [database]);
+  }, []);
   const dockHelp = useCallback(
     (side: Side = "right") => {
       if (primaryRef.current === "help") return;
@@ -808,7 +753,6 @@ function WorkspaceScoped({
 
   const onDrop = useCallback(
     ({ payload, zone }: DropResult) => {
-      if (database) return;
       const t = payload.target;
       const sp = splitRef.current;
       const prim = primaryRef.current;
@@ -845,7 +789,7 @@ function WorkspaceScoped({
         setFocused("primary");
       }
     },
-    [closePane, database, goPrimary, setOther, swapSides, undockHelp],
+    [closePane, goPrimary, setOther, swapSides, undockHelp],
   );
 
   const status = sightings.status === "loading" && !sightings.loadedAt ? "Loading sightings" : "";
@@ -956,44 +900,35 @@ function WorkspaceScoped({
             crumbs={crumbs}
             activeLink={activeLink}
             onNav={nav}
-            onLink={(id) => (id === "docs" ? openHelp() : database ? switchToMain(DASHBOARD_TAB) : nav("dashboard"))}
+            onLink={(id) => (id === "docs" ? openHelp() : nav("dashboard"))}
             onGuide={() => setGuideOpen(true)}
             onSettings={() => openSettings()}
             onSignOut={signOut}
           />
           <div className="flex min-h-0 flex-1">
-            {database ? (
-              <Sidebar heading="Database" items={RAILS.database} current={table} onNav={setTable} onHelp={openHelp} onSignOut={signOut} status={null} />
-            ) : (
-              <Sidebar
-                items={RAILS.portfolio}
-                current={current}
-                onNav={nav}
-                split={{
-                  marked: split && primary ? new Set([primary, split.other]) : EMPTY_SET,
-                  primaryTarget: primary,
-                  targetOf: navTarget,
-                  onSplit: (id) => splitWith(id === "strategy" ? labTarget() : id),
-                  onCloseSplit: closePane,
-                }}
-                onHelp={openHelp}
-                onSignOut={signOut}
-                status={
-                  <>
-                    {status}
-                    {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
-                  </>
-                }
-              />
-            )}
+            <Sidebar
+              items={RAILS.portfolio}
+              current={current}
+              onNav={nav}
+              split={{
+                marked: split && primary ? new Set([primary, split.other]) : EMPTY_SET,
+                primaryTarget: primary,
+                targetOf: navTarget,
+                onSplit: (id) => splitWith(id === "strategy" ? labTarget() : id),
+                onCloseSplit: closePane,
+              }}
+              onHelp={openHelp}
+              onSignOut={signOut}
+              status={
+                <>
+                  {status}
+                  {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
+                </>
+              }
+            />
 
-            {/* Database tables fill one card with no split view; the area ref (the drop zones) is left off. */}
-            <div ref={database ? undefined : areaRef} className="mb-3 mr-3 flex min-w-0 flex-1">
-              {database ? (
-                <section className="flex min-w-0 flex-1 flex-col rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-                  <DatabaseView table={table} />
-                </section>
-              ) : split ? (
+            <div ref={areaRef} className="mb-3 mr-3 flex min-w-0 flex-1">
+              {split ? (
                 <SplitArea
                   ratio={split.ratio}
                   onRatio={(ratio) => setLayout((l) => (l.split ? { ...l, split: { ...l.split, ratio } } : l))}
@@ -1006,7 +941,7 @@ function WorkspaceScoped({
             </div>
           </div>
         </div>
-        {help.floating && !helpOnScreen ? <FloatingHelp userId={viewer.userId} view={helpView} onClose={() => setHelpFloating(false)} onDock={database ? undefined : () => dockHelp("right")} /> : null}
+        {help.floating && !helpOnScreen ? <FloatingHelp userId={viewer.userId} view={helpView} onClose={() => setHelpFloating(false)} onDock={() => dockHelp("right")} /> : null}
       </DragDockProvider>
     </WorkspaceContext.Provider>
   );

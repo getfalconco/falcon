@@ -32,7 +32,6 @@ import {
   watchTheme,
   type ChokeCollection,
 } from "../database/vessel-map";
-import type { VesselsPlace } from "./app-bridge";
 
 /**
  * The map inside a reply's MapBlock (a chunk of its own, with MapLibre and its
@@ -82,7 +81,7 @@ function snapshotData(spec: MapSpec): Snapshot {
 
 const ringFilter = (selected: number | null) => ["any", ["==", ["get", "hl"], true], ["==", ["get", "mmsi"], selected ?? -1]] as ExpressionSpecification;
 
-export default function VesselSnapshotMap({ spec, live, onPlace }: { spec: MapSpec; live: boolean; onPlace: (p: VesselsPlace) => void }) {
+export default function VesselSnapshotMap({ spec, live }: { spec: MapSpec; live: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
@@ -90,8 +89,6 @@ export default function VesselSnapshotMap({ spec, live, onPlace }: { spec: MapSp
   const liveRef = useRef(live);
   const selectedRef = useRef<number | null>(null);
   const chokeRef = useRef<ChokeCollection | null>(null);
-  const onPlaceRef = useRef(onPlace);
-  onPlaceRef.current = onPlace;
   const [picked, setPicked] = useState<Picked | null>(null);
   const [popupNode, setPopupNode] = useState<HTMLElement | null>(null);
   const byMmsi = useMemo(() => new Map(spec.vessels.map((v) => [v.mmsi, v])), [spec]);
@@ -142,16 +139,10 @@ export default function VesselSnapshotMap({ spec, live, onPlace }: { spec: MapSp
 
       map.on("styleimagemissing", (ev) => addIcon(map, ev.id));
       map.on("style.load", () => addLayers(map));
-      const report = () => {
-        const c = map.getCenter();
-        onPlaceRef.current({ center: [Math.round(c.lng * 1e4) / 1e4, Math.round(c.lat * 1e4) / 1e4], zoom: Math.round(map.getZoom() * 100) / 100 });
-      };
       map.on("load", () => {
-        report();
         // The credits start folded on a map this small (the "i" button opens them).
         container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
       });
-      map.on("moveend", report);
       map.on("click", (ev) => {
         const layer = liveRef.current ? TILE_LAYERS.points : SNAP_LAYERS.points;
         const box: [[number, number], [number, number]] = [

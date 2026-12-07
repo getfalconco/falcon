@@ -17,27 +17,22 @@ import { STRATEGIES_KEY_PREFIX } from "./strategies";
  * browser. The per-workspace "storage scope" passed to the portfolio, layout and
  * strategies in place of the user id is what builds those keys.
  *
- * "database" ("Database") is built in like Main and always listed second: a
- * workspace of a different mode that browses Falcon's stored tables instead
- * of the portfolio views. It cannot be renamed or deleted.
+ * There used to be a built-in second workspace, "database" ("Database"),
+ * that browsed Falcon's stored tables; those moved to the admin
+ * (admin.getfalcon.co/news and so on). A stored "database" entry is dropped
+ * and a browser whose active workspace was Database opens Main.
  */
 
 export type WorkspaceInfo = { id: string; name: string; createdAt: number };
 export type WorkspaceIndex = { list: WorkspaceInfo[]; activeId: string };
 
 export const MAIN_WORKSPACE_ID = "main";
-export const DATABASE_WORKSPACE_ID = "database";
+/** The retired Database workspace's id: never listed, never created again. */
+const RETIRED_IDS: ReadonlySet<string> = new Set(["database"]);
 
-/** What a workspace shows: the portfolio views, or the database tables. */
-export type WorkspaceMode = "portfolio" | "database";
-
-export function workspaceMode(workspaceId: string): WorkspaceMode {
-  return workspaceId === DATABASE_WORKSPACE_ID ? "database" : "portfolio";
-}
-
-/** Built-in workspaces keep their names and cannot be deleted (Main can still be renamed). */
+/** Main is built in: it cannot be deleted (it can still be renamed). */
 export function isBuiltInWorkspace(workspaceId: string): boolean {
-  return workspaceId === MAIN_WORKSPACE_ID || workspaceId === DATABASE_WORKSPACE_ID;
+  return workspaceId === MAIN_WORKSPACE_ID;
 }
 export const MAX_WORKSPACES = 20;
 export const MAX_WORKSPACE_NAME = 40;
@@ -45,7 +40,6 @@ export const MAX_WORKSPACE_NAME = 40;
 const KEY_PREFIX = "falcon.workspaces.v1";
 const ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 const MAIN: WorkspaceInfo = { id: MAIN_WORKSPACE_ID, name: "Main", createdAt: 0 };
-const DATABASE: WorkspaceInfo = { id: DATABASE_WORKSPACE_ID, name: "Database", createdAt: 0 };
 
 let memory: { userId: string; index: WorkspaceIndex } | null = null;
 
@@ -58,10 +52,10 @@ function cleanName(name: string): string {
   return name.replace(/\s+/g, " ").trim().slice(0, MAX_WORKSPACE_NAME);
 }
 
-function parse(raw: unknown): WorkspaceIndex {
+export function parseWorkspaces(raw: unknown): WorkspaceIndex {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const seen = new Set<string>([MAIN_WORKSPACE_ID, DATABASE_WORKSPACE_ID]);
-  const list: WorkspaceInfo[] = [MAIN, DATABASE];
+  const seen = new Set<string>([MAIN_WORKSPACE_ID, ...RETIRED_IDS]);
+  const list: WorkspaceInfo[] = [MAIN];
   for (const item of Array.isArray(r.list) ? r.list : []) {
     if (!item || typeof item !== "object") continue;
     const w = item as Record<string, unknown>;
@@ -71,7 +65,7 @@ function parse(raw: unknown): WorkspaceIndex {
       if (name) list[0] = { ...MAIN, name };
       continue;
     }
-    // A stored "database" entry is skipped below: Database is always the built-in second one.
+    // A stored "database" entry (the retired Database workspace) is skipped: it is in `seen` from the start.
     if (typeof w.id !== "string" || !ID_PATTERN.test(w.id) || seen.has(w.id)) continue;
     const name = typeof w.name === "string" ? cleanName(w.name) : "";
     if (!name) continue;
@@ -79,18 +73,18 @@ function parse(raw: unknown): WorkspaceIndex {
     list.push({ id: w.id, name, createdAt: typeof w.createdAt === "number" ? w.createdAt : Date.now() });
     if (list.length >= MAX_WORKSPACES) break;
   }
-  const activeId = typeof r.activeId === "string" && seen.has(r.activeId) ? r.activeId : MAIN_WORKSPACE_ID;
+  const activeId = typeof r.activeId === "string" && seen.has(r.activeId) && !RETIRED_IDS.has(r.activeId) ? r.activeId : MAIN_WORKSPACE_ID;
   return { list, activeId };
 }
 
 export function readWorkspaces(userId: string): WorkspaceIndex {
   if (memory?.userId === userId) return memory.index;
-  if (FUNNEL_TEST_MODE || typeof window === "undefined") return parse(null);
+  if (FUNNEL_TEST_MODE || typeof window === "undefined") return parseWorkspaces(null);
   try {
     const raw = localStorage.getItem(`${KEY_PREFIX}:${userId}`);
-    return parse(raw ? JSON.parse(raw) : null);
+    return parseWorkspaces(raw ? JSON.parse(raw) : null);
   } catch {
-    return parse(null);
+    return parseWorkspaces(null);
   }
 }
 
@@ -158,7 +152,7 @@ export function useWorkspaceIndex(userId: string) {
     (id: string, name: string) => {
       const cur = readWorkspaces(userId);
       const clean = cleanName(name);
-      if (!clean || id === DATABASE_WORKSPACE_ID) return;
+      if (!clean) return;
       commit({ ...cur, list: cur.list.map((w) => (w.id === id ? { ...w, name: clean } : w)) });
     },
     [commit, userId],

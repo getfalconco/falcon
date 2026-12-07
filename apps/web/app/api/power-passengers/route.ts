@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { loadPowerPassengers } from "@/lib/power-passengers/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { requireAdmin } from "@/lib/admin/api";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -17,23 +18,25 @@ export const revalidate = 0;
  *      values since 2023 and (power) the last 16 days hourly
  *   -> 400 { error } on an unknown view
  *
- * EIA adds an hour every hour and the refresh runs every few hours: the CDN
- * keeps an answer for 20 minutes (an hour in the background); an empty one
- * for a minute.
+ * Admin only (the admin's Database tables): middleware.ts answers 404 on
+ * every other host and requireAdmin checks the session. EIA adds an hour
+ * every hour: the browser keeps an answer for 2 minutes, never the CDN.
  */
 
 const VIEWS = ["dashboard"];
-const CACHE_OK = "public, max-age=120, s-maxage=1200, stale-while-revalidate=3600";
-const CACHE_EMPTY = "public, max-age=0, s-maxage=60";
+const CACHE_OK = "private, max-age=120";
+const CACHE_EMPTY = "private, max-age=0";
 const VARY = "query=view";
 
 export async function GET(request: Request) {
+  const admin = await requireAdmin();
+  if (!admin.ok) return admin.response;
   const limit = rateLimit(`power-passengers:${clientIp(request)}`, { limit: 60, windowMs: 60_000 });
   if (!limit.ok) return tooManyRequests(limit.retryAfter);
 
   const view = new URL(request.url).searchParams.get("view")?.trim() || "dashboard";
   if (!VIEWS.includes(view)) {
-    return NextResponse.json({ error: `view is one of ${VIEWS.join(", ")}` }, { status: 400, headers: { "Cache-Control": "public, max-age=60, s-maxage=300", "Netlify-Vary": VARY } });
+    return NextResponse.json({ error: `view is one of ${VIEWS.join(", ")}` }, { status: 400, headers: { "Cache-Control": "private, max-age=60", "Netlify-Vary": VARY } });
   }
 
   try {

@@ -6,16 +6,16 @@ import { Copy, LineChart, RotateCw } from "lucide-react";
 import { SortHeader, Table20, type Table20Action, type Table20ColumnMeta } from "@/components/ui/table-20";
 import { Button } from "@/components/ui/table-20-utils/button";
 import type { ShortOrder, ShortResponse, ShortRow, ShortSort, ShortUniverse } from "@/lib/short-interest/types";
-import { useWorkspace } from "../context";
+import { useDatabaseHost } from "./host";
 import { MONO } from "../parts";
 import { CardHeader } from "../shell/ui";
 
 /**
- * The Database workspace's Short Interest table: FINRA consolidated short
+ * The admin's Database > Short Interest table: FINRA consolidated short
  * interest for the latest settlement date (GET /api/short-interest), ranked
  * on the server by days to cover (default), shares short, percent of shares
  * outstanding or change against the prior cycle. 25 to 500 rows a page (kept
- * per workspace in this browser); the filter box goes to the server as ?q=
+ * in this browser); the filter box goes to the server as ?q=
  * (a ticker prefix or company name). The API's floors keep illiquid
  * micro-caps out: price at least $1, average volume at least 200,000 shares.
  */
@@ -86,8 +86,8 @@ function companyName(name: string): string {
 }
 
 export function ShortInterestTable() {
-  const { userId, openTicker } = useWorkspace();
-  const settingsKey = `${SETTINGS_KEY}:${userId}`;
+  const { storageScope, openTicker } = useDatabaseHost();
+  const settingsKey = `${SETTINGS_KEY}:${storageScope}`;
   const [pageSize, setPageSize] = useState(() => readPageSize(settingsKey));
   const [sort, setSort] = useState<ShortSort>("dtc");
   const [order, setOrder] = useState<ShortOrder>("desc");
