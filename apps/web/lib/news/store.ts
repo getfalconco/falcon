@@ -1,8 +1,8 @@
 import pg from "pg";
 import { isFilingId, tickerNames, type CikMap, type StoredDoc } from "./filings.ts";
 import { feedIndex, feedSymbols, type FeedIndex } from "./market.ts";
-import { attachNewsLabels, type NewsLabel } from "./labels.ts";
-import { headlineKey, isClickbait, relevantSymbols } from "./relevance.ts";
+import { attachNewsLabels, labelFilterSql, type NewsLabel, type NewsLabelFilter } from "./labels.ts";
+import { dropMisnamed, headlineKey, isClickbait, relevantSymbols } from "./relevance.ts";
 import { DEFAULT_SPLIT, NO_INPUTS, normTicker, planRun, priorityTiers, sp500, type PriorityInputs, type Split } from "./schedule.ts";
 
 /**
@@ -109,6 +109,8 @@ type ReadOpts = {
   cursor?: NewsCursor;
   /** Attach each returned row's news classification (one more batched query for the page). */
   labels?: boolean;
+  /** Keep only rows whose newest classification matches (impact, event type), across the whole table (lib/news/labels.ts labelFilterSql). */
+  labelFilter?: NewsLabelFilter;
 };
 
 /**
@@ -135,9 +137,19 @@ export async function readNews(pool: pg.Pool, opts: { symbol?: string; limit: nu
  *
  * `labels: true` attaches each returned row's classification afterwards
  * (lib/news/labels.ts), so paging is the same with or without it.
+ * `labelFilter` filters in the query itself (impact, event type), so every
+ * page is full and the cursor walks the whole table under the filter.
+ *
+ * Article tickers the text writes only as another company's listing
+ * ("Roche Holding (SWX:ROP)" stored under ROP before the sweeper learned
+ * better, relevance.ts misnamedTicker) are left off the rows returned.
  */
 export async function readNewsPage(pool: pg.Pool, opts: ReadOpts): Promise<{ rows: NewsRow[]; next: string | null }> {
   const page = await readCleanPage(pool, opts);
+  if (page.rows.some((r) => r.kind === "news" && r.symbols.length)) {
+    const names = await readTickerNames(pool);
+    if (names.size) for (const r of page.rows) if (r.kind === "news") r.symbols = dropMisnamed(r.symbols, `${r.headline}\n${r.summary}`, names);
+  }
   if (opts.labels) await attachNewsLabels(pool, page.rows);
   return page;
 }
@@ -164,12 +176,15 @@ async function readCleanPage(pool: pg.Pool, opts: ReadOpts): Promise<{ rows: New
 }
 
 /** Rows stored for a filter (before the read-time clickbait and repeat checks). */
-export async function countNews(pool: pg.Pool, opts: { symbol?: string; kind?: NewsKind }): Promise<number> {
+export async function countNews(pool: pg.Pool, opts: { symbol?: string; kind?: NewsKind; labelFilter?: NewsLabelFilter }): Promise<number> {
   const args: unknown[] = opts.symbol ? [[opts.symbol]] : [];
-  const filter = opts.symbol ? "where symbols @> $1::text[]" : "";
+  const filter = (table: "news_items" | "news_filings") => {
+    const where = [...(opts.symbol ? ["t.symbols @> $1::text[]"] : []), labelFilterSql(table, "t", opts.labelFilter, args)].filter(Boolean);
+    return where.length ? `where ${where.join(" and ")}` : "";
+  };
   const parts = [
-    ...(opts.kind !== "filing" ? [`(select count(*) from public.news_items ${filter})`] : []),
-    ...(opts.kind !== "news" ? [`(select count(*) from public.news_filings ${filter})`] : []),
+    ...(opts.kind !== "filing" ? [`(select count(*) from public.news_items t ${filter("news_items")})`] : []),
+    ...(opts.kind !== "news" ? [`(select count(*) from public.news_filings t ${filter("news_filings")})`] : []),
   ];
   const { rows } = await pool.query<{ n: string }>(`select ${parts.join(" + ")} as n`, args);
   return Number(rows[0]?.n ?? 0);
@@ -210,13 +225,16 @@ async function readNewsRows(pool: pg.Pool, opts: ReadOpts): Promise<NewsRow[]> {
     }
   }
   args.push(opts.limit);
-  const filter = where.length ? `where ${where.join(" and ")}` : "";
   const limit = `$${args.length}`;
   const dir = asc ? "asc" : "desc";
-  const part = (columns: string, table: string) => `(select ${columns} from ${table} ${filter} order by published_at ${dir}, id ${dir} limit ${limit})`;
+  const part = (columns: string, table: "news_items" | "news_filings") => {
+    const all = [...where, labelFilterSql(table, "t", opts.labelFilter, args)].filter(Boolean);
+    const filter = all.length ? `where ${all.join(" and ")}` : "";
+    return `(select ${columns} from public.${table} t ${filter} order by published_at ${dir}, id ${dir} limit ${limit})`;
+  };
   const parts = [
-    ...(opts.kind !== "filing" ? [part(NEWS_COLUMNS, "public.news_items")] : []),
-    ...(opts.kind !== "news" ? [part(FILING_COLUMNS, "public.news_filings")] : []),
+    ...(opts.kind !== "filing" ? [part(NEWS_COLUMNS, "news_items")] : []),
+    ...(opts.kind !== "news" ? [part(FILING_COLUMNS, "news_filings")] : []),
   ];
   const { rows } = await pool.query<DbNewsRow>(`select * from (${parts.join(" union all ")}) t order by published_at ${dir}, id ${dir} limit ${limit}`, args);
   return rows.map(toNewsRow);

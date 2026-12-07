@@ -193,11 +193,12 @@ function fromDbStory(r: DbStory): Story {
  * Stored stories whose measure time (the earlier of event_at and
  * published_at) is in [from, to) and that have no classification under this
  * model and prompt version, newest first. `ingestedSince` keeps only stories
- * stored at or after that instant.
+ * stored at or after that instant; `ids` reads these stories instead of a
+ * time range (`from` is then ignored).
  */
-export async function readUnclassifiedStories(pool: pg.Pool, q: { model: string; promptVersion: string; from: string; to?: string; ingestedSince?: string }): Promise<Story[]> {
-  const args: unknown[] = [q.model, q.promptVersion, q.from];
-  const where = ["s.measure_at >= $3::timestamptz"];
+export async function readUnclassifiedStories(pool: pg.Pool, q: { model: string; promptVersion: string; from: string; to?: string; ingestedSince?: string; ids?: string[] }): Promise<Story[]> {
+  const args: unknown[] = [q.model, q.promptVersion, q.ids ?? q.from];
+  const where = [q.ids ? "s.id = any($3::text[])" : "s.measure_at >= $3::timestamptz"];
   if (q.to) {
     args.push(q.to);
     where.push(`s.measure_at < $${args.length}::timestamptz`);
@@ -251,6 +252,34 @@ export async function liveSpendLast24h(pool: pg.Pool): Promise<number> {
       where r.command = 'live' and c.created_at >= now() - interval '24 hours'`,
   );
   return Number(rows[0]?.usd ?? 0);
+}
+
+/**
+ * Story ids members have processed (Database workspace "Process"):
+ * news_processing rows that did not fail, or, where that table is missing
+ * (development), the file store in `fileDir` (one JSON file per story with
+ * its attempts, apps/web/lib/news/process/store.ts).
+ */
+export async function readProcessedStoryIds(pool: pg.Pool, fileDir?: string): Promise<string[]> {
+  const ids = new Set<string>();
+  try {
+    const { rows } = await pool.query<{ story_id: string }>(`select distinct story_id from public.news_processing where status <> 'failed'`);
+    for (const r of rows) ids.add(r.story_id);
+  } catch (e) {
+    if ((e as { code?: string } | null)?.code !== "42P01") throw e;
+  }
+  if (fileDir && fs.existsSync(fileDir)) {
+    for (const f of fs.readdirSync(fileDir)) {
+      if (!f.endsWith(".json") || f.startsWith("_")) continue;
+      try {
+        const doc = JSON.parse(fs.readFileSync(path.join(fileDir, f), "utf8")) as { rows?: Array<{ storyId?: unknown; status?: unknown }> };
+        for (const r of doc.rows ?? []) if (typeof r.storyId === "string" && r.status !== "failed") ids.add(r.storyId);
+      } catch {
+        // A file being written: skip it.
+      }
+    }
+  }
+  return [...ids].sort();
 }
 
 /** A day run finished and left nothing to classify. */

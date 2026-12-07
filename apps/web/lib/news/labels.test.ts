@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { attachNewsLabels, labelsFromSample, readNewsLabels } from "./labels.ts";
-import { readNewsPage } from "./store.ts";
+import { attachNewsLabels, labelFilterSql, labelsFromSample, parseLabelFilter, readNewsLabels } from "./labels.ts";
+import { countNews, readNewsPage } from "./store.ts";
 
 type Call = { sql: string; args: unknown[] };
 
@@ -164,4 +164,45 @@ test("readNewsPage with labels still returns the news when the label tables are 
   const page = await readNewsPage(pool as never, { limit: 5, labels: true });
   assert.equal(page.rows.length, 1);
   assert.equal(page.rows[0].classification, null);
+});
+
+test("the impact and event filters parse strictly", () => {
+  assert.deepEqual(parseLabelFilter("high,mid", null), { ok: true, filter: { impacts: ["high", "mid"] } });
+  assert.deepEqual(parseLabelFilter(" High , unclassified,high", "m_and_a"), { ok: true, filter: { impacts: ["high", "unclassified"], eventTypes: ["m_and_a"] } });
+  assert.deepEqual(parseLabelFilter(null, ""), { ok: true, filter: {} });
+  assert.deepEqual(parseLabelFilter("huge", null), { ok: false, error: "Bad impact" });
+  assert.deepEqual(parseLabelFilter(null, "m_and_a;drop table"), { ok: false, error: "Bad event_type" });
+});
+
+test("readNewsPage filters by label in the query, for every table read and with the cursor", async () => {
+  const pool = fakePool((sql) => (sql.includes("filing_sweep_state") ? [] : [newsRow(9, 90), newsRow(8, 80)]));
+  const page = await readNewsPage(pool as never, { limit: 2, order: "desc", cursor: { at: new Date(100_000).toISOString(), id: 10 }, labelFilter: { impacts: ["high", "mid"], eventTypes: ["m_and_a"] } });
+  assert.deepEqual(
+    page.rows.map((r) => r.id),
+    [9, 8],
+  );
+  const main = pool.calls.find((c) => c.sql.includes("union all"))!;
+  // Both tables get the newest-label conditions, with their own parameters; the cursor and limit stay.
+  assert.equal(main.sql.match(/coalesce\(\(select c\.impact from public\.news_story_sources l join public\.news_classifications c/g)?.length, 2);
+  assert.match(main.sql, /l\.source_table = 'news_items' and l\.source_id = t\.id/);
+  assert.match(main.sql, /l\.source_table = 'news_filings' and l\.source_id = t\.id/);
+  assert.match(main.sql, /order by c\.created_at desc, c\.id desc limit 1\), 'unclassified'\) = any\(\$\d+::text\[\]\)/);
+  assert.match(main.sql, /published_at <= \$1::timestamptz and \(published_at < \$1::timestamptz or id < \$2::bigint\)/);
+  assert.ok(main.args.some((a) => JSON.stringify(a) === JSON.stringify(["high", "mid"])));
+  assert.ok(main.args.some((a) => JSON.stringify(a) === JSON.stringify(["m_and_a"])));
+  assert.equal(labelFilterSql("news_items", "t", {}, []), null);
+});
+
+test("countNews counts the label filter's matches across the table", async () => {
+  const pool = fakePool(() => [{ n: "7" }]);
+  assert.equal(await countNews(pool as never, { kind: "news", symbol: "AAPL", labelFilter: { impacts: ["unclassified"] } }), 7);
+  assert.match(pool.calls[0].sql, /from public\.news_items t where t\.symbols @> \$1::text\[\] and coalesce\(/);
+  assert.deepEqual(pool.calls[0].args, [["AAPL"], ["unclassified"]]);
+});
+
+test("the label filter index migration is registered for migrate.ts", () => {
+  const sql = fs.readFileSync(path.resolve(import.meta.dirname, "../../supabase/migrations/20261210_news_label_filter.sql"), "utf8");
+  assert.match(sql, /create index if not exists news_classifications_story_latest_idx\s+on public\.news_classifications \(story_id, created_at desc, id desc\)/);
+  const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../../../../packages/engine/scripts/migrate.ts"), "utf8");
+  assert.match(registry, /"20261210_news_label_filter\.sql"/);
 });

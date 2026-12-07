@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildStories, eventTime, headlineNumbers, measureAt, nyDay, nyDayBounds, prefilterRule, primaryTicker, storiesOnDay, storyCounts, urlKey, type SourceRow } from "../src/news/stories.ts";
-import { liveWindow } from "../src/news/pipeline.ts";
+import { liveWindow, withCurrentPrefilter } from "../src/news/pipeline.ts";
 import { clickbaitRule } from "../../../apps/web/lib/news/relevance.ts";
 import { indexGraph, indexNames, namedTickers, storyContext } from "../src/news/context.ts";
 import {
@@ -10,6 +10,7 @@ import {
   messageParams,
   summaryProblems,
   SYSTEM_PROMPT,
+  PROMPT_VERSION,
   userPrompt,
   validateAnswer,
   ZERO_USAGE,
@@ -55,6 +56,43 @@ describe("pre-filter", () => {
     ]) {
       assert.equal(clickbaitRule(h), null, h);
     }
+  });
+
+  it("valuation-opinion templates are labeled by rule; activist and deal news is not", () => {
+    for (const h of [
+      "Roche Holding (SWX:ROP) Could Be 53% Below Fair Value As Lupus Approval Lands",
+      "Multi Price Push Might Change The Case For Investing In Dollar Tree (DLTR)",
+      "Akamai (AKAM) Stock May Be 14% Undervalued On New AI Security Launch",
+      "Is Trane Technologies (TT) Undervalued On Its Cancoil Acquisition?",
+      "Are Investors Undervaluing Methanex (MEOH) Right Now?",
+      "Alibaba (BABA) Stock Sees Fair Value Cut As Analysts Weigh AI Cloud And Export Rules",
+      "Did Earnings Beat Just Shift Marathon Petroleum's (MPC) Investment Narrative?",
+      "Will Plex Client Win Change Rockwell Automation (ROK) Narrative",
+      "Biogen (BIIB) Reports Strong Lupus Trial Results, Is The Valuation Already Priced In?",
+      "IDT (IDT) Earnings And Dividend Put Valuation Back In Focus",
+      "Repligen (NASDAQ:RGEN): Strong Growth Meets a High-Quality Technical Setup",
+      "ONTO Innovation Inc (NYSE:ONTO): Affordable Growth With a Reasonable Valuation",
+    ]) {
+      assert.equal(clickbaitRule(h), "valuation_opinion", h);
+    }
+    assert.equal(clickbaitRule("A $100 Billion Reason to Buy Palantir Stock Now"), "buy_teaser");
+    for (const h of [
+      "Elliott says Phillips 66 is undervalued, seeks board seats",
+      "Waymo eyes $140 billion valuation in $500 million employee share sale",
+      "MRNA Stock In Spotlight: Deutsche Bank Downgrades Moderna To Sell, Sees Limited Upside At Current Valuation",
+      "Intel Stocks Slide 6.39% as Chip Rout Meets a Stretched Valuation",
+      "Roche wins FDA approval for Gazyva in lupus",
+    ]) {
+      assert.equal(clickbaitRule(h), null, h);
+    }
+  });
+
+  it("a stored story gets the clickbait rules added since it was built", () => {
+    const base = buildStories([row(1, "Multi Price Push Might Change The Case For Investing In Dollar Tree (DLTR)", "2026-12-05T12:00:00Z")]).stories[0]!;
+    const stored = { ...base, prefilter: null };
+    assert.equal(withCurrentPrefilter(stored).prefilter, "valuation_opinion");
+    const filing = { ...stored, kind: "filing" as const };
+    assert.equal(withCurrentPrefilter(filing).prefilter, null);
   });
 
   it("filings are never clickbait; articles are", () => {
@@ -253,7 +291,7 @@ describe("schema validation and retry", () => {
   });
 
   const story = { id: "news:1", kind: "news" as const, headline: text[0]!, body: text[1]!, source: "Yahoo", url: "", form: "", items: [], symbols: ["MRVL"], eventAt: "2026-12-01T21:05:00Z", eventAtBasis: "published_at" as const, publishedAt: "2026-12-01T21:05:00Z", prefilter: null, sources: [], primary: "MRVL" };
-  const context = { primary: "MRVL", tagged: ["MRVL"], named: [], graph: [], grounded: new Set(["MRVL"]), textual: new Set(["MRVL"]), names: new Map() };
+  const context = { primary: "MRVL", tagged: ["MRVL"], named: [], graph: [], grounded: new Set(["MRVL"]), textual: new Set(["MRVL"]), misnamed: new Set<string>(), names: new Map() };
   const fake = (answers: Array<Partial<ClassifierAnswer> | Error>): Classifier & { calls: Array<string | undefined> } => {
     const calls: Array<string | undefined> = [];
     return {
@@ -306,6 +344,13 @@ describe("schema validation and retry", () => {
     assert.match(SYSTEM_PROMPT, /no emojis/);
     assert.ok(!/—|–/.test(SYSTEM_PROMPT));
   });
+
+  it("news-v1.1 caps opinion pieces, ties earnings labels to a new release, and keeps foreign listings apart", () => {
+    assert.equal(PROMPT_VERSION, "news-v1.1");
+    assert.match(SYSTEM_PROMPT, /Opinion, valuation-model and commentary pieces are none or low, never mid or high/);
+    assert.match(SYSTEM_PROMPT, /A piece that discusses results already out .* is not earnings_result/);
+    assert.match(SYSTEM_PROMPT, /Roche Holding \(SWX:ROP\) is not ROP, which is Roper Technologies/);
+  });
 });
 
 describe("ticker filtering and context", () => {
@@ -352,6 +397,33 @@ describe("ticker filtering and context", () => {
     assert.ok(ctx.grounded.has("FTNT") && ctx.grounded.has("ALAB") && !ctx.grounded.has("COHR"));
     const prompt = userPrompt({ kind: "news", headline: "Marvell results", body: "", source: "Yahoo", form: "", items: [], publishedAt: "2026-12-01T21:05:00Z" }, ctx);
     assert.match(prompt, /FTNT \(\w+\) is a customer of MRVL|FTNT is a customer of MRVL/);
+  });
+
+  it("Roche Holding (SWX:ROP) is not ROP (Roper Technologies): out of the context, dropped from the answer", () => {
+    const names = new Map([
+      ["ROP", "ROPER TECHNOLOGIES INC"],
+      ["SHOP", "Shopify Inc."],
+    ]);
+    const idx = indexNames(names, new Set(names.keys()));
+    const graph = indexGraph({ edges: [] });
+    const story = {
+      headline: "Roche Holding (SWX:ROP) Could Be 53% Below Fair Value As Lupus Approval Lands",
+      body: "Roche Holding (SWX:ROP) has drawn fresh investor attention after the US FDA approved Gazyva.",
+      symbols: ["ROP"],
+      primary: "ROP",
+    };
+    const ctx = storyContext(story, graph, idx);
+    assert.equal(ctx.primary, null);
+    assert.deepEqual(ctx.tagged, []);
+    assert.ok(ctx.misnamed.has("ROP") && !ctx.grounded.has("ROP"));
+    assert.doesNotMatch(userPrompt({ kind: "news", source: "Yahoo", form: "", items: [], publishedAt: "2026-12-05T12:00:00Z", ...story }, ctx), /ROP \(ROPER/);
+    const { kept, dropped } = filterTickers([{ ticker: "ROP", role: "primary", direction: "positive", channel: "regulation" }], new Set(["ROP"]), ctx.grounded, ctx.textual, ctx.misnamed);
+    assert.deepEqual(kept, []);
+    assert.deepEqual(dropped, [{ ticker: "ROP", reason: "listing_mismatch" }]);
+    // The same company on its home exchange stays: Shopify (TSX:SHOP) is SHOP.
+    const shop = storyContext({ headline: "Shopify (TSX:SHOP) Adds AI Agents", body: "", symbols: ["SHOP"], primary: "SHOP" }, graph, idx);
+    assert.equal(shop.primary, "SHOP");
+    assert.equal(shop.misnamed.size, 0);
   });
 
   it("the code-chosen primary: a filing's filer, else the first ticker the headline names", () => {

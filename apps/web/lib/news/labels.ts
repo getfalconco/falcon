@@ -94,6 +94,66 @@ const LABELS_SQL = `select distinct on (l.source_table, l.source_id)
       or (l.source_table = 'news_filings' and l.source_id = any($2::bigint[])))
   order by l.source_table, l.source_id, c.created_at desc, c.id desc`;
 
+// ---------------------------------------------------------------- filtering by label
+
+/** What the News table filters on: impact levels ("unclassified" for rows without a label) and event types. Empty lists filter nothing. */
+export type NewsLabelFilter = { impacts?: string[]; eventTypes?: string[] };
+
+export const FILTER_IMPACTS = ["high", "mid", "low", "none", "unclassified"] as const;
+const EVENT_TYPE = /^[a-z][a-z0-9_]{0,39}$/;
+
+/**
+ * The label filter of GET /api/news (?impact=high,mid&event_type=m_and_a),
+ * or an error naming the bad parameter. Pure.
+ */
+export function parseLabelFilter(impact: string | null, eventType: string | null): { ok: true; filter: NewsLabelFilter } | { ok: false; error: string } {
+  const list = (v: string | null) => [...new Set((v ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean))];
+  const impacts = list(impact);
+  const eventTypes = list(eventType);
+  if (impacts.some((i) => !(FILTER_IMPACTS as readonly string[]).includes(i))) return { ok: false, error: "Bad impact" };
+  if (eventTypes.length > 30 || eventTypes.some((e) => !EVENT_TYPE.test(e))) return { ok: false, error: "Bad event_type" };
+  return { ok: true, filter: { ...(impacts.length ? { impacts } : {}), ...(eventTypes.length ? { eventTypes } : {}) } };
+}
+
+/** True when the filter keeps every row. Pure. */
+export function noLabelFilter(f: NewsLabelFilter | undefined): boolean {
+  return !f || (!f.impacts?.length && !f.eventTypes?.length);
+}
+
+/**
+ * The newest usable label's `column` for the row `alias`.id of `table`: the
+ * same choice as LABELS_SQL (status ok or prefiltered, newest created_at
+ * first), so a filtered page shows the labels it was filtered on. One index
+ * lookup per row (news_story_sources' primary key, then
+ * news_classifications_story_latest_idx).
+ */
+function latestLabelSql(table: "news_items" | "news_filings", alias: string, column: "impact" | "event_type"): string {
+  return `(select c.${column} from public.news_story_sources l join public.news_classifications c on c.story_id = l.story_id
+    where l.source_table = '${table}' and l.source_id = ${alias}.id and c.status in ('ok', 'prefiltered') and c.impact is not null
+    order by c.created_at desc, c.id desc limit 1)`;
+}
+
+/**
+ * SQL conditions (joined with "and") that keep the rows of `table` (as
+ * `alias`) whose newest label matches the filter, with their parameters
+ * pushed onto `args`; null when the filter keeps every row. The same
+ * conditions go into the page query and the count, so cursor paging and
+ * totals both run over the whole table, not one page.
+ */
+export function labelFilterSql(table: "news_items" | "news_filings", alias: string, filter: NewsLabelFilter | undefined, args: unknown[]): string | null {
+  if (noLabelFilter(filter)) return null;
+  const parts: string[] = [];
+  if (filter!.impacts?.length) {
+    args.push(filter!.impacts);
+    parts.push(`coalesce(${latestLabelSql(table, alias, "impact")}, 'unclassified') = any($${args.length}::text[])`);
+  }
+  if (filter!.eventTypes?.length) {
+    args.push(filter!.eventTypes);
+    parts.push(`${latestLabelSql(table, alias, "event_type")} = any($${args.length}::text[])`);
+  }
+  return parts.join(" and ");
+}
+
 export type ReadLabelsOptions = {
   /** Read labels from this sample run directory when the tables are missing. Default: the engine's local sample, in development only. */
   sampleDir?: string | null;

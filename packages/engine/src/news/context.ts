@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE_ROOT } from "../http.ts";
-import { mentionAt, nameAliases } from "../../../../apps/web/lib/news/relevance.ts";
+import { companyAliases, mentionAt, misnamedTicker, nameAliases } from "../../../../apps/web/lib/news/relevance.ts";
 import type { Story } from "./stories.ts";
 
 export type Relation = "supplier" | "customer" | "competitor" | "partner";
@@ -126,14 +126,27 @@ export type StoryContext = {
   grounded: Set<string>;
   /** The primary, tagged and named tickers: grounded by the text, not only by a graph link. */
   textual: Set<string>;
+  /**
+   * Tickers the text writes only as another company's listing ("Roche
+   * Holding (SWX:ROP)" for ROP, Roper Technologies; relevance.ts
+   * misnamedTicker): left out of the context, and dropped from the answer.
+   */
+  misnamed: Set<string>;
   names: Map<string, string>;
 };
 
 /** The context for one story. Pure. */
 export function storyContext(story: Pick<Story, "headline" | "body" | "symbols" | "primary">, graph: GraphIndex, nameIndex: NameIndex, graphLimit = 12): StoryContext {
-  const primary = story.primary ? dotted(story.primary) : null;
-  const tagged = story.symbols.map(dotted);
-  const named = namedTickers(`${story.headline}\n${story.body}`, nameIndex).filter((t) => !tagged.includes(t));
+  const text = `${story.headline}\n${story.body}`;
+  const misnamed = new Set<string>();
+  for (const t of new Set([...(story.primary ? [dotted(story.primary)] : []), ...story.symbols.map(dotted), ...namedTickers(text, nameIndex)])) {
+    const name = nameIndex.names.get(t) ?? graph.names.get(t);
+    if (name && misnamedTicker(text, t, companyAliases(t, name))) misnamed.add(t);
+  }
+  const fits = (t: string) => !misnamed.has(t);
+  const primary = story.primary && fits(dotted(story.primary)) ? dotted(story.primary) : null;
+  const tagged = story.symbols.map(dotted).filter(fits);
+  const named = namedTickers(text, nameIndex).filter((t) => !tagged.includes(t) && fits(t));
   const links = topLinks(graph, primary, graphLimit);
   const textual = new Set([...(primary ? [primary] : []), ...tagged, ...named]);
   const grounded = new Set([...textual, ...links.map((l) => l.ticker)]);
@@ -142,5 +155,5 @@ export function storyContext(story: Pick<Story, "headline" | "body" | "symbols" 
     const n = nameIndex.names.get(t) ?? graph.names.get(t);
     if (n) names.set(t, n);
   }
-  return { primary, tagged, named, graph: links, grounded, textual, names };
+  return { primary, tagged, named, graph: links, grounded, textual, misnamed, names };
 }

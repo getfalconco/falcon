@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { firstSentence, headlineKey, isClickbait, isRoundup, nameAliases, relevantSymbols } from "./relevance";
+import { companyAliases, dropMisnamed, firstSentence, headlineKey, isClickbait, isRoundup, misnamedTicker, nameAliases, relevantSymbols } from "./relevance";
 import { cleanNewsRows, type NewsRow } from "./store";
 
 const names = new Map([
@@ -243,4 +243,31 @@ test("personal-finance stories are dropped, company news that shares their words
   ]) {
     assert.equal(isClickbait(h), false, h);
   }
+});
+
+test("a ticker written as another company's listing does not map to the US company with those letters", () => {
+  const listed = new Map([
+    ["ROP", "ROPER TECHNOLOGIES INC"],
+    ["SHOP", "Shopify Inc."],
+    ["MX", "MAGNACHIP SEMICONDUCTOR Corp"],
+    ["SQM", "CHEMICAL & MINING CO OF CHILE INC"],
+    ["HPQ", "HP INC"],
+  ]);
+  const roche = "Roche Holding (SWX:ROP) Could Be 53% Below Fair Value As Lupus Approval Lands";
+  const lead = "Roche Holding (SWX:ROP) has drawn fresh investor attention after the US FDA approved Gazyva for lupus.";
+  // Roche on the Swiss exchange is not ROP (Roper Technologies).
+  assert.deepEqual(relevantSymbols(["ROP"], roche, lead, listed), []);
+  assert.equal(misnamedTicker(`${roche}\n${lead}`, "ROP", companyAliases("ROP", listed.get("ROP")!)), true);
+  assert.deepEqual(dropMisnamed(["ROP", "XYZ"], `${roche}\n${lead}`, listed), ["XYZ"]);
+  assert.deepEqual(relevantSymbols(["ROP"], "Roche (ROP) wins approval", "", listed), []);
+  // Roper itself, and other ways of writing a US ticker, still count.
+  assert.deepEqual(relevantSymbols(["ROP"], "Roper Technologies (NASDAQ:ROP) raises guidance", "", listed), ["ROP"]);
+  assert.deepEqual(relevantSymbols(["ROP"], "ROP shares jump after earnings", "", listed), ["ROP"]);
+  // The same company on its home exchange is the same company; another company with the letters is not.
+  assert.deepEqual(relevantSymbols(["SHOP"], "Shopify (TSX:SHOP) Stock Rises", "", listed), ["SHOP"]);
+  assert.deepEqual(relevantSymbols(["MX"], "Earnings Beat Might Change The Case For Investing In Methanex Stock (TSX:MX)", "", listed), []);
+  // A US exchange's ticker is the US listing, whatever the name says; a short name that starts the ticker fits.
+  assert.deepEqual(relevantSymbols(["SQM"], "Goldman Sachs upgrades Sociedad Quimica Y Minera (NYSE:SQM)", "", listed), ["SQM"]);
+  assert.deepEqual(relevantSymbols(["HPQ"], "HP (HPQ) Tops Q4 Earnings and Revenue Estimates", "", listed), ["HPQ"]);
+  assert.equal(misnamedTicker("Shopify (TSX:SHOP) Stock Rises", "SHOP", companyAliases("SHOP", "Shopify Inc.")), false);
 });

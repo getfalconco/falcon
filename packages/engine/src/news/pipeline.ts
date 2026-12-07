@@ -10,7 +10,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { ENGINE_ROOT } from "../http.ts";
 // @ts-expect-error plain .mjs without types (the Graph's SIC to GICS sector map)
 import { sectorFor } from "../../../../apps/web/scripts/sic-sectors.mjs";
-import { buildStories, measureAt, primaryTicker, type KnownStory, type SourceRow, type Story, type PrefilterCounts } from "./stories.ts";
+import { buildStories, measureAt, prefilterRule, primaryTicker, type KnownStory, type SourceRow, type Story, type PrefilterCounts } from "./stories.ts";
 import { indexNames, loadGraph, storyContext, type GraphIndex, type NameIndex, type StoryContext } from "./context.ts";
 import {
   BATCH_DISCOUNT,
@@ -82,16 +82,29 @@ export function liveWindow(o: { now: number; floor: string; hours: number; grace
 }
 
 /**
+ * A story with the clickbait rules as they are now: a stored story keeps the
+ * pre-filter of the rules it was built under (news_stories is never
+ * updated), so a rule added since (valuation_opinion) still labels it by
+ * rule instead of a model call. Pure.
+ */
+export function withCurrentPrefilter(story: Story): Story {
+  if (story.prefilter) return story;
+  const rule = prefilterRule({ table: story.kind === "filing" ? "news_filings" : "news_items", headline: story.headline });
+  return rule ? { ...story, prefilter: rule } : story;
+}
+
+/**
  * Classifies stories live, `concurrency` at a time, writing each label as it
  * comes. Stops sending once `budgetUsd` is spent (the rest wait for the next
- * run). Returns the spend.
+ * run). Stored stories get the current clickbait rules (withCurrentPrefilter).
+ * Returns the spend.
  */
 export async function classifyLive(
   stories: Story[],
   opts: { classifier: Classifier; universe: Universe; ctx: Contexts; sink: LabelSink; budgetUsd: number; concurrency?: number; log: Log; /** Epoch ms after which no new call starts. */ deadline?: number },
 ): Promise<{ usage: Usage; records: ClassificationRecord[] }> {
   const done = await opts.sink.classified(opts.classifier.model, opts.classifier.promptVersion);
-  const todo = stories.filter((s) => !done.has(s.id));
+  const todo = stories.filter((s) => !done.has(s.id)).map(withCurrentPrefilter);
   let usage: Usage = { ...ZERO_USAGE };
   const records: ClassificationRecord[] = [];
   let next = 0;

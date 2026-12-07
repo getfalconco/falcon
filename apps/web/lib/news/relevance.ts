@@ -82,19 +82,159 @@ export function firstSentence(s: string): string {
 export function mentionAt(text: string, symbol: string, aliases: string[]): number {
   if (!text) return -1;
   const base = symbol.toUpperCase();
-  const forms = [...new Set([base, base.replace(".", "-"), base.replace(".", "")])].map(escape).join("|");
+  const forms = tickerForms(base);
   const hits: number[] = [];
-  // Each pattern's group 1 is the boundary before the name, skipped in the position.
-  const at = (m: RegExpExecArray | null) => {
-    if (m) hits.push(m.index + (m[1] ?? "").length);
-  };
-  // $TICKER, (TICKER), "Nasdaq: TICKER", "NYSE:TICKER" always count.
-  at(new RegExp(`()(\\$(${forms})\\b|\\((${forms})\\)|\\b(nasdaq|nyse|amex|nyse american|otc)\\s*:\\s*(${forms})\\b)`, "i").exec(text));
-  // A bare ticker counts when it is 3+ letters, written in capitals and not an ordinary word.
-  if (base.replace(/\W/g, "").length >= 3 && !AMBIGUOUS_TICKERS.has(base)) at(new RegExp(`(^|[^A-Za-z0-9$])(${forms})(?![A-Za-z0-9])`).exec(text));
+  // $TICKER, (TICKER), "Nasdaq: TICKER", "NYSE:TICKER" count; (TICKER) not when the name written before it is another company's (tickerFormFits).
+  for (const m of text.matchAll(new RegExp(`\\$(${forms})\\b|\\((${forms})\\)|\\b(nasdaq|nyse|amex|nyse american|otc)\\s*:\\s*(${forms})\\b`, "gi"))) {
+    if (m[3] || tickerFormFits(text.slice(0, m.index + (m[0].startsWith("(") ? 1 : 0)), base, aliases)) {
+      hits.push(m.index);
+      break;
+    }
+  }
+  // A bare ticker counts when it is 3+ letters, written in capitals and not an ordinary word, and not another exchange's listing ("SWX:ROP").
+  if (base.replace(/\W/g, "").length >= 3 && !AMBIGUOUS_TICKERS.has(base)) {
+    for (const m of text.matchAll(new RegExp(`(^|[^A-Za-z0-9$])(${forms})(?![A-Za-z0-9])`, "g"))) {
+      const at = m.index + m[1]!.length;
+      if (tickerFormFits(text.slice(0, at), base, aliases)) {
+        hits.push(at);
+        break;
+      }
+    }
+  }
   const lower = text.toLowerCase().replace(/[’']s\b/g, "");
-  for (const a of aliases) at(new RegExp(`(^|[^a-z0-9])${escape(a).replace(/ /g, "[\\s.,-]+")}(?![a-z0-9])`).exec(lower));
+  for (const a of aliases) {
+    const m = new RegExp(`(^|[^a-z0-9])${escape(a).replace(/ /g, "[\\s.,-]+")}(?![a-z0-9])`).exec(lower);
+    if (m) hits.push(m.index + m[1]!.length);
+  }
   return hits.length ? Math.min(...hits) : -1;
+}
+
+/** The ways a ticker is written ("BRK.B", "BRK-B", "BRKB"), as a regex alternation. */
+function tickerForms(base: string): string {
+  return [...new Set([base, base.replace(".", "-"), base.replace(".", "")])].map(escape).join("|");
+}
+
+/**
+ * Exchange codes of listings outside the US, as news writes them before a
+ * ticker ("Roche Holding (SWX:ROP)", "Shell (LSE:SHEL)", "Methanex (TSX:MX)",
+ * "SK Hynix (KOSE:A000660)"). Such a ticker is the company's home listing,
+ * and a US ticker with the same letters is often another company (ROP is
+ * Roper Technologies).
+ */
+const FOREIGN_EXCHANGES = new Set(
+  (
+    "swx six vtx lse lon aim tse tsx tsxv cve cnsx cse neo tyo jpx etr xetra xtra fra fwb ber mun stu dus ham epa enxtpa ams enxtam ebr enxtbr elis enxtli " +
+    "bit bme mce sto omx ngm ose obx cph hel hkg hkex sehk asx nzx nzse sgx krx kose kosdaq bse nse sha she sse szse twse tpe tpex jse bvmf bovespa bmv " +
+    "wse wbag vie ise ist tase tadawul sase set idx klse myx pse dfm adx qse ksx bvl bcba bvc"
+  ).split(" "),
+);
+
+/** US exchange codes: a ticker after one of them is the US listing. */
+const US_EXCHANGES = new Set("nasdaq nyse amex otc nysearca arca nasdaqgs nasdaqgm nasdaqcm cboe bats otcqx otcqb otcmkts american".split(" "));
+
+/** Words in front of a ticker that say nothing about which company it is ("Stock", "Shares Of", "Investing In"). */
+const NAME_STOP = new Set(
+  (
+    "stock stocks share shares inc corp co ltd plc llc the a an of in on for and to at by with from as is are was its it investing investors invest " +
+    "says said why how what buy sell hold holding holdings group company companies nasdaq nyse today new after before into than more ticker symbol"
+  ).split(" "),
+);
+
+/**
+ * Whether the name written right before a ticker form is this company's:
+ * true when one of its words is, contains or is contained in a word of the
+ * company's aliases or brands, starts the ticker ("HP (HPQ)") or is the
+ * aliases' initials ("TSMC" for Taiwan Semiconductor Manufacturing); false
+ * when it names something else; null when there is no name to compare, or
+ * the company has no alias to compare it with.
+ */
+function nameFits(before: string, symbol: string, aliases: string[]): boolean | null {
+  const company = new Set([...aliases, ...(BRANDS[symbol] ?? [])].flatMap((a) => a.toLowerCase().split(/\s+/)).filter((w) => w.length >= 2));
+  if (!company.size) return null;
+  const m = /((?:[A-Z0-9][\w.&'’+,/-]*\s+){1,4})$/.exec(/\s$/.test(before) ? before : `${before} `);
+  if (!m) return null;
+  // "... Looks Even Bigger. (SPCX)": the ticker starts a new sentence, so no name comes before it ("Inc." and the like aside).
+  const last = m[1]!.trim().split(/\s+/).pop() ?? "";
+  if (/[.!?]$/.test(last) && !/^(inc|corp|co|ltd|plc|llc|s\.a|n\.v|u\.s|cos)\.$/i.test(last)) return null;
+  const words = m[1]!
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[’']s\b/g, "")
+    .split(/\s+|-{2,}|[–—,;]/)
+    .map((w) => w.replace(/[^a-z0-9&+]/g, ""))
+    .filter((w) => w.length >= 2 && !NAME_STOP.has(w));
+  if (!words.length) return null;
+  const ticker = symbol.toLowerCase().replace(/\W/g, "");
+  const longest = aliases.reduce((a, b) => (b.split(" ").length > a.split(" ").length ? b : a), "");
+  const initials = longest.split(" ").filter(Boolean).length >= 2 ? longest.split(" ").map((w) => w[0]).join("") : "";
+  return words.some(
+    (w) =>
+      company.has(w) ||
+      w === ticker ||
+      ticker.startsWith(w) ||
+      (ticker.length >= 3 && w.startsWith(ticker)) ||
+      [...company].some((c) => (c.length >= 4 && w.length >= 4 && (c.includes(w) || w.includes(c))) || (c.length >= 6 && w.length >= 3 && c.includes(w))) ||
+      (initials.length >= 2 && w.startsWith(initials)) ||
+      // "La-Z-Boy" written as one word holds two of the name's words ("la", "boy").
+      [...company].filter((c) => w.includes(c)).length >= 2,
+  );
+}
+
+/**
+ * Whether a ticker form starting after `before` stands for this US company.
+ * A form after a non-US exchange code ("SWX:ROP") counts only when the name
+ * written before it is the company's (Shopify (TSX:SHOP) is Shopify); a form
+ * in parentheses ("Roche (ROP)") counts unless that name is another
+ * company's. A form after a US exchange ("NYSE: SQM") and any other form
+ * count.
+ */
+function tickerFormFits(before: string, symbol: string, aliases: string[]): boolean {
+  const m = /(\(\s*)?(\b([A-Za-z]{2,12})\s*:\s*)?\$?$/.exec(before)!;
+  const paren = Boolean(m[1]);
+  const code = m[3]?.toLowerCase() ?? "";
+  // A US exchange's ticker is the US listing ("Sociedad Quimica Y Minera (NYSE:SQM)"), whatever name comes before it.
+  if (US_EXCHANGES.has(code)) return true;
+  const foreign = FOREIGN_EXCHANGES.has(code);
+  // A word and a colon that is no non-US exchange ("Breaking: ROP falls") is just text.
+  if (!paren && !foreign) return true;
+  const fits = nameFits(before.slice(0, m.index), symbol.toUpperCase(), aliases);
+  return foreign ? fits === true : fits !== false;
+}
+
+/**
+ * True when `text` writes the ticker only as another company's listing
+ * ("Roche Holding (SWX:ROP)" for ROP, Roper Technologies) and never names
+ * the US company itself. The news sweeper (relevantSymbols), readers and the
+ * news classification (packages/engine/src/news/context.ts) then leave the
+ * ticker out. Pure.
+ */
+export function misnamedTicker(text: string, symbol: string, aliases: string[]): boolean {
+  if (!text) return false;
+  const base = symbol.toUpperCase();
+  let wrong = false;
+  for (const m of text.matchAll(new RegExp(`(^|[^A-Za-z0-9])(${tickerForms(base)})(?![A-Za-z0-9])`, "g"))) {
+    const before = text.slice(0, m.index + m[1]!.length);
+    if (!/(\(\s*|:\s*)$/.test(before)) continue;
+    if (tickerFormFits(before, base, aliases)) return false;
+    wrong = true;
+  }
+  return wrong && mentionAt(text, base, aliases) < 0;
+}
+
+/** Aliases a company is found by in news text: its SEC name's (nameAliases, and the whole cleaned name), plus well-known brands. */
+export function companyAliases(symbol: string, name: string): string[] {
+  const words = nameWords(name);
+  const full = words.length >= 2 ? [words.join(" ")] : [];
+  return [...new Set([...nameAliases(name), ...full, ...(BRANDS[symbol.toUpperCase()] ?? []).map((b) => b.toLowerCase().replace(/[’']s\b/g, ""))])];
+}
+
+/** `symbols` without those the text writes only as another company's listing (misnamedTicker). Symbols with no known name stay. Pure. */
+export function dropMisnamed(symbols: string[], text: string, names: ReadonlyMap<string, string>): string[] {
+  return symbols.filter((s) => {
+    const name = names.get(s);
+    return !name || !misnamedTicker(text, s, companyAliases(s, name));
+  });
 }
 
 /** True when `text` names the company (one of its aliases) or its ticker. */
@@ -134,13 +274,15 @@ const MAX_LEAD_SYMBOLS = 3;
  * The symbols an article is mainly about. When the headline names any of the
  * tagged companies, only those it names; otherwise those the summary's first
  * sentence names, at most MAX_LEAD_SYMBOLS of them, earliest mentioned first.
- * Symbols with no known company name are always kept.
+ * Symbols with no known company name are always kept. A ticker written as
+ * another company's listing ("Roche Holding (SWX:ROP)" under ROP, Roper
+ * Technologies) does not count as naming the company (mentionAt).
  */
 export function relevantSymbols(symbols: string[], headline: string, summary: string, names: Map<string, string>): string[] {
   const known = symbols.flatMap((s) => {
     const name = names.get(s);
     if (!name) return [];
-    return [{ s, aliases: [...nameAliases(name), ...(BRANDS[s.toUpperCase()] ?? []).map((b) => b.toLowerCase().replace(/[’']s\b/g, ""))] }];
+    return [{ s, aliases: companyAliases(s, name) }];
   });
   let keep = new Set(known.filter((k) => mentions(headline, k.s, k.aliases)).map((k) => k.s));
   if (!keep.size) {
@@ -170,6 +312,7 @@ export type ClickbaitRule =
   | "what_if"
   | "personal_finance"
   | "advice_column"
+  | "valuation_opinion"
   | "roundup";
 
 const CLICKBAIT: Array<[Exclude<ClickbaitRule, "roundup">, RegExp[]]> = [
@@ -206,6 +349,8 @@ const CLICKBAIT: Array<[Exclude<ClickbaitRule, "roundup">, RegExp[]]> = [
       // "Anthropic Stock Is Now Trading as ANT. Should You Buy Today or Wait?", "6 Big Funds Sold Marvell. Should You Follow Them Before Earnings?"
       /(^|[.:!?]\s+)should (i|you|investors) (still |now )?(buy|sell|hold|pick|add|follow)\b[^?]{0,60}\?\s*$/i,
       /^\s*(want|looking) (to|for)\b.*\?\s/i,
+      // "A $100 Billion Reason to Buy Palantir Stock Now"
+      /\breasons? to (buy|sell|own|hold)\b/i,
     ],
   ],
   [
@@ -289,7 +434,40 @@ const CLICKBAIT: Array<[Exclude<ClickbaitRule, "roundup">, RegExp[]]> = [
       /\b(dave )?ramsey (tells|says|warns|slams|explains|reveals)\b|\bsuze orman\b|\b(robert )?kiyosaki\b|\bgrant cardone\b|\bcaleb hammer\b/i,
     ],
   ],
+  [
+    "valuation_opinion",
+    [
+      // Simply Wall St style valuation-model and narrative pieces: "Roche Holding (SWX:ROP) Could Be 53% Below Fair Value As Lupus Approval Lands",
+      // "Akamai (AKAM) Stock May Be 14% Undervalued On New AI Security Launch", "Alibaba (BABA) Stock Sees Fair Value Cut As Analysts Weigh ...".
+      /\b(below|above|under|over|near|close to|in line with|discount to|premium to)\s+(its\s+|their\s+)?(estimated\s+)?(fair|intrinsic)\s+value\b/i,
+      /\b(fair|intrinsic) value\s+(cut|lift|boost|trim|gap|debate|edges|moves|falls|rises|drops|slips|climbs|jumps|estimates?|back in focus)\b/i,
+      /\b(sees|gets|faces)\s+(an?\s+)?([\w%-]+\s+)?(fair|intrinsic) value\b/i,
+      /\b(calculating|estimating) the (fair|intrinsic) value\b/i,
+      // "Is Trane Technologies (TT) Undervalued On Its Cancoil Acquisition?", "Are Investors Undervaluing Methanex (MEOH) Right Now?"
+      /\b(undervalued|overvalued|undervaluation|overvaluation|undervaluing|overvaluing)\b/i,
+      // "Multi Price Push Might Change The Case For Investing In Dollar Tree (DLTR)"
+      /\bchange the (investment )?case for\b|\bthe case for investing in\b/i,
+      // "Did Earnings Beat Just Shift Marathon Petroleum's (MPC) Investment Narrative?", "Will Plex Client Win Change Rockwell Automation (ROK) Narrative"
+      /^\s*(did|will|could|can|does|has)\b.{0,120}\b(change|shift|reshape|alter)\b.{0,80}\bnarrative\b/i,
+      /\bcould change\b.{0,80}\bnarrative\b|\b(investment|stock|valuation|undervalued|turnaround) narrative\b/i,
+      // "Is The Valuation Already Priced In?", "IDT (IDT) Earnings And Dividend Put Valuation Back In Focus", "Faces A Fresh Valuation Test"
+      /\bvaluation\s+(questions?|test|clues|case|gap|story|upside|debate|looking full|(is |are )?(already |still )?priced in|(back |stays? )?in focus)\b/i,
+      /\b(puts?|has|keeps?|draws)\s+(its\s+|the\s+|fresh\s+)?valuation\b.{0,25}\bfocus\b/i,
+      /\bis the valuation\b|\bjustif(y|ies) (its|the) valuation\b/i,
+      // ChartMill stock-screen pieces: "Repligen (NASDAQ:RGEN): Strong Growth Meets a High-Quality Technical Setup", "Affordable Growth With a Reasonable Valuation"
+      /\b(technical setup|breakout setup|technical breakout|technical strength|trend scores|screen metrics)\b/i,
+      /\baffordable growth\b|\bgarp\b|\bgrowth-at-a-reasonable-price\b|\bquality (investing )?candidate\b|\bdividend quality\b/i,
+      /\)\s*:\s.*\b(reasonable|attractive|relative|mixed) valuation\b/i,
+    ],
+  ],
 ];
+
+/**
+ * Activist and deal news says a company is undervalued too ("Elliott says
+ * Phillips 66 is undervalued, seeks board seats"); those headlines are news,
+ * so the valuation_opinion group skips them.
+ */
+const VALUATION_NEWS = /\b(activists?|elliott|starboard|icahn|ackman|trian|jana|proxy|board seats?|nominat\w*|urges?|letter|takeover|tender offer|buyout|bid|offer to (buy|acquire)|stake in)\b/i;
 
 /**
  * The headline without a leading "Company:" label or a trailing "| Source"
@@ -328,14 +506,20 @@ export function isRoundup(headline: string): boolean {
  * ("$X Portfolio", "Dividend Stocks Yielding"), comparisons ("X vs. Y: Which
  * Is a Better Buy?"), "Who's Right?", what-if ("If You Invested $1000 ..."),
  * personal finance (retirees, Social Security, IRAs, "I'm 62 with ...", "my
- * wife and I"), Reddit and advice columns, and market-mover roundups, with
+ * wife and I"), Reddit and advice columns, valuation opinion ("Could Be 53%
+ * Below Fair Value", "Is X Undervalued?", "Might Change The Case For
+ * Investing In X", "Did X Just Shift Y's Investment Narrative?"; activist
+ * and deal headlines excepted), and market-mover roundups, with
  * or without a company label in front. Groups are checked in that order, so
  * a headline counts once, under the first group that matches.
  */
 export function clickbaitRule(headline: string): ClickbaitRule | null {
   const h = headline.replace(/\s+/g, " ").trim();
   const core = headlineCore(h);
-  for (const [name, rules] of CLICKBAIT) if (rules.some((r) => r.test(h) || (core !== h && r.test(core)))) return name;
+  for (const [name, rules] of CLICKBAIT) {
+    if (name === "valuation_opinion" && VALUATION_NEWS.test(h)) continue;
+    if (rules.some((r) => r.test(h) || (core !== h && r.test(core)))) return name;
+  }
   return isRoundup(h) ? "roundup" : null;
 }
 

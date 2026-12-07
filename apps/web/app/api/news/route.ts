@@ -3,7 +3,7 @@ import type pg from "pg";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { shortForm } from "@/lib/news/filings";
 import { newsSourceLabel } from "@/lib/news/label";
-import type { NewsLabel } from "@/lib/news/labels";
+import { parseLabelFilter, type NewsLabel } from "@/lib/news/labels";
 import { countNews, createNewsPool, parseNewsCursor, readNewsPage, type NewsKind } from "@/lib/news/store";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +13,9 @@ export const revalidate = 0;
  * Temporary: company news and SEC filings for every US-listed company, to
  * test pulling news into Falcon.
  *
- *   GET /api/news[?symbol=AAPL][&kind=news|filing][&limit=200][&order=desc|asc][&before=C | &after=C][&count=1]
+ *   GET /api/news[?symbol=AAPL][&kind=news|filing][&impact=high,mid][&event_type=m_and_a,...][&limit=200][&order=desc|asc][&before=C | &after=C][&count=1]
  *     ->  200 { items: NewsItem[], nextBefore, nextAfter, total?, fetchedAt }
- *     ->  400 { error } on a bad symbol, kind, order or cursor
+ *     ->  400 { error } on a bad symbol, kind, impact, event_type, order or cursor
  *     ->  503 { error } when DATABASE_URL is not set or the tables cannot be read
  *
  * Reads public.news_items (publishers' articles, collected from Finnhub by
@@ -28,6 +28,12 @@ export const revalidate = 0;
  * are never skipped or repeated; a plain ISO time still works for `before`.
  * `count=1` adds `total`, the rows stored for the filter (before the
  * read-time clickbait and repeat checks).
+ *
+ * `impact` (high, mid, low, none, unclassified) and `event_type` (the
+ * classifier's types) keep rows whose newest classification matches, in the
+ * database query itself (lib/news/labels.ts labelFilterSql): pages stay
+ * full, the cursors walk every stored row under the filter, and `total`
+ * counts the matches.
  *
  * Each item carries its news classification (lib/news/labels.ts: impact,
  * event type, affected tickers, summary), read in one batched query for the
@@ -84,13 +90,15 @@ export async function GET(request: Request) {
   const kindParam = params.get("kind") ?? "";
   const kind: NewsKind | "" = kindParam === "news" || kindParam === "filing" ? kindParam : "";
   if (kindParam && !kind) return NextResponse.json({ error: "Bad kind" }, { status: 400, headers: noStore });
+  const labelFilter = parseLabelFilter(params.get("impact"), params.get("event_type"));
+  if (!labelFilter.ok) return NextResponse.json({ error: labelFilter.error }, { status: 400, headers: noStore });
 
   pool ??= createNewsPool(url, 2);
   let rows;
   let next: string | null;
   let total: number | undefined;
   try {
-    const filter = { symbol: symbol || undefined, kind: kind === "" ? undefined : kind };
+    const filter = { symbol: symbol || undefined, kind: kind === "" ? undefined : kind, labelFilter: labelFilter.filter };
     const [page, count] = await Promise.all([
       readNewsPage(pool, { ...filter, limit, order, cursor: cursor ?? undefined, labels: true }),
       params.get("count") === "1" ? countNews(pool, filter) : Promise.resolve(undefined),
@@ -128,6 +136,6 @@ export async function GET(request: Request) {
     },
     // Netlify's CDN keys cached responses without the query string unless told,
     // so every ?symbol= would get whichever feed was cached first.
-    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120", "Netlify-Vary": "query=symbol|kind|limit|order|before|after|count" } },
+    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120", "Netlify-Vary": "query=symbol|kind|impact|event_type|limit|order|before|after|count" } },
   );
 }

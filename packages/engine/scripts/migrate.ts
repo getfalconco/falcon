@@ -1,5 +1,5 @@
 /**
- * Applies the Sightings migrations (cards, judge-once store, forward ledger, options store and spend ledger, daily prices and splits, scoreboard matchups, the track-record guards, reused-ticker listing starts, locked earnings forecasts, the prices quarantine, the earnings calendar, the market calendar events, the Attention page's Wikipedia pageviews, FINRA short interest, the chokepoint AIS nowcast, EIA demand and TSA travel numbers, news classification and news processing), in order, to the Supabase database
+ * Applies the Sightings migrations (cards, judge-once store, forward ledger, options store and spend ledger, daily prices and splits, scoreboard matchups, the track-record guards, reused-ticker listing starts, locked earnings forecasts, the prices quarantine, the earnings calendar, the market calendar events, the Attention page's Wikipedia pageviews, FINRA short interest, the chokepoint AIS nowcast, EIA demand and TSA travel numbers, news classification, news processing and the News table's label filter index), in order, to the Supabase database
  * in DATABASE_URL (from the environment or apps/web/.env.local). The SQL is
  * idempotent (create/add ... if not exists), so the daily workflow runs it
  * before every run.
@@ -34,6 +34,7 @@ const FILES = [
   "20261207_power_passengers.sql",
   "20261208_news_classifications.sql",
   "20261209_news_processing.sql",
+  "20261210_news_label_filter.sql",
 ];
 
 async function main() {

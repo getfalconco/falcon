@@ -13,7 +13,9 @@
  *     the text does not contain. An invalid answer is retried once with the
  *     problems listed; a second invalid answer is stored as status "failed".
  *   - Tickers: an affected ticker outside the news universe, or outside the
- *     story's text and graph context (context.ts grounded), is dropped and
+ *     story's text and graph context (context.ts grounded), or one the text
+ *     writes only as another company's listing ("Roche Holding (SWX:ROP)"
+ *     is not ROP, Roper Technologies; context.ts misnamed), is dropped and
  *     logged in `dropped`.
  *   - A pre-filtered story (clickbait rule) gets impact "none" without a call.
  *
@@ -26,7 +28,14 @@ import type { StoryContext } from "./context.ts";
 import type { Story } from "./stories.ts";
 
 export const CLASSIFIER_MODEL = "claude-haiku-5-5";
-export const PROMPT_VERSION = "news-v1.0";
+/**
+ * news-v1.1 (2026-12-07): opinion, valuation-model and commentary pieces with
+ * no new company event are none or low, never mid or high; earnings_result
+ * and guidance_change need a new release in the text; a ticker after a non-US
+ * exchange code is that company's home listing, never a US ticker with the
+ * same letters. news-v1.0 labels stay as they were.
+ */
+export const PROMPT_VERSION = "news-v1.1";
 
 /** claude-haiku-5-5 list prices, US dollars per million tokens (prompts up to 100k tokens); cache writes 1.25x, cache reads 0.1x input. */
 export const HAIKU_PRICE = { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 } as const;
@@ -72,7 +81,7 @@ export type Confidence = (typeof CONFIDENCES)[number];
 export type Affected = { ticker: string; role: Role; direction: Direction; channel: Channel };
 export type Classification = { impact: Impact; event_type: EventType; affected: Affected[]; summary: string; confidence: Confidence };
 
-export type DroppedTicker = { ticker: string; reason: "not_in_universe" | "not_in_text_or_graph" | "graph_link_without_direction" | "duplicate" };
+export type DroppedTicker = { ticker: string; reason: "not_in_universe" | "not_in_text_or_graph" | "graph_link_without_direction" | "listing_mismatch" | "duplicate" };
 
 export type Usage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; costUsd: number };
 export const ZERO_USAGE: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
@@ -103,8 +112,8 @@ What to decide
 1. summary: one plain-English sentence, at most 30 words, saying what happened, using only facts in the story text. Do not add any number, date, percentage or amount that the story text does not contain, and write each number exactly as the text writes it (keep "$6,500,000" as written, do not turn it into "$6.5 million"), or leave it out. No speculation, no advice, no hype words. Copy rules: never use an em dash or an en dash (use a comma, a period or parentheses instead), no emojis, no decorative symbols, no labels such as "AI-generated", "Summary:" or "Breaking". Write it as a single sentence ending with a period.
 
 2. event_type: the one type that best describes the underlying news event. For a story about how stocks reacted to an event at one company (shares of suppliers falling after a customer's results), use the type of that event (earnings_result in that example).
-- earnings_result: reported quarterly or annual results.
-- guidance_change: new, raised, lowered or withdrawn outlook given outside a results release, or the outlook is the main news.
+- earnings_result: quarterly or annual results the company releases in this story or just before it (the release itself, or a report of it on the day). A piece that discusses results already out (a recap, a valuation or thesis piece, "after earnings" commentary) is not earnings_result: use the type of any new event it reports, else other.
+- guidance_change: new, raised, lowered or withdrawn outlook given outside a results release, or the outlook is the main news; again only when the story reports the new outlook, not commentary about an earlier one.
 - m_and_a: a merger, acquisition, divestiture, spin-off, tender offer or merger vote.
 - equity_offering_dilution: share sales, registered offerings, ATM programs, convertible issues, warrants, resale registrations.
 - debt_financing: loans, notes, credit facilities, refinancing.
@@ -122,13 +131,14 @@ What to decide
 - geopolitical: wars, sanctions, export controls, elections, conflicts.
 - index_change: additions to or removals from an index.
 - bankruptcy_or_going_concern: bankruptcy, restructuring, delisting, going-concern doubt.
-- other: anything else, including market wraps, previews and opinion.
+- other: anything else, including market wraps, previews, opinion, valuation and commentary pieces.
 
 3. impact: how much new, price-relevant information the story gives about its primary company, judged at the moment it was published. Falcon measures each label from the first market open after publication, so news already reflected in prices, or repeated from an earlier story, is worth little.
 - high: new, material, company-specific information likely to move the primary stock on its own: results or guidance that clearly differ from what was expected, a merger or acquisition announced, an FDA decision or pivotal trial readout, bankruptcy or going-concern doubt, a large offering or contract relative to the company's size, a sudden CEO exit.
 - mid: material but smaller or partly expected: a rating change from a major broker, a mid-size contract or financing, a buyback or dividend change, a non-CEO executive change, a regulatory step with moderate stakes, an index addition.
 - low: little new information: price target changes without a rating change, previews, recaps of news already out, stories explaining a price move that already happened, routine filings (resale registrations, prospectus supplements for existing programs, routine 8-K items), commentary and analysis.
 - none: no company-specific, price-relevant information: opinion pieces, market wraps, personal finance, listicles, boilerplate filings with no event, or a story whose text says nothing about any company.
+- Opinion, valuation-model and commentary pieces are none or low, never mid or high, even when they repeat real numbers or mention a real event in passing: fair value or intrinsic value estimates ("Could Be 53% Below Fair Value", "May Be 20% Undervalued On Cash Flow"), "Is X Undervalued?", "Might Change The Case For Investing In X", "Did X Just Shift Y's Investment Narrative?", return on capital, P/E or growth-screen pieces, and articles explaining a past move. Use low when the piece reports a new company event of its own (one the story's text dates to the publication day or the day before), none otherwise. Mid and high are only for stories whose main content is the new event itself.
 
 4. affected: the companies whose stock this news should move, primary company first, at most 8.
 - role, always relative to the primary company: primary is the company where the event happened (for a merger, both parties are primary). supplier sells to the primary company, customer buys from it, competitor competes with it, peer is in the same industry and tends to move with it, other is any other counterparty.
@@ -139,6 +149,7 @@ What to decide
 - Include a company only if the story text names it, or it is listed in the context as one of the primary company's graph links and the event plausibly reaches it through that link. Never add a company from your own background knowledge that is neither named in the text nor listed in the context.
 - A graph-linked company the text does not name belongs in the list only when you can give its direction (positive, negative or mixed) from the story; otherwise leave it out.
 - Use the tickers given in the context. For a company the text names without a ticker in the context, use its US ticker only if you are certain of it.
+- A ticker written after a non-US exchange code (SWX:, SIX:, LSE:, TSE:, TSX:, TSXV:, ETR:, XTRA:, EPA:, ENXTPA:, AMS:, HKG:, ASX:, KOSE:, JSE: and the like) is that company's home listing. Never list it as the US ticker with the same letters: Roche Holding (SWX:ROP) is not ROP, which is Roper Technologies. List such a company only by a US ticker the context gives for that same company (its name in the context matches the company the text names), else leave it out. Likewise leave out any context ticker whose company name does not match the company the text means.
 - When impact is none, list only the primary company with direction unclear, or nothing.
 
 5. confidence: high when the text states the event plainly, medium when the labels need some judgment, low when the text is thin, vague or mostly a teaser.
@@ -277,6 +288,7 @@ export function filterTickers(
   universe: ReadonlySet<string>,
   grounded: ReadonlySet<string>,
   textual: ReadonlySet<string> = grounded,
+  misnamed: ReadonlySet<string> = new Set(),
 ): { kept: Affected[]; dropped: DroppedTicker[] } {
   const kept: Affected[] = [];
   const dropped: DroppedTicker[] = [];
@@ -285,6 +297,7 @@ export function filterTickers(
     const ticker = a.ticker.toUpperCase().replace(/-/g, ".");
     if (seen.has(ticker)) dropped.push({ ticker, reason: "duplicate" });
     else if (!universe.has(ticker)) dropped.push({ ticker, reason: "not_in_universe" });
+    else if (misnamed.has(ticker)) dropped.push({ ticker, reason: "listing_mismatch" });
     else if (!grounded.has(ticker)) dropped.push({ ticker, reason: "not_in_text_or_graph" });
     else if (!textual.has(ticker) && a.direction === "unclear") dropped.push({ ticker, reason: "graph_link_without_direction" });
     else kept.push({ ...a, ticker });
@@ -361,8 +374,8 @@ export function retryNote(errors: string[]): string {
 }
 
 /** Turns a validated answer into a stored label: tickers filtered. Pure. */
-export function finishLabel(value: Classification, universe: ReadonlySet<string>, ctx: Pick<StoryContext, "grounded" | "textual">): { label: Classification; dropped: DroppedTicker[] } {
-  const { kept, dropped } = filterTickers(value.affected, universe, ctx.grounded, ctx.textual);
+export function finishLabel(value: Classification, universe: ReadonlySet<string>, ctx: Pick<StoryContext, "grounded" | "textual"> & { misnamed?: ReadonlySet<string> }): { label: Classification; dropped: DroppedTicker[] } {
+  const { kept, dropped } = filterTickers(value.affected, universe, ctx.grounded, ctx.textual, ctx.misnamed);
   return { label: { ...value, affected: kept }, dropped };
 }
 

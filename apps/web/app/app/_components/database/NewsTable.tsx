@@ -40,8 +40,9 @@ import { NewsProcessCard, type ProcessTarget } from "./NewsProcessCard";
  * Impact, Event and Affected show each row's news classification (the API
  * attaches it, lib/news/labels.ts); rows without one say "Not classified"
  * under Impact and leave Event and Affected empty. The Impact and Event
- * filters apply in the browser to the page loaded, so a filtered page can
- * be short; paging still walks every stored row.
+ * filters go to the server (?impact=, ?event_type=), which filters every
+ * stored row by its newest classification: pages stay full, paging walks
+ * all matches and the total counts them.
  *
  * Each row's "..." menu has "Process" (a deep analysis of the story, run
  * once and kept for everyone: NewsProcessCard.tsx, /api/news/process), or
@@ -97,9 +98,11 @@ function etFull(iso: string): string {
   return Number.isFinite(t) ? `${ET_FULL.format(t)} ET` : "";
 }
 
-async function fetchPage(q: { symbol: string; order: Order; limit: number; cursor: string | null }): Promise<Page> {
+async function fetchPage(q: { symbol: string; order: Order; limit: number; cursor: string | null; impacts: string[]; events: string[] }): Promise<Page> {
   const params = new URLSearchParams({ kind: "news", limit: String(q.limit), order: q.order });
   if (q.symbol) params.set("symbol", q.symbol);
+  if (q.impacts.length) params.set("impact", q.impacts.join(","));
+  if (q.events.length) params.set("event_type", q.events.join(","));
   if (q.cursor) params.set(q.order === "asc" ? "after" : "before", q.cursor);
   else params.set("count", "1");
   const res = await fetch(`/api/news?${params}`, { cache: "no-store" });
@@ -238,7 +241,7 @@ export function NewsTable() {
   const [pageIndex, setPageIndex] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  /** Impact and event filters on the loaded page; empty keeps every row. */
+  /** Impact and event filters, applied by the server to every stored row; empty keeps every row. */
   const [impacts, setImpacts] = useState<ImpactFilter[]>([]);
   const [events, setEvents] = useState<string[]>([]);
   const request = useRef(0);
@@ -262,11 +265,11 @@ export function NewsTable() {
     setError(null);
     try {
       let symbol = candidate;
-      let page = await fetchPage({ symbol, order, limit: pageSize, cursor: null });
+      let page = await fetchPage({ symbol, order, limit: pageSize, cursor: null, impacts, events });
       // A word that is not a ticker with news ("apple"): all news, filtered by headline in the browser.
-      if (symbol && page.items.length === 0) {
+      if (symbol && page.items.length === 0 && !impacts.length && !events.length) {
         symbol = "";
-        page = await fetchPage({ symbol, order, limit: pageSize, cursor: null });
+        page = await fetchPage({ symbol, order, limit: pageSize, cursor: null, impacts, events });
       }
       if (req !== request.current) return;
       setServerSymbol(symbol);
@@ -279,7 +282,7 @@ export function NewsTable() {
     } finally {
       if (req === request.current) setBusy(false);
     }
-  }, [candidate, order, pageSize]);
+  }, [candidate, events, impacts, order, pageSize]);
 
   useEffect(() => {
     void reload();
@@ -293,7 +296,7 @@ export function NewsTable() {
     setBusy(true);
     setError(null);
     try {
-      const page = await fetchPage({ symbol: serverSymbol, order, limit: pageSize, cursor });
+      const page = await fetchPage({ symbol: serverSymbol, order, limit: pageSize, cursor, impacts, events });
       if (req !== request.current) return;
       // Rows sharing the boundary time can come twice.
       const have = new Set(pages[pageIndex].items.map((n) => n.id));
@@ -304,7 +307,7 @@ export function NewsTable() {
     } finally {
       if (req === request.current) setBusy(false);
     }
-  }, [busy, order, pageIndex, pageSize, pages, serverSymbol]);
+  }, [busy, events, impacts, order, pageIndex, pageSize, pages, serverSymbol]);
 
   const columns = useMemo<ColumnDef<NewsItem>[]>(
     () => [
@@ -511,26 +514,10 @@ export function NewsTable() {
       live = false;
     };
   }, [pageItems]);
-  const data = useMemo(
-    () =>
-      pageItems.filter(
-        (n) => (!impacts.length || impacts.includes(impactOf(n))) && (!events.length || (n.classification ? events.includes(n.classification.eventType) : false)),
-      ),
-    [events, impacts, pageItems],
-  );
+  const data = pageItems;
   const filtering = impacts.length > 0 || events.length > 0;
-  /** Event types on this page with their counts, plus any picked that this page lacks. */
-  const eventOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const n of pageItems) if (n.classification) counts.set(n.classification.eventType, (counts.get(n.classification.eventType) ?? 0) + 1);
-    for (const e of events) if (!counts.has(e)) counts.set(e, 0);
-    return [...counts].sort((a, b) => b[1] - a[1] || eventName(a[0]).localeCompare(eventName(b[0])));
-  }, [events, pageItems]);
-  const impactCounts = useMemo(() => {
-    const counts = new Map<ImpactFilter, number>();
-    for (const n of pageItems) counts.set(impactOf(n), (counts.get(impactOf(n)) ?? 0) + 1);
-    return counts;
-  }, [pageItems]);
+  /** Every event type, by name; the server filters on them. */
+  const eventOptions = useMemo(() => Object.keys(EVENT_NAME).sort((a, b) => (a === "other" ? 1 : b === "other" ? -1 : eventName(a).localeCompare(eventName(b)))), []);
   const total = pages[0]?.total;
   const sorting = useMemo<SortingState>(() => [{ id: "time", desc: order === "desc" }], [order]);
   const pageCount = total ? Math.max(1, Math.ceil(total / pageSize)) : null;
@@ -580,8 +567,8 @@ export function NewsTable() {
           loading={busy}
           empty={
             error ??
-            (filtering && pageItems.length
-              ? "No rows on this page match the Impact and Event filters"
+            (filtering
+              ? "No stored news matches the Impact and Event filters"
               : query.trim()
                 ? `No news matches ${query.trim()}`
                 : "No news stored yet")
@@ -591,9 +578,7 @@ export function NewsTable() {
               <span className="text-fs-12.5 tabular-nums text-muted-foreground">
                 {error && data.length
                   ? error
-                  : filtering
-                    ? `${data.length} of ${pageItems.length} on this page`
-                    : `${serverSymbol ? `Ticker ${serverSymbol}` : "All tickers"}${total !== undefined ? `, ${total.toLocaleString("en-US")} stored` : ""}`}
+                  : `${serverSymbol ? `Ticker ${serverSymbol}` : "All tickers"}${total !== undefined ? `, ${total.toLocaleString("en-US")} ${filtering ? "match" : "stored"}` : ""}`}
               </span>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -603,7 +588,7 @@ export function NewsTable() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuLabel>Impact, this page</DropdownMenuLabel>
+                  <DropdownMenuLabel>Impact</DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {IMPACT_ORDER.map((v) => (
                     <DropdownMenuCheckboxItem
@@ -613,7 +598,6 @@ export function NewsTable() {
                       onSelect={(e) => e.preventDefault()}
                     >
                       <span className="flex-1">{IMPACT_NAME[v]}</span>
-                      <span className="tabular-nums text-muted-foreground">{impactCounts.get(v) ?? 0}</span>
                     </DropdownMenuCheckboxItem>
                   ))}
                   <DropdownMenuSeparator />
@@ -631,23 +615,18 @@ export function NewsTable() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-80 w-56 overflow-y-auto">
-                  <DropdownMenuLabel>Event, this page</DropdownMenuLabel>
+                  <DropdownMenuLabel>Event</DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  {eventOptions.length ? (
-                    eventOptions.map(([type, count]) => (
-                      <DropdownMenuCheckboxItem
-                        key={type}
-                        checked={events.includes(type)}
-                        onCheckedChange={(on) => setEvents((list) => toggle(list, type, on === true))}
-                        onSelect={(e) => e.preventDefault()}
-                      >
-                        <span className="flex-1">{eventName(type)}</span>
-                        <span className="tabular-nums text-muted-foreground">{count}</span>
-                      </DropdownMenuCheckboxItem>
-                    ))
-                  ) : (
-                    <DropdownMenuItem disabled>No classified rows on this page</DropdownMenuItem>
-                  )}
+                  {eventOptions.map((type) => (
+                    <DropdownMenuCheckboxItem
+                      key={type}
+                      checked={events.includes(type)}
+                      onCheckedChange={(on) => setEvents((list) => toggle(list, type, on === true))}
+                      onSelect={(e) => e.preventDefault()}
+                    >
+                      <span className="flex-1">{eventName(type)}</span>
+                    </DropdownMenuCheckboxItem>
+                  ))}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem disabled={!events.length} onSelect={() => setEvents([])}>
                     Show all

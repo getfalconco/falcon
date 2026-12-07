@@ -36,6 +36,13 @@
  *       the next runs. Spends at most --budget per run and --daily-cap in
  *       any 24 hours (live runs only); at the cap it logs a warning and
  *       labels nothing. Runs only with NEWS_CLASSIFY_LIVE=1.
+ *   pnpm --filter @falcon/engine run news-classify -- reclassify [--days 3] [--budget 3] [--max-minutes 15] [--dry-run]
+ *       After a new prompt version: labels, under it, the stories of the
+ *       last --days (measure time) and every story a member has processed
+ *       (news_processing, or the development file store), that have no label
+ *       under it yet. Old labels are never touched; feeds show the newest.
+ *       Live calls, at most --budget dollars per run (the day run's cap);
+ *       the next run continues. --dry-run counts and estimates only.
  *   pnpm --filter @falcon/engine run news-classify -- backfill [--submit --approved-usd N]
  *       Every stored row through the Message Batches API. Without --submit it
  *       prints the estimate and stops; with it, it refuses unless the
@@ -57,7 +64,7 @@ import { ENGINE_ROOT } from "../http.ts";
 import { seededRandom } from "../study/stats.ts";
 import { buildStories, measureAt, nyDayBounds, storiesOnDay, storyCounts, type PrefilterCounts, type Story } from "../news/stories.ts";
 import { CLASSIFIER_MODEL, PROMPT_VERSION, haikuClassifier, type ClassificationRecord, type Usage } from "../news/classify.ts";
-import { classifyLive, contexts, estimateCost, liveWindow, measurePending, prefilterLine, prepareStories, runBackfillBatches, type CostEstimate } from "../news/pipeline.ts";
+import { classifyLive, contexts, estimateCost, liveWindow, measurePending, prefilterLine, prepareStories, runBackfillBatches, withCurrentPrefilter, type CostEstimate } from "../news/pipeline.ts";
 import {
   createPool,
   dayDone,
@@ -67,6 +74,7 @@ import {
   liveSpendLast24h,
   PgSink,
   readKnownStories,
+  readProcessedStoryIds,
   readSourceRows,
   readUnclassifiedStories,
   readUniverse,
@@ -318,6 +326,40 @@ async function cmdLive() {
   }
 }
 
+/** Where the development server keeps processed stories when news_processing is missing (apps/web/lib/news/process/store.ts). */
+const PROCESS_FILE_DIR = path.join(ENGINE_ROOT, ".cache", "news-process");
+
+async function cmdReclassify() {
+  const days = Number(arg("days") ?? 3);
+  const budget = Number(arg("budget") ?? 3);
+  const deadline = Date.now() + Number(arg("max-minutes") ?? 15) * 60_000;
+  const pool = createPool(dbUrl(), 6);
+  try {
+    if (flag("dry-run")) await pool.query("set default_transaction_read_only = on");
+    const from = new Date(Date.now() - days * 86_400_000).toISOString();
+    const recent = await readUnclassifiedStories(pool, { model: CLASSIFIER_MODEL, promptVersion: PROMPT_VERSION, from });
+    const processedIds = await readProcessedStoryIds(pool, PROCESS_FILE_DIR);
+    const processed = processedIds.length ? await readUnclassifiedStories(pool, { model: CLASSIFIER_MODEL, promptVersion: PROMPT_VERSION, from, ids: processedIds }) : [];
+    const seen = new Set(recent.map((s) => s.id));
+    const stories = [...processed.filter((s) => !seen.has(s.id)), ...recent].map(withCurrentPrefilter);
+    const byRule = tally(stories.flatMap((s) => (s.prefilter ? [s.prefilter] : [])));
+    const toModel = stories.filter((s) => !s.prefilter).length;
+    const { rows } = await pool.query<{ usd: number | null }>(`select avg(cost_usd) as usd from public.news_classifications where status = 'ok' and created_at >= now() - interval '7 days'`);
+    const perStory = Number(rows[0]?.usd ?? 0.00025);
+    log(
+      `reclassify under ${PROMPT_VERSION}: ${stories.length} stories without a ${PROMPT_VERSION} label (${recent.length} from the last ${days} days, ${stories.length - recent.length} more of the ${processedIds.length} processed); ` +
+        `impact none by rule: ${tallyLine(byRule) || "none"}; ${toModel} for the model, about $${(toModel * perStory).toFixed(2)} at $${perStory.toFixed(5)} a story`,
+    );
+    if (flag("dry-run")) return;
+    const universe = await readUniverse(pool);
+    const { usage, records } = await classifyLive(stories, { classifier: haikuClassifier(anthropic()), universe, ctx: contexts(universe), sink: new PgSink(pool), budgetUsd: budget, concurrency: Number(arg("concurrency") ?? 4), deadline, log });
+    const left = stories.length - records.length;
+    log(`reclassify: ${records.length} labeled (${tallyLine(tally(records.map((r) => (r.label ? `${r.status}:${r.label.impact}` : r.status))))}), ${left} left${left ? " (the next run continues)" : ""}; $${usage.costUsd.toFixed(4)}`);
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
+}
+
 async function cmdBackfill() {
   const est = await cmdEstimate();
   if (!flag("submit")) {
@@ -531,6 +573,7 @@ const COMMANDS: Record<string, () => Promise<unknown>> = {
   ready: cmdReady,
   day: cmdDay,
   live: cmdLive,
+  reclassify: cmdReclassify,
   backfill: cmdBackfill,
   measure: cmdMeasure,
   report: cmdReport,
