@@ -38,7 +38,7 @@ import { PROCESS_MODEL, PROCESS_PROMPT_VERSION } from "./types.ts";
 /** The cutover: when automatic processing shipped. Nothing earlier is ever processed automatically. */
 export const AUTO_FROM = "2026-12-07T09:00:00Z";
 /** Default dollars of automatic processing in any 24 hours. */
-export const AUTO_DAILY_CAP_USD = 10;
+export const AUTO_DAILY_CAP_USD = 40;
 /** A story older than this when the job sees it is left for a click (a missed run never turns into a backfill). */
 export const AUTO_MAX_AGE_HOURS = 24;
 /** Dollars set aside per story in flight when checking the cap (a full analysis averages about $0.10; a follow-up $0.001). */

@@ -33,15 +33,17 @@
 #      function. Step zero runs first, so recaps and follow-ups of older
 #      events are linked to them for about $0.001 and skip the analysis.
 #      Its own daily cap (repo variable NEWS_PROCESS_AUTO_DAILY_CAP_USD,
-#      default $10), high impact first; stories older than 24 hours or from
+#      default $40), high impact first; stories older than 24 hours or from
 #      before the cutover (NEWS_PROCESS_AUTO_FROM, default in auto.ts) are
 #      never processed automatically. Set NEWS_PROCESS_AUTO to 0 to pause.
 # A run with nothing new makes no model call. Expected cost: about $0.35
 # for 2026-12-02 and $0.75 a day after that at list price. Automatic
 # processing: 450 to 800 mid or high stories on a weekday (Dec 3 and 4, 2026),
 # under 70 on weekend days; about $0.09 for a full analysis and $0.001 for a
-# follow-up, so roughly $25 to $45 on a weekday uncapped; the $10 default cap
-# covers the high impact stories (90 to 210 a weekday) and the newest mid ones.
+# follow-up, so roughly $25 to $45 on a weekday uncapped; the $40 default cap
+# covers most weekdays in full and, on the busiest, the high impact stories
+# (90 to 210 a weekday) and the newest mid ones; manual clicks keep their own
+# $10 cap (NEWS_PROCESS_DAILY_CAP_USD).
 #
 # Runs here, not as a Netlify function: model calls inside the minute news
 # sweep would add Netlify wall time, and Netlify credits are tight.

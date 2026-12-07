@@ -12,7 +12,7 @@
  *                          instead of public.news_processing (local tests)
  *     --from <iso>         cutover override (default auto.ts AUTO_FROM or NEWS_PROCESS_AUTO_FROM)
  *     --max-age-hours <n>  oldest story taken (default 24)
- *     --cap <usd>          daily cap for automatic processing (default NEWS_PROCESS_AUTO_DAILY_CAP_USD or $10)
+ *     --cap <usd>          daily cap for automatic processing (default NEWS_PROCESS_AUTO_DAILY_CAP_USD or $40)
  *     --limit <n>          most stories this run (default 40)
  *     --concurrency <n>    stories in flight (default 2)
  *     --max-minutes <n>    stop starting new stories after this long (default 8)
