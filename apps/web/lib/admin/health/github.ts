@@ -11,7 +11,9 @@
  *     and, when the newest Ticker run is finished, its in-progress runs;
  *   - every request sends the ETag of its last answer: a 304 costs nothing
  *     against the limit.
- * That is about 2 to 4 counted requests per refresh. GITHUB_TOKEN, when set,
+ * That is about 2 to 4 counted requests per refresh. The daily bars read one
+ * page (the latest 100 runs of the last 30 days) per workflow, kept an hour
+ * (githubHistory), about 9 more an hour while the page is open. GITHUB_TOKEN, when set,
  * is sent (5,000 an hour) but never required. When GitHub refuses (rate limit,
  * outage) the last good answer comes back with a note.
  */
@@ -36,7 +38,7 @@ type ApiRun = {
   html_url: string;
   run_number: number;
 };
-type RunsAnswer = { workflow_runs?: ApiRun[] };
+type RunsAnswer = { workflow_runs?: ApiRun[]; total_count?: number };
 
 export type FailedRun = RunInfo & { workflow: string; name: string };
 export type GithubHealth = {
@@ -168,6 +170,53 @@ export async function githubHealth(workflows: string[]): Promise<GithubHealth> {
     }
     // Try again after the usual 5 minutes, not on every refresh (a rate limit would only get longer).
     cache.memo = { at: Date.now(), body };
+    return body;
+  }
+}
+
+// ---- history (daily bars) -------------------------------------------------
+
+/** A workflow's runs since `since`; `complete` false when more runs exist than were read (the oldest day read is partial). */
+export type WorkflowRuns = { runs: RunInfo[]; complete: boolean };
+export type GithubHistory = { since: string; workflows: Record<string, WorkflowRuns>; fetchedAt: string; note: string | null };
+
+const HISTORY_TTL_MS = 60 * 60_000;
+type HistoryCache = { memo: { at: number; body: GithubHistory } | null; inflight: Promise<GithubHistory> | null };
+const gh = globalThis as typeof globalThis & { __falconHealthGithubHistory?: HistoryCache };
+const historyCache: HistoryCache = (gh.__falconHealthGithubHistory ??= { memo: null, inflight: null });
+
+async function loadHistory(workflows: string[], since: string): Promise<GithubHistory> {
+  const entries = await Promise.all(
+    workflows.map(async (w) => {
+      const answer = await getJson<RunsAnswer>(`/repos/${REPO}/actions/workflows/${w}/runs?per_page=100&created=%3E%3D${since}`);
+      const runs = (answer.workflow_runs ?? []).map(toRun);
+      return [w, { runs, complete: (answer.total_count ?? runs.length) <= runs.length }] as const;
+    }),
+  );
+  return { since, workflows: Object.fromEntries(entries), fetchedAt: new Date().toISOString(), note: null };
+}
+
+/** Each workflow's runs since the date `since` (YYYY-MM-DD, UTC), kept an hour; an older answer with a note when GitHub fails. */
+export async function githubHistory(workflows: string[], since: string): Promise<GithubHistory> {
+  const memo = historyCache.memo;
+  if (memo && memo.body.since === since && Date.now() - memo.at < HISTORY_TTL_MS) return memo.body;
+  historyCache.inflight ??= loadHistory(workflows, since)
+    .then((body) => {
+      historyCache.memo = { at: Date.now(), body };
+      return body;
+    })
+    .finally(() => {
+      historyCache.inflight = null;
+    });
+  try {
+    return await historyCache.inflight;
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    const body: GithubHistory = memo
+      ? { ...memo.body, note: `${why}; daily bars from ${memo.body.fetchedAt.slice(11, 16)} UTC` }
+      : { since, workflows: {}, fetchedAt: new Date().toISOString(), note: `Could not read GitHub run history: ${why}` };
+    // Without an older answer, try again in 5 minutes rather than an hour.
+    historyCache.memo = { at: memo ? Date.now() : Date.now() - HISTORY_TTL_MS + 5 * 60_000, body };
     return body;
   }
 }

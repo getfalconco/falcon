@@ -76,6 +76,13 @@
   --market-loss-soft: #fef2f2;
   --market-loss-muted: #fca5a5;
 
+  /* Status colors (components/ui/status-bar.tsx, admin System Health); same in dark. */
+  --success: oklch(0.72 0.19 150);
+  --warning: oklch(0.77 0.16 70);
+  --info: oklch(0.62 0.19 260);
+  --error: oklch(0.63 0.22 25);
+  --status-empty: #e4e4e7;
+
   /* shadcn/ui tokens (scoped via .shadcn-light on form surfaces) */
   --radius: 0.5rem;
 }
