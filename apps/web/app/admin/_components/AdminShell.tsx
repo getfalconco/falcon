@@ -16,7 +16,8 @@ type WorkspaceId = "main" | "database";
  * The admin's two workspaces, switched from the breadcrumb like the app's
  * workspaces: Main (Dashboard, System Health) and Database (News, Vessels,
  * Attention, Short Interest, Power and travel). The rail shows only the open
- * workspace's pages; the first one is where a switch lands the first time.
+ * workspace's pages. Switching to Main opens the Dashboard; switching to
+ * Database opens the last table open there (News the first time).
  */
 const WORKSPACES: { id: WorkspaceId; name: string; rail: readonly RailItem<AdminView>[] }[] = [
   {
@@ -45,11 +46,11 @@ export function AdminShell({ email, home, login, children }: { email: string; ho
   const workspace = WORKSPACES.find((w) => w.rail.some((r) => r.id === current)) ?? WORKSPACES[0];
   const label = workspace.rail.find((r) => r.id === current)?.label ?? "Dashboard";
 
-  // The last page open in each workspace, so switching back returns to it.
-  const last = useRef<Partial<Record<WorkspaceId, AdminView>>>({});
+  // The last table open, so switching back to Database returns to it.
+  const lastTable = useRef<DatabaseTable | null>(null);
   useEffect(() => {
-    last.current[workspace.id] = current;
-  }, [workspace.id, current]);
+    if (isDatabaseTable(current)) lastTable.current = current;
+  }, [current]);
 
   const signOut = useCallback(() => {
     void fetch("/api/admin/session", { method: "DELETE" }).finally(() => window.location.assign(login));
@@ -65,7 +66,8 @@ export function AdminShell({ email, home, login, children }: { email: string; ho
     (id: string) => {
       const w = WORKSPACES.find((x) => x.id === id);
       if (!w || w.id === workspace.id) return;
-      nav(last.current[w.id] ?? w.rail[0].id);
+      // Main always opens on the Dashboard; Database returns to the last table open.
+      nav(w.id === "database" ? (lastTable.current ?? w.rail[0].id) : w.rail[0].id);
     },
     [nav, workspace.id],
   );
