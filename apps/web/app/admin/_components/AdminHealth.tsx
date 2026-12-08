@@ -140,7 +140,7 @@ function toBarData(days: HealthDay[], kind: BarKind): StatusBarData[] {
   });
 }
 
-/** Share of judged hours (or runs) that were fine over the 30 days. */
+/** Share of judged hours (or runs) that were fine over the bar's days. */
 function uptime(days: HealthDay[]): string | null {
   let ok = 0;
   let all = 0;
@@ -155,14 +155,14 @@ function DailyBar({ days, kind }: { days: HealthDay[]; kind: BarKind }) {
   const labels = CARD_LABELS[kind];
   const up = uptime(days);
   return (
-    <div className="mt-1.5">
+    <div className="mt-2">
       <StatusBar
         data={toBarData(days, kind)}
-        className="h-3.5 gap-[2px]"
+        className="h-[22px] gap-[2px]"
         renderCard={(item, i) => <StatusBarContent key={i} status={item.status} value={item.value} label={labels[item.status] ?? (item.status === "empty" ? (item.value ? "No data" : undefined) : undefined)} />}
       />
       <div className="mt-0.5 flex items-center justify-between text-fs-9 leading-14 text-faint">
-        <span>30 days ago</span>
+        <span>{days.length} days ago</span>
         {up ? <span className="tabular-nums">{kind === "runs" ? `${up} of runs fine` : `${up} healthy`}</span> : <span />}
         <span>Today</span>
       </div>
@@ -219,9 +219,7 @@ function Row({
           <StatusBadge status={badge.status} label={badge.label} title={title} />
         </div>
       </div>
-      <div className="pl-6">
-        <DailyBar days={days} kind={kind} />
-      </div>
+      <DailyBar days={days} kind={kind} />
     </li>
   );
 }
@@ -347,7 +345,7 @@ function Errors({ errors, now }: { errors: HealthError[]; now: number }) {
   );
 }
 
-/** The admin's System Health page: one status line, the data sources, the scheduled jobs and the last day's errors, each with a 30 day bar. Refreshes every minute. */
+/** The admin's System Health page: one status line, the data sources, the scheduled jobs and the last day's errors, each with a 90 day bar. Refreshes every minute. */
 export function AdminHealth() {
   const [data, setData] = useState<HealthResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -403,7 +401,7 @@ export function AdminHealth() {
 
           {data ? (
             <>
-              <Section title="Data sources" right="Lag since the last data, volume, last 30 days">
+              <Section title="Data sources" right="Lag since the last data, volume, last 90 days">
                 <Sources sources={data.sources} now={now} />
               </Section>
               <Section title="Scheduled jobs" right={data.githubAt ? `GitHub read ${when(data.githubAt, now)}` : null}>

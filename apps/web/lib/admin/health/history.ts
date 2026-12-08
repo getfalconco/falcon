@@ -1,5 +1,5 @@
 /**
- * System Health (admin): the daily status bars (last 30 New York days) and
+ * System Health (admin): the daily status bars (last 90 New York days) and
  * the sparklines. Pure: every instant is a parameter.
  *
  * Sources are judged hour by hour with the same rule as the live verdict
@@ -23,7 +23,7 @@ import { addDays, nyInstantMs } from "../../../../../packages/engine/src/study/a
 import { evaluate, nyDate, worse, type Level, type Rule } from "./rules";
 import { SLOT_GRACE_MIN, type JobDef, type RunInfo } from "./schedule";
 
-export const HISTORY_DAYS = 30;
+export const HISTORY_DAYS = 90;
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -55,7 +55,7 @@ export type HourBucket = { hourMs: number; n: number; firstMs: number; lastMs: n
 /** When a stored date first arrived (ms). */
 export type DayArrival = { day: string; arrivalMs: number; n: number };
 
-/** The last `count` New York dates, oldest first, ending with today. */
+/** The last `count` New York dates (HISTORY_DAYS), oldest first, ending with today. */
 export function historyDays(nowMs: number, count = HISTORY_DAYS): string[] {
   const today = nyDate(nowMs);
   return Array.from({ length: count }, (_, i) => addDays(today, i - count + 1));

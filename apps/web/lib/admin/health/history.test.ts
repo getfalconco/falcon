@@ -12,11 +12,11 @@ const job = (id: string) => JOBS.find((j) => j.id === id)!;
 // 2026-12-08 is a Tuesday (an NYSE session).
 const NOW = Date.parse("2026-12-08T17:00:00Z");
 
-test("historyDays: 30 New York dates ending today", () => {
+test("historyDays: 90 New York dates ending today", () => {
   const days = historyDays(NOW);
-  assert.equal(days.length, 30);
-  assert.equal(days[29], "2026-12-08");
-  assert.equal(days[0], "2026-11-09");
+  assert.equal(days.length, 90);
+  assert.equal(days[89], "2026-12-08");
+  assert.equal(days[0], "2026-09-10");
 });
 
 function everyMinute(fromMs: number, toMs: number, skip: (t: number) => boolean = () => false): HourBucket[] {

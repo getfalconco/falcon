@@ -249,7 +249,7 @@ const StatusBarItem = forwardRef<HTMLDivElement, StatusBarItemProps>(
         <HoverCardTrigger asChild>
           <div
             ref={ref}
-            className="group relative flex h-full flex-1 cursor-pointer flex-col rounded-[2px] outline-none hover:opacity-80 focus-visible:opacity-80 focus-visible:ring-[2px] focus-visible:ring-ring/50 aria-pressed:opacity-80"
+            className="group relative flex h-full flex-1 cursor-pointer flex-col rounded-[1.5px] outline-none hover:opacity-80 focus-visible:opacity-80 focus-visible:ring-[2px] focus-visible:ring-ring/50 aria-pressed:opacity-80"
             onClick={() => handlers.onClick(index)}
             onFocus={() => handlers.onFocus(index)}
             onBlur={handlers.onBlur}
@@ -263,7 +263,7 @@ const StatusBarItem = forwardRef<HTMLDivElement, StatusBarItemProps>(
             aria-expanded={isActive}
             data-slot="status-bar-item"
           >
-            <div className="flex h-full w-full flex-col overflow-hidden rounded-[2px]">
+            <div className="flex h-full w-full flex-col overflow-hidden rounded-[1.5px]">
               {item.bar.map((segment, segmentIndex) => {
                 if (renderBar) return renderBar(segment, segmentIndex);
                 return (

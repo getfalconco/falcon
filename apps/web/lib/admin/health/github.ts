@@ -12,7 +12,7 @@
  *   - every request sends the ETag of its last answer: a 304 costs nothing
  *     against the limit.
  * That is about 2 to 4 counted requests per refresh. The daily bars read one
- * page (the latest 100 runs of the last 30 days) per workflow, kept an hour
+ * page (the latest 100 runs of the last 90 days) per workflow, kept an hour
  * (githubHistory), about 9 more an hour while the page is open. GITHUB_TOKEN, when set,
  * is sent (5,000 an hour) but never required. When GitHub refuses (rate limit,
  * outage) the last good answer comes back with a note.

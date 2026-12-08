@@ -17,7 +17,7 @@ function formatDateRange(from: Date, to?: Date): string {
 }
 
 const labels = {
-  ariaStatusTracker: "Daily status, last 30 days",
+  ariaStatusTracker: "Daily status",
   ariaDayStatus: (n: number) => `Day ${n}`,
   clickAgainToUnpin: "Click again to unpin",
   ongoing: "ongoing",

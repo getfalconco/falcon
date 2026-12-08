@@ -46,7 +46,7 @@ export type HealthSource = {
   lastAt: string | null;
   lastDay: string | null;
   detail: string | null;
-  /** Daily bars, oldest first (last 30 New York days). */
+  /** Daily bars, oldest first (last 90 New York days). */
   history: HealthDay[];
   /** Sparkline values, oldest first, and what they count. */
   spark: number[];
