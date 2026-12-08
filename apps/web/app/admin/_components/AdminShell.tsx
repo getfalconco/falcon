@@ -1,38 +1,55 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { Activity, LayoutGrid } from "lucide-react";
 import BrandMark from "../../components/BrandMark";
 import { Sidebar, type RailItem } from "../../app/_components/Sidebar";
+import { Dropdown, SelectorLabel, selectorClass } from "../../app/_components/shell/ui";
 import { AccountMenu, CRUMB, Crumbs } from "../../app/_components/shell/topbar-parts";
 import { DATABASE_TABLES, isDatabaseTable, type DatabaseTable } from "../../app/_components/database/tables";
 
 type AdminView = "dashboard" | "health" | DatabaseTable;
+type WorkspaceId = "main" | "database";
 
-/** The admin rail: the Dashboard, then the Database tables (News, Vessels, Attention, Short Interest, Power and travel). */
-const RAIL: RailItem<AdminView>[] = [{ id: "dashboard", label: "Dashboard", icon: LayoutGrid }, { id: "health", label: "System Health", icon: Activity }, ...DATABASE_TABLES];
-
-/** The breadcrumb's middle level: which section each admin page sits in ("Admin / Main / Dashboard", "Admin / Database / News"). */
-const SECTIONS: { id: string; label: string; views: readonly AdminView[] }[] = [
-  { id: "main", label: "Main", views: ["dashboard", "health"] },
-  { id: "database", label: "Database", views: DATABASE_TABLES.map((t) => t.id) },
+/**
+ * The admin's two workspaces, switched from the breadcrumb like the app's
+ * workspaces: Main (Dashboard, System Health) and Database (News, Vessels,
+ * Attention, Short Interest, Power and travel). The rail shows only the open
+ * workspace's pages; the first one is where a switch lands the first time.
+ */
+const WORKSPACES: { id: WorkspaceId; name: string; rail: readonly RailItem<AdminView>[] }[] = [
+  {
+    id: "main",
+    name: "Main",
+    rail: [
+      { id: "dashboard", label: "Dashboard", icon: LayoutGrid },
+      { id: "health", label: "System Health", icon: Activity },
+    ],
+  },
+  { id: "database", name: "Database", rail: DATABASE_TABLES },
 ];
 
 /**
  * The admin's desktop shell, built from the Workspace's pieces: the top bar
- * (Falcon mark, "Admin / Database / News", the account menu with Sign out), the rail
- * and one white card on the gray page. The open page comes from the route
- * segment under the panel (none for the Dashboard, the table id otherwise),
- * which holds on the admin host's rewritten addresses too.
+ * (Falcon mark, "Admin / Database / News" with the workspace switcher in the
+ * middle, the account menu with Sign out), the rail and one white card on the
+ * gray page. The open page comes from the route segment under the panel (none
+ * for the Dashboard, the table id otherwise), which holds on the admin host's
+ * rewritten addresses too; the open workspace is the one that holds that page.
  */
 export function AdminShell({ email, home, login, children }: { email: string; home: string; login: string; children: React.ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
   const current: AdminView = segment === "health" ? "health" : isDatabaseTable(segment) ? segment : "dashboard";
-  const label = RAIL.find((r) => r.id === current)?.label ?? "Dashboard";
-  const section = SECTIONS.find((s) => s.views.includes(current));
-  const crumbs = [...(section ? [{ id: `section-${section.id}`, label: section.label, title: section.label }] : []), { id: current, label, title: label }];
+  const workspace = WORKSPACES.find((w) => w.rail.some((r) => r.id === current)) ?? WORKSPACES[0];
+  const label = workspace.rail.find((r) => r.id === current)?.label ?? "Dashboard";
+
+  // The last page open in each workspace, so switching back returns to it.
+  const last = useRef<Partial<Record<WorkspaceId, AdminView>>>({});
+  useEffect(() => {
+    last.current[workspace.id] = current;
+  }, [workspace.id, current]);
 
   const signOut = useCallback(() => {
     void fetch("/api/admin/session", { method: "DELETE" }).finally(() => window.location.assign(login));
@@ -44,6 +61,14 @@ export function AdminShell({ email, home, login, children }: { email: string; ho
     },
     [home, router],
   );
+  const switchTo = useCallback(
+    (id: string) => {
+      const w = WORKSPACES.find((x) => x.id === id);
+      if (!w || w.id === workspace.id) return;
+      nav(last.current[w.id] ?? w.rail[0].id);
+    },
+    [nav, workspace.id],
+  );
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-page text-fore" style={{ fontFamily: "var(--f-font-sans)" }}>
@@ -51,12 +76,28 @@ export function AdminShell({ email, home, login, children }: { email: string; ho
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1">
           <BrandMark size={24} className="mr-1.5" />
           <span className={`${CRUMB} shrink-0 cursor-default px-2.5 text-fore`}>Admin</span>
-          <Crumbs crumbs={crumbs} />
+          <span className="shrink-0 px-0.5 text-fs-15 text-faint-3" aria-hidden>
+            /
+          </span>
+          <Dropdown
+            label="Workspaces"
+            width={280}
+            className="shrink-0"
+            searchPlaceholder="Select a workspace..."
+            groups={[{ label: "Workspaces", items: WORKSPACES.map((w) => ({ id: w.id, label: w.name, selected: w.id === workspace.id })) }]}
+            onSelect={switchTo}
+            button={({ open, props }) => (
+              <button {...props} aria-label={`Workspace: ${workspace.name}. Switch workspace`} className={selectorClass(open)}>
+                <SelectorLabel>{workspace.name}</SelectorLabel>
+              </button>
+            )}
+          />
+          <Crumbs crumbs={[{ id: current, label, title: label }]} />
         </nav>
         <AccountMenu email={email} onSignOut={signOut} />
       </header>
       <div className="flex min-h-0 flex-1">
-        <Sidebar heading="Admin" items={RAIL} current={current} onNav={nav} onSignOut={signOut} account={false} status={null} />
+        <Sidebar heading={workspace.name} items={workspace.rail} current={current} onNav={nav} onSignOut={signOut} account={false} status={null} />
         <div className="mb-3 mr-3 flex min-w-0 flex-1">
           <section className="flex min-w-0 flex-1 flex-col rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">{children}</section>
         </div>
