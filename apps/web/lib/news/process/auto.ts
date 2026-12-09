@@ -100,18 +100,27 @@ export function autoSummaryLine(s: AutoSummary): string {
   return `[news-process-auto] candidates=${s.candidates} processed=${s.processed} follow_up=${s.followUps} failed=${s.failed} already_held=${s.alreadyHeld} skipped_cap=${s.skippedCap.high + s.skippedCap.mid} (high ${s.skippedCap.high}, mid ${s.skippedCap.mid}) skipped_old=${s.skippedOld} next_run=${s.leftForNextRun} spent=$${s.spentUsd.toFixed(4)} last24h=$${s.spentLast24hUsd.toFixed(2)}/$${s.capUsd.toFixed(2)}`;
 }
 
-/** Stories classified mid or high since `from`, with their earliest timestamp. */
-export async function readAutoCandidates(pool: Pick<pg.Pool, "query">, from: string, limit = 400): Promise<AutoCandidate[]> {
+/**
+ * Stories classified mid or high since `from` that no attempt holds yet, with their earliest
+ * timestamp; only those whose earliest timestamp is on or after `since` (the age bound) when given.
+ * Held and too-old stories are left out here, not after the limit: high impact stories alone
+ * pass any fixed limit within a few days, and the mid ones behind them were never read.
+ */
+export async function readAutoCandidates(pool: Pick<pg.Pool, "query">, from: string, opts: { since?: string; limit?: number } = {}): Promise<AutoCandidate[]> {
   const { rows } = await pool.query<{ id: string; headline: string; impact: "high" | "mid"; classified_at: Date; earliest: Date }>(
     `with c as (
        select distinct on (story_id) story_id, impact, status, created_at from public.news_classifications
-        where created_at >= $1::timestamptz order by story_id, created_at desc)
-     select s.id, s.headline, c.impact, c.created_at as classified_at,
-            least(s.event_at, s.published_at, coalesce((select min(x.published_at) from public.news_story_sources x where x.story_id = s.id), s.published_at)) as earliest
-       from c join public.news_stories s on s.id = c.story_id
-      where c.status = 'ok' and c.impact in ('mid', 'high')
-      order by (c.impact = 'high') desc, s.event_at desc limit $2`,
-    [from, limit],
+        where created_at >= $1::timestamptz order by story_id, created_at desc),
+     q as (
+       select s.id, s.headline, s.event_at, c.impact, c.created_at as classified_at,
+              least(s.event_at, s.published_at, coalesce((select min(x.published_at) from public.news_story_sources x where x.story_id = s.id), s.published_at)) as earliest
+         from c join public.news_stories s on s.id = c.story_id
+        where c.status = 'ok' and c.impact in ('mid', 'high')
+          and not exists (select 1 from public.news_processing p where p.story_id = s.id))
+     select id, headline, impact, classified_at, earliest from q
+      where $3::timestamptz is null or earliest >= $3::timestamptz
+      order by (impact = 'high') desc, event_at desc limit $2`,
+    [from, opts.limit ?? 400, opts.since ?? null],
   );
   return rows.map((r) => ({ storyId: r.id, headline: r.headline, impact: r.impact, classifiedAt: r.classified_at.toISOString(), earliestAt: r.earliest.toISOString() }));
 }
@@ -143,13 +152,18 @@ export async function runAuto(deps: AutoDeps, opts: { from?: string; cap?: numbe
   const cap = opts.cap ?? autoDailyCap();
   let cands: AutoCandidate[];
   try {
-    cands = opts.candidates ?? (await readAutoCandidates(deps.pool, from));
+    const since = new Date(now() - (opts.maxAgeHours ?? AUTO_MAX_AGE_HOURS) * 3_600_000).toISOString();
+    cands = opts.candidates ?? (await readAutoCandidates(deps.pool, from, { since }));
   } catch (err) {
     if (isMissing(err)) cands = [];
     else throw err;
   }
-  const plan = planAuto(cands, { from, nowMs: now(), maxAgeHours: opts.maxAgeHours, perRun: opts.perRun });
-  const summary: AutoSummary = { candidates: cands.length, processed: 0, followUps: 0, failed: 0, alreadyHeld: 0, skippedCap: { high: 0, mid: 0 }, skippedOld: plan.tooOld.length, leftForNextRun: plan.overRun.length, spentUsd: 0, spentLast24hUsd: 0, capUsd: cap };
+  // The whole eligible list, not its first perRun: a held story must not take a place in the run
+  // (the newest high ones are all held, so a sliced queue started nothing else and the mid ones waited forever).
+  const plan = planAuto(cands, { from, nowMs: now(), maxAgeHours: opts.maxAgeHours, perRun: Number.POSITIVE_INFINITY });
+  const perRun = opts.perRun ?? AUTO_PER_RUN;
+  let started = 0;
+  const summary: AutoSummary = { candidates: cands.length, processed: 0, followUps: 0, failed: 0, alreadyHeld: 0, skippedCap: { high: 0, mid: 0 }, skippedOld: plan.tooOld.length, leftForNextRun: 0, spentUsd: 0, spentLast24hUsd: 0, capUsd: cap };
   const startSpent = await deps.store.spentLast24h("auto");
   let spent = startSpent;
   let inFlight = 0;
@@ -159,7 +173,7 @@ export async function runAuto(deps: AutoDeps, opts: { from?: string; cap?: numbe
       const i = next++;
       const c = plan.queue[i];
       if (!c) return;
-      if (opts.maxMs && now() - t0 > opts.maxMs) {
+      if (started >= perRun || (opts.maxMs && now() - t0 > opts.maxMs)) {
         summary.leftForNextRun++;
         continue;
       }
@@ -174,6 +188,12 @@ export async function runAuto(deps: AutoDeps, opts: { from?: string; cap?: numbe
         summary.skippedCap[c.impact]++;
         continue;
       }
+      // Checked again after the awaits above: another worker may have taken the last place meanwhile.
+      if (started >= perRun) {
+        summary.leftForNextRun++;
+        continue;
+      }
+      started++;
       if (opts.dryRun) {
         log(`[news-process-auto] would process ${c.impact} ${c.storyId}: ${c.headline.slice(0, 90)}`);
         summary.processed++;
@@ -183,6 +203,7 @@ export async function runAuto(deps: AutoDeps, opts: { from?: string; cap?: numbe
       try {
         const { row, created } = await deps.store.claim({ storyId: keys.storyId, sourceKey: keys.sourceKey, userId: null, model: PROCESS_MODEL, promptVersion: PROCESS_PROMPT_VERSION, trigger: "auto" });
         if (!created) {
+          started--;
           summary.alreadyHeld++;
           continue;
         }

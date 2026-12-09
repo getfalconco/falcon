@@ -9,7 +9,7 @@ import { claimsAllowed } from "./claims.ts";
 import { sessionsSince } from "./market.ts";
 import { MARKET_CLOSED_TEXT, briefLines, marketClosedSinceNews, pricedIn } from "./summary.ts";
 import { rateSensitivity, RATE_MACRO } from "./watch.ts";
-import { capAllows, planAuto, type AutoCandidate } from "./auto.ts";
+import { capAllows, planAuto, runAuto, type AutoCandidate } from "./auto.ts";
 import { pickReleaseLink, plainCompany, newsroomPages } from "./release.ts";
 import { FileProcessStore, resetFileStory } from "./store.ts";
 import { resultProblems, type ProcessResult } from "./types.ts";
@@ -222,6 +222,25 @@ test("auto: only after the cutover, never older than a day, high before mid, new
   const p2 = planAuto([cand({ storyId: "a" }), cand({ storyId: "b", impact: "high", earliestAt: "2026-12-07T11:00:00Z" }), cand({ storyId: "c", earliestAt: "2026-12-07T13:00:00Z" })], { from: "2026-12-07T09:00:00Z", nowMs: Date.parse("2026-12-07T14:00:00Z"), perRun: 2 });
   assert.deepEqual(p2.queue.map((c) => c.storyId), ["b", "c"]);
   assert.deepEqual(p2.overRun.map((c) => c.storyId), ["a"]);
+});
+
+test("auto: held stories never take a place in the run, so the mid ones behind the processed high ones are reached", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "news-process-auto-"));
+  const store = new FileProcessStore(dir);
+  const nowMs = Date.parse("2026-12-09T18:00:00Z");
+  const highs = Array.from({ length: 5 }, (_, i) => cand({ storyId: `news:${10 + i}`, impact: "high", earliestAt: `2026-12-09T1${i}:00:00Z`, classifiedAt: `2026-12-09T1${i}:05:00Z` }));
+  const mids = Array.from({ length: 3 }, (_, i) => cand({ storyId: `news:${20 + i}`, earliestAt: `2026-12-09T1${i}:30:00Z`, classifiedAt: `2026-12-09T1${i}:35:00Z` }));
+  for (const h of highs) await store.claim({ storyId: h.storyId, sourceKey: `news_items:${h.storyId.slice(5)}`, userId: null, model: "m", promptVersion: "v", trigger: "auto" });
+  // resolveKeys falls back to the story id when no source row is found.
+  const pool = { query: async () => ({ rows: [] }) } as unknown as import("pg").Pool;
+  const ran: string[] = [];
+  const summary = await runAuto(
+    { pool, store, now: () => nowMs, process: async (id) => (ran.push(id.slice(0, id.lastIndexOf("#"))), "skipped") },
+    { from: "2026-12-07T09:00:00Z", cap: 40, perRun: 2, concurrency: 1, candidates: [...highs, ...mids] },
+  );
+  assert.equal(summary.alreadyHeld, 5);
+  assert.deepEqual(ran, ["news:22", "news:21"]);
+  assert.equal(summary.leftForNextRun, 1);
 });
 
 test("auto: the cap keeps a reserve for every story in flight", () => {
