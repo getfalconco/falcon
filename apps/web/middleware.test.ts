@@ -69,10 +69,36 @@ test("admin host: other APIs stay 404, signed in or not; the admin API still nee
   assert.equal(await outcome(ADMIN, "/api/admin/session"), "next");
 });
 
+/** The admin's own pages' APIs (System Health, Spending). */
+const ADMIN_API_ROUTES = ["/api/admin/health", "/api/admin/spending"];
+
+test("admin API routes: the admin host needs the session; every other host answers 404; localhost only under `next dev`", async () => {
+  for (const path of ADMIN_API_ROUTES) {
+    assert.equal(await outcome(ADMIN, path), "401", `${path} signed out`);
+    assert.equal(await outcome(ADMIN, path, true), "next", `${path} signed in`);
+    for (const host of [APP, SITE, "www.getfalcon.co", "deploy-preview-1--falcon.netlify.app", "localhost:3000"]) {
+      assert.equal(await outcome(host, path, true), "404", `${host}${path} with the admin cookie`);
+    }
+  }
+  env.NODE_ENV = "development";
+  try {
+    for (const path of ADMIN_API_ROUTES) {
+      assert.equal(await outcome("localhost:3000", path), "401", `localhost ${path} signed out`);
+      assert.equal(await outcome("localhost:3000", path, true), "next", `localhost ${path} signed in`);
+    }
+    assert.equal(await outcome("localhost:3000", "/admin/spending"), "redirect");
+    assert.equal(await outcome("localhost:3000", "/admin/spending", true), "next");
+  } finally {
+    env.NODE_ENV = "test";
+  }
+});
+
 test("admin host: the table pages need the session and rewrite under /admin", async () => {
   assert.equal(await outcome(ADMIN, "/news"), "redirect");
   assert.equal(await outcome(ADMIN, "/news", true), "rewrite");
   assert.equal(await outcome(ADMIN, "/vessels", true), "rewrite");
+  assert.equal(await outcome(ADMIN, "/spending"), "redirect");
+  assert.equal(await outcome(ADMIN, "/spending", true), "rewrite");
 });
 
 test("app host and main site: the admin-only APIs do not exist, whatever the cookie", async () => {

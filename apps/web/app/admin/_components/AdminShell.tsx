@@ -2,19 +2,19 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { Activity, LayoutGrid } from "lucide-react";
+import { Activity, LayoutGrid, Wallet } from "lucide-react";
 import BrandMark from "../../components/BrandMark";
 import { Sidebar, type RailItem } from "../../app/_components/Sidebar";
 import { Dropdown, SelectorLabel, selectorClass } from "../../app/_components/shell/ui";
 import { AccountMenu, CRUMB, Crumbs } from "../../app/_components/shell/topbar-parts";
 import { DATABASE_TABLES, isDatabaseTable, type DatabaseTable } from "../../app/_components/database/tables";
 
-type AdminView = "dashboard" | "health" | DatabaseTable;
+type AdminView = "dashboard" | "health" | "spending" | DatabaseTable;
 type WorkspaceId = "main" | "database";
 
 /**
  * The admin's two workspaces, switched from the breadcrumb like the app's
- * workspaces: Main (Dashboard, System Health) and Database (News, Vessels,
+ * workspaces: Main (Dashboard, System Health, Spending) and Database (News, Vessels,
  * Attention, Short Interest, Power and travel). The rail shows only the open
  * workspace's pages. Switching to Main opens the Dashboard; switching to
  * Database opens the last table open there (News the first time).
@@ -26,6 +26,7 @@ const WORKSPACES: { id: WorkspaceId; name: string; rail: readonly RailItem<Admin
     rail: [
       { id: "dashboard", label: "Dashboard", icon: LayoutGrid },
       { id: "health", label: "System Health", icon: Activity },
+      { id: "spending", label: "Spending", icon: Wallet },
     ],
   },
   { id: "database", name: "Database", rail: DATABASE_TABLES },
@@ -42,7 +43,7 @@ const WORKSPACES: { id: WorkspaceId; name: string; rail: readonly RailItem<Admin
 export function AdminShell({ email, home, login, children }: { email: string; home: string; login: string; children: React.ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
-  const current: AdminView = segment === "health" ? "health" : isDatabaseTable(segment) ? segment : "dashboard";
+  const current: AdminView = segment === "health" || segment === "spending" ? segment : isDatabaseTable(segment) ? segment : "dashboard";
   const workspace = WORKSPACES.find((w) => w.rail.some((r) => r.id === current)) ?? WORKSPACES[0];
   const label = workspace.rail.find((r) => r.id === current)?.label ?? "Dashboard";
 
