@@ -173,9 +173,6 @@ function DailyBar({ days, kind }: { days: HealthDay[]; kind: BarKind }) {
 function Row({
   level,
   name,
-  sub,
-  line,
-  lineTone,
   spark,
   sparkTitle,
   value,
@@ -187,9 +184,6 @@ function Row({
 }: {
   level: Level;
   name: React.ReactNode;
-  sub: string;
-  line?: React.ReactNode;
-  lineTone?: Level;
   spark: number[];
   sparkTitle?: string;
   value: string;
@@ -200,17 +194,11 @@ function Row({
   kind: BarKind;
 }) {
   return (
-    <li data-slot="status-component" className="py-2">
+    <li data-slot="status-component" className="py-1.5">
       <div className="flex items-center gap-2.5">
         <LevelIcon level={level} size={14} />
-        <div className="min-w-0 flex-1" title={title}>
-          <div className="truncate text-fs-13 font-medium leading-18 text-fore">{name}</div>
-          <div className="truncate font-mono text-fs-10.5 leading-15 text-quiet">{sub}</div>
-          {line ? (
-            <div className="truncate text-fs-10.5 leading-15" style={lineTone && lineTone !== "ok" ? { color: COLOR[lineTone] } : undefined}>
-              <span className={lineTone && lineTone !== "ok" ? "" : "text-faint"}>{line}</span>
-            </div>
-          ) : null}
+        <div className="min-w-0 flex-1 truncate text-fs-13 font-medium leading-18 text-fore" title={title}>
+          {name}
         </div>
         <Sparkline values={spark} level={level} title={sparkTitle} />
         <div className="w-[56px] shrink-0 text-right text-fs-12 tabular-nums text-fore-2">{value}</div>
@@ -246,15 +234,12 @@ function Sources({ sources, now }: { sources: HealthSource[]; now: number }) {
           key={s.id}
           level={s.level}
           name={s.label}
-          sub={s.table}
-          line={s.level === "ok" ? `${s.cadence}${s.detail ? `. ${s.detail[0]!.toUpperCase()}${s.detail.slice(1)}` : ""}` : s.reason}
-          lineTone={s.level}
           spark={s.spark}
           sparkTitle={s.sparkUnit ? `${s.sparkUnit}: ${s.spark.join(", ")}` : undefined}
           value={lag(s, now)}
           secondary={s.volume ? `${fmtInt(s.volume.value)}${s.volume.unit === "24h" ? "/24h" : " rows"}` : ""}
           badge={sourceBadge(s)}
-          title={`${s.label}: ${s.reason}. Cadence: ${s.cadence}. Thresholds: ${s.thresholds}.${s.lastAt ? ` Last data ${when(s.lastAt, now)}.` : ""}`}
+          title={`${s.reason}. ${s.table}. Cadence: ${s.cadence}. Thresholds: ${s.thresholds}.${s.detail ? ` ${s.detail[0]!.toUpperCase()}${s.detail.slice(1)}.` : ""}${s.lastAt ? ` Last data ${when(s.lastAt, now)}.` : ""}`}
           days={s.history}
           kind="source"
         />
@@ -267,43 +252,27 @@ function Jobs({ jobs, now }: { jobs: HealthJob[]; now: number }) {
   return (
     <ul className={LIST}>
       {jobs.map((j) => {
-        const last = j.lastRunAt ? (
-          j.lastRunUrl ? (
-            <a href={j.lastRunUrl} target="_blank" rel="noopener noreferrer" className="underline decoration-line/30 underline-offset-2 hover:decoration-current">
-              {when(j.lastRunAt, now)}
-            </a>
-          ) : (
-            when(j.lastRunAt, now)
-          )
-        ) : (
-          "none"
-        );
+        const last = j.lastRunAt ? when(j.lastRunAt, now) : "none";
         const nextText = j.nextText && j.nextText !== "successor" ? j.nextText : j.nextAt ? `${next(j.nextAt, now)}${j.nextText === "successor" ? " (successor)" : ""}` : "";
         return (
           <Row
             key={j.id}
             level={j.level}
-            name={j.label}
-            sub={j.file}
-            line={
-              j.level === "ok" ? (
-                <>
-                  {j.schedule}. Last run {last}
-                  {nextText ? `, next ${nextText}` : ""}
-                </>
+            name={
+              j.lastRunUrl ? (
+                <a href={j.lastRunUrl} target="_blank" rel="noopener noreferrer" className="hover:underline hover:underline-offset-2">
+                  {j.label}
+                </a>
               ) : (
-                <>
-                  {j.reason}. Last run {last}
-                </>
+                j.label
               )
             }
-            lineTone={j.level}
             spark={j.spark}
             sparkTitle={j.spark.length ? `Run durations (s): ${j.spark.join(", ")}` : undefined}
             value={duration(j.durationSec)}
             secondary={j.result === "inferred from data" ? "from data" : j.result}
             badge={jobBadge(j)}
-            title={`${j.label}: ${j.reason}. ${j.schedule}.`}
+            title={`${j.reason}. ${j.file}. ${j.schedule}. Last run ${last}${nextText ? `, next ${nextText}` : ""}.`}
             days={j.history}
             kind={j.id === "ticker" || j.id === "news-sweep" ? (j.id === "ticker" ? "ticker" : "source") : "runs"}
           />
