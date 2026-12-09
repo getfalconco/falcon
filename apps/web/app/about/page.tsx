@@ -23,19 +23,9 @@ const PARAGRAPHS = [
 ];
 
 // Drop each photo into public/team with these filenames and it appears here;
-// until then the cell falls back to initials.
-type TeamSeed = Omit<TeamMember, "photo"> & {
-  photo: string;
-  assistant?: Omit<NonNullable<TeamMember["assistant"]>, "photo"> & { photo: string };
-};
-
-const HIRING_ASSISTANT = {
-  name: "",
-  role: "Now Hiring",
-  linkedin: "",
-  photo: "placeholder.svg",
-  hiring: true,
-};
+// until then the cell falls back to initials. Seats fill left to right, top
+// row first.
+type TeamSeed = Omit<TeamMember, "photo"> & { photo: string };
 
 const TEAM: TeamSeed[] = [
   {
@@ -43,14 +33,18 @@ const TEAM: TeamSeed[] = [
     role: "CEO",
     linkedin: "https://www.linkedin.com/in/kuzeykovalak/",
     photo: "kuzey.jpg",
-    assistant: HIRING_ASSISTANT,
   },
   {
     name: "Can Kovalak",
     role: "CFO",
     linkedin: "https://www.linkedin.com/in/can-kovalak-509b101b8/",
     photo: "can.png",
-    assistant: HIRING_ASSISTANT,
+  },
+  {
+    name: "Aras Karaman",
+    role: "Internal Tools & Talent Operations (Contract)",
+    linkedin: "",
+    photo: "aras.png",
   },
 ];
 
@@ -62,13 +56,7 @@ function photoUrl(file: string): string | null {
 }
 
 function resolveMember(member: TeamSeed): TeamMember {
-  return {
-    ...member,
-    photo: photoUrl(member.photo),
-    assistant: member.assistant
-      ? { ...member.assistant, photo: photoUrl(member.assistant.photo) }
-      : undefined,
-  };
+  return { ...member, photo: photoUrl(member.photo) };
 }
 
 export default function AboutPage() {
@@ -140,8 +128,8 @@ export default function AboutPage() {
             </div>
           </div>
 
-          {/* Right: portraits zigzag right-left-right-left, and every empty
-              seat is a dotted square the same size as the photos. */}
+          {/* Right: portraits in two columns; every empty seat is a dotted
+              square the same size as the photos. */}
           <TeamGrid members={TEAM.map(resolveMember)} />
         </div>
       </main>
