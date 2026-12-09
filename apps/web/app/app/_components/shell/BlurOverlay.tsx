@@ -12,9 +12,6 @@ import { createPortal } from "react-dom";
  * backdrop calls `onClose`; it animates out the same way, then focus goes back
  * to `returnFocus`. While open, Tab stays inside (on the panel's controls, or
  * on the overlay itself when there are none).
- *
- * Used by the setup card's "Get started" (tabs/OwnCard.tsx, with
- * tabs/BringPortfolio.tsx in front).
  */
 
 /** The longest transition in .blur-overlay (320ms) plus a frame. */

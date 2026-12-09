@@ -6,7 +6,7 @@ import { useWorkspace } from "./context";
 import { FeedNotice } from "./FeedNotice";
 import { EmptyState, SectionTitle, feedEmpty } from "./parts";
 import { ExplainSections, SightingCardBody, SightingSources, useExplain } from "./explain";
-import { EVIDENCE_TITLES, LATEST_ROWS, TodayHeader, latestMix, useNothingCleared, usePortfolioEmptyTitle, useToday } from "./tabs/DashboardTab";
+import { EVIDENCE_TITLES, LATEST_ROWS, TodayHeader, latestMix, useNothingCleared, usePortfolioEmptyTitle, useToday } from "./tabs/TodaySummary";
 import BrandMark from "../../components/BrandMark";
 
 /** A card that opens in place on a phone instead of in a tab. */

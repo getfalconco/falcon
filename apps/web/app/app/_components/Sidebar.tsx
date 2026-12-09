@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { CalendarDays, Columns2, LayoutGrid, LifeBuoy, LineChart, LogOut, MessageSquareText, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, CircleGauge, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, Waypoints, X, Zap } from "lucide-react";
 import type { TabKind } from "@/lib/workspace/layout";
 import type { Icon } from "./shell/ui";
 import { useOptionalDragDock, type DragPayload } from "./split/dnd";
@@ -14,13 +14,22 @@ import { useOptionalDragDock, type DragPayload } from "./split/dnd";
  * secondary links at the bottom (Help without `onHelp` and the account row
  * with `account={false}` are left out). With `split`, each item has a round split
  * button on the rail's edge; the two items on screen in split view keep
- * theirs, marked in violet.
+ * theirs, marked in violet. An item with `sub` (Dashboard: Today, Metrics)
+ * lists its pages under it while one of them is current; `pinned` holds the
+ * rail open (the Workspace pins it while the Dashboard is on screen).
+ *
+ * Icons: lucide at ICON_STROKE (1.5), rounded caps and joins, one soft set
+ * across the rail and the top bar.
  */
 
-export type NavId = "dashboard" | "sightings" | "graph" | "calendar" | "strategy";
+export type NavId = "dashboard" | "metrics" | "sightings" | "graph" | "calendar" | "strategy";
+
+/** Stroke for the rail's and the top bar's icons: lighter than lucide's 2, for the soft look. */
+export const ICON_STROKE = 1.5;
 
 export const TAB_ICON: Record<TabKind, Icon> = {
-  dashboard: LayoutGrid,
+  dashboard: CircleGauge,
+  metrics: CircleGauge,
   graph: Waypoints,
   calendar: CalendarDays,
   ticker: LineChart,
@@ -28,11 +37,23 @@ export const TAB_ICON: Record<TabKind, Icon> = {
   strategy: MessageSquareText,
 };
 
-/** One rail button (the admin's rail uses the same shape, app/admin/_components/AdminShell.tsx). */
-export type RailItem<T extends string = string> = { id: T; label: string; icon: Icon };
+/**
+ * One rail button (the admin's rail uses the same shape, app/admin/_components/AdminShell.tsx).
+ * `sub` lists pages nested under it, without icons; clicking the item itself
+ * goes to the first of them, so its id is usually the first page's id.
+ */
+export type RailItem<T extends string = string> = { id: T; label: string; icon: Icon; sub?: readonly { id: T; label: string }[] };
 
 export const NAV: RailItem<NavId>[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutGrid },
+  {
+    id: "dashboard",
+    label: "Dashboard",
+    icon: CircleGauge,
+    sub: [
+      { id: "dashboard", label: "Today" },
+      { id: "metrics", label: "Metrics" },
+    ],
+  },
   { id: "sightings", label: "Sightings", icon: Zap },
   { id: "graph", label: "Graph", icon: Waypoints },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
@@ -44,7 +65,7 @@ export const RAILS = {
   portfolio: NAV.filter((n) => n.id !== "sightings"),
 };
 
-/** The view a nav item shows; Strategy Lab depends on which strategy, so it has none. */
+/** The view a nav item shows ("dashboard" is Today); Strategy Lab depends on which strategy, so it has none. */
 export function navTarget(id: NavId): string | null {
   return id === "strategy" ? null : id;
 }
@@ -82,6 +103,9 @@ function TipBubble({ tip }: { tip: Tip }) {
 const LABEL_FADE = "transition-opacity duration-200 ease-out motion-reduce:transition-none";
 const LABEL = `min-w-0 truncate ${LABEL_FADE}`;
 
+/** A page nested under a rail item: indented, no icon, a soft gray pill when current. */
+const SUB_ROW = "flex h-8 w-full items-center rounded-lg pl-2.5 pr-3 text-left text-fs-14 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
+
 const ROW = "flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-fs-14 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
 
 /** Split view on the rail: the round buttons and dragging an item onto the main area. */
@@ -106,6 +130,7 @@ export function Sidebar<T extends string>({
   onHelp,
   onSignOut,
   account = true,
+  pinned = false,
   status,
 }: {
   heading?: string;
@@ -120,6 +145,8 @@ export function Sidebar<T extends string>({
   onSignOut: (() => void) | null;
   /** False leaves out the Sign out (or Leave preview) row. */
   account?: boolean;
+  /** Holds the rail open (labels shown), whatever the pointer does. */
+  pinned?: boolean;
   status: ReactNode;
 }) {
   const [hover, setHover] = useState(false);
@@ -144,7 +171,7 @@ export function Sidebar<T extends string>({
   }, []);
   const { tip, show, hide } = useTip();
   const drag = useOptionalDragDock();
-  const expanded = ((hover || focusIn) && !suppressed);
+  const expanded = pinned || ((hover || focusIn) && !suppressed);
   /** Opacity for what shows only expanded, and for what shows only collapsed. */
   const wide = expanded ? "opacity-100" : "opacity-0";
   const narrow = expanded ? "opacity-0" : "opacity-100";
@@ -196,11 +223,11 @@ export function Sidebar<T extends string>({
       >
         {isMarked ? (
           <>
-            <Columns2 width={13} height={13} strokeWidth={1.9} style={{ color: ACCENT }} className="group-has-[:focus-visible]:hidden group-hover:hidden" aria-hidden />
-            <X width={13} height={13} strokeWidth={2} className="hidden text-fore-3 group-has-[:focus-visible]:block group-hover:block" aria-hidden />
+            <Columns2 width={13} height={13} strokeWidth={1.75} style={{ color: ACCENT }} className="group-has-[:focus-visible]:hidden group-hover:hidden" aria-hidden />
+            <X width={13} height={13} strokeWidth={1.75} className="hidden text-fore-3 group-has-[:focus-visible]:block group-hover:block" aria-hidden />
           </>
         ) : (
-          <Columns2 width={13} height={13} strokeWidth={1.9} className="text-fore-4" aria-hidden />
+          <Columns2 width={13} height={13} strokeWidth={1.75} className="text-fore-4" aria-hidden />
         )}
       </button>
     );
@@ -258,23 +285,52 @@ export function Sidebar<T extends string>({
         {/* Wider than the panel by the round buttons' overhang, so the scroll box never clips them. */}
         <nav aria-label={heading} className="-mr-[22px] flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden pr-[22px]">
           <ul className="mt-0.5 flex flex-col gap-0.5">
-            {items.map(({ id, label, icon: I }) => {
-              const on = current === id;
+            {items.map(({ id, label, icon: I, sub }) => {
+              // An item with pages under it is "open" while one of them is current; the page row then carries the fill.
+              const groupOn = !!sub && (current === id || sub.some((p) => p.id === current));
+              const showSub = groupOn && expanded;
+              const on = sub ? groupOn && !showSub : current === id;
               const target = split ? split.targetOf(id) : null;
               return (
-                <li key={id} className="group relative">
-                  <button
-                    type="button"
-                    onClick={() => onNav(id)}
-                    onPointerDown={target ? (e) => dragStart(e, { target, label, from: "rail" }) : undefined}
-                    aria-current={on ? "page" : undefined}
-                    {...nameTip(label)}
-                    className={`${ROW} ${on ? "bg-line/[0.06] font-medium text-fore" : "text-fore-3 hover:bg-line/[0.04]"}`}
-                  >
-                    <I width={16} height={16} strokeWidth={1.75} className={`shrink-0 ${on ? "text-fore" : "text-quiet"}`} aria-hidden />
-                    <span className={`${LABEL} ${wide}`}>{label}</span>
-                  </button>
-                  <span data-no-drag>{splitButton(label, target, () => split?.onSplit(id))}</span>
+                <li key={id}>
+                  <div className="group relative">
+                    <button
+                      type="button"
+                      onClick={() => onNav(id)}
+                      onPointerDown={target ? (e) => dragStart(e, { target, label, from: "rail" }) : undefined}
+                      aria-current={on ? "page" : undefined}
+                      aria-expanded={sub ? showSub : undefined}
+                      {...nameTip(label)}
+                      className={`${ROW} ${on ? "bg-line/[0.06] font-medium text-fore" : groupOn ? "font-medium text-fore hover:bg-line/[0.04]" : "text-fore-3 hover:bg-line/[0.04]"}`}
+                    >
+                      <I width={16} height={16} strokeWidth={ICON_STROKE} className={`shrink-0 ${on || groupOn ? "text-fore" : "text-quiet"}`} aria-hidden />
+                      <span className={`${LABEL} ${wide}`}>{label}</span>
+                    </button>
+                    {/* Open, the pages below carry the split buttons (the item's own target is its first page). */}
+                    {showSub ? null : <span data-no-drag>{splitButton(label, target, () => split?.onSplit(id))}</span>}
+                  </div>
+                  {showSub ? (
+                    <ul aria-label={label} className="mt-0.5 flex flex-col gap-0.5">
+                      {sub.map((page) => {
+                        const pageOn = current === page.id;
+                        const pageTarget = split ? split.targetOf(page.id) : null;
+                        return (
+                          <li key={page.id} className="group relative ml-[22px]">
+                            <button
+                              type="button"
+                              onClick={() => onNav(page.id)}
+                              onPointerDown={pageTarget ? (e) => dragStart(e, { target: pageTarget, label: page.label, from: "rail" }) : undefined}
+                              aria-current={pageOn ? "page" : undefined}
+                              className={`${SUB_ROW} ${pageOn ? "bg-line/[0.06] text-fore" : "text-quiet-2 hover:bg-line/[0.04] hover:text-fore-3"}`}
+                            >
+                              <span className="min-w-0 truncate">{page.label}</span>
+                            </button>
+                            <span data-no-drag>{splitButton(page.label, pageTarget, () => split?.onSplit(page.id))}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
                 </li>
               );
             })}
@@ -287,18 +343,18 @@ export function Sidebar<T extends string>({
           <span className="mx-3 mb-1 h-px bg-line/[0.12]" aria-hidden />
           {onHelp ? (
             <button type="button" onClick={onHelp} {...nameTip("Help")} className={`${ROW} text-fore-3 hover:bg-line/[0.04]`}>
-              <LifeBuoy width={16} height={16} strokeWidth={1.75} className="shrink-0 text-quiet" aria-hidden />
+              <CircleHelp width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0 text-quiet" aria-hidden />
               <span className={`${LABEL} ${wide}`}>Help</span>
             </button>
           ) : null}
           {!account ? null : onSignOut ? (
             <button type="button" onClick={onSignOut} {...nameTip("Sign out")} className={`${ROW} text-down hover:bg-down/[0.08]`}>
-              <LogOut width={16} height={16} strokeWidth={1.75} className="shrink-0" aria-hidden />
+              <LogOut width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
               <span className={`${LABEL} ${wide}`}>Sign out</span>
             </button>
           ) : (
             <a href="/" {...nameTip("Leave preview")} className={`${ROW} text-down hover:bg-down/[0.08]`}>
-              <LogOut width={16} height={16} strokeWidth={1.75} className="shrink-0" aria-hidden />
+              <LogOut width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
               <span className={`${LABEL} ${wide}`}>Leave preview</span>
             </a>
           )}

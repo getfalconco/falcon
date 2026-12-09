@@ -3,7 +3,7 @@ import { addDays, isNyseEarlyClose, isNyseSession, nyInstantMs } from "../../../
 import { CLOSE_MIN, EARLY_CLOSE_MIN, OPEN_MIN, nyDate } from "./market-status";
 
 /**
- * Pure: the Equity card's curve (tabs/EquityCard.tsx) from the member's real
+ * Pure: the equity curve (/api/portfolio/equity) from the member's real
  * history. Falcon records a snapshot of the holdings every time they change
  * (an import, a paper account, Clear portfolio, a pruned ticker list:
  * lib/portfolio-store.ts, table public.portfolio_holdings_history), and the

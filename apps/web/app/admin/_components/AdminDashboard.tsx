@@ -6,7 +6,7 @@ import { CardHeader } from "../../app/_components/shell/ui";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 
-/** "Morning, Admin": the Workspace Dashboard's greeting (DashboardGreeting), by the viewer's local hour. */
+/** "Morning, Admin": a greeting by the viewer's local hour (lib/workspace/greeting.ts). */
 function AdminGreeting() {
   const hour = useLocalHour();
   return (

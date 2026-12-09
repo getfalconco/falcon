@@ -28,7 +28,7 @@ import type { PortfolioItem } from "./focus";
  * until every task is done. Closing it hides it for that visit only.
  *
  * "Look around first" now creates a paper account (a cash balance, no
- * positions; lib/paper-account.ts, OwnCard.tsx). The tickers-only demo below
+ * positions; lib/paper-account.ts). The tickers-only demo below
  * is no longer offered; its marks are still read so an earlier demo can be
  * cleared with "Clear paper portfolio".
  *

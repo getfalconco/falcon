@@ -349,8 +349,4 @@ test("no test, sample or demo wording in anything the card or the ⌘P portfolio
     const m = overviewModel({ rows: positionRows(valuePortfolio(positions, {}, accounts).positions), cash: 1000, mainCurrency: "USD", nowMs: NOW });
     assert.ok(!words.test(text(m.line) ?? ""));
   }
-  const { readFileSync } = await import("node:fs");
-  const card = readFileSync(new URL("../../app/app/_components/tabs/PositionsCard.tsx", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-  const strings = card.match(/"[^"]*"|`[^`]*`|>[^<>{}]+</g) ?? [];
-  assert.deepEqual(strings.filter((t) => words.test(t)), [], "no such words in the card's text");
 });

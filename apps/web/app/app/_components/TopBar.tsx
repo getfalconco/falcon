@@ -7,7 +7,7 @@ import { useAuthUser, useAvatarUrl } from "@/lib/account/profile-client";
 import BrandMark from "../../components/BrandMark";
 import { ICON_BUTTON, usePopover, type Icon } from "./shell/ui";
 import { AccountMenu, Crumbs, type Crumb } from "./shell/topbar-parts";
-import type { NavId } from "./Sidebar";
+import { ICON_STROKE, type NavId } from "./Sidebar";
 import { TopSearch } from "./TopSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 
@@ -93,7 +93,7 @@ function BarTextButton({ icon: I, onClick, label, children }: { icon: Icon; onCl
       aria-label={label}
       className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-fs-14 text-quiet-2 outline-none transition-colors hover:bg-line/[0.05] hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
     >
-      <I width={16} height={16} strokeWidth={1.75} aria-hidden />
+      <I width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
       {children}
     </button>
   );
@@ -117,7 +117,7 @@ function Notifications({ unread = 0, onSettings }: { unread?: number; onSettings
         aria-expanded={pop.open}
         className={`${ICON_BUTTON} relative text-quiet-2 ${pop.open ? "bg-line/[0.05] text-fore" : ""}`}
       >
-        <Bell width={17} height={17} strokeWidth={1.75} aria-hidden />
+        <Bell width={17} height={17} strokeWidth={ICON_STROKE} aria-hidden />
         {unread > 0 ? <span className="absolute right-[7px] top-[6px] size-[7px] rounded-full bg-down ring-2 ring-page" aria-hidden /> : null}
       </button>
       {pop.open ? (

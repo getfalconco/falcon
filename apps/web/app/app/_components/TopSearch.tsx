@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, LayoutGrid, MessagesSquare, Waypoints } from "lucide-react";
+import { CalendarDays, CircleGauge, MessageSquareText, Waypoints } from "lucide-react";
 import { Spotlight, type SpotlightItem, type SpotlightShortcut } from "@/components/ui/spotlight";
 import { rememberName, searchStocks, type SymbolResult } from "@/lib/workspace/symbols";
 import { useWorkspace } from "./context";
@@ -15,10 +15,10 @@ type State = { q: string; results: SymbolResult[]; status: "idle" | "loading" | 
 const ICON = { strokeWidth: 1.5, "aria-hidden": true } as const;
 
 const SHORTCUTS: SpotlightShortcut[] = [
-  { id: "dashboard", label: "Dashboard", icon: <LayoutGrid {...ICON} /> },
+  { id: "dashboard", label: "Dashboard", icon: <CircleGauge {...ICON} /> },
   { id: "graph", label: "Graph", icon: <Waypoints {...ICON} /> },
   { id: "calendar", label: "Calendar", icon: <CalendarDays {...ICON} /> },
-  { id: "strategy", label: "Falcon AI", icon: <MessagesSquare {...ICON} /> },
+  { id: "strategy", label: "Falcon AI", icon: <MessageSquareText {...ICON} /> },
 ];
 
 const TYPE_LABEL: Record<string, string> = {

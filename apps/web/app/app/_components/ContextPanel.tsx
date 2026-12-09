@@ -9,7 +9,7 @@ import { useGraphNeighborhood } from "@/lib/workspace/graph-api";
 import { useWorkspace } from "./context";
 import { DirectionWord, StrengthBadge } from "./explain";
 import { ExternalAnchor, MONO, NetMark, NetValue, SectionTitle, TickerButton, formatDateTime, timeAgo } from "./parts";
-import { useToday } from "./tabs/DashboardTab";
+import { useToday } from "./tabs/TodaySummary";
 import { findCard } from "./tabs/SightingTab";
 
 function Facts({ rows }: { rows: [string, React.ReactNode][] }) {

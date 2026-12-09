@@ -47,7 +47,6 @@ import { SettingsDialog } from "./settings/SettingsDialog";
 import { TopBar, type Crumb } from "./TopBar";
 import { useOpenChat } from "./lab/open-chat";
 import type { WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
-import { DashboardGreeting, DashboardTab } from "./tabs/DashboardTab";
 import { CalendarView } from "./tabs/CalendarView";
 import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
@@ -289,7 +288,7 @@ const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings", "help"]);
 function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
   const found = tabs.find((t) => t.id === target);
   if (found) return found;
-  if (target === "dashboard" || target === "graph" || target === "calendar") return { id: target, kind: target };
+  if (target === "dashboard" || target === "metrics" || target === "graph" || target === "calendar") return { id: target, kind: target };
   if (target.startsWith("ticker:")) return { id: target, kind: "ticker", ticker: target.slice(7) };
   if (target.startsWith("sighting:")) return { id: target, kind: "sighting", cardId: target.slice(9) };
   if (target.startsWith("strategy:")) return { id: target, kind: "strategy", strategyId: target.slice(9) };
@@ -298,7 +297,7 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
 
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
-  if (target === "dashboard" || target === "graph" || target === "calendar" || target === "sightings") return target;
+  if (target === "dashboard" || target === "metrics" || target === "graph" || target === "calendar" || target === "sightings") return target;
   return tabFromTarget(target, tabs)?.kind === "strategy" ? "strategy" : null;
 }
 
@@ -531,7 +530,9 @@ function WorkspaceScoped({
     (tab: Tab): string => {
       switch (tab.kind) {
         case "dashboard":
-          return "Dashboard";
+          return "Today";
+        case "metrics":
+          return "Metrics";
         case "graph":
           return "Graph";
         case "calendar":
@@ -568,6 +569,7 @@ function WorkspaceScoped({
       const tab = tabFromTarget(target, layout.tabs);
       if (!tab) return "";
       if (tab.kind === "dashboard") return "Dashboard (Today)";
+      if (tab.kind === "metrics") return "Dashboard (Metrics)";
       if (tab.kind === "graph") return "Graph";
       if (tab.kind === "calendar") return "Calendar";
       if (tab.kind === "ticker") return `Ticker page for ${tab.ticker}`;
@@ -589,11 +591,11 @@ function WorkspaceScoped({
     };
   }, [viewer.client]);
 
-  // The old tabs, minus Dashboard, Graph and Calendar which are nav items of their own.
+  // The old tabs, minus Dashboard (Today, Metrics), Graph and Calendar which are nav items of their own.
   const openItems: OpenItem[] = useMemo(
     () =>
       layout.tabs
-        .filter((t) => t.kind !== "dashboard" && t.kind !== "graph" && t.kind !== "calendar")
+        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "graph" && t.kind !== "calendar")
         .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? titleFor(t).split(" ")[0] : undefined })),
     [layout.tabs, titleFor],
   );
@@ -611,6 +613,14 @@ function WorkspaceScoped({
     if (!focusedTab) return [];
     switch (focusedTab.kind) {
       case "dashboard":
+      case "metrics": {
+        // "Dashboard / Today": the rail's item, then its page.
+        const page = titleFor(focusedTab);
+        return [
+          { id: "dashboard-group", label: rail("dashboard"), title: rail("dashboard") },
+          { id: focusedTab.kind, label: page, title: page },
+        ];
+      }
       case "graph":
       case "calendar":
         return [{ id: focusedTab.kind, label: rail(focusedTab.kind), title: rail(focusedTab.kind) }];
@@ -836,17 +846,23 @@ function WorkspaceScoped({
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return renderTarget(null, role);
     if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} headerExtra={extra} />;
+    if (tab.kind === "dashboard" || tab.kind === "metrics") {
+      // Today and Metrics are empty canvases while they are rebuilt; a split pane keeps a bare header for its close button.
+      return (
+        <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
+          {extra ? <CardHeader title={titleFor(tab)} hideTitle actions={extra} /> : null}
+        </div>
+      );
+    }
     return (
       <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
         <CardHeader
           title={tab.kind === "ticker" ? <TickerTitle ticker={tab.ticker} /> : titleFor(tab)}
-          hideTitle={tab.kind === "dashboard"}
           serif={tab.kind === "graph"}
           overlay={tab.kind === "graph"}
-          lead={tab.kind === "dashboard" ? <DashboardGreeting /> : undefined}
           rule={tab.kind !== "ticker" && tab.kind !== "calendar"}
           actions={
-            tab.kind === "dashboard" || tab.kind === "graph" || tab.kind === "calendar" || tab.kind === "ticker" ? undefined : (
+            tab.kind === "graph" || tab.kind === "calendar" || tab.kind === "ticker" ? undefined : (
             <>
               {role === "single" ? (
                 <TextButton icon={X} onClick={() => close(tab.id)}>
@@ -924,6 +940,7 @@ function WorkspaceScoped({
               }}
               onHelp={openHelp}
               onSignOut={signOut}
+              pinned={current === "dashboard" || current === "metrics"}
               status={
                 <>
                   {status}
@@ -999,7 +1016,9 @@ function Pane({
 function TabContent({ tab }: { tab: Tab }) {
   switch (tab.kind) {
     case "dashboard":
-      return <DashboardTab />;
+    case "metrics":
+      // Rendered in renderTarget as empty canvases.
+      return null;
     case "graph":
       return <GraphTab />;
     case "calendar":
