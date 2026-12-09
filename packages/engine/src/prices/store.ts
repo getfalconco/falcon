@@ -23,7 +23,7 @@ export type Split = { ticker: string; date: string; ratio: number; detail: strin
 
 export interface PricesStore {
   /** Rows stored per session date in [from, to] (inclusive). */
-  countByDate(from: string, to: string): Promise<Map<string, number>>;
+  countByDate(from: string, to: string, tickers?: readonly string[]): Promise<Map<string, number>>;
   /** Upserts rows (idempotent on ticker, date). Returns rows written. */
   save(rows: readonly PriceRow[]): Promise<number>;
   /** Stored bars per ticker in [from, to], oldest first (only `tickers` when given). */
@@ -52,9 +52,10 @@ export function memoryPricesStore(): PricesStore & { rows: Map<string, PriceRow>
     rows,
     splits,
     listingRows,
-    async countByDate(from, to) {
+    async countByDate(from, to, tickers) {
+      const want = tickers ? new Set(tickers) : null;
       const out = new Map<string, number>();
-      for (const r of rows.values()) if (r.date >= from && r.date <= to) out.set(r.date, (out.get(r.date) ?? 0) + 1);
+      for (const r of rows.values()) if (r.date >= from && r.date <= to && (!want || want.has(r.ticker))) out.set(r.date, (out.get(r.date) ?? 0) + 1);
       return out;
     },
     async save(list) {
@@ -158,11 +159,11 @@ export function pgPricesStore(databaseUrl: string): PricesStore {
     return c;
   };
   return {
-    async countByDate(from, to) {
+    async countByDate(from, to, tickers) {
       const c = await conn();
       const res = await c.query<{ d: string; n: string }>(
-        "select date::text as d, count(*)::text as n from public.prices_daily where date >= $1::date and date <= $2::date group by date",
-        [from, to],
+        `select date::text as d, count(*)::text as n from public.prices_daily where date >= $1::date and date <= $2::date ${tickers ? "and ticker = any($3::text[])" : ""} group by date`,
+        tickers ? [from, to, [...tickers]] : [from, to],
       );
       return new Map(res.rows.map((r) => [r.d, Number(r.n)]));
     },

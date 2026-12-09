@@ -8,6 +8,7 @@
  *   pnpm --filter @falcon/engine run prices-daily -- --backfill --from 2025-01-02 --to 2025-06-30
  *   pnpm --filter @falcon/engine run prices-daily -- --price-only          # get_cost only, nothing bought or written
  *   pnpm --filter @falcon/engine run prices-daily -- --tickers NVDA,AMD
+ *   (the universe: the graph's US listings plus the SPDR sector ETFs and SPY, prices/daily.ts BENCHMARK_ETFS)
  *   pnpm --filter @falcon/engine run prices-daily -- --redetect          # split detection over every stored bar again (free)
  *
  * Needs DATABENTO_API_KEY and DATABASE_URL (environment or apps/web/.env.local).
@@ -20,7 +21,7 @@ import { env } from "../env.ts";
 import { loadGraph } from "../graph.ts";
 import { universeTickers } from "../options/daily.ts";
 import { pgOptionsStore } from "../options/store.ts";
-import { redetectSplits, runPrices } from "../prices/daily.ts";
+import { pricesUniverse, redetectSplits, runPrices } from "../prices/daily.ts";
 import { pgPricesStore } from "../prices/store.ts";
 
 const inActions = process.env.GITHUB_ACTIONS === "true";
@@ -48,7 +49,7 @@ async function main(): Promise<number> {
   const to = typeof args.to === "string" && DATE.test(args.to) ? args.to : undefined;
   const title = mode === "daily" ? "Daily prices" : "Prices backfill";
 
-  let tickers = typeof args.tickers === "string" ? args.tickers.split(",").map((t) => t.trim().toUpperCase()).filter(Boolean) : universeTickers(loadGraph());
+  let tickers = typeof args.tickers === "string" ? args.tickers.split(",").map((t) => t.trim().toUpperCase()).filter(Boolean) : pricesUniverse(universeTickers(loadGraph()));
   if (typeof args.max === "string") tickers = tickers.slice(0, Math.max(0, Math.floor(Number(args.max)) || 0));
 
   if (!env("DATABENTO_API_KEY")) {

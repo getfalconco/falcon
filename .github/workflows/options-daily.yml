@@ -53,7 +53,10 @@
 # PRICES_DAILY_RUN_CAP_USD a run, PRICES_DAILY_MONTH_CAP_USD a UTC month
 # (prices-daily callers in public.options_spend). With prices_backfill on
 # demand, every session since prices_from (default 2024-07-01, the dataset's
-# first day) not stored yet, capped by PRICES_BACKFILL_*_CAP_USD ($10). A
+# first day) not stored yet, capped by PRICES_BACKFILL_*_CAP_USD ($10);
+# prices_tickers limits a run to some tickers (a session counts as stored
+# per the tickers asked for, so new tickers such as the benchmark ETFs are
+# backfilled alone). The universe includes the SPDR sector ETFs and SPY. A
 # prices failure never stops the options step.
 #
 # Repo secrets: DATABENTO_API_KEY, DATABASE_URL (the Supabase Postgres URL).
@@ -88,6 +91,10 @@ on:
         description: "Prices backfill start (YYYY-MM-DD; empty: 2024-07-01)"
         default: ""
         required: false
+      prices_tickers:
+        description: "Prices: only these tickers (comma list; empty: the universe). E.g. the benchmark ETFs XLB,XLC,XLE,XLF,XLI,XLK,XLP,XLRE,XLU,XLV,XLY,SPY"
+        default: ""
+        required: false
 
 permissions:
   contents: read
@@ -116,6 +123,7 @@ jobs:
       ONLY: ${{ inputs.only || 'both' }}
       PRICES_BACKFILL: ${{ inputs.prices_backfill && '1' || '' }}
       PRICES_FROM: ${{ inputs.prices_from || '' }}
+      PRICES_TICKERS: ${{ inputs.prices_tickers || '' }}
     steps:
       - name: Check secrets
         env:
@@ -179,6 +187,7 @@ jobs:
           if [ -n "$PRICE_ONLY" ]; then args+=(--price-only); fi
           if [ -n "$PRICES_BACKFILL" ]; then args+=(--backfill); fi
           if [ -n "$PRICES_FROM" ]; then args+=(--from "$PRICES_FROM"); fi
+          if [ -n "$PRICES_TICKERS" ]; then args+=(--tickers "$PRICES_TICKERS"); fi
           if [ -n "$MAX_NAMES" ]; then args+=(--max "$MAX_NAMES"); fi
           pnpm --filter @falcon/engine run prices-daily -- "${args[@]}"
 

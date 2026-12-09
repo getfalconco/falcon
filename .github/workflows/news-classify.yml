@@ -21,12 +21,7 @@
 #      anything that starts before 2026-12-02 (no backfill), at most $1 a run
 #      and $2 of live spend in any 24 hours; at the cap it logs a warning and
 #      labels nothing until the trailing 24 hours fall under it.
-#   4. scores the claims and hypotheses of processed news stories
-#      (public.news_claims, Database workspace "Process") whose window has
-#      closed, into public.news_claim_outcomes (src/cli/news-process-score.ts,
-#      no model call), applying the migrations first if those tables are
-#      missing.
-#   5. processes every story classified since the cutover with impact mid or
+#   4. processes every story classified since the cutover with impact mid or
 #      high, once (src/cli/news-process-auto.ts, apps/web/lib/news/process/
 #      auto.ts): the same claim and pipeline as the Database workspace's
 #      "Process" item, run here rather than in the Netlify background
@@ -36,6 +31,8 @@
 #      default $40), high impact first; stories older than 24 hours or from
 #      before the cutover (NEWS_PROCESS_AUTO_FROM, default in auto.ts) are
 #      never processed automatically. Set NEWS_PROCESS_AUTO to 0 to pause.
+# Scoring the processed stories' claims and hypotheses is its own job now,
+# once per trading day after the close (news-score.yml).
 # A run with nothing new makes no model call. Expected cost: about $0.35
 # for 2026-12-02 and $0.75 a day after that at list price. Automatic
 # processing: 450 to 800 mid or high stories on a weekday (Dec 3 and 4, 2026),
@@ -145,19 +142,8 @@ jobs:
           NEWS_CLASSIFY_LIVE: "1"
         run: pnpm --filter @falcon/engine run news-classify -- live --hours "$HOURS" --budget "$BUDGET" --daily-cap "$DAILY_CAP"
 
-      - name: Score processed news claims
-        # Runs even when classification failed: scoring needs only prices.
-        if: ${{ !cancelled() && env.skip == '0' }}
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          if ! pnpm --silent --filter @falcon/engine run news-process-score -- ready | grep -q 'ready=1'; then
-            pnpm --filter @falcon/engine run migrate
-          fi
-          pnpm --filter @falcon/engine run news-process-score
-
       - name: Process new mid and high impact stories
-        # Runs after scoring, which applies the processing migration when it is missing.
+        # The processing tables come with the migrations (step "Apply migrations if the tables are missing").
         # An unset variable is null, and null != '0' is false (both coerce to the number 0), so default it to '1'.
         if: ${{ !cancelled() && env.skip == '0' && (vars.NEWS_PROCESS_AUTO || '1') != '0' }}
         env:

@@ -42,6 +42,8 @@ export const TABLE = [
   { workflow: "options-daily.yml", cron: "30 1 * * 2-6" },
   { workflow: "options-daily.yml", cron: "30 5 * * 2-6" },
   { workflow: "options-daily.yml", cron: "30 12 * * 1-5" },
+  { workflow: "news-score.yml", cron: "45 22 * * 1-5" },
+  { workflow: "news-score.yml", cron: "20 2 * * 2-6" },
 ];
 
 /**
@@ -51,11 +53,12 @@ export const TABLE = [
  * latest sessions Databento has and never buys a stored session twice;
  * news-classify labels whatever is not labeled yet under its spend caps;
  * chokepoint-ais fills the gap from ship tracks; calendar-daily rewrites the
- * stored calendar. Not here: news-watch, power-passengers and short-interest
+ * stored calendar; news-score scores only closed windows and writes each
+ * row once. Not here: news-watch, power-passengers and short-interest
  * (their next slot comes soon enough or their source is not worth an extra
  * pull).
  */
-export const CATCH_UP = ["options-daily.yml", "news-classify.yml", "chokepoint-ais.yml", "calendar-daily.yml"];
+export const CATCH_UP = ["options-daily.yml", "news-classify.yml", "chokepoint-ais.yml", "calendar-daily.yml", "news-score.yml"];
 export const CATCH_UP_HOURS = 12;
 
 const MINUTE = 60_000;

@@ -2,9 +2,9 @@
  * News processing: where attempts and claims live, and the lock that makes
  * a story processed once.
  *
- *   PgProcessStore    public.news_processing, news_claims and
- *                     news_claim_outcomes (migration
- *                     20261209_news_processing.sql). The claim is one
+ *   PgProcessStore    public.news_processing and news_claims (migration
+ *                     20261209_news_processing.sql); scores are read from
+ *                     news_claim_scores_current (20261212). The claim is one
  *                     INSERT ... ON CONFLICT DO NOTHING against the partial
  *                     unique index on story_id (pending, running, done), so
  *                     two clicks from any accounts get one row; start() is an
@@ -152,7 +152,7 @@ export class PgProcessStore implements ProcessStore {
         await client.query(
           `insert into public.news_claims (processing_id, story_id, ticker, kind, link, role, direction, window_sessions, starts_after, etf, link_n, link_hits, link_method, statement)
            values ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, $12, $13, $14) on conflict do nothing`,
-          [id, rows[0].story_id, c.ticker, c.kind, c.link, c.role, c.direction, c.windowSessions, c.startsAfter, c.etf, c.linkN, c.linkHits, c.kind === "claim" ? "historical_events pit v1" : null, c.statement],
+          [id, rows[0].story_id, c.ticker, c.kind, c.link, c.role, c.direction, c.windowSessions, c.startsAfter, c.etf, c.linkN, c.linkHits, c.linkMethod ?? (c.kind === "claim" ? "historical_events pit v1" : null), c.statement],
         );
       }
       await client.query("commit");
@@ -198,8 +198,8 @@ export class PgProcessStore implements ProcessStore {
 
   async outcomes(processingId: string): Promise<Map<string, ClaimOutcome>> {
     const { rows } = await this.pool.query<{ ticker: string; entry_date: string | null; exit_date: string | null; stock_return: number | null; etf_return: number | null; abnormal_return: number | null; hit: boolean | null; status: string }>(
-      `select c.ticker, o.entry_date::text as entry_date, o.exit_date::text as exit_date, o.stock_return, o.etf_return, o.abnormal_return, o.hit, o.status
-         from public.news_claims c join public.news_claim_outcomes o on o.claim_id = c.id where c.processing_id = $1`,
+      `select c.ticker, o.window_start::text as entry_date, o.window_end::text as exit_date, o.stock_return, o.etf_return, o.abnormal_return, o.hit, o.status
+         from public.news_claims c join public.news_claim_scores_current o on o.claim_id = c.id where c.processing_id = $1`,
       [processingId],
     );
     return new Map(rows.map((r) => [r.ticker, { entryDate: r.entry_date, exitDate: r.exit_date, stockReturn: r.stock_return, etfReturn: r.etf_return, abnormalReturn: r.abnormal_return, hit: r.hit, status: r.status }]));

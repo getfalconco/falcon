@@ -24,6 +24,8 @@ export const TICKER_TABLE: { workflow: string; cron: string }[] = [
   { workflow: "options-daily.yml", cron: "30 1 * * 2-6" },
   { workflow: "options-daily.yml", cron: "30 5 * * 2-6" },
   { workflow: "options-daily.yml", cron: "30 12 * * 1-5" },
+  { workflow: "news-score.yml", cron: "45 22 * * 1-5" },
+  { workflow: "news-score.yml", cron: "20 2 * * 2-6" },
 ];
 
 /** ticker.yml's own cron (restarts the chain) and how long one Ticker run keeps the clock (TICKER_RUN_MINUTES). */
@@ -52,6 +54,7 @@ export const JOBS: JobDef[] = [
   { id: "calendar-daily", label: "Calendar daily", workflow: "calendar-daily.yml", crons: cronsOf("calendar-daily.yml"), trigger: "ticker", schedule: "Daily 10:15 UTC" },
   { id: "short-interest", label: "Short interest", workflow: "short-interest.yml", crons: cronsOf("short-interest.yml"), trigger: "ticker", schedule: "11:30 UTC on the 9th to 13th and 24th to 28th" },
   { id: "options-daily", label: "Options daily", workflow: "options-daily.yml", crons: cronsOf("options-daily.yml"), trigger: "ticker", schedule: "22:03 weekdays, 01:30 and 05:30 Tue to Sat, 12:30 weekdays (UTC)" },
+  { id: "news-score", label: "News score", workflow: "news-score.yml", crons: cronsOf("news-score.yml"), trigger: "ticker", schedule: "22:45 weekdays, 02:20 Tue to Sat fallback (UTC)" },
   { id: "news-watch", label: "News watch", workflow: "news-watch.yml", crons: cronsOf("news-watch.yml"), trigger: "ticker", schedule: "Every 2 hours at :17" },
   { id: "deploy-web", label: "Deploy web", workflow: "deploy-web.yml", crons: [], trigger: "push", schedule: "On push to main" },
   { id: "news-sweep", label: "news-sweep (Netlify)", workflow: null, crons: ["* * * * *"], trigger: "netlify", schedule: "Every minute" },

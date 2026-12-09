@@ -38,6 +38,7 @@
 
 import { env } from "../env.ts";
 import { addDays, nyseSessions } from "../study/abnormal.ts";
+import { MARKET_ETF, SECTOR_ETF } from "../study/earnings-events.ts";
 import { BudgetError, DatabentoClient, DatabentoError, fetchStockDaily, type PullOptions } from "../options/client.ts";
 import type { RangeRequest, SpendEntry } from "../options/cost.ts";
 import { accountProblem } from "../options/chains.ts";
@@ -62,6 +63,17 @@ export const DONE_SHARE = 0.8;
 export const SPLIT_CONTEXT_DAYS = 45;
 
 export type PricesMode = "daily" | "backfill";
+
+/**
+ * The SPDR sector ETFs and SPY, stored with the stocks so news claims are
+ * scored against their sector on the same bars (news/claim-score.ts).
+ */
+export const BENCHMARK_ETFS = [...new Set([...Object.values(SECTOR_ETF), MARKET_ETF])].sort();
+
+/** The price universe: the graph's US listings plus BENCHMARK_ETFS. Pure. */
+export function pricesUniverse(stocks: readonly string[]): string[] {
+  return [...new Set([...stocks, ...BENCHMARK_ETFS])].sort();
+}
 
 /** Graph ticker to Databento raw symbol (BRK-B -> BRK.B). Pure. */
 export const toDatabentoSymbol = (t: string) => t.replace(/-/g, ".");
@@ -333,7 +345,8 @@ export async function runPrices(opts: PricesOptions): Promise<PricesSummary> {
   let counts = new Map<string, number>();
   if (opts.store) {
     try {
-      counts = await opts.store.countByDate(s.from, to);
+      // Only the requested tickers count, so a few new tickers (the benchmark ETFs) are backfilled although the rest of the universe has the session.
+      counts = await opts.store.countByDate(s.from, to, opts.tickers);
     } catch (err) {
       s.stopped = `price store unreadable (${errText(err)})`;
       return finish();

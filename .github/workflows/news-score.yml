@@ -1,0 +1,95 @@
+# News processing scores and link learning (packages/engine/src/cli/news-score.ts,
+# src/news/claim-score.ts, src/news/link-learning.ts). No model call: every
+# score and statistic is arithmetic on stored prices.
+#
+# Once per trading day after the close, started by the Ticker
+# (.github/scripts/ticker.mjs TABLE: 22:45 UTC on weekdays, after
+# options-daily stores the session's prices at 22:03; again at 02:20 UTC
+# Tuesday to Saturday as a fallback; CATCH_UP). The cron below is only a
+# fallback for when the Ticker is down. Each run:
+#   1. applies the migrations when the score tables are missing;
+#   2. scores every claim and hypothesis (public.news_claims) whose
+#      5-session window has closed into public.news_claim_scores (NYSE
+#      calendar; prices_daily for the stock and its SPDR sector ETF; splits
+#      inside the window, halts, delistings and listing cuts excluded with a
+#      reason; a bar that may still arrive is retried, never frozen);
+#   3. appends each scored graph-link claim or hypothesis to its link's
+#      history (public.news_link_history; news_link_stats(as_of) reads it);
+#   4. keeps candidate and related links in public.news_candidate_links and
+#      logs promotions (public.news_link_promotions).
+# A run on a day with nothing due writes nothing; a duplicate run is harmless
+# (every write is insert-once). public.news_claim_outcomes (the old scorer's
+# table) is never read or written.
+#
+# Repo secret: DATABASE_URL (the Supabase Postgres URL).
+name: News score
+
+on:
+  schedule:
+    - cron: "50 22 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      recheck:
+        description: "Also recheck current non-ok scores and write corrections (1 to enable)"
+        default: "0"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: news-score
+  cancel-in-progress: false
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning title=DATABASE_URL missing::News score needs the repo secret DATABASE_URL."
+            echo "skip=1" >> "$GITHUB_ENV"
+          else
+            echo "skip=0" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.skip == '0'
+
+      - uses: pnpm/action-setup@v4
+        if: env.skip == '0'
+
+      - uses: actions/setup-node@v4
+        if: env.skip == '0'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        if: env.skip == '0'
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      - name: Apply migrations if the score tables are missing
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if pnpm --silent --filter @falcon/engine run news-score -- ready | grep -q 'ready=1'; then
+            echo "score tables present"
+          else
+            pnpm --filter @falcon/engine run migrate
+          fi
+
+      - name: Score closed windows and update link learning
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RECHECK: ${{ inputs.recheck || '0' }}
+        run: |
+          args=()
+          if [ "$RECHECK" = "1" ]; then args+=(--recheck); fi
+          pnpm --filter @falcon/engine run news-score -- "${args[@]}"
