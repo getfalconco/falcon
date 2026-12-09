@@ -23,29 +23,36 @@ const PARAGRAPHS = [
 ];
 
 // Drop each photo into public/team with these filenames and it appears here;
-// until then the cell falls back to initials. Seats fill left to right, top
-// row first.
+// until then the cell falls back to initials.
 type TeamSeed = Omit<TeamMember, "photo"> & { photo: string };
 
-const TEAM: TeamSeed[] = [
-  {
-    name: "Kuzey Kovalak",
-    role: "CEO",
-    linkedin: "https://www.linkedin.com/in/kuzeykovalak/",
-    photo: "kuzey.jpg",
-  },
-  {
-    name: "Can Kovalak",
-    role: "CFO",
-    linkedin: "https://www.linkedin.com/in/can-kovalak-509b101b8/",
-    photo: "can.png",
-  },
-  {
-    name: "Aras Karaman",
-    role: "Internal Tools & Talent Operations (Contract)",
-    linkedin: "",
-    photo: "aras.png",
-  },
+const KUZEY: TeamSeed = {
+  name: "Kuzey Kovalak",
+  role: "CEO",
+  linkedin: "https://www.linkedin.com/in/kuzeykovalak/",
+  photo: "kuzey.jpg",
+};
+
+const ARAS: TeamSeed = {
+  name: "Aras Karaman",
+  role: "Internal Tools & Talent Operations (Contract)",
+  linkedin: "",
+  photo: "aras.png",
+};
+
+const CAN: TeamSeed = {
+  name: "Can Kovalak",
+  role: "CFO",
+  linkedin: "https://www.linkedin.com/in/can-kovalak-509b101b8/",
+  photo: "can.png",
+};
+
+// Two columns, row by row; null is a dotted square.
+const SEATS: (TeamSeed | null)[] = [
+  null, KUZEY,
+  ARAS, CAN,
+  null, null,
+  null, null,
 ];
 
 /** Checked at render time on the server, so a missing file can't 404. */
@@ -128,9 +135,9 @@ export default function AboutPage() {
             </div>
           </div>
 
-          {/* Right: portraits in two columns; every empty seat is a dotted
-              square the same size as the photos. */}
-          <TeamGrid members={TEAM.map(resolveMember)} />
+          {/* Right: portraits staggered across two columns; every empty seat
+              is a dotted square the same size as the photos. */}
+          <TeamGrid seats={SEATS.map((seat) => (seat ? resolveMember(seat) : null))} />
         </div>
       </main>
       <SiteFooter />

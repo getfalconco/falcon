@@ -125,17 +125,15 @@ function Portrait({
 }
 
 /**
- * Two columns, filled in order: members first, then dotted squares up to a
- * whole number of rows, so the grid never has a gap.
+ * Two columns, read row by row; a `null` seat is a dotted square the same size
+ * as the photos, so the grid never has a gap.
  */
-export default function TeamGrid({ members }: { members: TeamMember[] }) {
-  const seats = members.length + (members.length % 2);
+export default function TeamGrid({ seats }: { seats: (TeamMember | null)[] }) {
   return (
     <div className="grid max-w-[490px] grid-cols-2 items-start gap-3 lg:pt-2">
-      {Array.from({ length: seats }, (_, i) => {
-        const member = members[i];
-        return member ? <Portrait key={`member-${i}`} {...member} /> : <EmptyCell key={`empty-${i}`} />;
-      })}
+      {seats.map((member, i) =>
+        member ? <Portrait key={`member-${i}`} {...member} /> : <EmptyCell key={`empty-${i}`} />,
+      )}
     </div>
   );
 }
