@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const EASE_SOFT = [0.4, 0, 0.2, 1] as const;
 
 export type FaqItem = { question: string; answer: string };
@@ -59,7 +59,7 @@ export default function FaqAccordion({ items }: { items: FaqItem[] }) {
                 >
                   <p
                     className="max-w-[62ch] pb-8 pr-10 text-[15px] leading-[26px] text-[#6b7280]"
-                    style={{ fontFamily: GEIST }}
+                    style={{ fontFamily: SANS }}
                   >
                     {item.answer}
                   </p>

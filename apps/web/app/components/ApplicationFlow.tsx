@@ -17,7 +17,7 @@ import {
 import OtpForm from "./OtpForm";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const MONO = "var(--font-geist-mono), monospace";
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 const EASE_SOFT = [0.4, 0, 0.2, 1] as const;
@@ -177,7 +177,7 @@ export default function ApplicationFlow({
               type="button"
               onClick={onClose}
               className="mx-auto mt-10 flex h-[45px] w-[220px] items-center justify-center rounded-lg bg-[#1c1917] text-[13px] text-[rgb(231,231,231)] transition-colors hover:bg-[#0f0d0b]"
-              style={{ fontFamily: GEIST }}
+              style={{ fontFamily: SANS }}
             >
               Done
             </button>
@@ -248,7 +248,7 @@ export default function ApplicationFlow({
                               ? "border-black/70 bg-black/[0.035] text-[#1d1b1b]"
                               : "border-black/[0.12] text-[#4b4b48] hover:border-black/30"
                           }`}
-                          style={{ fontFamily: GEIST }}
+                          style={{ fontFamily: SANS }}
                         >
                           {option.label}
                         </button>
@@ -266,7 +266,7 @@ export default function ApplicationFlow({
                         animate={{ opacity: 1, height: "auto" }}
                         transition={{ duration: 0.3, ease: EASE_SOFT }}
                         className="mt-4 w-full border-0 border-b border-black/20 bg-transparent pb-2 text-[16px] text-[#1d1b1b] outline-none transition-colors placeholder:text-[#a3a39f] focus:border-black/60"
-                        style={{ fontFamily: GEIST }}
+                        style={{ fontFamily: SANS }}
                       />
                     ) : null}
                   </div>
@@ -278,7 +278,7 @@ export default function ApplicationFlow({
                     value={value}
                     onChange={(e) => set({ [question.id]: e.target.value })}
                     className="mt-8 w-full resize-none overflow-hidden border-0 border-b border-black/20 bg-transparent pb-2 text-[16px] leading-[28px] text-[#1d1b1b] outline-none transition-colors placeholder:text-[#a3a39f] focus:border-black/60"
-                    style={{ fontFamily: GEIST }}
+                    style={{ fontFamily: SANS }}
                   />
                 )}
               </motion.div>
@@ -287,7 +287,7 @@ export default function ApplicationFlow({
             {error ? (
               <p
                 className="mt-6 text-[13px] leading-[20px] text-[#b3453f]"
-                style={{ fontFamily: GEIST }}
+                style={{ fontFamily: SANS }}
               >
                 {error}
               </p>
@@ -303,7 +303,7 @@ export default function ApplicationFlow({
                     ? "bg-[#1c1917] text-[rgb(231,231,231)] hover:bg-[#0f0d0b]"
                     : "cursor-not-allowed bg-[#eceae7] text-[#9a9a9a]"
                 }`}
-                style={{ fontFamily: GEIST }}
+                style={{ fontFamily: SANS }}
               >
                 {submitting
                   ? "Submitting…"
@@ -313,7 +313,7 @@ export default function ApplicationFlow({
               </button>
 
               {last ? (
-                <p className="max-w-[340px] text-[12px] leading-[18px] text-[#8a8a8a]" style={{ fontFamily: GEIST }}>
+                <p className="max-w-[340px] text-[12px] leading-[18px] text-[#8a8a8a]" style={{ fontFamily: SANS }}>
                   By submitting you agree to the{" "}
                   <a href="/terms" target="_blank" className="text-[#6f6f6f] underline underline-offset-2">
                     Terms of Service

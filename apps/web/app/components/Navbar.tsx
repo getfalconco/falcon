@@ -207,7 +207,7 @@ export default function Navbar({
                                 href={item.href}
                                 onClick={() => setFeaturesOpen(false)}
                                 className="group flex items-center justify-between rounded-lg px-3 py-[9px] text-[14px] leading-[20px] text-[#5c5c5a] transition-colors hover:bg-[#efefec] hover:text-[#1d1b1b]"
-                                style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+                                style={{ fontFamily: "var(--font-inter), sans-serif" }}
                               >
                                 <span>{item.title}</span>
                                 <ArrowUpRight

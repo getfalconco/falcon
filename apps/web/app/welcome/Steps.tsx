@@ -8,11 +8,11 @@ import { BUTTON_TEXT_STYLE, PRIMARY_BUTTON_TEXT_COLOR } from "../components/GetS
 
 /**
  * The welcome flow's building blocks, in the site's own questionnaire style
- * (same as ApplicationFlow): Libre Baskerville headlines, Geist body, Geist
+ * (same as ApplicationFlow): Libre Baskerville headlines, Inter body, Geist
  * Mono labels, thin black borders that darken when chosen.
  */
 
-export const GEIST = "var(--font-geist-sans), sans-serif";
+export const SANS = "var(--font-inter), sans-serif";
 export const MONO = "var(--font-geist-mono), monospace";
 export const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 
@@ -83,7 +83,7 @@ export function ChoiceRows({
             className={`flex w-full items-center justify-between gap-4 px-5 py-3.5 text-[15px] ${OPTION_BASE} ${
               selected ? (confirming ? OPTION_CONFIRM : OPTION_ON) : OPTION_OFF
             }`}
-            style={{ fontFamily: GEIST }}
+            style={{ fontFamily: SANS }}
           >
             {option.label}
             {selected ? <Check className="h-4 w-4 shrink-0 text-[#1d1b1b]" strokeWidth={2} aria-hidden /> : null}
@@ -125,7 +125,7 @@ export function Chips({
             className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-[14px] ${OPTION_BASE} ${
               on ? (confirming ? OPTION_CONFIRM : OPTION_ON) : OPTION_OFF
             }`}
-            style={{ fontFamily: GEIST }}
+            style={{ fontFamily: SANS }}
           >
             {on ? <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> : null}
             {option.label}
@@ -249,7 +249,7 @@ export function MappingList({ tickers, durationMs }: { tickers: string[]; durati
     <div>
       <ul className="divide-y divide-black/[0.06] border-y border-black/[0.06]">
         {shown.map((t, i) => (
-          <li key={t} className="flex items-center justify-between py-3 text-[14px]" style={{ fontFamily: GEIST }}>
+          <li key={t} className="flex items-center justify-between py-3 text-[14px]" style={{ fontFamily: SANS }}>
             <span className="text-[13px] text-[#1d1b1b]" style={{ fontFamily: MONO }}>
               {t}
             </span>
@@ -268,7 +268,7 @@ export function MappingList({ tickers, durationMs }: { tickers: string[]; durati
         ))}
       </ul>
       {extra > 0 ? (
-        <p className="mt-3 text-[12px] text-[#8a8a8a]" style={{ fontFamily: GEIST }}>
+        <p className="mt-3 text-[12px] text-[#8a8a8a]" style={{ fontFamily: SANS }}>
           and {extra} more
         </p>
       ) : null}
@@ -300,7 +300,7 @@ export function ResultView({ score, filings }: { score: number; filings: Filings
         <span className="text-[64px] leading-none text-[#1d1b1b]" style={{ fontFamily: SERIF }}>
           {score}
         </span>
-        <span className="text-[14px] text-[#8a8a8a]" style={{ fontFamily: GEIST }}>
+        <span className="text-[14px] text-[#8a8a8a]" style={{ fontFamily: SANS }}>
           / 100
         </span>
       </div>
@@ -311,7 +311,7 @@ export function ResultView({ score, filings }: { score: number; filings: Filings
       <div className="mt-8 rounded-2xl border border-black/[0.07] bg-[#fdfdfd] p-5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.18)]">
         <MonoLabel>Today on your stocks</MonoLabel>
         {filings.state === "loading" ? (
-          <p className="mt-3 flex items-center gap-2 text-[14px] text-[#767676]" style={{ fontFamily: GEIST }}>
+          <p className="mt-3 flex items-center gap-2 text-[14px] text-[#767676]" style={{ fontFamily: SANS }}>
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             Checking today&apos;s filings
           </p>
@@ -338,7 +338,7 @@ export function ResultView({ score, filings }: { score: number; filings: Filings
                   <li
                     key={`${item.ticker}-${item.filedAt}-${i}`}
                     className="flex items-center gap-3 py-2.5 text-[13px]"
-                    style={{ fontFamily: GEIST }}
+                    style={{ fontFamily: SANS }}
                   >
                     <span className="w-14 shrink-0 text-[12px] text-[#1d1b1b]" style={{ fontFamily: MONO }}>
                       {item.ticker}
@@ -353,7 +353,7 @@ export function ResultView({ score, filings }: { score: number; filings: Filings
               <div className="absolute inset-0 flex items-center justify-center">
                 <span
                   className="inline-flex items-center gap-2 rounded-lg border border-black/10 bg-[#fdfdfd] px-3 py-1.5 text-[12px] text-[#1d1b1b]"
-                  style={{ fontFamily: GEIST }}
+                  style={{ fontFamily: SANS }}
                 >
                   <Lock className="h-3.5 w-3.5" aria-hidden />
                   Details unlock in Falcon

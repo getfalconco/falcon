@@ -1,7 +1,7 @@
 import { Iphone16Pro } from "./ui/iphone-16-pro";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const MONO = "var(--font-geist-mono), monospace";
 const INK = "rgb(29, 27, 27)";
 const BODY = "rgb(70, 66, 66)";
@@ -27,7 +27,7 @@ export default function RunAnywhere() {
           <p
             className="mt-6"
             style={{
-              fontFamily: GEIST,
+              fontFamily: SANS,
               fontWeight: 400,
               fontSize: "16px",
               lineHeight: "22px",
@@ -41,7 +41,7 @@ export default function RunAnywhere() {
           <p
             className="mt-4"
             style={{
-              fontFamily: GEIST,
+              fontFamily: SANS,
               fontWeight: 400,
               fontSize: "16px",
               lineHeight: "22px",

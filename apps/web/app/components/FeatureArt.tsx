@@ -5,7 +5,7 @@
  */
 
 const MONO = "var(--font-geist-mono), monospace";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const INK = "#1d1b1b";
 const DARK = "rgba(29, 27, 27, 0.7)";
 const CARD =
@@ -28,7 +28,7 @@ function RowCard({ chip, text }: { chip: string; text: string }) {
       <Chip label={chip} />
       <span
         className="text-[11.5px] leading-[14px] text-[#3a3a38]"
-        style={{ fontFamily: GEIST }}
+        style={{ fontFamily: SANS }}
       >
         {text}
       </span>

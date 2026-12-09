@@ -11,7 +11,7 @@ import { DARK_QUERY, DARK_THEME_COLOR, LIGHT_THEME_COLOR, THEME_LAST_KEY } from 
  */
 
 export type ThemePref = "system" | "light" | "dark";
-export type FontPref = "geist" | "system";
+export type FontPref = "inter" | "system";
 export type SizePref = "small" | "medium" | "large";
 export type WidthPref = "narrow" | "wide";
 export type MotionPref = "system" | "reduced" | "full";
@@ -24,7 +24,7 @@ export type Appearance = {
   motion: MotionPref;
 };
 
-export const DEFAULT_APPEARANCE: Appearance = { theme: "system", font: "geist", size: "medium", width: "wide", motion: "system" };
+export const DEFAULT_APPEARANCE: Appearance = { theme: "system", font: "inter", size: "medium", width: "wide", motion: "system" };
 
 const storageKey = (userId: string) => `falcon.appearance.v1:${userId}`;
 
@@ -37,7 +37,8 @@ function clean(raw: unknown): Appearance {
   const d = DEFAULT_APPEARANCE;
   return {
     theme: pick(o.theme, ["system", "light", "dark"], d.theme),
-    font: pick(o.font, ["geist", "system"], d.font),
+    // "geist" (the old default) reads as the default font now.
+    font: pick(o.font, ["inter", "system"], d.font),
     size: pick(o.size, ["small", "medium", "large"], d.size),
     width: pick(o.width, ["narrow", "wide"], d.width),
     motion: pick(o.motion, ["system", "reduced", "full"], d.motion),

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const HEADING_FONT = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 
 export default function DownloadPage() {
   return (
@@ -40,7 +40,7 @@ export default function DownloadPage() {
             <p
               className="mt-5"
               style={{
-                fontFamily: GEIST,
+                fontFamily: SANS,
                 fontWeight: 400,
                 fontSize: "17px",
                 lineHeight: "26px",

@@ -17,7 +17,7 @@ import ApprovedTicketReveal from "./ApprovedTicketReveal";
 import { WAITLIST_TICKET_WIDTH } from "./WaitlistTicket";
 import WaitlistStatusCard from "./WaitlistStatusCard";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 
 type Membership = WaitlistCard;
 
@@ -175,7 +175,7 @@ export default function EarlyAccessGate(props: {
         stageStep2={props.stageStep2}
       />
       {state === "guest" ? (
-        <p className="mt-3 text-center text-[13px] text-[#767676]" style={{ fontFamily: GEIST }}>
+        <p className="mt-3 text-center text-[13px] text-[#767676]" style={{ fontFamily: SANS }}>
           Already applied?{" "}
           <Link
             href="/login?next=/early-access"

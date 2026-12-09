@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const MONO = "var(--font-geist-mono), monospace";
 const INK = "rgb(29, 27, 27)";
 const MUTED = "#9a938a";
@@ -17,7 +17,7 @@ const TYPE_MS = 42;
 const TYPE_START_DELAY = 250;
 
 const TEXT_STYLE: React.CSSProperties = {
-  fontFamily: GEIST,
+  fontFamily: SANS,
   fontWeight: 400,
   fontStyle: "normal",
   fontSize: "26px",
@@ -251,7 +251,7 @@ export default function HeroDemoCard() {
           href="#"
           className="inline-flex w-fit items-center gap-2 rounded-lg bg-[#1c1917] px-3.5 py-2 sm:px-4 sm:py-2.5 transition-colors hover:bg-[#0f0d0b]"
           style={{
-            fontFamily: GEIST,
+            fontFamily: SANS,
             fontSize: "clamp(12px, 3vw, 13px)",
             lineHeight: "20px",
             color: "rgb(231, 231, 231)",

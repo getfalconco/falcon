@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 
 type FooterLink = { label: string; href: string; external?: boolean };
@@ -68,7 +68,7 @@ export default function SiteFooter() {
   return (
     <footer
       className="relative overflow-hidden bg-[#fdfdfd] pt-24"
-      style={{ fontFamily: GEIST }}
+      style={{ fontFamily: SANS }}
     >
       <div className="mx-auto max-w-7xl px-6 sm:px-10">
         <div className="flex items-start justify-between gap-10">

@@ -9,7 +9,7 @@ import { resendSignupOtp, verifyEmailCode } from "@/lib/auth";
 import type { InviteRole, InviteStatus } from "@/lib/invites";
 import TicketRevealStage from "./TicketRevealStage";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
 type Props = {
@@ -28,7 +28,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div
       className="fixed inset-0 flex flex-col items-center justify-center overflow-y-auto bg-[#fdfdfd] px-6 py-16 text-[#1d1b1b]"
-      style={{ fontFamily: GEIST }}
+      style={{ fontFamily: SANS }}
     >
       {children}
     </div>

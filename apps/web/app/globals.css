@@ -10,6 +10,13 @@
   font-display: swap;
 }
 
+/* Inter, the site's sans: the Latin face, then Latin Extended (Turkish
+   letters), then a metric-matched Arial while they load (app/fonts.ts).
+   Tailwind's font-sans and inline styles read --font-inter. */
+:root {
+  --font-inter: var(--font-inter-latin), var(--font-inter-latin-ext);
+}
+
 /* "Get started" pixel arrow: marches left→right one pixel-column (4px) at a
    time like an airport signboard, then holds off-screen (the 78%→100% pause)
    before re-entering from the left. Starts fully off the left edge (-28px) and
@@ -399,7 +406,7 @@ body {
 
   /* Appearance: text size, interface font, reading width. */
   --f-fs: 1;
-  --f-font-sans: var(--font-geist-sans), sans-serif;
+  --f-font-sans: var(--font-inter), sans-serif;
   --f-w-sighting: 980px;
   --f-w-ticker: 1180px;
 }

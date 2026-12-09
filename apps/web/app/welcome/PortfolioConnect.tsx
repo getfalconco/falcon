@@ -16,7 +16,7 @@ import {
   readScreenshotHoldings,
   type PortfolioSources as Sources,
 } from "@/lib/portfolio-client";
-import { GEIST, MONO, MonoLabel } from "./Steps";
+import { SANS, MONO, MonoLabel } from "./Steps";
 
 /**
  * The welcome flow's "Connect your portfolio" step: a screenshot (read on the
@@ -226,7 +226,7 @@ export function PortfolioConnect({
           {value.map((h, i) => {
             const valid = TICKER_PATTERN.test(h.ticker);
             return (
-              <li key={`${i}-${h.ticker}`} className="flex items-center gap-3 py-2.5" style={{ fontFamily: GEIST }}>
+              <li key={`${i}-${h.ticker}`} className="flex items-center gap-3 py-2.5" style={{ fontFamily: SANS }}>
                 <input
                   defaultValue={h.ticker}
                   onBlur={(e) => void commitTicker(i, e.target.value)}
@@ -319,7 +319,7 @@ export function PortfolioConnect({
               disabled={disabled || isBusy}
               aria-busy={isBusy}
               className={`${ROW} ${option.enabled ? ROW_ON : ROW_OFF} disabled:cursor-default`}
-              style={{ fontFamily: GEIST }}
+              style={{ fontFamily: SANS }}
             >
               <Icon className="h-5 w-5 shrink-0 text-[#1d1b1b]" strokeWidth={1.5} aria-hidden />
               <span className="min-w-0 flex-1 text-[15px] text-[#1d1b1b]">{option.title}</span>
@@ -339,7 +339,7 @@ export function PortfolioConnect({
       </div>
 
       {error ? (
-        <p role="alert" className="mt-3 text-[13px] text-red-600" style={{ fontFamily: GEIST }}>
+        <p role="alert" className="mt-3 text-[13px] text-red-600" style={{ fontFamily: SANS }}>
           {error}
         </p>
       ) : null}

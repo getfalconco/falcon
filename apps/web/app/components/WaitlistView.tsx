@@ -15,7 +15,7 @@ import {
   waitlistTicketProps,
 } from "./WaitlistTicket";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 
 // Choreographed reveal timings (seconds): panel expands, then the headline,
 // then the ticket, then navbar + footer link — staggered, ease-out.
@@ -125,7 +125,7 @@ export default function WaitlistView({
                     className="wl-ticket mt-8 flex justify-center"
                     style={{
                       filter: "drop-shadow(0 18px 40px rgba(4, 18, 34, 0.4))",
-                      fontFamily: GEIST,
+                      fontFamily: SANS,
                     }}
                   >
                     <AdmitOneTicket tilt={{}} {...ticketProps} />
@@ -138,13 +138,13 @@ export default function WaitlistView({
                   >
                     <p
                       className="mt-8 text-sm leading-relaxed text-[#767676]"
-                      style={{ fontFamily: GEIST }}
+                      style={{ fontFamily: SANS }}
                     >
                       {AUTH.waitlist.body}
                     </p>
                     <p
                       className="mt-3 text-sm leading-relaxed text-[#9a9a9a]"
-                      style={{ fontFamily: GEIST }}
+                      style={{ fontFamily: SANS }}
                     >
                       {AUTH.waitlist.approved}
                     </p>

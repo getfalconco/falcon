@@ -14,7 +14,7 @@ import {
 import AdmitOneTicket from "../../components/ui/admit-one-ticket";
 
 const HEADING_FONT = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 
 export default function PlanPage() {
   const params = useParams<{ tier: string }>();
@@ -44,7 +44,7 @@ export default function PlanPage() {
         >
           {tier.label}
         </h1>
-        <p className="mt-3 text-[15px] text-[#767676]" style={{ fontFamily: GEIST }}>
+        <p className="mt-3 text-[15px] text-[#767676]" style={{ fontFamily: SANS }}>
           Available at{" "}
           <span className="font-medium text-[#1d1b1b]">{monthlyPrice(tier)}</span>
         </p>
@@ -76,7 +76,7 @@ export default function PlanPage() {
               <li
                 key={f.label}
                 className="flex items-baseline justify-between gap-4 text-[14px]"
-                style={{ fontFamily: GEIST }}
+                style={{ fontFamily: SANS }}
               >
                 <span className={off ? "text-[#c6c6c3]" : "text-[#5f5f5c]"}>
                   {f.label}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 
 type Target = "mac" | "win" | "win-arm";
 
@@ -96,7 +96,7 @@ export default function DownloadButtons() {
                 ? "bg-[#e8e8e5] text-[#8a8a86]"
                 : "border border-black/10 text-[#b0b0ab]"
             }`}
-            style={{ fontFamily: GEIST }}
+            style={{ fontFamily: SANS }}
           >
             <Mark />
             {t.label}

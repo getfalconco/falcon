@@ -7,7 +7,7 @@ import { Fact } from "./legal/primitives";
 import { LEGAL_CONFIG, unresolvedPlaceholders } from "@/lib/legal-config";
 
 const HEADING_FONT = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 
 type Props = {
   title: string;
@@ -28,7 +28,7 @@ export default function LegalDocument({ title, intro, sections }: Props) {
   const draft = !LEGAL_CONFIG.reviewedByCounsel || unresolvedPlaceholders().length > 0;
 
   return (
-    <div className="min-h-screen bg-[#fdfdfd] text-[#111111] print:bg-white" style={{ fontFamily: GEIST }}>
+    <div className="min-h-screen bg-[#fdfdfd] text-[#111111] print:bg-white" style={{ fontFamily: SANS }}>
       <div className="print:hidden">
         <Navbar />
       </div>

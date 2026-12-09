@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 const MONO = "var(--font-geist-mono), monospace";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 
 /**
@@ -18,18 +18,18 @@ const BROKERS: {
   /** The file is a square mark, not a wordmark: show the name beside it. */
   iconOnly?: boolean;
 }[] = [
-  { name: "Robinhood", slug: "robinhood", style: { fontFamily: GEIST, fontWeight: 600, letterSpacing: "-0.01em" } , iconOnly: true },
+  { name: "Robinhood", slug: "robinhood", style: { fontFamily: SANS, fontWeight: 600, letterSpacing: "-0.01em" } , iconOnly: true },
   { name: "Fidelity", slug: "fidelity", style: { fontFamily: SERIF, fontWeight: 400, fontStyle: "italic" } },
-  { name: "Charles Schwab", slug: "schwab", style: { fontFamily: GEIST, fontWeight: 700, letterSpacing: "-0.02em" }, iconOnly: true },
-  { name: "E*TRADE", slug: "etrade", style: { fontFamily: GEIST, fontWeight: 600, letterSpacing: "0.02em" } },
-  { name: "Interactive Brokers", slug: "ibkr", style: { fontFamily: GEIST, fontWeight: 500 } },
-  { name: "Webull", slug: "webull", style: { fontFamily: GEIST, fontWeight: 700 } , iconOnly: true },
+  { name: "Charles Schwab", slug: "schwab", style: { fontFamily: SANS, fontWeight: 700, letterSpacing: "-0.02em" }, iconOnly: true },
+  { name: "E*TRADE", slug: "etrade", style: { fontFamily: SANS, fontWeight: 600, letterSpacing: "0.02em" } },
+  { name: "Interactive Brokers", slug: "ibkr", style: { fontFamily: SANS, fontWeight: 500 } },
+  { name: "Webull", slug: "webull", style: { fontFamily: SANS, fontWeight: 700 } , iconOnly: true },
   { name: "Vanguard", slug: "vanguard", style: { fontFamily: SERIF, fontWeight: 400 } },
   { name: "Alpaca", slug: "alpaca", style: { fontFamily: MONO, fontWeight: 500, letterSpacing: "0.14em", textTransform: "uppercase" } , iconOnly: true },
-  { name: "Tradier", slug: "tradier", style: { fontFamily: GEIST, fontWeight: 500, letterSpacing: "0.02em" } , iconOnly: true },
-  { name: "Questrade", slug: "questrade", style: { fontFamily: GEIST, fontWeight: 600 } },
+  { name: "Tradier", slug: "tradier", style: { fontFamily: SANS, fontWeight: 500, letterSpacing: "0.02em" } , iconOnly: true },
+  { name: "Questrade", slug: "questrade", style: { fontFamily: SANS, fontWeight: 600 } },
   { name: "Wealthsimple", slug: "wealthsimple", style: { fontFamily: SERIF, fontWeight: 400 } },
-  { name: "Trading 212", slug: "trading212", style: { fontFamily: GEIST, fontWeight: 600, letterSpacing: "-0.01em" } , iconOnly: true },
+  { name: "Trading 212", slug: "trading212", style: { fontFamily: SANS, fontWeight: 600, letterSpacing: "-0.01em" } , iconOnly: true },
 ];
 
 /** Resolved at render time on the server, so a missing file can never 404. */

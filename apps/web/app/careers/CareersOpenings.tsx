@@ -8,7 +8,7 @@ import GetStartedButton from "../components/GetStartedButton";
 import { TIERS } from "../components/TierTickets";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const MONO = "var(--font-geist-mono), monospace";
 const EASE_SOFT = [0.4, 0, 0.2, 1] as const;
 
@@ -169,13 +169,13 @@ export default function CareersOpenings({
             <div className="max-w-2xl">
               <h2
                 className="text-[18px] leading-[26px] text-[#1d1b1b]"
-                style={{ fontFamily: GEIST, fontWeight: 500 }}
+                style={{ fontFamily: SANS, fontWeight: 500 }}
               >
                 {job.title}
               </h2>
               <p
                 className="mt-2 text-[15px] leading-[23px]"
-                style={{ fontFamily: GEIST, color: "rgb(120, 120, 120)" }}
+                style={{ fontFamily: SANS, color: "rgb(120, 120, 120)" }}
               >
                 {job.description}
               </p>
@@ -195,7 +195,7 @@ export default function CareersOpenings({
               type="button"
               onClick={() => setSelected(job)}
               className="inline-flex h-[40px] shrink-0 items-center justify-center rounded-lg bg-[#1c1917] px-6 text-[13px] text-[rgb(231,231,231)] transition-colors hover:bg-[#0f0d0b]"
-              style={{ fontFamily: GEIST }}
+              style={{ fontFamily: SANS }}
             >
               Apply
             </button>
@@ -288,7 +288,7 @@ export default function CareersOpenings({
                           <p
                             key={text.slice(0, 28)}
                             className="text-[15px] leading-[26px] text-[#4b4b48]"
-                            style={{ fontFamily: GEIST }}
+                            style={{ fontFamily: SANS }}
                           >
                             {text}
                           </p>
@@ -319,7 +319,7 @@ export default function CareersOpenings({
                       {/* Role meta line, like a job board listing. */}
                       <div
                         className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#767676]"
-                        style={{ fontFamily: GEIST }}
+                        style={{ fontFamily: SANS }}
                       >
                         <span className="flex items-center gap-1.5">
                           <Briefcase className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
@@ -337,7 +337,7 @@ export default function CareersOpenings({
 
                       <div className="mt-8 space-y-5">
                         <label className="block">
-                          <span className={LABEL_CLASS} style={{ fontFamily: GEIST }}>
+                          <span className={LABEL_CLASS} style={{ fontFamily: SANS }}>
                             Full name
                           </span>
                           <input
@@ -347,12 +347,12 @@ export default function CareersOpenings({
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
                             className={INPUT_CLASS}
-                            style={{ fontFamily: GEIST }}
+                            style={{ fontFamily: SANS }}
                           />
                         </label>
 
                         <label className="block">
-                          <span className={LABEL_CLASS} style={{ fontFamily: GEIST }}>
+                          <span className={LABEL_CLASS} style={{ fontFamily: SANS }}>
                             Email
                           </span>
                           <input
@@ -362,12 +362,12 @@ export default function CareersOpenings({
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             className={INPUT_CLASS}
-                            style={{ fontFamily: GEIST }}
+                            style={{ fontFamily: SANS }}
                           />
                         </label>
 
                         <label className="block">
-                          <span className={LABEL_CLASS} style={{ fontFamily: GEIST }}>
+                          <span className={LABEL_CLASS} style={{ fontFamily: SANS }}>
                             LinkedIn
                           </span>
                           <input
@@ -376,7 +376,7 @@ export default function CareersOpenings({
                             value={linkedin}
                             onChange={(e) => setLinkedin(e.target.value)}
                             className={INPUT_CLASS}
-                            style={{ fontFamily: GEIST }}
+                            style={{ fontFamily: SANS }}
                           />
                         </label>
 
@@ -392,7 +392,7 @@ export default function CareersOpenings({
                               ? "bg-[#1c1917] text-[rgb(231,231,231)] hover:bg-[#0f0d0b]"
                               : "cursor-not-allowed bg-[#eceae7] text-[#9a9a9a]"
                           }`}
-                          style={{ fontFamily: GEIST }}
+                          style={{ fontFamily: SANS }}
                         >
                           Continue
                         </button>
@@ -422,7 +422,7 @@ export default function CareersOpenings({
                       </h2>
                       <div
                         className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#767676]"
-                        style={{ fontFamily: GEIST }}
+                        style={{ fontFamily: SANS }}
                       >
                         <span className="flex items-center gap-1.5">
                           <Briefcase className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
@@ -441,7 +441,7 @@ export default function CareersOpenings({
                       <div className="mt-8 space-y-5">
                         <label className="block">
                           <span className="flex items-baseline justify-between">
-                            <span className={LABEL_CLASS} style={{ fontFamily: GEIST }}>
+                            <span className={LABEL_CLASS} style={{ fontFamily: SANS }}>
                               Introduction
                             </span>
                             <span
@@ -459,13 +459,13 @@ export default function CareersOpenings({
                             value={intro}
                             onChange={(e) => setIntro(e.target.value)}
                             className={`${INPUT_CLASS} resize-none leading-[26px]`}
-                            style={{ fontFamily: GEIST }}
+                            style={{ fontFamily: SANS }}
                           />
                         </label>
 
                         {/* CV drop zone. */}
                         <div>
-                          <span className={LABEL_CLASS} style={{ fontFamily: GEIST }}>
+                          <span className={LABEL_CLASS} style={{ fontFamily: SANS }}>
                             CV or Resume
                           </span>
                           <button
@@ -490,7 +490,7 @@ export default function CareersOpenings({
                             {cvFile ? (
                               <span
                                 className="flex items-center gap-2 text-[14px] text-[#1d1b1b]"
-                                style={{ fontFamily: GEIST }}
+                                style={{ fontFamily: SANS }}
                               >
                                 <FileText className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                                 {cvFile.name}
@@ -502,13 +502,13 @@ export default function CareersOpenings({
                               <>
                                 <span
                                   className="text-[14px] text-[#4b4b48]"
-                                  style={{ fontFamily: GEIST }}
+                                  style={{ fontFamily: SANS }}
                                 >
                                   Drag and drop a CV or resume
                                 </span>
                                 <span
                                   className="mt-1 text-[12px] text-[#9a9a9a]"
-                                  style={{ fontFamily: GEIST }}
+                                  style={{ fontFamily: SANS }}
                                 >
                                   PDF or Word, 4MB max
                                 </span>
@@ -528,7 +528,7 @@ export default function CareersOpenings({
                           {cvError ? (
                             <p
                               className="mt-2 text-[13px] text-[#b3402e]"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             >
                               {cvError}
                             </p>
@@ -546,7 +546,7 @@ export default function CareersOpenings({
                               ? "bg-[#1c1917] text-[rgb(231,231,231)] hover:bg-[#0f0d0b]"
                               : "cursor-not-allowed bg-[#eceae7] text-[#9a9a9a]"
                           }`}
-                          style={{ fontFamily: GEIST }}
+                          style={{ fontFamily: SANS }}
                         >
                           Continue
                         </button>
@@ -576,7 +576,7 @@ export default function CareersOpenings({
                       </h2>
                       <p
                         className="mt-2 text-[14px] leading-[22px] text-[#767676]"
-                        style={{ fontFamily: GEIST }}
+                        style={{ fontFamily: SANS }}
                       >
                         Let us know how you found this role and whether anyone from
                         our team referred you to this role.
@@ -595,7 +595,7 @@ export default function CareersOpenings({
                                   ? "border-black/70 bg-black/[0.035] text-[#1d1b1b]"
                                   : "border-black/[0.12] text-[#4b4b48] hover:border-black/30"
                               }`}
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             >
                               {option}
                             </button>
@@ -618,7 +618,7 @@ export default function CareersOpenings({
                             animate={{ opacity: 1, height: "auto" }}
                             transition={{ duration: 0.3, ease: EASE_SOFT }}
                             className="mt-4 w-full border-0 border-b border-black/20 bg-transparent pb-2 text-[16px] text-[#1d1b1b] outline-none transition-colors placeholder:text-[#a3a39f] focus:border-black/60"
-                            style={{ fontFamily: GEIST }}
+                            style={{ fontFamily: SANS }}
                           />
                         ) : null}
                       </div>
@@ -626,7 +626,7 @@ export default function CareersOpenings({
                       {error ? (
                         <p
                           className="mt-6 text-[13px] text-[#b3402e]"
-                          style={{ fontFamily: GEIST }}
+                          style={{ fontFamily: SANS }}
                         >
                           {error}
                         </p>
@@ -642,13 +642,13 @@ export default function CareersOpenings({
                               ? "bg-[#1c1917] text-[rgb(231,231,231)] hover:bg-[#0f0d0b]"
                               : "cursor-not-allowed bg-[#eceae7] text-[#9a9a9a]"
                           }`}
-                          style={{ fontFamily: GEIST }}
+                          style={{ fontFamily: SANS }}
                         >
                           {submitting ? "Submitting…" : "Submit application"}
                         </button>
                         <p
                           className="max-w-[340px] text-center text-[12px] leading-[18px] text-[#8a8a8a]"
-                          style={{ fontFamily: GEIST }}
+                          style={{ fontFamily: SANS }}
                         >
                           The{" "}
                           <a href="/privacy#applicants" target="_blank" className="text-[#6f6f6f] underline underline-offset-2">
@@ -683,7 +683,7 @@ export default function CareersOpenings({
                       </h2>
                       <p
                         className="mx-auto mt-4 max-w-md text-[15px] leading-[24px] text-[#767676]"
-                        style={{ fontFamily: GEIST }}
+                        style={{ fontFamily: SANS }}
                       >
                         Thanks for applying for the {selected.title} role. We read
                         every application and will get back to you by email.
@@ -692,7 +692,7 @@ export default function CareersOpenings({
                         type="button"
                         onClick={close}
                         className="mx-auto mt-10 flex h-[45px] w-[220px] items-center justify-center rounded-lg bg-[#1c1917] text-[13px] text-[rgb(231,231,231)] transition-colors hover:bg-[#0f0d0b]"
-                        style={{ fontFamily: GEIST }}
+                        style={{ fontFamily: SANS }}
                       >
                         Done
                       </button>

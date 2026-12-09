@@ -6,6 +6,7 @@ import type { Direction, LinkEvidence, RippleSinceEvent } from "@falcon/ripple";
 import { useWorkspace } from "./context";
 
 /* The site's type and color, at desktop density. Colors read the theme tokens (app/globals.css). */
+/** Interface sans: Inter, or the system font when Appearance asks (legacy name). */
 export const GEIST = "var(--f-font-sans)";
 export const MONO = "var(--font-geist-mono), monospace";
 export const SERIF = "var(--font-libre-baskerville), Georgia, serif";

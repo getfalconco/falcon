@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { STAGE_LABELS, departmentLabel, formatByteSize } from "@/lib/internship-copy";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 const MONO = "var(--font-geist-mono), monospace";
 
@@ -119,7 +119,7 @@ export default function CandidatePortal({ token }: { token: string }) {
         <h1 className="mt-3 text-[32px] leading-[40px] text-[#1d1b1b]" style={{ fontFamily: SERIF }}>
           Hi {app.fullName.split(" ")[0]}.
         </h1>
-        <p className="mt-2 text-[14px] text-[#6b7280]" style={{ fontFamily: GEIST }}>
+        <p className="mt-2 text-[14px] text-[#6b7280]" style={{ fontFamily: SANS }}>
           {departmentLabel(app.department)} · {app.email}
         </p>
       </header>
@@ -128,7 +128,7 @@ export default function CandidatePortal({ token }: { token: string }) {
 
       {app.stage === "applied" ? (
         <div className="rounded-2xl border border-black/10 bg-white p-6">
-          <p className="text-[15px] text-[#4b4b48]" style={{ fontFamily: GEIST }}>
+          <p className="text-[15px] text-[#4b4b48]" style={{ fontFamily: SANS }}>
             Application received. Falcon will advance strong applicants to Stage 2 with a department task.
             Keep this page bookmarked.
           </p>
@@ -148,7 +148,7 @@ export default function CandidatePortal({ token }: { token: string }) {
 
           {taskDoc.hasDocx && taskDoc.downloadPath ? (
             <div className="rounded-xl border border-black/10 bg-[#f7f7f4] px-4 py-4">
-              <p className="text-[14px] text-[#4b4b48]" style={{ fontFamily: GEIST }}>
+              <p className="text-[14px] text-[#4b4b48]" style={{ fontFamily: SANS }}>
                 Download the Word brief for your role, complete it, then submit below.
               </p>
               <a
@@ -164,7 +164,7 @@ export default function CandidatePortal({ token }: { token: string }) {
           ) : taskDoc.bodyMd ? (
             <pre
               className="whitespace-pre-wrap text-[14px] leading-relaxed text-[#4b4b48]"
-              style={{ fontFamily: GEIST }}
+              style={{ fontFamily: SANS }}
             >
               {taskDoc.bodyMd}
             </pre>

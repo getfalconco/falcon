@@ -10,7 +10,7 @@ import {
   waitlistTicketProps,
 } from "./WaitlistTicket";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
 // Approved sequence — the ticket sits alone on a bare stage, pulsing like a
@@ -213,7 +213,7 @@ export default function ApprovedTicketReveal({
                     className="wl-ticket"
                     style={{
                       filter: "drop-shadow(0 18px 40px rgba(4, 18, 34, 0.4))",
-                      fontFamily: GEIST,
+                      fontFamily: SANS,
                     }}
                   >
                     {/* Heartbeat: a soft lub-dub pulse until the click. */}
@@ -322,7 +322,7 @@ export default function ApprovedTicketReveal({
                         : { duration: 0 }
                     }
                     className="mt-10 text-center text-sm text-[#767676]"
-                    style={{ fontFamily: GEIST }}
+                    style={{ fontFamily: SANS }}
                   >
                     Download the app to get started
                   </motion.p>
@@ -371,12 +371,12 @@ export default function ApprovedTicketReveal({
             </h2>
             <p
               className="mt-2 text-sm text-[#9a9a9a]"
-              style={{ fontFamily: GEIST }}
+              style={{ fontFamily: SANS }}
             >
               Falcon runs as a native desktop app.
             </p>
 
-            <div className="mt-6 space-y-3" style={{ fontFamily: GEIST }}>
+            <div className="mt-6 space-y-3" style={{ fontFamily: SANS }}>
               <button
                 type="button"
                 onClick={() => setShowPicker(false)}
@@ -399,7 +399,7 @@ export default function ApprovedTicketReveal({
               type="button"
               onClick={() => setShowPicker(false)}
               className="mt-5 text-xs text-[#9a9a9a] transition hover:text-[#555555]"
-              style={{ fontFamily: GEIST }}
+              style={{ fontFamily: SANS }}
             >
               Cancel
             </button>

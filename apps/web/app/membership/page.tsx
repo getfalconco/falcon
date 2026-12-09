@@ -26,7 +26,7 @@ export default function MembershipPage() {
           <p
             className="mt-6 max-w-xl"
             style={{
-              fontFamily: "var(--font-geist-sans), sans-serif",
+              fontFamily: "var(--font-inter), sans-serif",
               fontWeight: 400,
               fontSize: "17px",
               lineHeight: "26px",

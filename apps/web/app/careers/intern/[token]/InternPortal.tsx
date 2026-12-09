@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { departmentLabel } from "@/lib/internship-copy";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const MONO = "var(--font-geist-mono), monospace";
 
 type Task = {
@@ -67,7 +67,7 @@ export default function InternPortal({ token }: { token: string }) {
         <h1 className="mt-3 text-[32px] leading-[40px] text-[#1d1b1b]" style={{ fontFamily: SERIF }}>
           {intern.fullName}
         </h1>
-        <p className="mt-2 text-[14px] text-[#6b7280]" style={{ fontFamily: GEIST }}>
+        <p className="mt-2 text-[14px] text-[#6b7280]" style={{ fontFamily: SANS }}>
           {intern.email} · {intern.status}
         </p>
       </header>

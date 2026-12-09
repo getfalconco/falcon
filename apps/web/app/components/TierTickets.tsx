@@ -202,7 +202,7 @@ export const TIER_CSS = TIERS.map(
 // Same dashed-line language as the homepage FeatureGrid.
 const DASH = "border-dashed border-black/[0.14]";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 // Gentle in-and-out: no jolt at the start, soft landing at the end. Used for
 // the ticket's flight to the centre and the frosted wash behind it.
@@ -277,7 +277,7 @@ function BillingToggle({
       role="group"
       aria-label="Billing period"
       className="mx-auto flex w-fit items-center gap-1 rounded-full border border-black/[0.08] bg-black/[0.025] p-1"
-      style={{ fontFamily: GEIST }}
+      style={{ fontFamily: SANS }}
     >
       {options.map((o) => {
         const active = billing === o.key;
@@ -628,7 +628,7 @@ export function TierGrid({
               {showPrice && showGridPrice ? (
                 <p
                   className="mt-4 text-[15px] text-[#767676]"
-                  style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+                  style={{ fontFamily: "var(--font-inter), sans-serif" }}
                 >
                   Available at{" "}
                   <span className="font-medium text-[#1d1b1b]">
@@ -673,7 +673,7 @@ export function TierGrid({
                     <li
                       key={f.label}
                       className={`flex items-baseline justify-between gap-4 ${featureTextClass}`}
-                      style={{ fontFamily: GEIST }}
+                      style={{ fontFamily: SANS }}
                     >
                       <span className={off ? "text-[#a3a39f]" : "text-[#484845]"}>
                         {f.label}
@@ -762,7 +762,7 @@ export function TierGrid({
               {showPrice ? (
                 <motion.p
                   className="mt-6 text-[15px] text-[#3a3a38]"
-                  style={{ fontFamily: GEIST }}
+                  style={{ fontFamily: SANS }}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, transition: { duration: 0.2 } }}
@@ -835,7 +835,7 @@ export function TierGrid({
                           <p
                             key={text.slice(0, 28)}
                             className="text-[15px] leading-[26px] text-[#4b4b48]"
-                            style={{ fontFamily: GEIST }}
+                            style={{ fontFamily: SANS }}
                           >
                             {text}
                           </p>
@@ -877,7 +877,7 @@ export function TierGrid({
                             <p
                               key={text.slice(0, 28)}
                               className="text-[15px] leading-[26px] text-[#4b4b48]"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             >
                               {text}
                             </p>
@@ -906,7 +906,7 @@ export function TierGrid({
                         </h3>
                         <p
                           className="mt-1 text-[13px] italic leading-[20px] text-[#9a9a9a]"
-                          style={{ fontFamily: GEIST }}
+                          style={{ fontFamily: SANS }}
                         >
                           Nothing is created yet. Your account is set up when you
                           submit your application.
@@ -916,7 +916,7 @@ export function TierGrid({
                           <label className="block">
                             <span
                               className="block text-[13px] leading-[18px] text-[#1d1b1b]"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             >
                               Full name
                             </span>
@@ -928,14 +928,14 @@ export function TierGrid({
                               onChange={(e) => setApplyName(e.target.value)}
                               tabIndex={stageStep === 3 ? 0 : -1}
                               className="mt-2 w-full border-0 border-b border-black/20 bg-transparent pb-2 text-[16px] text-[#1d1b1b] outline-none transition-colors placeholder:text-[#a3a39f] focus:border-black/60"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             />
                           </label>
 
                           <label className="block">
                             <span
                               className="block text-[13px] leading-[18px] text-[#1d1b1b]"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             >
                               Email
                             </span>
@@ -947,7 +947,7 @@ export function TierGrid({
                               onChange={(e) => setApplyEmail(e.target.value)}
                               tabIndex={stageStep === 3 ? 0 : -1}
                               className="mt-2 w-full border-0 border-b border-black/20 bg-transparent pb-2 text-[16px] text-[#1d1b1b] outline-none transition-colors placeholder:text-[#a3a39f] focus:border-black/60"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             />
                           </label>
 
@@ -955,7 +955,7 @@ export function TierGrid({
                           <label className="block">
                             <span
                               className="block text-[13px] leading-[18px] text-[#1d1b1b]"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             >
                               Phone number
                             </span>
@@ -996,7 +996,7 @@ export function TierGrid({
                                 onChange={(e) => onPhoneChange(e.target.value)}
                                 tabIndex={stageStep === 3 ? 0 : -1}
                                 className="w-full border-0 bg-transparent pl-3 text-[16px] text-[#1d1b1b] outline-none placeholder:text-[#a3a39f]"
-                                style={{ fontFamily: GEIST }}
+                                style={{ fontFamily: SANS }}
                               />
                             </div>
                           </label>
@@ -1004,7 +1004,7 @@ export function TierGrid({
                           <label className="block">
                             <span
                               className="block text-[13px] leading-[18px] text-[#1d1b1b]"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             >
                               Password
                             </span>
@@ -1016,12 +1016,12 @@ export function TierGrid({
                               onChange={(e) => setApplyPassword(e.target.value)}
                               tabIndex={stageStep === 3 ? 0 : -1}
                               className="mt-2 w-full border-0 border-b border-black/20 bg-transparent pb-2 text-[16px] text-[#1d1b1b] outline-none transition-colors placeholder:text-[#a3a39f] focus:border-black/60"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             />
                             {applyPassword && !passwordValid ? (
                               <span
                                 className="mt-2 block text-[13px] leading-[18px] text-[#b3453f]"
-                                style={{ fontFamily: GEIST }}
+                                style={{ fontFamily: SANS }}
                               >
                                 Use 6+ characters with an uppercase letter, a lowercase
                                 letter and a number.
@@ -1048,7 +1048,7 @@ export function TierGrid({
                     <li
                       key={f.label}
                       className="flex items-baseline justify-between gap-4 text-[14px]"
-                      style={{ fontFamily: GEIST }}
+                      style={{ fontFamily: SANS }}
                     >
                       <span className={off ? "text-[#a3a39f]" : "text-[#484845]"}>
                         {f.label}
@@ -1121,7 +1121,7 @@ export function TierGrid({
                         ? "bg-[#1c1917] text-[rgb(231,231,231)] hover:bg-[#0f0d0b]"
                         : "cursor-not-allowed bg-[#eceae7] text-[#9a9a9a]"
                     }`}
-                    style={{ fontFamily: GEIST }}
+                    style={{ fontFamily: SANS }}
                   >
                     Continue
                   </button>

@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 const MONO = "var(--font-geist-mono), monospace";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 
 const steps = [
   { id: "personal", title: "About you" },
@@ -148,7 +148,7 @@ export default function MultistepForm() {
         </h2>
         <p
           className="mt-4 text-[15px] leading-relaxed text-[#4b4b48]"
-          style={{ fontFamily: GEIST }}
+          style={{ fontFamily: SANS }}
         >
           Save this personal portal link. Stage 2 and Stage 3 happen here. We
           also emailed it to you.
@@ -243,7 +243,7 @@ export default function MultistepForm() {
                     >
                       Tell us about yourself
                     </CardTitle>
-                    <CardDescription style={{ fontFamily: GEIST }}>
+                    <CardDescription style={{ fontFamily: SANS }}>
                       Name, email, and where you are in school.
                     </CardDescription>
                   </CardHeader>
@@ -298,7 +298,7 @@ export default function MultistepForm() {
                     >
                       Which seat are you applying for?
                     </CardTitle>
-                    <CardDescription style={{ fontFamily: GEIST }}>
+                    <CardDescription style={{ fontFamily: SANS }}>
                       Pick a department and share your availability.
                     </CardDescription>
                   </CardHeader>
@@ -329,7 +329,7 @@ export default function MultistepForm() {
                             <Label
                               htmlFor={`dept-${dept.key}`}
                               className="w-full cursor-pointer font-normal"
-                              style={{ fontFamily: GEIST }}
+                              style={{ fontFamily: SANS }}
                             >
                               {dept.label}
                             </Label>
@@ -362,7 +362,7 @@ export default function MultistepForm() {
                     >
                       A few written answers
                     </CardTitle>
-                    <CardDescription style={{ fontFamily: GEIST }}>
+                    <CardDescription style={{ fontFamily: SANS }}>
                       Short responses. Be concrete.
                     </CardDescription>
                   </CardHeader>
@@ -399,7 +399,7 @@ export default function MultistepForm() {
           </AnimatePresence>
 
           {error ? (
-            <p className="px-6 pb-2 text-[13px] text-red-700" style={{ fontFamily: GEIST }}>
+            <p className="px-6 pb-2 text-[13px] text-red-700" style={{ fontFamily: SANS }}>
               {error}
             </p>
           ) : null}
@@ -449,7 +449,7 @@ export default function MultistepForm() {
 
       <motion.p
         className="mt-4 text-center text-[12px] leading-relaxed text-muted-foreground"
-        style={{ fontFamily: GEIST }}
+        style={{ fontFamily: SANS }}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.5, delay: 0.3 }}

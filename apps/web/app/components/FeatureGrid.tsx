@@ -1,7 +1,7 @@
 import { FEATURE_ART } from "./FeatureArt";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const RAGE = "'Rage Italic', 'Segoe Script', 'Brush Script MT', cursive";
 const INK = "rgb(29, 27, 27)";
 const BODY = "#6b7280";
@@ -119,7 +119,7 @@ function ContentRow({ cells, start }: { cells: typeof CELLS; start: number }) {
             <p
               className="mt-2"
               style={{
-                fontFamily: GEIST,
+                fontFamily: SANS,
                 fontWeight: 400,
                 fontSize: "14.5px",
                 lineHeight: 1.55,

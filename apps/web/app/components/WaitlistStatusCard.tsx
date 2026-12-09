@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { AUTH } from "@/lib/marketing-copy";
 import WaitlistTicket, { WAITLIST_TICKET_WIDTH } from "./WaitlistTicket";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
@@ -70,13 +70,13 @@ export default function WaitlistStatusCard({
       <motion.div {...rise(0.85)}>
         <p
           className="mt-8 text-sm leading-relaxed text-[#767676]"
-          style={{ fontFamily: GEIST }}
+          style={{ fontFamily: SANS }}
         >
           {AUTH.waitlist.body}
         </p>
         <p
           className="mt-3 text-sm leading-relaxed text-[#9a9a9a]"
-          style={{ fontFamily: GEIST }}
+          style={{ fontFamily: SANS }}
         >
           {AUTH.waitlist.approved}
         </p>

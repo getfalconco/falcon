@@ -50,7 +50,7 @@ const THEME: Option<Appearance["theme"]>[] = [
   { value: "dark", label: "Dark", icon: Moon },
 ];
 const FONT: Option<Appearance["font"]>[] = [
-  { value: "geist", label: "Geist" },
+  { value: "inter", label: "Inter" },
   { value: "system", label: "System font" },
 ];
 const SIZE: Option<Appearance["size"]>[] = [

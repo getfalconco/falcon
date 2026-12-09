@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const MONO = "var(--font-geist-mono), monospace";
 
 const SECTIONS = [
@@ -45,7 +45,7 @@ export default function JobsHandbookPage() {
         <h1 className="mt-4 text-[36px] leading-[44px] text-[#1d1b1b]" style={{ fontFamily: SERIF }}>
           Running an internship cycle
         </h1>
-        <p className="mt-4 text-[15px] leading-relaxed text-[#4b4b48]" style={{ fontFamily: GEIST }}>
+        <p className="mt-4 text-[15px] leading-relaxed text-[#4b4b48]" style={{ fontFamily: SANS }}>
           Written so someone who didn&rsquo;t build the system can still open a cohort end-to-end.
           Public entry:{" "}
           <Link href="/careers" className="underline">
@@ -64,7 +64,7 @@ export default function JobsHandbookPage() {
               <h2 className="mt-1 text-[20px] text-[#1d1b1b]" style={{ fontFamily: SERIF }}>
                 {s.title}
               </h2>
-              <p className="mt-2 text-[15px] leading-relaxed text-[#4b4b48]" style={{ fontFamily: GEIST }}>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#4b4b48]" style={{ fontFamily: SANS }}>
                 {s.body}
               </p>
             </li>

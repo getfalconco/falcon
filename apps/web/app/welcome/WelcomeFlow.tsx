@@ -38,7 +38,7 @@ import {
   ChoiceRows,
   Chips,
   type FilingsResult,
-  GEIST,
+  SANS,
   HoldToCommit,
   MONO,
   MappingList,
@@ -513,7 +513,7 @@ function WelcomeContent() {
                 aria-label="Where did you hear about Falcon?"
                 maxLength={MAX_OTHER_LENGTH}
                 className={`mt-6 ${UNDERLINE_INPUT}`}
-                style={{ fontFamily: GEIST }}
+                style={{ fontFamily: SANS }}
               />
             ) : null}
           </div>

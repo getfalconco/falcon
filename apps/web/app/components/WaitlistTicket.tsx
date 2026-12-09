@@ -130,7 +130,7 @@ export default function WaitlistTicket({
       className="wl-ticket"
       style={{
         filter: "drop-shadow(0 18px 40px rgba(4, 18, 34, 0.4))",
-        fontFamily: "var(--font-geist-sans), sans-serif",
+        fontFamily: "var(--font-inter), sans-serif",
       }}
     >
       <style>{TICKET_MONO_CSS}</style>

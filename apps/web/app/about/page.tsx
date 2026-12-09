@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 };
 
 const HEADING_FONT = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const MONO = "var(--font-geist-mono), monospace";
 
 const PARAGRAPHS = [
@@ -107,7 +107,7 @@ export default function AboutPage() {
                 <p
                   key={text.slice(0, 24)}
                   style={{
-                    fontFamily: GEIST,
+                    fontFamily: SANS,
                     fontSize: "16.5px",
                     lineHeight: 1.7,
                     color: "#4b4b48",

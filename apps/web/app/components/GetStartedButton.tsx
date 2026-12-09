@@ -71,9 +71,9 @@ function PixelGrid() {
   );
 }
 
-/** Text style shared by the site's buttons (Geist, 13px). */
+/** Text style shared by the site's buttons (Inter, 13px). */
 export const BUTTON_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: "var(--font-geist-sans), sans-serif",
+  fontFamily: "var(--font-inter), sans-serif",
   fontWeight: 400,
   fontStyle: "normal",
   fontSize: "13px",

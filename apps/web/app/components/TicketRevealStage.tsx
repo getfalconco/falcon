@@ -5,7 +5,7 @@ import AdmitOneTicket from "./ui/admit-one-ticket";
 import type { InviteRole } from "@/lib/invites";
 import { TIERS, TIER_CSS } from "./TierTickets";
 
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
 // Ticket geometry (mirrors the waitlist reveal).
@@ -86,7 +86,7 @@ export default function TicketRevealStage({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ delay: 0.2, duration: 0.55, ease: EASE_OUT }}
         className="wl-ticket"
-        style={{ filter: "drop-shadow(0 18px 40px rgba(4, 18, 34, 0.4))", fontFamily: GEIST }}
+        style={{ filter: "drop-shadow(0 18px 40px rgba(4, 18, 34, 0.4))", fontFamily: SANS }}
       >
         <motion.div
           role="button"
@@ -157,7 +157,7 @@ export default function TicketRevealStage({
           animate={torn ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
           transition={torn ? { delay: C_LINKS, duration: 0.5, ease: EASE_OUT } : { duration: 0 }}
           className="mt-10 text-center text-sm text-[#767676]"
-          style={{ fontFamily: GEIST }}
+          style={{ fontFamily: SANS }}
         >
           {`Your ${tier.label.toLowerCase()} access is active. Download the app to get started.`}
         </motion.p>
@@ -170,7 +170,7 @@ export default function TicketRevealStage({
           <a
             href="/early-access"
             className="inline-flex h-[45px] items-center justify-center rounded-full bg-[#1d1b1b] px-7 text-sm font-medium text-white transition hover:bg-black"
-            style={{ fontFamily: GEIST }}
+            style={{ fontFamily: SANS }}
           >
             Download
           </a>

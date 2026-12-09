@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-const GEIST = "var(--font-geist-sans), sans-serif";
+const SANS = "var(--font-inter), sans-serif";
 
 const OPENINGS = [
   {
@@ -68,7 +68,7 @@ export default function CareersPage() {
         <p
           className="mt-6 max-w-xl"
           style={{
-            fontFamily: GEIST,
+            fontFamily: SANS,
             fontWeight: 400,
             fontSize: "17px",
             lineHeight: "26px",
