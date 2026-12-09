@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownRight, ArrowUpRight, Bell, Briefcase, CreditCard, Gauge, LayoutGrid, Monitor, Moon, Palette, Search, ShieldCheck, Sparkles, Sun, User, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Bell, Briefcase, CreditCard, Gauge, LayoutGrid, MessageSquareText, Monitor, Moon, Palette, Search, ShieldCheck, Sun, User, X } from "lucide-react";
 import { useAppearance, type Appearance } from "@/lib/workspace/appearance";
 import { clearHoldingsAdded, writeDemoTickers } from "@/lib/workspace/own-card";
 import { KIND_LABEL, contractLabel } from "@/lib/portfolio-holdings";
@@ -39,7 +39,7 @@ const NAV: { id: SectionId; label: string; icon: Icon }[][] = [
   [
     { id: "portfolio", label: "Portfolio", icon: Briefcase },
     { id: "workspace", label: "Workspace", icon: LayoutGrid },
-    { id: "strategy", label: "Falcon AI", icon: Sparkles },
+    { id: "strategy", label: "Falcon AI", icon: MessageSquareText },
   ],
 ];
 const LABEL: Record<SectionId, string> = Object.fromEntries(NAV.flat().map((n) => [n.id, n.label])) as Record<SectionId, string>;

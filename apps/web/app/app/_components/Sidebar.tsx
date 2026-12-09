@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { CalendarDays, Columns2, LayoutGrid, LifeBuoy, LineChart, LogOut, Sparkles, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, Columns2, LayoutGrid, LifeBuoy, LineChart, LogOut, MessageSquareText, Waypoints, X, Zap } from "lucide-react";
 import type { TabKind } from "@/lib/workspace/layout";
 import type { Icon } from "./shell/ui";
 import { useOptionalDragDock, type DragPayload } from "./split/dnd";
@@ -25,7 +25,7 @@ export const TAB_ICON: Record<TabKind, Icon> = {
   calendar: CalendarDays,
   ticker: LineChart,
   sighting: Zap,
-  strategy: Sparkles,
+  strategy: MessageSquareText,
 };
 
 /** One rail button (the admin's rail uses the same shape, app/admin/_components/AdminShell.tsx). */
@@ -36,7 +36,7 @@ export const NAV: RailItem<NavId>[] = [
   { id: "sightings", label: "Sightings", icon: Zap },
   { id: "graph", label: "Graph", icon: Waypoints },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
-  { id: "strategy", label: "Falcon AI", icon: Sparkles },
+  { id: "strategy", label: "Falcon AI", icon: MessageSquareText },
 ];
 
 /** The workspace rail: NAV without Sightings, which opens from See all on the Dashboard. */

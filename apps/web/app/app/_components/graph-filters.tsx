@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Activity, Building2, CircleDot, Layers, Link2, Signal, Sparkles, Target } from "lucide-react";
+import { Activity, Building2, CircleDot, Layers, Link2, Signal, Target, TrendingUp } from "lucide-react";
 import type { Filter, FilterFieldDef, FilterOption } from "@/components/ui/filter-token-bar";
 import type { GraphAll } from "@/lib/workspace/graph";
 import { IV_LEVELS, ivCuts, type GraphFilterContext } from "@/lib/workspace/graph-filter";
@@ -125,7 +125,7 @@ export function graphFilterFields(whole: GraphAll | null | undefined, ctx: Graph
     {
       id: "opportunity",
       label: "Opportunities",
-      icon: icon(Sparkles),
+      icon: icon(TrendingUp),
       operators: IS_IS_NOT,
       options: [{ value: "has", label: "Listed today" }],
     },

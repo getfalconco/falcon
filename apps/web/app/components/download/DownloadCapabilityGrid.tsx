@@ -7,13 +7,13 @@ import {
   Radar,
   RefreshCw,
   Search,
-  Sparkles,
+  FileText,
 } from "lucide-react";
 import { DOWNLOAD } from "@/lib/marketing-copy";
 
 const ICONS: LucideIcon[] = [
   Radar,
-  Sparkles,
+  FileText,
   BarChart3,
   MessageSquare,
   GitBranch,
