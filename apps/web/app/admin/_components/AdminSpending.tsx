@@ -28,7 +28,9 @@ import { CardHeader, Dropdown } from "../../app/_components/shell/ui";
 const REFRESH_MS = 60_000;
 const HAIR = "border-line/[0.08]";
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
-const OUTLINE_BUTTON = `inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line/[0.1] bg-surface px-2.5 text-fs-13 text-fore-2 transition-colors hover:bg-line/[0.04] hover:text-fore disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
+/** Soft gray fill, no border; a shade darker on hover and while its menu is open. */
+const GRAY_BUTTON = `inline-flex shrink-0 items-center rounded-lg bg-line/[0.05] text-fore-2 transition-colors hover:bg-line/[0.09] hover:text-fore aria-expanded:bg-line/[0.09] disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
+const HEADER_BUTTON = `${GRAY_BUTTON} h-8 gap-1.5 px-2.5 text-fs-13`;
 
 /** Soft, distinct colors: warm for Anthropic's lines, cool for Databento's. */
 const SOURCE_COLOR: Record<Source, string> = { anthropic: "#c96442", databento: "#5b7fa6" };
@@ -95,7 +97,7 @@ function RangePicker({ value, today, onChange }: { value: RangeId; today: string
       groups={[{ label: "Date range", items: RANGES.map((r) => ({ id: r.id, label: r.label, description: rangeFor(r.id, today).label, selected: r.id === value })) }]}
       onSelect={(id) => onChange(id as RangeId)}
       button={({ props }) => (
-        <button {...props} className={OUTLINE_BUTTON}>
+        <button {...props} className={HEADER_BUTTON}>
           <CalendarDays width={15} height={15} strokeWidth={1.75} aria-hidden className="text-quiet" />
           <span className="tabular-nums">{rangeFor(value, today).label}</span>
         </button>
@@ -300,7 +302,7 @@ function Composition({ s }: { s: Summary }) {
           ]}
           onSelect={(id) => setBy(id as "source" | "feature")}
           button={({ props }) => (
-            <button {...props} className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-fs-12.5 text-fore-2 hover:bg-line/[0.05] ${FOCUS}`}>
+            <button {...props} className={`${GRAY_BUTTON} h-7 gap-1 px-2 text-fs-12.5`}>
               {by === "source" ? "By source" : "By feature"}
               <ChevronDown width={14} height={14} strokeWidth={1.75} aria-hidden className="text-faint" />
             </button>
@@ -518,7 +520,7 @@ export function AdminSpending() {
           data ? (
             <div className="flex items-center gap-2">
               <RangePicker value={range} today={data.today} onChange={setRange} />
-              <button type="button" onClick={exportCsv} className={OUTLINE_BUTTON}>
+              <button type="button" onClick={exportCsv} className={HEADER_BUTTON}>
                 <Download width={15} height={15} strokeWidth={1.75} aria-hidden className="text-quiet" />
                 Export
               </button>
