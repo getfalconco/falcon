@@ -2,12 +2,12 @@
 
 import { Fragment, type ReactNode } from "react";
 import { LogOut, Settings } from "lucide-react";
-import { Dropdown } from "./ui";
+import { Dropdown, type TriggerProps } from "./ui";
 
 /**
- * Pieces of the desktop top bar shared by the Workspace (TopBar.tsx) and the
- * admin (app/admin): the breadcrumb parts after the first one and the account
- * circle with its menu.
+ * Pieces of the admin's top bar (app/admin), the account menu shared with the
+ * Workspace's sidebar: the breadcrumb parts after the first one and the
+ * account circle with its menu.
  */
 
 /** One page part of the breadcrumb after the workspace; `onClick` makes a parent part go back up to it. */
@@ -46,7 +46,9 @@ export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
  * The account circle (photo or initial) and its menu: Settings when
  * `onSettings` is given, then Sign out, or Leave preview when there is no
  * account (`onSignOut` null). With Settings, the circle is also where focus
- * returns when Settings closes (`data-settings-trigger`).
+ * returns when Settings closes (`data-settings-trigger`). `button` swaps the
+ * circle for another trigger (the sidebar's account row), which spreads the
+ * props it is given; `side` and `align` place the menu.
  */
 export function AccountMenu({
   email,
@@ -55,6 +57,9 @@ export function AccountMenu({
   onSignOut,
   onSettings,
   settingsHint,
+  button,
+  side = "bottom",
+  align = "right",
 }: {
   email: string | null;
   /** The member's full name, for initials ("Ada Lovelace" reads "AL"); the email's first letter otherwise. */
@@ -64,13 +69,17 @@ export function AccountMenu({
   onSettings?: () => void;
   /** Keyboard shortcut shown beside Settings, e.g. "Ctrl+,". */
   settingsHint?: string;
+  button?: (state: { open: boolean; props: TriggerProps & { "data-settings-trigger"?: string }; initial: string }) => ReactNode;
+  side?: "bottom" | "top";
+  align?: "left" | "right";
 }) {
   const initial = initialsOf(name, email);
   return (
     <Dropdown
       label="Account"
       kind="menu"
-      align="right"
+      align={align}
+      side={side}
       width={232}
       groups={[
         {
@@ -89,7 +98,10 @@ export function AccountMenu({
         else if (id === "out" && onSignOut) onSignOut();
         else window.location.assign("/");
       }}
-      button={({ open, props }) => (
+      button={({ open, props }) =>
+        button ? (
+          button({ open, props: { ...props, "data-settings-trigger": onSettings ? "" : undefined }, initial })
+        ) : (
         <button
           {...props}
           title={email ?? "Preview"}
@@ -105,7 +117,8 @@ export function AccountMenu({
             initial
           )}
         </button>
-      )}
+        )
+      }
     />
   );
 }

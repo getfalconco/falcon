@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type HTMLAttributes } from "react";
+import { Check, ChevronDown, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { MAX_WORKSPACES, isBuiltInWorkspace, MAX_WORKSPACE_NAME, type useWorkspaceIndex } from "@/lib/workspace/workspaces";
-import { SelectorLabel, selectorClass, usePopover } from "./shell/ui";
+import { usePopover } from "./shell/ui";
 
 export type WorkspaceSwitcherApi = ReturnType<typeof useWorkspaceIndex>;
 
@@ -15,12 +15,26 @@ const INPUT =
   "h-8 w-full rounded-lg border border-line/20 bg-surface px-2.5 text-fs-13.5 text-fore outline-none placeholder:text-faint focus:border-line/40";
 
 /**
- * The top bar's workspace selector: search, the workspaces with a check on
+ * The sidebar's workspace selector: a small colored square with the
+ * workspace's initial, its name and a chevron (only the square while the
+ * sidebar shows icons). The menu has search, the workspaces with a check on
  * the active one, rename and delete per item (Main cannot be deleted), and
  * "New workspace" with an inline name.
  */
-export function WorkspaceSwitcher({ api }: { api: WorkspaceSwitcherApi }) {
+export function WorkspaceSwitcher({
+  api,
+  expanded = true,
+  tip,
+}: {
+  api: WorkspaceSwitcherApi;
+  /** False while the sidebar shows icons: the name and chevron fade out (they stay laid out, clipped). */
+  expanded?: boolean;
+  /** Tooltip handlers for the icons-only sidebar. */
+  tip?: Pick<HTMLAttributes<HTMLButtonElement>, "onMouseEnter" | "onMouseLeave" | "onFocus" | "onBlur">;
+}) {
   const pop = usePopover();
+  const name = api.active.name;
+  const fade = `transition-opacity duration-200 ease-out motion-reduce:transition-none ${expanded ? "opacity-100" : "opacity-0"}`;
   return (
     <div
       ref={pop.wrapRef}
@@ -35,7 +49,7 @@ export function WorkspaceSwitcher({ api }: { api: WorkspaceSwitcherApi }) {
         type="button"
         aria-haspopup="listbox"
         aria-expanded={pop.open}
-        aria-label={`Workspace: ${api.active.name}. Switch workspace`}
+        aria-label={`Workspace: ${name}. Switch workspace`}
         onClick={() => pop.setOpen((o) => !o)}
         onKeyDown={(e) => {
           if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !pop.open) {
@@ -43,9 +57,20 @@ export function WorkspaceSwitcher({ api }: { api: WorkspaceSwitcherApi }) {
             pop.setOpen(true);
           }
         }}
-        className={selectorClass(pop.open)}
+        {...tip}
+        className={`flex h-9 w-full items-center gap-2 rounded-lg pl-2.5 pr-2 text-left text-fs-14 font-medium text-fore outline-none transition-colors hover:bg-line/[0.04] focus-visible:ring-2 focus-visible:ring-line/20 ${
+          pop.open ? "bg-line/[0.06]" : ""
+        }`}
       >
-        <SelectorLabel>{api.active.name}</SelectorLabel>
+        <span
+          className="flex size-5 shrink-0 items-center justify-center rounded-md text-fs-11 font-semibold leading-none text-white"
+          style={{ background: "rgb(var(--f-iris))" }}
+          aria-hidden
+        >
+          {(name.trim()[0] ?? "W").toUpperCase()}
+        </span>
+        <span className={`min-w-0 flex-1 truncate ${fade}`}>{name}</span>
+        <ChevronDown width={15} height={15} strokeWidth={1.75} className={`shrink-0 text-faint ${fade}`} aria-hidden />
       </button>
       {pop.open ? <Panel api={api} onClose={(refocus) => pop.close(refocus)} /> : null}
     </div>

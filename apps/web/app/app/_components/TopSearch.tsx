@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { CalendarDays, CircleGauge, MessageSquareText, Waypoints } from "lucide-react";
 import { Spotlight, type SpotlightItem, type SpotlightShortcut } from "@/components/ui/spotlight";
 import { rememberName, searchStocks, type SymbolResult } from "@/lib/workspace/symbols";
@@ -40,15 +40,17 @@ function describe(r: SymbolResult): string {
 
 /**
  * The workspace's stock search: the Spotlight overlay
- * (components/ui/spotlight.tsx), opened with Cmd/Ctrl+K (the top bar has no
- * search field). A ticker or company name matches the symbol lists
+ * (components/ui/spotlight.tsx), opened with Cmd/Ctrl+K or the sidebar's
+ * Search box (through the `open` handle). A ticker or company name matches the symbol lists
  * (GET /api/tickers?q=); arrows and Enter open one as a ticker tab, Escape
  * closes and returns focus to where it was. With the input empty, the
  * shortcuts go to the workspace's views.
  */
-export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
+export type TopSearchHandle = { open: () => void };
+
+export const TopSearch = forwardRef<TopSearchHandle, { onNav: (id: NavId) => void }>(function TopSearch({ onNav }, ref) {
   const { openTicker } = useWorkspace();
-  // A hidden marker in the top bar: no client rects while the desktop shell is hidden.
+  // A hidden marker in the desktop shell: no client rects while the desktop shell is hidden.
   const anchorRef = useRef<HTMLSpanElement>(null);
   // Focus before the search opened, given back on close.
   const returnRef = useRef<HTMLElement | null>(null);
@@ -87,6 +89,12 @@ export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
     if (back?.isConnected) back.focus();
   }, []);
 
+  const openSearch = useCallback(() => {
+    returnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOpen(true);
+  }, []);
+  useImperativeHandle(ref, () => ({ open: openSearch }), [openSearch]);
+
   // Cmd/Ctrl+K from anywhere in the workspace opens the search, or closes it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -95,13 +103,12 @@ export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
         if (!open && !anchorRef.current?.getClientRects().length) return;
         e.preventDefault();
         if (open) return close();
-        returnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        setOpen(true);
+        openSearch();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [close, open]);
+  }, [close, open, openSearch]);
 
   const query = q.trim();
   const stale = found.q !== query;
@@ -163,4 +170,4 @@ export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
       />
     </>
   );
-}
+});

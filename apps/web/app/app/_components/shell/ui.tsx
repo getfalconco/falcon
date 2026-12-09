@@ -133,7 +133,7 @@ export function CardBody({ children, fill = false, roundTop = false }: { childre
   return <div className={`min-h-0 min-w-0 flex-1 ${roundTop ? "rounded-xl" : "rounded-b-xl"} ${fill ? "overflow-hidden" : "overflow-y-auto"}`}>{children}</div>;
 }
 
-type TriggerProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref: Ref<HTMLButtonElement> };
+export type TriggerProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref: Ref<HTMLButtonElement> };
 
 /** Label plus up/down chevron; light gray fill while its menu is open. */
 export function selectorClass(open: boolean, size: "md" | "sm" = "md"): string {

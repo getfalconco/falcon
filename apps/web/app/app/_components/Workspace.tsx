@@ -20,7 +20,7 @@ import {
   type PortfolioItem,
 } from "@/lib/workspace/focus";
 import { setTokenGetter } from "@/lib/workspace/api-auth";
-import { MAX_TABS, readLayout, tabId, writeLayout, type Tab, type WorkspaceLayout } from "@/lib/workspace/layout";
+import { MAX_TABS, readLayout, readSidebarCollapsed, tabId, writeLayout, writeSidebarCollapsed, type Tab, type WorkspaceLayout } from "@/lib/workspace/layout";
 import { markSightingOpened } from "@/lib/workspace/own-card";
 import { takeTickerParam } from "@/lib/workspace/ticker-link";
 import { TEST_PORTFOLIO_ON, holdingsMode, useHoldings } from "@/lib/workspace/holdings";
@@ -39,19 +39,19 @@ import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
 import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton } from "./shell/ui";
-import { NAV, RAILS, Sidebar, navTarget, type NavId, type OpenItem } from "./Sidebar";
+import { RAILS, Sidebar, navTarget, type NavId, type OpenItem } from "./Sidebar";
 import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpChat";
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
-import { TopBar, type Crumb } from "./TopBar";
-import { useOpenChat } from "./lab/open-chat";
-import type { WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
+import { AccountRow } from "./AccountRow";
+import { TopSearch, type TopSearchHandle } from "./TopSearch";
+import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { CalendarView } from "./tabs/CalendarView";
 import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
-import { TickerTab, TickerTitle, useCompanyName } from "./tabs/TickerTab";
+import { TickerTab, TickerTitle } from "./tabs/TickerTab";
 
 const IS_DEV = process.env.NODE_ENV === "development";
 
@@ -350,14 +350,14 @@ function WorkspaceScoped({
   const closeGuide = useCallback(() => setGuideOpen(false), []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The section Settings opens on when something asks for one ("All positions" opens Portfolio).
-  const [settingsSection, setSettingsSection] = useState<"portfolio" | "notifications" | null>(null);
-  const openSettings = useCallback((section?: "portfolio" | "notifications") => {
+  const [settingsSection, setSettingsSection] = useState<"portfolio" | null>(null);
+  const openSettings = useCallback((section?: "portfolio") => {
     setSettingsSection(section ?? null);
     setSettingsOpen(true);
   }, []);
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
-    // Back to the account circle in the top bar, whichever way Settings opened.
+    // Back to the account row in the sidebar, whichever way Settings opened.
     setTimeout(() => document.querySelector<HTMLElement>("[data-settings-trigger]")?.focus(), 0);
   }, []);
 
@@ -602,44 +602,16 @@ function WorkspaceScoped({
 
   const current = navOf(focusedTarget, layout.tabs);
 
-  /* The top bar's breadcrumb after the workspace: the focused pane's page, named as on the rail (NAV is what RAILS.portfolio lists, plus Sightings). */
-  const focusedTab = focusedTarget ? tabFromTarget(focusedTarget, layout.tabs) : null;
-  const openChat = useOpenChat(focusedTab?.kind === "strategy" ? focusedTab.id : null);
-  const crumbs: Crumb[] = useMemo(() => {
-    const rail = (id: string) => NAV.find((n) => n.id === id)?.label ?? id;
-    if (!focusedTarget) return [];
-    if (focusedTarget === "sightings") return [{ id: "sightings", label: rail("sightings"), title: rail("sightings") }];
-    if (focusedTarget === "help") return [{ id: "help", label: "Help", title: "Help" }];
-    if (!focusedTab) return [];
-    switch (focusedTab.kind) {
-      case "dashboard":
-      case "metrics": {
-        // "Dashboard / Today": the rail's item, then its page.
-        const page = titleFor(focusedTab);
-        return [
-          { id: "dashboard-group", label: rail("dashboard"), title: rail("dashboard") },
-          { id: focusedTab.kind, label: page, title: page },
-        ];
-      }
-      case "graph":
-      case "calendar":
-        return [{ id: focusedTab.kind, label: rail(focusedTab.kind), title: rail(focusedTab.kind) }];
-      case "strategy": {
-        const ai = rail("strategy");
-        if (!openChat) return [{ id: "strategy", label: ai, title: ai }];
-        return [
-          { id: "strategy", label: ai, title: "Back to all chats", onClick: openChat.back },
-          { id: "chat", label: openChat.title, title: openChat.title },
-        ];
-      }
-      case "ticker":
-        return [{ id: focusedTab.id, label: <CompanyName ticker={focusedTab.ticker} />, title: focusedTab.ticker }];
-      case "sighting": {
-        const label = titleFor(focusedTab);
-        return [{ id: focusedTab.id, label, title: label }];
-      }
-    }
-  }, [focusedTab, focusedTarget, openChat, titleFor]);
+  // The sidebar collapsed to its icons, per user (lib/workspace/layout.ts); expanded by default.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed(viewer.userId));
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((c) => {
+      writeSidebarCollapsed(viewer.userId, !c);
+      return !c;
+    });
+  }, [viewer.userId]);
+  const searchRef = useRef<TopSearchHandle>(null);
+  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
   /** Lab (empty while it is rebuilt): an open Lab tab, else the stable "lab" one. */
   const labTarget = useCallback((): string => {
@@ -738,13 +710,6 @@ function WorkspaceScoped({
   );
   useAppBridge(bridge);
 
-  /** The top bar's Assistant: focuses a Falcon AI chat already on screen, else opens one. */
-  const openAssistant = useCallback(() => {
-    if (isDesk(primaryRef.current)) return setFocused("primary");
-    if (isDesk(splitRef.current?.other)) return setFocused("other");
-    navigate(labTarget());
-  }, [isDesk, labTarget, navigate]);
-
   const helpOnScreen = primary === "help" || split?.other === "help";
   const openHelp = useCallback(() => {
     if (primaryRef.current === "help") return setFocused("primary");
@@ -828,7 +793,7 @@ function WorkspaceScoped({
     if (!target) {
       return (
         <>
-          <CardHeader title="Workspace" />
+          <CardHeader title="Workspace" hideTitle />
           <NoTabs onOpen={(kind) => api.openTab(kind)} />
         </>
       );
@@ -845,7 +810,7 @@ function WorkspaceScoped({
     }
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return renderTarget(null, role);
-    if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} headerExtra={extra} />;
+    if (tab.kind === "strategy") return <StrategyTab key={tab.id} headerExtra={extra} />;
     if (tab.kind === "dashboard" || tab.kind === "metrics") {
       // Today and Metrics are empty canvases while they are rebuilt; a split pane keeps a bare header for its close button.
       return (
@@ -914,42 +879,40 @@ function WorkspaceScoped({
       </div>
 
       <DragDockProvider areaRef={areaRef} onDrop={onDrop}>
-        <div className="hidden h-[100dvh] flex-col overflow-hidden bg-page text-fore lg:flex" style={{ fontFamily: GEIST }}>
-          <TopBar
-            email={viewer.email}
-            workspaces={workspaces}
-            crumbs={crumbs}
+        <div className="hidden h-[100dvh] overflow-hidden bg-page text-fore lg:flex" style={{ fontFamily: GEIST }}>
+          <TopSearch ref={searchRef} onNav={nav} />
+          <Sidebar
+            items={RAILS.portfolio}
+            current={current}
             onNav={nav}
+            split={{
+              marked: split && primary ? new Set([primary, split.other]) : EMPTY_SET,
+              primaryTarget: primary,
+              targetOf: navTarget,
+              onSplit: (id) => splitWith(id === "strategy" ? labTarget() : id),
+              onCloseSplit: closePane,
+            }}
             onHelp={openHelp}
-            onAssistant={openAssistant}
-            onSettings={() => openSettings()}
-            onNotificationSettings={() => openSettings("notifications")}
             onSignOut={signOut}
+            app={{
+              collapsed: sidebarCollapsed,
+              onToggleCollapsed: toggleSidebar,
+              onSearch: () => searchRef.current?.open(),
+              searchHint: mac ? "⌘K" : "Ctrl K",
+              // The selector is off for now (the app stays on the current workspace); flip SHOW_WORKSPACE_SWITCHER to bring it back.
+              account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} />,
+              workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,
+            }}
+            status={
+              <>
+                {status}
+                {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
+              </>
+            }
           />
-          <div className="flex min-h-0 flex-1">
-            <Sidebar
-              items={RAILS.portfolio}
-              current={current}
-              onNav={nav}
-              split={{
-                marked: split && primary ? new Set([primary, split.other]) : EMPTY_SET,
-                primaryTarget: primary,
-                targetOf: navTarget,
-                onSplit: (id) => splitWith(id === "strategy" ? labTarget() : id),
-                onCloseSplit: closePane,
-              }}
-              onHelp={openHelp}
-              onSignOut={signOut}
-              pinned={current === "dashboard" || current === "metrics"}
-              status={
-                <>
-                  {status}
-                  {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
-                </>
-              }
-            />
-
-            <div ref={areaRef} className="mb-3 mr-3 flex min-w-0 flex-1">
+          {/* One white frame from the top of the window down, beside the sidebar; the panes fill it. */}
+          <div className="my-3 mr-3 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            <div ref={areaRef} className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
               {split ? (
                 <SplitArea
                   ratio={split.ratio}
@@ -971,12 +934,10 @@ function WorkspaceScoped({
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
-/** A ticker page's breadcrumb part: the company name once it loads, the ticker until then. */
-function CompanyName({ ticker }: { ticker: string }) {
-  return <>{useCompanyName(ticker) ?? ticker}</>;
-}
+/** The sidebar's workspace selector (WorkspaceSwitcher.tsx), hidden for now; its menu and the workspace index stay in place. */
+const SHOW_WORKSPACE_SWITCHER = false;
 
-/** One white card; in split view a pane whose header drags (out to undock, onto the other half to swap). */
+/** One view in the main frame; in split view a pane whose header drags (out to undock, onto the other half to swap). */
 function Pane({
   role,
   target,
@@ -996,8 +957,9 @@ function Pane({
   return (
     <section
       aria-label={role === "single" ? undefined : `${label} pane${focused ? ", in focus" : ""}`}
-      className={`flex min-w-0 flex-1 flex-col rounded-xl border bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors ${
-        focused ? "border-line/[0.16]" : "border-line/[0.08]"
+      // Inside the main frame: one pane fills it flush; split, each pane is outlined only while in focus.
+      className={`flex min-w-0 flex-1 flex-col bg-surface ${
+        role === "single" ? "" : `rounded-lg border transition-colors ${focused ? "border-line/[0.16]" : "border-transparent"}`
       }`}
       onPointerDownCapture={onFocus}
       onFocusCapture={onFocus}

@@ -39,9 +39,9 @@ Every listed company as a dot and every filing link between them (customer, supp
 Falcon AI is Falcon's research chat: it researches stocks with live market data and SEC filings, draws charts, reads options flow and tests trading strategies on real history. Start a new session from the Falcon AI page or with "Ask Falcon AI" on a ticker, sighting or graph company; sessions are kept per workspace.
 
 ## Workspaces
-The name at the top left switches workspaces. Each workspace has its own portfolio, Falcon AI sessions and open items, saved in this browser. "Main" is the original one and its portfolio syncs with the account; other workspaces stay in this browser.
+Each workspace has its own portfolio, Falcon AI sessions and open items, saved in this browser. "Main" is the original one and its portfolio syncs with the account; other workspaces stay in this browser.
 
 ## Where things are
-Top bar: the Falcon menu and workspace switcher on the left; Workspace, Dashboard and Docs on the right (Workspace and Dashboard open the Dashboard, Docs opens this help chat); then the Settings gear (⌘, or Ctrl+,) and the account menu. Left rail: Dashboard, Graph and Falcon AI, with Help and Sign out at the bottom; hover the rail to show the names. The Sightings list opens from See all on the Dashboard. Hover a rail item and click its split button to open it beside the current view, or drag a pane or the help chat onto the left or right half of the main area to split the screen.
+Sidebar on the left: the Falcon logo with a button that collapses the sidebar to icons (and expands it again), a Search box that searches stocks (also ⌘K or Ctrl+K), then Dashboard (with Today and Metrics under it; the arrow next to Dashboard opens and closes them), Graph, Calendar and Falcon AI. At the bottom: Help, and your name, which opens the account menu with Settings (also ⌘, or Ctrl+,) and Sign out. The open page fills the white frame on the right. The Sightings list opens from See all on the Dashboard. Hover a rail item and click its split button to open it beside the current view, or drag a pane or the help chat onto the left or right half of the main area to split the screen.
 
 Falcon is for information only and is not investment advice.`;

@@ -130,6 +130,35 @@ export function readLayout(userId: string): WorkspaceLayout {
   }
 }
 
+/**
+ * Whether the member collapsed the left sidebar to its icons. Per user, not
+ * per workspace, so switching workspaces keeps it; expanded by default.
+ */
+const SIDEBAR_KEY_PREFIX = "falcon.sidebar.v1";
+const sidebarMemory = new Map<string, boolean>();
+
+export function readSidebarCollapsed(userId: string): boolean {
+  const kept = sidebarMemory.get(userId);
+  if (kept !== undefined) return kept;
+  if (FUNNEL_TEST_MODE || typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(`${SIDEBAR_KEY_PREFIX}:${userId}`) === "collapsed";
+  } catch {
+    return false;
+  }
+}
+
+export function writeSidebarCollapsed(userId: string, collapsed: boolean): void {
+  sidebarMemory.set(userId, collapsed);
+  if (FUNNEL_TEST_MODE || typeof window === "undefined") return;
+  try {
+    if (collapsed) localStorage.setItem(`${SIDEBAR_KEY_PREFIX}:${userId}`, "collapsed");
+    else localStorage.removeItem(`${SIDEBAR_KEY_PREFIX}:${userId}`);
+  } catch {
+    // Storage blocked: the sidebar opens expanded next visit.
+  }
+}
+
 export function writeLayout(userId: string, layout: WorkspaceLayout): void {
   memory = { userId, layout };
   if (FUNNEL_TEST_MODE || typeof window === "undefined") return;
