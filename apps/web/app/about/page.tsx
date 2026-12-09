@@ -46,31 +46,10 @@ const TEAM: TeamSeed[] = [
     assistant: HIRING_ASSISTANT,
   },
   {
-    name: "Umut Toprak Uslu",
-    role: "CTO",
-    linkedin: "https://www.linkedin.com/in/umutusluz/",
-    photo: "umut.png",
-    assistant: {
-      name: "Aras Karaman",
-      role: "Internal Tools & Talent Operations (Contract)",
-      linkedin: "",
-      photo: "aras.png",
-    },
-  },
-  {
     name: "Can Kovalak",
     role: "CFO",
     linkedin: "https://www.linkedin.com/in/can-kovalak-509b101b8/",
     photo: "can.png",
-    assistant: HIRING_ASSISTANT,
-  },
-  {
-    name: "Vaibhav Bhaskar",
-    role: "Product & Research Advisor",
-    linkedin: "https://www.linkedin.com/in/vaibhav-bhaskar-717670290/",
-    photo: "vaibhav.jpg",
-    // Slide the picture a touch left inside the square crop.
-    crop: "62% 50%",
     assistant: HIRING_ASSISTANT,
   },
 ];
