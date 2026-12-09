@@ -44,7 +44,7 @@ import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpC
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
-import { TopBar, type Crumb, type TopLink } from "./TopBar";
+import { TopBar, type Crumb } from "./TopBar";
 import { useOpenChat } from "./lab/open-chat";
 import type { WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { DashboardGreeting, DashboardTab } from "./tabs/DashboardTab";
@@ -351,14 +351,14 @@ function WorkspaceScoped({
   const closeGuide = useCallback(() => setGuideOpen(false), []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The section Settings opens on when something asks for one ("All positions" opens Portfolio).
-  const [settingsSection, setSettingsSection] = useState<"portfolio" | null>(null);
-  const openSettings = useCallback((section?: "portfolio") => {
+  const [settingsSection, setSettingsSection] = useState<"portfolio" | "notifications" | null>(null);
+  const openSettings = useCallback((section?: "portfolio" | "notifications") => {
     setSettingsSection(section ?? null);
     setSettingsOpen(true);
   }, []);
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
-    // Back to the gear in the top bar, whichever way Settings opened.
+    // Back to the account circle in the top bar, whichever way Settings opened.
     setTimeout(() => document.querySelector<HTMLElement>("[data-settings-trigger]")?.focus(), 0);
   }, []);
 
@@ -599,8 +599,6 @@ function WorkspaceScoped({
   );
 
   const current = navOf(focusedTarget, layout.tabs);
-  const focusedKind = focusedTarget ? tabFromTarget(focusedTarget, layout.tabs)?.kind : undefined;
-  const activeLink: TopLink = focusedKind === "dashboard" ? "dashboard" : "workspace";
 
   /* The top bar's breadcrumb after the workspace: the focused pane's page, named as on the rail (NAV is what RAILS.portfolio lists, plus Sightings). */
   const focusedTab = focusedTarget ? tabFromTarget(focusedTarget, layout.tabs) : null;
@@ -729,6 +727,13 @@ function WorkspaceScoped({
     [isDesk, labTarget, navigate, scope, setLayout, setOther, showFromDesk],
   );
   useAppBridge(bridge);
+
+  /** The top bar's Assistant: focuses a Falcon AI chat already on screen, else opens one. */
+  const openAssistant = useCallback(() => {
+    if (isDesk(primaryRef.current)) return setFocused("primary");
+    if (isDesk(splitRef.current?.other)) return setFocused("other");
+    navigate(labTarget());
+  }, [isDesk, labTarget, navigate]);
 
   const helpOnScreen = primary === "help" || split?.other === "help";
   const openHelp = useCallback(() => {
@@ -898,11 +903,11 @@ function WorkspaceScoped({
             email={viewer.email}
             workspaces={workspaces}
             crumbs={crumbs}
-            activeLink={activeLink}
             onNav={nav}
-            onLink={(id) => (id === "docs" ? openHelp() : nav("dashboard"))}
-            onGuide={() => setGuideOpen(true)}
+            onHelp={openHelp}
+            onAssistant={openAssistant}
             onSettings={() => openSettings()}
+            onNotificationSettings={() => openSettings("notifications")}
             onSignOut={signOut}
           />
           <div className="flex min-h-0 flex-1">

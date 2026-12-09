@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { LogOut } from "lucide-react";
+import { LogOut, Settings } from "lucide-react";
 import { Dropdown } from "./ui";
 
 /**
@@ -43,11 +43,29 @@ export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
 }
 
 /**
- * The account circle (photo or initial) and its menu: Sign out, or Leave
- * preview when there is no account (`onSignOut` null).
+ * The account circle (photo or initial) and its menu: Settings when
+ * `onSettings` is given, then Sign out, or Leave preview when there is no
+ * account (`onSignOut` null). With Settings, the circle is also where focus
+ * returns when Settings closes (`data-settings-trigger`).
  */
-export function AccountMenu({ email, photo = null, onSignOut }: { email: string | null; photo?: string | null; onSignOut: (() => void) | null }) {
-  const initial = (email?.trim()[0] ?? "P").toUpperCase();
+export function AccountMenu({
+  email,
+  name = null,
+  photo = null,
+  onSignOut,
+  onSettings,
+  settingsHint,
+}: {
+  email: string | null;
+  /** The member's full name, for initials ("Ada Lovelace" reads "AL"); the email's first letter otherwise. */
+  name?: string | null;
+  photo?: string | null;
+  onSignOut: (() => void) | null;
+  onSettings?: () => void;
+  /** Keyboard shortcut shown beside Settings, e.g. "Ctrl+,". */
+  settingsHint?: string;
+}) {
+  const initial = initialsOf(name, email);
   return (
     <Dropdown
       label="Account"
@@ -57,16 +75,25 @@ export function AccountMenu({ email, photo = null, onSignOut }: { email: string 
       groups={[
         {
           label: "Account",
-          items: onSignOut
-            ? [{ id: "out", label: "Sign out", icon: LogOut, description: email ?? undefined }]
-            : [{ id: "leave", label: "Leave preview", icon: LogOut, description: "Preview, no account" }],
+          items: [
+            ...(onSettings ? [{ id: "settings", label: "Settings", icon: Settings, hint: settingsHint }] : []),
+            onSignOut
+              ? { id: "out", label: "Sign out", icon: LogOut, description: email ?? undefined }
+              : { id: "leave", label: "Leave preview", icon: LogOut, description: "Preview, no account" },
+          ],
         },
       ]}
-      onSelect={(id) => (id === "out" && onSignOut ? onSignOut() : window.location.assign("/"))}
+      onSelect={(id) => {
+        // After the menu hands focus back to the circle, so Settings keeps it.
+        if (id === "settings") setTimeout(() => onSettings?.(), 0);
+        else if (id === "out" && onSignOut) onSignOut();
+        else window.location.assign("/");
+      }}
       button={({ open, props }) => (
         <button
           {...props}
           title={email ?? "Preview"}
+          data-settings-trigger={onSettings ? "" : undefined}
           className={`ml-1 flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-avatar text-fs-13 font-medium text-fore-3 outline-none transition-colors hover:bg-avatar-hover focus-visible:ring-2 focus-visible:ring-line/25 ${
             open ? "bg-avatar-hover" : ""
           }`}
@@ -81,4 +108,11 @@ export function AccountMenu({ email, photo = null, onSignOut }: { email: string 
       )}
     />
   );
+}
+
+/** Up to two initials from a name, else the email's first letter, else "P" (preview). */
+export function initialsOf(name: string | null | undefined, email: string | null | undefined): string {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (words.length) return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : words[0][0]).toUpperCase();
+  return (email?.trim()[0] ?? "P").toUpperCase();
 }

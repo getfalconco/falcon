@@ -76,7 +76,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/25";
 
 /** `onHelp` closes Settings and opens the help chat (focus goes there, not back to the gear). */
-export function SettingsDialog({ open, onClose, onHelp, initialSection }: { open: boolean; onClose: () => void; onHelp: () => void; initialSection?: "portfolio" }) {
+export function SettingsDialog({ open, onClose, onHelp, initialSection }: { open: boolean; onClose: () => void; onHelp: () => void; initialSection?: "portfolio" | "notifications" }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (!open || !mounted) return null;

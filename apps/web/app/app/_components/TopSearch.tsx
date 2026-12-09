@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, LayoutGrid, MessagesSquare, Search, Waypoints } from "lucide-react";
+import { CalendarDays, LayoutGrid, MessagesSquare, Waypoints } from "lucide-react";
 import { Spotlight, type SpotlightItem, type SpotlightShortcut } from "@/components/ui/spotlight";
 import { rememberName, searchStocks, type SymbolResult } from "@/lib/workspace/symbols";
 import { useWorkspace } from "./context";
@@ -39,19 +39,22 @@ function describe(r: SymbolResult): string {
 }
 
 /**
- * The top bar's stock search: a compact trigger that opens the Spotlight
- * overlay (components/ui/spotlight.tsx) on click or Cmd/Ctrl+K. A ticker or
- * company name matches the symbol lists (GET /api/tickers?q=); arrows and
- * Enter open one as a ticker tab, Escape closes. With the input empty, the
+ * The workspace's stock search: the Spotlight overlay
+ * (components/ui/spotlight.tsx), opened with Cmd/Ctrl+K (the top bar has no
+ * search field). A ticker or company name matches the symbol lists
+ * (GET /api/tickers?q=); arrows and Enter open one as a ticker tab, Escape
+ * closes and returns focus to where it was. With the input empty, the
  * shortcuts go to the workspace's views.
  */
 export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
   const { openTicker } = useWorkspace();
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  // A hidden marker in the top bar: no client rects while the desktop shell is hidden.
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  // Focus before the search opened, given back on close.
+  const returnRef = useRef<HTMLElement | null>(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<State>({ q: "", results: [], status: "idle" });
-  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
   // Debounced search; a newer query cancels the one in flight.
   useEffect(() => {
@@ -79,7 +82,9 @@ export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
   const close = useCallback(() => {
     setOpen(false);
     setQ("");
-    triggerRef.current?.focus();
+    const back = returnRef.current;
+    returnRef.current = null;
+    if (back?.isConnected) back.focus();
   }, []);
 
   // Cmd/Ctrl+K from anywhere in the workspace opens the search, or closes it.
@@ -87,10 +92,11 @@ export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
         // Not on screens where the top bar is hidden (the compact view has no workspace to search into).
-        if (!open && !triggerRef.current?.getClientRects().length) return;
+        if (!open && !anchorRef.current?.getClientRects().length) return;
         e.preventDefault();
-        if (open) close();
-        else setOpen(true);
+        if (open) return close();
+        returnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -139,22 +145,7 @@ export function TopSearch({ onNav }: { onNav: (id: NavId) => void }) {
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-keyshortcuts="Control+K Meta+K"
-        aria-label="Search stocks"
-        className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg border border-line/[0.08] bg-surface px-2.5 text-left outline-none transition-colors hover:border-line/[0.14] focus-visible:border-line/20 focus-visible:ring-2 focus-visible:ring-line/10"
-      >
-        <Search width={15} height={15} strokeWidth={1.75} className="shrink-0 text-faint" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-fs-13.5 text-faint">Search</span>
-        <kbd className="hidden shrink-0 [font-family:inherit] text-fs-12 text-faint xl:inline" aria-hidden>
-          {mac ? "⌘K" : "Ctrl K"}
-        </kbd>
-      </button>
+      <span ref={anchorRef} className="sr-only" aria-hidden />
       <Spotlight
         open={open}
         onClose={close}
