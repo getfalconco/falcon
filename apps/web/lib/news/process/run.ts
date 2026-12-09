@@ -52,6 +52,7 @@ import companySic from "../../../../../packages/engine/data/company-sic.json";
 import companyIndustry from "../../../../../packages/engine/data/company-industry.json";
 import pitGraph from "../../../../../packages/engine/data/graph-pit.json";
 import { buildClaims, claimsAllowed, CLAIM_METHOD } from "./claims.ts";
+import { SCORED_LINK_METHOD, linkIdOf, readPromotedEdges, readScoredLinks } from "./learned.ts";
 import { checkOrigin, etDate, haikuOrigin, haikuUsage, type OriginAsker, type OriginCheck } from "./origin.ts";
 import { findPressRelease } from "./release.ts";
 import { RATE_MACRO, rateSensitivity } from "./watch.ts";
@@ -788,7 +789,9 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   const consensus = await lap("consensus", () => readConsensus(s.primary, fromIso, g.earningsLike));
   const expectations: Expectations = { consensus: consensus.consensus, consensusNote: consensus.note, priorGuidance: g.priorGuidance, priorGuidanceNote: g.priorNote };
   // Related companies (related.ts): filing-graph links, industry peers and curated value-chain neighbours, each labelled.
-  const links: RelatedCompany[] = s.primary ? relatedAsOf(PIT_EDGES, s.primary, asOfDay, { universe: u.tickers }) : [];
+  // Candidate links promoted into the graph before now (learned.ts) join the filing graph's edges.
+  const promoted = s.primary ? await readPromotedEdges(deps.pool, s.primary, new Date(now()).toISOString()) : [];
+  const links: RelatedCompany[] = s.primary ? relatedAsOf(promoted.length ? [...PIT_EDGES, ...promoted] : PIT_EDGES, s.primary, asOfDay, { universe: u.tickers }) : [];
   const linkBy = new Map(links.map((l) => [l.ticker, l]));
   const promptLinks = links.map((l) => ({ ticker: l.ticker, name: l.name ?? u.names.get(l.ticker) ?? null, relation: l.relation, tier: l.tier, firstSeen: l.firstSeen, source: l.source, why: l.why }));
   const names = new Map<string, string>();
@@ -889,6 +892,12 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   // Measured history of every related company whose relation implies a sign (measurable).
   const kinds = historyKinds(a.event_type);
   await lap("links", async () => {
+    // The graph links' scored records (Falcon's own past claims on them), only scores completed before now: a separate measure.
+    const graphLinks = affected.filter((x) => x.link === "graph" && linkBy.get(x.ticker));
+    if (graphLinks.length && s.primary) {
+      const scored = await readScoredLinks(deps.pool, s.primary, new Date(now()).toISOString());
+      for (const x of graphLinks) x.scored = scored.get(linkIdOf(s.primary, x.ticker, linkBy.get(x.ticker)!.relation)) ?? null;
+    }
     const graphAffected = affected.filter((x) => (x.link === "graph" || x.link === "related") && linkBy.get(x.ticker)?.measurable);
     if (!graphAffected.length || !s.primary) return;
     const events = kinds ? await readPastEvents(deps.pool, s.primary, kinds, measureAtIso) : [];
@@ -948,7 +957,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     watch: { catalysts: cal.catalysts, notes, note: cal.note },
     method: {
       facts: "The model quotes each key number with its source; Falcon AI's citation verifier then looks for the number in that source's text at the precision shown (units and table scales read), and the quote is matched against the text. Verified means both were found. A key fact that is not a number (an approval, a counterparty) is verified when its quote, containing the value, is found in the source text.",
-      links: `${RELATED_METHOD} ${LINK_METHOD}`,
+      links: `${RELATED_METHOD} ${LINK_METHOD} ${SCORED_LINK_METHOD}`,
       market: market.note,
       claims: allowed.ok ? CLAIM_METHOD : `${allowed.reason} ${CLAIM_METHOD}`,
       watch: cal.note,

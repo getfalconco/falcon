@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
 import { SESSION_ENDED } from "@/lib/workspace/api-auth";
-import type { AffectedCompany, Claim, Fact, LinkHistory, MarketMove, ProcessResult, ProcessView } from "@/lib/news/process/types";
+import type { AffectedCompany, Claim, Fact, LinkHistory, MarketMove, ProcessResult, ProcessView, ScoredLinkStats } from "@/lib/news/process/types";
 import { MARKET_CLOSED_TEXT, briefLines, marketClosedSinceNews } from "@/lib/news/process/summary";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/table-20-utils/badge";
@@ -55,6 +55,13 @@ const et = (iso: string | null | undefined) => (iso && Number.isFinite(Date.pars
 export function historyText(h: LinkHistory | null): string {
   if (!h || h.status !== "measured" || h.hitRate === null) return "unmeasured";
   return `${h.n} events, ${Math.round(h.hitRate * 100)}%`;
+}
+
+/** A graph link's scored record (Falcon's own past claims on it), or null when it has none. */
+export function scoredText(s: ScoredLinkStats | null | undefined): string | null {
+  if (!s || !s.n) return null;
+  if (s.status !== "measured" || s.hitRate === null) return `scored ${s.n} of 10`;
+  return `scored ${s.n}, ${Math.round(s.hitRate * 100)}% (low ${Math.round((s.wilsonLower ?? 0) * 100)}%)`;
 }
 
 export function NewsProcessCard({
@@ -536,6 +543,11 @@ function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t
                 <td className={td}>{a.reason}</td>
                 <td className={cn(td, "whitespace-nowrap")} title={a.history?.reason ?? (a.link === "primary" ? "The primary company is not a link." : undefined)}>
                   {a.link === "primary" ? <span className="text-muted-foreground">n/a</span> : historyText(a.history)}
+                  {scoredText(a.scored) ? (
+                    <div className="text-xs text-muted-foreground" title="Falcon's own earlier claims on this link, scored after their window; low is the Wilson 95% lower bound of the hit rate.">
+                      {scoredText(a.scored)}
+                    </div>
+                  ) : null}
                 </td>
               </tr>
             ))}

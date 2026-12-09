@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { buildClaims, scoreClaim } from "./claims.ts";
+import { CLAIM_RULE_VERSION, buildClaims, claimSupport } from "./claims.ts";
 import { historyLabel, linksAsOf, measureLinkHistory, type PastEvent, type PitEdge } from "./links.ts";
 import { moveSince, referenceSession } from "./market.ts";
 import { checkAnswer } from "./prompt.ts";
@@ -205,11 +205,13 @@ const company = (over: Partial<AffectedCompany>): AffectedCompany => ({
 });
 const measured = { status: "measured" as const, n: 43, hits: 26, hitRate: 26 / 43, meanAligned: 0.01, impliedSign: "same" as const, eventKinds: ["earnings"], firstSeen: "2020-01-01" };
 
-test("claims only for measured links; the rest are hypotheses; unclear gives neither", () => {
+test("claims-v2: a claim needs n >= 10 and a Wilson 95% lower bound above 0.5 in the claimed direction; the rest are hypotheses; unclear gives neither", () => {
+  // LITE is MRVL's supplier: it moves with MRVL. 30 of 43 past events went the implied way (Wilson low ~0.55).
+  const strong = { ...measured, hits: 30, hitRate: 30 / 43 };
   const claims = buildClaims(
     [
       company({ ticker: "MRVL", link: "primary", role: "primary", direction: "positive" }),
-      company({ ticker: "LITE", history: measured }),
+      company({ ticker: "LITE", direction: "positive", history: strong }),
       company({ ticker: "ALAB", history: { ...measured, status: "unmeasured", n: 3, hits: 1, hitRate: 1 / 3 } }),
       company({ ticker: "AAOI", link: "candidate", role: "other" }),
       company({ ticker: "COHR", direction: "unclear", history: measured }),
@@ -226,20 +228,39 @@ test("claims only for measured links; the rest are hypotheses; unclear gives nei
       ["AAOI", "hypothesis"],
     ],
   );
-  assert.equal(claims[1]!.statement, "LITE, negative vs its sector (XLK) over the next 5 sessions");
+  assert.equal(claims[1]!.statement, "LITE, positive vs its sector (XLK) over the next 5 sessions");
+  assert.deepEqual([claims[1]!.linkN, claims[1]!.linkHits], [43, 30]);
+  assert.equal(claims[1]!.linkMethod, `${CLAIM_RULE_VERSION}; historical_events pit v1`);
 });
 
-test("scoring: from the first open after the claim, 5 sessions, sign of the abnormal return", () => {
-  const bars = (open: number, close: number) =>
-    new Map(nyseSessions("2026-12-01", "2026-12-15").map((d) => [d, { date: d, open, close }]));
-  const claim = { ticker: "LITE", direction: "negative" as const, windowSessions: 5, startsAfter: "2026-12-02T15:00:00Z", etf: "XLK" };
-  assert.equal(scoreClaim({ claim, lastDate: "2026-12-08", stockBars: bars(100, 95), etfBars: bars(100, 100), splits: [], listings: [] }), null);
-  const o = scoreClaim({ claim, lastDate: "2026-12-15", stockBars: bars(100, 95), etfBars: bars(100, 101), splits: [], listings: [] })!;
-  assert.equal(o.entryDate, "2026-12-03");
-  assert.equal(o.exitDate, "2026-12-09");
-  assert.ok(Math.abs(o.abnormalReturn! - -0.06) < 1e-12);
-  assert.equal(o.hit, true);
-  assert.equal(scoreClaim({ claim: { ...claim, direction: "positive" }, lastDate: "2026-12-15", stockBars: bars(100, 95), etfBars: bars(100, 101), splits: [], listings: [] })!.hit, false);
+test("claims-v2: a measured link whose record goes against the direction stays a hypothesis (CDNS vs SNPS, 13 of 39)", () => {
+  // CDNS is SNPS's competitor: implied opposite. 13 of 39 past events moved opposite to SNPS.
+  const cdns = { ...measured, n: 39, hits: 13, hitRate: 13 / 39, impliedSign: "opposite" as const };
+  const primary = company({ ticker: "SNPS", link: "primary", role: "primary", direction: "positive" });
+  const against = buildClaims([primary, company({ ticker: "CDNS", role: "competitor", direction: "negative", history: cdns })], "2026-12-02T15:00:00Z", () => "XLK");
+  assert.equal(against[1]!.kind, "hypothesis");
+  assert.match(against[1]!.statement, /13 of 39 in this direction\) does not support this direction/);
+  // The same record read the other way: CDNS positive with SNPS positive is 26 of 39 (Wilson low ~0.51 > 0.5).
+  const along = buildClaims([primary, company({ ticker: "CDNS", role: "competitor", direction: "positive", history: cdns })], "2026-12-02T15:00:00Z", () => "XLK");
+  assert.equal(along[1]!.kind, "claim");
+  assert.equal(along[1]!.linkHits, 26);
+  // No clear primary direction: the past-events record cannot back a claim.
+  const noPrimary = buildClaims([company({ ticker: "CDNS", role: "competitor", direction: "positive", history: cdns })], "2026-12-02T15:00:00Z", () => "XLK");
+  assert.equal(noPrimary[0]!.kind, "hypothesis");
+  // n >= 10 alone is not enough: 6 of 10 has a Wilson low of ~0.31.
+  const s = claimSupport(company({ direction: "positive", history: { ...measured, n: 10, hits: 6, hitRate: 0.6 } }), "positive");
+  assert.equal(s[0]!.supports, false);
+});
+
+test("claims-v2: the scored record (news_link_stats) backs a claim on its own", () => {
+  const scored = (n: number, hits: number) => ({ linkId: "MRVL>LITE:supplier", status: (n >= 10 ? "measured" : "unmeasured") as "measured" | "unmeasured", n, hits, hitRate: hits / n, wilsonLower: null, meanAbnormal: 0.01, meanAligned: 0.01, asOf: "2026-12-02T00:00:00Z" });
+  const c = buildClaims([company({ direction: "negative", scored: scored(20, 16) })], "2026-12-02T15:00:00Z", () => "XLK");
+  assert.equal(c[0]!.kind, "claim");
+  assert.equal(c[0]!.linkMethod, `${CLAIM_RULE_VERSION}; news_link_stats v1`);
+  assert.equal(buildClaims([company({ direction: "negative", scored: scored(9, 9) })], "2026-12-02T15:00:00Z", () => "XLK")[0]!.kind, "hypothesis");
+  assert.equal(buildClaims([company({ direction: "negative", scored: scored(20, 12) })], "2026-12-02T15:00:00Z", () => "XLK")[0]!.kind, "hypothesis");
+  // A related (non-graph) company never makes a claim, whatever its record.
+  assert.equal(buildClaims([company({ link: "related", role: "peer", direction: "negative", scored: scored(40, 40) })], "2026-12-02T15:00:00Z", () => "XLK")[0]!.kind, "hypothesis");
 });
 
 // ---------------------------------------------------------------- checks and the result schema
@@ -358,7 +379,7 @@ test("result schema: a built result passes; broken ones are named", () => {
   const r = validResult();
   assert.match(resultProblems({ ...r, summary: "Record — revenue." }).join(), /em dash/);
   assert.match(resultProblems({ ...r, affected: [company({ history: { ...measured, n: 4 } })] }).join(), /measured with fewer than/);
-  assert.match(resultProblems({ ...r, claims: [{ ...r.claims[0]!, linkN: 3 }] }).join(), /claim without a measured link/);
+  assert.match(resultProblems({ ...r, claims: [{ ...r.claims[0]!, kind: "claim", linkN: 3 }] }).join(), /claim without a measured link/);
   assert.match(resultProblems({ ...r, eventType: "nope" }).join(), /eventType/);
   assert.match(resultProblems(null).join(), /not an object/);
 });

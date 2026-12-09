@@ -138,6 +138,25 @@ export type LinkHistory = {
   reason?: string;
 };
 
+/** A graph link's scored record (public.news_link_stats; packages/engine/src/news/link-learning.ts). */
+export type ScoredLinkStats = {
+  linkId: string;
+  status: "measured" | "unmeasured";
+  /** Independent scored events (one per event and link). */
+  n: number;
+  /** Events where the abnormal return had the claimed sign. */
+  hits: number;
+  hitRate: number | null;
+  /** Wilson 95% lower bound of the hit rate. */
+  wilsonLower: number | null;
+  /** Mean abnormal return (stock minus sector ETF), fraction. */
+  meanAbnormal: number | null;
+  /** Mean abnormal return times the claimed sign, fraction. */
+  meanAligned: number | null;
+  /** The stats include only scores completed before this instant. */
+  asOf: string;
+};
+
 export type GraphInfo = { relation: string; tier: string; firstSeen: string; basis: string; endedAt: string | null };
 
 export type AffectedCompany = {
@@ -155,6 +174,13 @@ export type AffectedCompany = {
   reason: string;
   graph: GraphInfo | null;
   history: LinkHistory | null;
+  /**
+   * The link's scored record: Falcon's own past claims and hypotheses on this
+   * link, scored after their window (public.news_link_stats as of the
+   * processing time). A separate measure from `history`. Absent in results
+   * made before it existed; null when the link has no scored event yet.
+   */
+  scored?: ScoredLinkStats | null;
   /** Where the text names the relationship (candidate links), and whether that quote is in the source. */
   evidence: { source: string; quote: string; found: boolean } | null;
 };
@@ -209,8 +235,11 @@ export type Claim = {
   startsAfter: string;
   etf: string;
   statement: string;
+  /** Events in the link record shown (the one backing a claim, else the first), and those in the claimed direction. */
   linkN: number | null;
   linkHits: number | null;
+  /** The claim rule and the record used ("claims-v2; historical_events pit v1"); news_claims.link_method. Absent before claims-v2. */
+  linkMethod?: string | null;
   /** Filled when read back after scoring. */
   outcome?: ClaimOutcome | null;
 };

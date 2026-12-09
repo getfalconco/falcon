@@ -21,6 +21,7 @@ import { IV_TOOL, IV_TOOL_NAME, ivTool, ivToolLabel } from "./iv";
 import { ToolError, ToolPending, type ToolProgress } from "./util";
 import { knownAsOf, parseAsOf, type PitShardEdge } from "@/lib/workspace/graph-pit";
 import companySic from "../../../../../packages/engine/data/company-sic.json";
+import { dottedTicker, linkIdOf } from "../../../../../packages/engine/src/news/link-learning";
 
 const ticker = { type: "string", description: "US stock ticker, e.g. NVDA, BRK.B.", minLength: 1, maxLength: 10 } as const;
 const SECTORS = ["Communication Services", "Consumer Discretionary", "Consumer Staples", "Energy", "Financials", "Health Care", "Industrials", "Information Technology", "Materials", "Real Estate", "Utilities"];
@@ -46,7 +47,7 @@ export const FALCON_DATA_TOOLS = [
   {
     name: "falcon_graph",
     description:
-      "A company's neighbours in Falcon's market-wide filing graph (the Graph tab): its customers, suppliers, competitors and partners as disclosed in SEC filings, each with the relationship (what the neighbour is to this company), strength (critical / important / marginal), disclosed revenue share when given, the filing quote, form and date, and first_seen (the filing date of the first annual report since 2014 that states the link, when its history was read). Strongest first. Free, fast. Use for supply chain, exposure, ripple paths or 'who is connected to X'. " +
+      "A company's neighbours in Falcon's market-wide filing graph (the Graph tab): its customers, suppliers, competitors and partners as disclosed in SEC filings, each with the relationship (what the neighbour is to this company), strength (critical / important / marginal), disclosed revenue share when given, the filing quote, form and date, and first_seen (the filing date of the first annual report since 2014 that states the link, when its history was read). Strongest first. Free, fast. Use for supply chain, exposure, ripple paths or 'who is connected to X'. Each neighbour also carries scored_record: Falcon's own earlier news claims and hypotheses on that link, scored after their window (n, hit rate, Wilson 95% lower bound, mean abnormal return; measured at n >= 10, null when none). " +
       "Point in time: give as_of (YYYY-MM-DD) for the links known on that date (first annual report filed on or before it, not dropped by a later one), with the first report's quote; use it for any question about a past date and for every ripple or link backtest, never today's graph for a past event.",
     input_schema: {
       type: "object",
@@ -346,6 +347,36 @@ function graphTool(i: Input) {
   };
 }
 
+/**
+ * Each neighbour's scored record: Falcon's own earlier news claims and
+ * hypotheses on the link from this company to the neighbour, scored after
+ * their 5-session window (public.news_link_stats, the engine's news-score
+ * job). Point in time: with as_of only scores completed before that day;
+ * otherwise before now. A separate measure from the filing evidence; null
+ * when the link has no scored event. Never throws: on a read error the
+ * records are left out with a note.
+ */
+async function withScoredRecords<T extends { ticker: string; as_of?: string | null; neighbours: { ticker: string; relation: string }[]; notes?: string[] }>(r: T): Promise<T> {
+  const asOf = r.as_of ? `${r.as_of}T00:00:00Z` : new Date().toISOString();
+  const note = "scored_record: Falcon's own earlier news claims and hypotheses on this link (a story at this company, the neighbour in the stated relation), each scored after a 5-session window as the neighbour's return minus its SPDR sector ETF; n independent events, hit_rate, wilson_lower_95 (Wilson 95% lower bound), mean_abnormal and mean_aligned (abnormal times the claimed sign), status measured at n >= 10; only scores completed before as_of (or now). Null: no scored event yet. Report n with any rate; never call an unmeasured record evidence.";
+  try {
+    const { data, error } = await getSupabaseAdmin().rpc("news_link_stats", { as_of: asOf, p_primary: dottedTicker(r.ticker) });
+    if (error) throw error;
+    const by = new Map(((data ?? []) as { link_id: string; n: number; hit_rate: number | null; wilson_lower: number | null; mean_abnormal: number | null; mean_aligned: number | null; status: string }[]).map((x) => [x.link_id, x]));
+    const round = (x: number | null) => (x === null ? null : Math.round(x * 10_000) / 10_000);
+    return {
+      ...r,
+      notes: [...(r.notes ?? []), note],
+      neighbours: r.neighbours.map((n) => {
+        const x = by.get(linkIdOf(r.ticker, n.ticker, n.relation));
+        return { ...n, scored_record: x ? { n: x.n, hit_rate: round(x.hit_rate), wilson_lower_95: round(x.wilson_lower), mean_abnormal: round(x.mean_abnormal), mean_aligned: round(x.mean_aligned), status: x.status } : null };
+      }),
+    };
+  } catch {
+    return { ...r, notes: [...(r.notes ?? []), "Scored records (Falcon's own past news claims on these links) could not be read just now; say so if asked about them."] };
+  }
+}
+
 /* ---------------------------------------------------------------- sightings */
 
 let feedCache: { at: number; feed: SightingsFeed } | null = null;
@@ -524,7 +555,7 @@ export async function runFalconTool(
       case "falcon_sightings":
         return ok(await sightingsTool(i, opts.app ?? null, admin, opts.weights));
       case "falcon_graph":
-        return ok(graphTool(i));
+        return ok(await withScoredRecords(graphTool(i)));
       case IV_TOOL_NAME:
         return ok(await ivTool(i, { admin, signal: opts.signal, timeoutMs: opts.timeoutMs, onProgress: opts.onProgress }));
       case "falcon_company":
