@@ -29,7 +29,7 @@ const REFRESH_MS = 60_000;
 const HAIR = "border-line/[0.08]";
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 /** Soft gray fill, no border; a shade darker on hover and while its menu is open. */
-const GRAY_BUTTON = `inline-flex shrink-0 items-center rounded-lg bg-line/[0.05] text-fore-2 transition-colors hover:bg-line/[0.09] hover:text-fore aria-expanded:bg-line/[0.09] disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
+const GRAY_BUTTON = `inline-flex shrink-0 items-center rounded-lg bg-line/[0.05] font-medium text-fore-2 transition-colors hover:bg-line/[0.09] hover:text-fore aria-expanded:bg-line/[0.09] disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
 const HEADER_BUTTON = `${GRAY_BUTTON} h-8 gap-1.5 px-2.5 text-fs-13`;
 
 /** Soft, distinct colors: warm for Anthropic's lines, cool for Databento's. */
