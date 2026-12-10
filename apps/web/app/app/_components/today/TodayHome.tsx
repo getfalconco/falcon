@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Clock, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
 import { dayPart, greetingName } from "@/lib/workspace/greeting";
-import { storiesFor, type Brief, type Metric, type Part } from "@/lib/today/brief";
+import { storiesFor, type Brief, type Part } from "@/lib/today/brief";
 import { portfolioLine } from "@/lib/today/brief-portfolio";
 import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
 import { useWorkspace } from "../context";
@@ -416,25 +416,40 @@ function Suggestions({ data }: { data: TodayData | null }) {
 /* -------------------------------------------------------- daily summary */
 
 /** The shared brief, fetched once per visit (the CDN keeps it a minute; the job rewrites it only on a change). */
-function useBrief(): Brief | null | "error" {
-  const [brief, setBrief] = useState<Brief | null | "error">(null);
+/** The last brief read in this tab, by request URL, so a return to Today shows it at once (and refreshes behind it). */
+const briefCache = new Map<string, Brief>();
+
+function briefUrl(): string {
+  // A local server can replay a past instant (?briefAt=ISO on the page; the route ignores it in production).
+  const at = process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("briefAt") : null;
+  return at ? `/api/today/brief?at=${encodeURIComponent(at)}` : "/api/today/brief";
+}
+
+/** The brief, and whether it came from this tab's cache on mount (then there is no skeleton). */
+function useBrief(): { brief: Brief | null | "error"; cached: boolean } {
+  const [state] = useState(() => {
+    const hit = typeof window === "undefined" ? undefined : briefCache.get(briefUrl());
+    return { initial: hit ?? null, cached: !!hit };
+  });
+  const [brief, setBrief] = useState<Brief | null | "error">(state.initial);
   useEffect(() => {
+    const url = briefUrl();
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 60_000);
-    // A local server can replay a past instant (?briefAt=ISO on the page; the route ignores it in production).
-    const at = process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("briefAt") : null;
-    getJson<{ brief?: Brief }>(at ? `/api/today/brief?at=${encodeURIComponent(at)}` : "/api/today/brief", ctl.signal)
-      .then((r) => setBrief(r.brief ?? "error"))
-      .catch(() => {
-        setBrief("error");
+    getJson<{ brief?: Brief }>(url, ctl.signal)
+      .then((r) => {
+        if (r.brief) briefCache.set(url, r.brief);
+        // A cached brief stays up if the refresh fails.
+        setBrief((prev) => r.brief ?? (prev && prev !== "error" ? prev : "error"));
       })
+      .catch(() => setBrief((prev) => (prev && prev !== "error" ? prev : "error")))
       .finally(() => clearTimeout(timer));
     return () => {
       clearTimeout(timer);
       ctl.abort();
     };
   }, []);
-  return brief;
+  return { brief, cached: state.cached };
 }
 
 /**
@@ -470,6 +485,9 @@ function renderParts(parts: readonly Part[]) {
   );
 }
 
+/** One gap for both breaks under the chips: chips to the summary and the summary to the cards (56px). */
+const SECTION_GAP = "mt-14";
+
 const BRIEF_TEXT = "text-fs-14 leading-fs-22 text-fore-4";
 const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-fore-4";
 
@@ -477,25 +495,27 @@ const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-for
  * The Daily summary under the chips: the market line, the top stories (the
  * reader's holdings and watchlist first), the next session's calendar, and a
  * line on the reader's own portfolio (code only, built here from their list).
- * A skeleton of the same size holds the place while the brief loads and
- * crossfades to the text; nothing when the brief cannot be read.
+ * A skeleton of the same size holds the place while the brief loads; when it
+ * arrives the skeleton fades out and the text comes in piece by piece. A
+ * brief already read in this tab skips the skeleton and comes in with the
+ * page's entrance. Nothing when the brief cannot be read.
  */
 function Summary({ data }: { data: TodayData | null }) {
-  const brief = useBrief();
+  const { brief, cached } = useBrief();
   const analysisLink = useAnalysisLink();
   const ready = !!brief && brief !== "error";
-  // The skeleton stays mounted for the crossfade, then goes.
-  const [skeleton, setSkeleton] = useState(true);
-  const [shown, setShown] = useState(false);
+  // The skeleton fades out as the first piece comes in, then goes.
+  const [skeleton, setSkeleton] = useState(!cached);
+  const [leaving, setLeaving] = useState(false);
   useEffect(() => {
-    if (!brief) return;
-    const raf = requestAnimationFrame(() => setShown(true));
-    const timer = setTimeout(() => setSkeleton(false), SUMMARY_FADE_MS);
+    if (!brief || !skeleton) return;
+    const raf = requestAnimationFrame(() => setLeaving(true));
+    const timer = setTimeout(() => setSkeleton(false), SKELETON_FADE_MS);
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(timer);
     };
-  }, [brief]);
+  }, [brief, skeleton]);
   const { holdings } = useWorkspace();
   const headingId = useId();
   const mine = useMemo(() => new Set(data?.portfolio ?? []), [data]);
@@ -512,20 +532,23 @@ function Summary({ data }: { data: TodayData | null }) {
   }, [data, brief, holdings.data]);
   if (brief === "error" && !skeleton) return null;
   return (
-    <div className="mt-14 grid [&>*]:[grid-area:1/1]">
-      {skeleton ? <SummarySkeleton hidden={shown} /> : null}
-      {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} shown={shown} analysisLink={analysisLink} /> : null}
+    <div className={`${SECTION_GAP} grid [&>*]:[grid-area:1/1]`}>
+      {skeleton ? <SummarySkeleton hidden={leaving} /> : null}
+      {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} baseDelay={cached ? SUMMARY_SLOT_DELAY_MS : 0} analysisLink={analysisLink} /> : null}
     </div>
   );
 }
 
-const SUMMARY_FADE_MS = 300;
-const FADE = "transition-opacity duration-300 ease-out motion-reduce:transition-none [html[data-f-motion=reduced]_&]:transition-none";
+const SKELETON_FADE_MS = 200;
+const FADE = "transition-opacity duration-200 ease-out motion-reduce:transition-none [html[data-f-motion=reduced]_&]:transition-none";
+/** The summary slot's own entrance delay (TodayHome); a cached brief's pieces start with it. */
+const SUMMARY_SLOT_DELAY_MS = 210;
+/** Time between one summary piece and the next. */
+const PIECE_STEP_MS = 70;
 /**
  * The skeleton's lines, laid out like a typical summary so the section keeps
  * its height when the text comes in: the market line (two lines), three
- * stories of two lines each, the calendar heading, one calendar line and the
- * row of key numbers.
+ * stories of two lines each, the calendar heading and one calendar line.
  */
 const SKELETON_MARKET = ["100%", "58%"];
 const SKELETON_STORIES = [
@@ -533,7 +556,6 @@ const SKELETON_STORIES = [
   ["100%", "64%"],
   ["100%", "80%"],
 ];
-const SKELETON_METRICS = [56, 64, 52, 60, 56];
 
 /** The summary's place while it loads: its heading and lines at the real sizes, pulsing softly (still under reduced motion). */
 function SummarySkeleton({ hidden }: { hidden: boolean }) {
@@ -547,7 +569,7 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
     <div aria-hidden className={`pointer-events-none ${FADE} ${hidden ? "opacity-0" : "opacity-100"}`}>
       <div className="flex h-[22px] items-center gap-3">
         <div className={`h-4 w-32 rounded bg-line/[0.08] ${pulse}`} />
-        <div className={`h-3 w-40 rounded bg-line/[0.05] ${pulse}`} />
+        <div className={`h-3 w-56 rounded bg-line/[0.05] ${pulse}`} />
       </div>
       <div className="mt-2">{SKELETON_MARKET.map(line)}</div>
       <div className="mt-3 space-y-1">
@@ -559,22 +581,6 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
         <div className={`h-3 w-28 rounded bg-line/[0.05] ${pulse}`} />
       </div>
       <div className="mt-1.5">{line("76%", "next")}</div>
-      <div className="mt-5 flex overflow-hidden">
-        {SKELETON_METRICS.map((w, i) => (
-          <div key={i} className={`flex flex-col pr-3.5 ${i ? "border-l border-line/[0.1] pl-3.5" : ""}`}>
-            <div className="flex h-6 items-center">
-              <div className={`h-[18px] rounded bg-line/[0.07] ${pulse}`} style={{ width: w }} />
-            </div>
-            <div className="mt-0.5 flex h-[17px] items-center">
-              <div className={`h-2.5 rounded bg-line/[0.05] ${pulse}`} style={{ width: w + 56 }} />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="mt-5 h-px bg-line/[0.08]" />
-      <div className="mt-2.5 flex h-[17px] items-center">
-        <div className={`h-2.5 w-36 rounded bg-line/[0.05] ${pulse}`} />
-      </div>
     </div>
   );
 }
@@ -584,31 +590,46 @@ function SummaryBody({
   stories,
   portfolio,
   headingId,
-  shown,
+  baseDelay,
   analysisLink,
 }: {
   brief: Brief;
   stories: ReturnType<typeof storiesFor>;
   portfolio: Part[] | null;
   headingId: string;
-  shown: boolean;
+  baseDelay: number;
   analysisLink: ((storyId: string) => string) | null;
 }) {
+  // Each piece fades in and rises (.today-piece in globals.css), one step after the one before.
+  let step = 0;
+  const piece = () => ({ "--piece-delay": `${baseDelay + PIECE_STEP_MS * step++}ms` }) as CSSProperties;
+  const quiet = brief.quiet || !stories.length;
   return (
-    <section aria-labelledby={headingId} className={`${FADE} ${shown ? "opacity-100" : "opacity-0"}`}>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
-          Daily summary
-        </h3>
-        <span className="text-fs-13 text-quiet">{brief.editionLabel}</span>
+    <section aria-labelledby={headingId}>
+      <div className="today-piece" style={piece()}>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
+            Daily summary
+          </h3>
+          <span className="flex flex-wrap items-baseline gap-x-3 text-fs-13 text-quiet">
+            <span>{brief.editionLabel}</span>
+            <time dateTime={brief.generatedAt}>{brief.updatedLabel}</time>
+          </span>
+        </div>
       </div>
-      {brief.market ? <p className={`mt-2 ${BRIEF_TEXT}`}>{renderParts(brief.market)}</p> : null}
-      {brief.quiet || !stories.length ? (
-        <p className={`mt-3 ${BRIEF_TEXT}`}>{brief.quietText}</p>
+      {brief.market ? (
+        <p style={piece()} className={`today-piece mt-2 ${BRIEF_TEXT}`}>
+          {renderParts(brief.market)}
+        </p>
+      ) : null}
+      {quiet ? (
+        <p style={piece()} className={`today-piece mt-3 ${BRIEF_TEXT}`}>
+          {brief.quietText}
+        </p>
       ) : (
         <ul className="mt-3 space-y-1">
           {stories.map((s) => (
-            <li key={s.storyId} className={BRIEF_TEXT}>
+            <li key={s.storyId} style={piece()} className={`today-piece ${BRIEF_TEXT}`}>
               {renderParts(s.parts)}{" "}
               {analysisLink ? (
                 <a href={analysisLink(s.storyId)} target="_blank" rel="noopener noreferrer" className={`whitespace-nowrap text-fs-13 font-medium text-fore-3 underline decoration-line/30 underline-offset-2 hover:text-fore ${FOCUS}`}>
@@ -619,79 +640,23 @@ function SummaryBody({
           ))}
         </ul>
       )}
-      <h4 className={`mt-3 ${BRIEF_SUB}`}>{brief.nextHeading}</h4>
-      <div className="mt-1.5 space-y-1">
-        {brief.next.map((line, i) => (
-          <p key={i} className={BRIEF_TEXT}>
-            {renderParts(line)}
-          </p>
-        ))}
+      <div style={piece()} className="today-piece mt-3">
+        <h4 className={BRIEF_SUB}>{brief.nextHeading}</h4>
+        <div className="mt-1.5 space-y-1">
+          {brief.next.map((line, i) => (
+            <p key={i} className={BRIEF_TEXT}>
+              {renderParts(line)}
+            </p>
+          ))}
+        </div>
       </div>
       {portfolio ? (
-        <>
-          <h4 className={`mt-3 ${BRIEF_SUB}`}>Your portfolio</h4>
+        <div style={piece()} className="today-piece mt-3">
+          <h4 className={BRIEF_SUB}>Your portfolio</h4>
           <p className={`mt-1.5 ${BRIEF_TEXT}`}>{renderParts(portfolio)}</p>
-        </>
+        </div>
       ) : null}
-      {brief.metrics?.length ? <MetricsRow metrics={brief.metrics} analysisLink={analysisLink} /> : null}
-      <div className="mt-5 h-px bg-line/[0.08]" />
-      <p className="mt-2.5 flex items-center gap-1.5 text-fs-12 leading-fs-17 text-quiet">
-        <Clock width={13} height={13} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
-        <time dateTime={brief.generatedAt}>{brief.updatedLabel}</time>
-      </p>
     </section>
-  );
-}
-
-/** Every item has its rule on the left; the list is pulled left by its padding and clipped, so the item that starts a
- * line (the first, or the first after a wrap) shows none and lines up with the text above. */
-const METRIC_ITEM = "flex min-w-0 flex-col border-l border-line/[0.1] px-3.5";
-const METRIC_VALUE = "text-fs-18 font-semibold leading-fs-24 tabular-nums";
-const METRIC_LABEL = "mt-0.5 whitespace-nowrap text-fs-12 leading-fs-17 text-quiet";
-const METRIC_TONE: Record<Metric["tone"], string> = { up: "text-up", down: "text-down", level: "text-fore" };
-
-/**
- * The summary's key numbers in one row (lib/today/brief.ts buildMetrics): a
- * value over a one-line label, thin rules between, wrapping on narrow widths.
- * A story's number opens its analysis for an admin and the stock page for a
- * member; an earnings number opens the stock page; a macro one the calendar.
- */
-function MetricsRow({ metrics, analysisLink }: { metrics: Metric[]; analysisLink: ((storyId: string) => string) | null }) {
-  const { openTicker, openTab } = useWorkspace();
-  const hover = `flex flex-col rounded-sm text-left transition-opacity hover:opacity-80 ${FOCUS}`;
-  return (
-    <div className="mt-5 overflow-hidden">
-      <ul className="-ml-3.5 flex flex-wrap gap-y-3" aria-label="Key numbers">
-        {metrics.map((m) => {
-          const body = (
-            <>
-              <span className={`${METRIC_VALUE} ${METRIC_TONE[m.tone]}`}>{m.value}</span>
-              <span className={METRIC_LABEL}>{m.label}</span>
-            </>
-          );
-          const link = m.link;
-          return (
-            <li key={m.id} className={METRIC_ITEM}>
-              {link?.kind === "story" && analysisLink ? (
-                <a href={analysisLink(link.storyId)} target="_blank" rel="noopener noreferrer" className={hover} title="Open the analysis">
-                  {body}
-                </a>
-              ) : link?.kind === "story" || link?.kind === "ticker" ? (
-                <button type="button" className={hover} onClick={() => openTicker(link.ticker)} title={`Open ${link.ticker}`}>
-                  {body}
-                </button>
-              ) : link?.kind === "calendar" ? (
-                <button type="button" className={hover} onClick={() => openTab("calendar")} title="Open the calendar">
-                  {body}
-                </button>
-              ) : (
-                <div className="flex flex-col">{body}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
   );
 }
 
@@ -700,21 +665,34 @@ function MetricsRow({ metrics, analysisLink }: { metrics: Metric[]; analysisLink
 /** The cards' surface: the composer's (white, raised in dark, hairline border, soft shadow) at a card radius. */
 const CARD = `${COMPOSER_SURFACE} min-h-[112px] rounded-[10px] p-4`;
 
+/** No movement under reduced motion (system or the app's own setting). */
+const NO_MOTION = "motion-reduce:transform-none [html[data-f-motion=reduced]_&]:transform-none";
+
 /**
- * Three cards under the summary. The first names a coming feature (an
- * overnight summary); the other two hold places for later ones. None does
- * anything yet, so none looks clickable.
+ * Three cards under the summary. The first, the overnight summary, is a
+ * button: a darker border and a 1px lift on hover, its arrow nudging right.
+ * The other two hold places for later cards and do nothing.
  */
 function TodayCards() {
+  // TODO: open the overnight summary panel once it exists; until then the card does nothing visible.
+  const onOpen = () => {};
   return (
-    <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <div className={CARD}>
-        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#2563EB]/10 text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#93C5FD]">
+    <div className={`${SECTION_GAP} grid grid-cols-1 gap-3 sm:grid-cols-3`}>
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label="Open overnight summary"
+        className={`${CARD} group flex flex-col text-left transition-[border-color,transform] duration-150 ease-out hover:-translate-y-px hover:border-line/[0.16] ${NO_MOTION} outline-none focus-visible:ring-2 focus-visible:ring-line/25 focus-visible:ring-offset-2 focus-visible:ring-offset-page`}
+      >
+        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#2563EB]/10 text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#93C5FD]">
           <MoonStar width={15} height={15} strokeWidth={2} aria-hidden />
-        </div>
-        <h4 className="mt-3 text-fs-14 font-semibold leading-fs-20 text-fore">Overnight summary</h4>
-        <p className="mt-0.5 text-fs-13 leading-fs-18 text-quiet">Daily snapshot of the markets while you were away.</p>
-      </div>
+        </span>
+        <span className="mt-3 block text-fs-14 font-semibold leading-fs-20 text-fore">Overnight summary</span>
+        <span className="mt-0.5 block text-fs-13 leading-fs-18 text-quiet">Daily snapshot of the markets while you were away.</span>
+        <span className="-mb-1 -mr-1 mt-1 flex h-7 w-7 self-end items-center justify-center rounded-full bg-line/[0.06] text-fore-3 transition-colors duration-150 group-hover:bg-line/[0.1] group-hover:text-fore" aria-hidden>
+          <ArrowRight width={16} height={16} strokeWidth={2} className={`transition-transform duration-150 ease-out group-hover:translate-x-0.5 ${NO_MOTION}`} />
+        </span>
+      </button>
       <div className={CARD} aria-hidden />
       <div className={CARD} aria-hidden />
     </div>

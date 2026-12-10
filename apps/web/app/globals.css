@@ -926,3 +926,23 @@ html[data-f-motion="reduced"] .today-page > :first-child {
     animation-delay: 0s !important;
   }
 }
+/* The Daily summary's text, piece by piece as it arrives (heading, market
+   line, each story, the calendar block): fades in and rises 6px on the
+   entrance curve, staggered by --piece-delay. Instant under reduced motion. */
+@keyframes today-piece {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.today-piece {
+  animation: today-piece 400ms cubic-bezier(0.22, 1, 0.36, 1) var(--piece-delay, 0ms) backwards;
+}
+html[data-f-motion="reduced"] .today-piece {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-f-motion="system"] .today-piece {
+    animation: none !important;
+  }
+}
