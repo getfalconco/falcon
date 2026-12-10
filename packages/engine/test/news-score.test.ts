@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { GRACE_SESSIONS, anchorOf, isHit, scoreClaimWindow, windowOf, type ScoreInput } from "../src/news/claim-score.ts";
 import { eventKeyOf, independent, linkIdOf, linkStats, pairKeyOf, promotionDecision, summarize, wilsonInterval, wilsonLower, type CandidateObservation } from "../src/news/link-learning.ts";
+import { candidateFlagOf, issuerInfo, issuerRelation } from "../src/news/issuer.ts";
 import { nyseSessions } from "../src/study/abnormal.ts";
 import { wilson } from "../../backtest/src/stats.ts";
 import type { DayBar } from "../src/news/store.ts";
@@ -184,6 +185,19 @@ test("promotion: >= 3 independent events, one graph role, >= 3 scored, every sco
   assert.equal(promotionDecision(three.map((x) => ({ ...x, role: "other" }))).promote, false);
   // Excluded scores do not count toward the three.
   assert.equal(promotionDecision([...three.slice(0, 2), o(3, "2026-12-17", "2026-12-23", { status: "no_prices", hit: null })]).promote, false);
+  // Link hygiene: a perfect record never promotes a pair of one issuer or a parent and its spin-off.
+  const issuers = issuerInfo({ "107140": ["JOHN WILEY & SONS, INC.", ["WLY", "WLYB"]], "1048911": ["FEDEX CORP", ["FDX"]], "2082247": ["FedEx Freight Holding Company, Inc.", ["FDXF"]] });
+  const same = promotionDecision(three, issuerRelation("WLY", "WLYB", issuers));
+  assert.equal(same.promote, false);
+  assert.match(same.reason, /^same issuer/);
+  const spin = promotionDecision(three, issuerRelation("FDX", "FDXF", issuers));
+  assert.equal(spin.promote, false);
+  assert.match(spin.reason, /^corporate relation, kept out of ripple promotion/);
+  assert.equal(promotionDecision(three, issuerRelation("BKV", "SM", issuers)).promote, true);
+  // Same-issuer candidates are never written; spin-offs are kept but not promotable.
+  assert.deepEqual(candidateFlagOf("WLY", "WLYB", issuers)?.action, "removed");
+  assert.deepEqual(candidateFlagOf("FDX", "FDXF", issuers)?.action, "not_promotable");
+  assert.equal(candidateFlagOf("SNPS", "CDNS", issuers), null);
 });
 
 // ---------------------------------------------------------------- migrations
@@ -209,4 +223,17 @@ test("migrations: scores, link history and candidates are append-only and regist
   assert.match(read("20261213_news_link_history.sql"), /z double precision default 1\.96/);
   const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/migrate.ts"), "utf8");
   for (const [file] of tables) assert.match(registry, new RegExp(`"${file.replace(/\./g, "\\.")}"`));
+});
+
+test("migrations: candidate link flags are append-only and NOT registered until the user approves applying them", () => {
+  const dir = path.resolve(import.meta.dirname, "../../../apps/web/supabase/migrations");
+  const sql = fs.readFileSync(path.join(dir, "20261215_news_candidate_link_flags.sql"), "utf8");
+  for (const op of ["update", "delete", "truncate"]) assert.match(sql, new RegExp(`create trigger news_candidate_link_flags_no_${op} before ${op} on public\\.news_candidate_link_flags`));
+  assert.match(sql, /revoke all on public\.news_candidate_link_flags from anon, authenticated, public/);
+  // Statements only (comments hold the manual rollback): nothing deleted, edited or dropped.
+  const statements = sql.replace(/--[^\n]*/g, "");
+  assert.doesNotMatch(statements, /\b(delete from|update public\.|drop table|drop view)\b/i);
+  // Registering it in scripts/migrate.ts is the apply step (the daily workflow runs migrate): pending approval.
+  const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/migrate.ts"), "utf8");
+  assert.doesNotMatch(registry, /20261215_news_candidate_link_flags/);
 });

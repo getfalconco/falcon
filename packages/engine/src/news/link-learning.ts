@@ -16,10 +16,13 @@
  *   - Promotion (PROMOTION_RULE): at least MIN_PROMOTION_EVENTS independent
  *     events name the pair, all with one role that is a graph relation, at
  *     least MIN_PROMOTION_EVENTS of them scored 'ok', and every scored one a
- *     hit.
+ *     hit. Never a pair of one issuer or a parent and its spin-off
+ *     (issuer.ts).
  *
  * Pure. No model is involved in any number here.
  */
+
+import type { IssuerRelation } from "./issuer.ts";
 
 export const LINK_METHOD_VERSION = "link-history-v1";
 export const MIN_LINK_EVENTS = 10;
@@ -150,8 +153,13 @@ export type PromotionDecision = {
   events: { storyId: string; claimId: number; windowStart: string; role: string; direction: string; status: string | null; hit: boolean | null }[];
 };
 
-/** Whether a candidate pair (all its observations, one key) is promoted under PROMOTION_RULE. Pure. */
-export function promotionDecision(obs: readonly CandidateObservation[]): PromotionDecision {
+/**
+ * Whether a candidate pair (all its observations, one key) is promoted under
+ * PROMOTION_RULE. `issuer` is the pair's issuer relation (issuer.ts): a
+ * same-issuer pair or a corporate relation (parent and spin-off) is never
+ * promoted, whatever its record. Pure.
+ */
+export function promotionDecision(obs: readonly CandidateObservation[], issuer: IssuerRelation | null = null): PromotionDecision {
   const ind = independent(obs);
   const scored = ind.filter((o) => o.score?.status === "ok" && o.score.hit !== null);
   const hits = scored.filter((o) => o.score!.hit).length;
@@ -164,6 +172,7 @@ export function promotionDecision(obs: readonly CandidateObservation[]): Promoti
   };
   const relation = roles.length === 1 && (GRAPH_RELATIONS as readonly string[]).includes(roles[0]!) ? (roles[0] as GraphRelation) : null;
   const no = (reason: string): PromotionDecision => ({ promote: false, reason, relation, ...base });
+  if (issuer) return no(issuer.kind === "same_issuer" ? `same issuer, never a link: ${issuer.reason}` : `corporate relation, kept out of ripple promotion: ${issuer.reason}`);
   if (ind.length < MIN_PROMOTION_EVENTS) return no(`${ind.length} independent event${ind.length === 1 ? "" : "s"}, ${MIN_PROMOTION_EVENTS} needed`);
   if (roles.length !== 1) return no(`the stories give different roles (${roles.join(", ")})`);
   if (!relation) return no(`the role "${roles[0]}" is not a graph relation (supplier, customer, competitor, partner)`);

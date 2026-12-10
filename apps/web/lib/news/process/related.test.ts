@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { formerNameOf, linksAsOf, roleOfRelation, type PitEdge } from "./links.ts";
 import { RELATED_CAP, SOURCE_LABEL, industryPeers, rankGraphLinks, relatedAsOf, valueChainNeighbours } from "./related.ts";
 import { auditTicker, sameCompany, type SecCompany } from "./ticker-audit.ts";
+import { issuerInfo } from "../../../../../packages/engine/src/news/issuer.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PIT = (JSON.parse(fs.readFileSync(path.resolve(here, "../../../../../packages/engine/data/graph-pit.json"), "utf8")) as { edges: PitEdge[] }).edges;
@@ -129,4 +130,20 @@ test("helper on the real graph: TSLA gets EV makers, lithium and charging", () =
   assert.ok(t.includes("RIVN") && t.includes("XPEV"), t.join(" "));
   assert.ok(t.some((x) => ["ALB", "SQM", "LAC"].includes(x)), t.join(" "));
   assert.ok(t.some((x) => ["CHPT", "EVGO", "BLNK"].includes(x)), t.join(" "));
+});
+
+// ---------------------------------------------------------------- link hygiene
+
+test("hygiene: another share class of the primary is never related; a spin-off is marked a corporate relation", () => {
+  const industry = { WLY: [2731, 2.5], WLYB: [2731, 2.5], SCHL: [2731, 2.6], FDX: [4513, 60], FDXF: [4513, 15], UPS: [4513, 90] } as const;
+  const issuer = issuerInfo({ "107140": ["JOHN WILEY & SONS, INC.", ["WLY", "WLYB"]], "1": ["SCHOLASTIC CORP", ["SCHL"]], "1048911": ["FEDEX CORP", ["FDX"]], "2082247": ["FedEx Freight Holding Company, Inc.", ["FDXF"]], "2": ["UNITED PARCEL SERVICE INC", ["UPS"]] });
+  const wly = relatedAsOf([], "WLY", "2026-12-01", { industry, issuer });
+  assert.deepEqual(wly.map((r) => r.ticker), ["SCHL"]);
+  // Without issuer data the share class would come back as a peer.
+  assert.ok(relatedAsOf([], "WLY", "2026-12-01", { industry }).some((r) => r.ticker === "WLYB"));
+  const fdx = relatedAsOf([], "FDX", "2026-12-01", { industry, issuer });
+  const fdxf = fdx.find((r) => r.ticker === "FDXF")!;
+  assert.match(fdxf.corporateRelation ?? "", /spun off from FDX/);
+  assert.match(fdxf.why, /^FDXF was spun off from FDX/);
+  assert.equal(fdx.find((r) => r.ticker === "UPS")!.corporateRelation, undefined);
 });

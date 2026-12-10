@@ -52,6 +52,7 @@ import companySic from "../../../../../packages/engine/data/company-sic.json";
 import companyIndustry from "../../../../../packages/engine/data/company-industry.json";
 import pitGraph from "../../../../../packages/engine/data/graph-pit.json";
 import { buildClaims, claimsAllowed, CLAIM_METHOD } from "./claims.ts";
+import { issuerRelation, type IssuerInfo } from "../../../../../packages/engine/src/news/issuer.ts";
 import { SCORED_LINK_METHOD, linkIdOf, readPromotedEdges, readScoredLinks } from "./learned.ts";
 import { checkOrigin, etDate, haikuOrigin, haikuUsage, type OriginAsker, type OriginCheck } from "./origin.ts";
 import { findPressRelease } from "./release.ts";
@@ -791,7 +792,9 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   // Related companies (related.ts): filing-graph links, industry peers and curated value-chain neighbours, each labelled.
   // Candidate links promoted into the graph before now (learned.ts) join the filing graph's edges.
   const promoted = s.primary ? await readPromotedEdges(deps.pool, s.primary, new Date(now()).toISOString()) : [];
-  const links: RelatedCompany[] = s.primary ? relatedAsOf(promoted.length ? [...PIT_EDGES, ...promoted] : PIT_EDGES, s.primary, asOfDay, { universe: u.tickers }) : [];
+  // Link hygiene (issuer.ts): another security of the primary's issuer is never a link; a parent or spin-off is marked.
+  const issuers: IssuerInfo = { cikOf: (t) => u.cikOf.get(dotted(t)) ?? null, nameOf: (t) => u.names.get(dotted(t)) ?? null };
+  const links: RelatedCompany[] = s.primary ? relatedAsOf(promoted.length ? [...PIT_EDGES, ...promoted] : PIT_EDGES, s.primary, asOfDay, { universe: u.tickers, issuer: issuers }) : [];
   const linkBy = new Map(links.map((l) => [l.ticker, l]));
   const promptLinks = links.map((l) => ({ ticker: l.ticker, name: l.name ?? u.names.get(l.ticker) ?? null, relation: l.relation, tier: l.tier, firstSeen: l.firstSeen, source: l.source, why: l.why }));
   const names = new Map<string, string>();
@@ -857,6 +860,11 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
       warnings.push(`${t} left out: not a US-listed ticker in Falcon's news universe.`);
       continue;
     }
+    const tie = s.primary && !isPrimary ? issuerRelation(s.primary, t, issuers) : null;
+    if (tie?.kind === "same_issuer") {
+      warnings.push(`${t} left out: ${tie.reason}, not a separate company.`);
+      continue;
+    }
     const named = s.symbols.includes(t) || mentionAt(allText, t, nameAliases(name ?? "")) >= 0;
     if (!isPrimary && !link && !named) {
       warnings.push(`${t} left out: neither a related company of ${s.primary ?? "the primary"} nor named in the sources.`);
@@ -874,7 +882,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
       channel: x.channel,
       reason: x.reason,
       graph: link ? { relation: link.relation, tier: link.tier, firstSeen: link.firstSeen, basis: link.basis, endedAt: link.endedAt } : null,
-      ...(link ? { sourceLabel: link.sourceLabel, why: link.why, formerName: link.formerName } : {}),
+      ...(link ? { sourceLabel: link.sourceLabel, why: link.why, formerName: link.formerName } : tie ? { why: tie.reason } : {}),
       history: null,
       evidence: x.evidence_quote ? { source: x.evidence_source, quote: x.evidence_quote, found: quoteFound(x.evidence_quote, evidenceText) } : null,
     });

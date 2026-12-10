@@ -19,6 +19,12 @@
  *
  * Companies the story's text names stay "candidate links" in run.ts.
  *
+ * Link hygiene (packages/engine/src/news/issuer.ts, with `issuer` given):
+ * another security of the primary's own issuer (a share class, an ADR) is
+ * never related to it; a parent or spin-off of the primary stays listed but
+ * carries `corporateRelation` (and says so in `why`), so it is never read
+ * as a business link or promoted.
+ *
  * Ranking and cap (RELATED_CAP, 12 by default): up to 5 graph links (ranked
  * by tier, partners one step down, links inside the primary's industry
  * first, then supplier/customer before competitor, then links stated in
@@ -39,6 +45,7 @@
  */
 
 import industryFile from "../../../../../packages/engine/data/company-industry.json";
+import { issuerRelation, type IssuerInfo } from "../../../../../packages/engine/src/news/issuer.ts";
 import { dotted, formerNameOf, linksAsOf, type PitEdge, type PrimaryLink } from "./links.ts";
 
 export type RelatedSource = "graph" | "peer" | "value_chain";
@@ -64,6 +71,8 @@ export type RelatedCompany = PrimaryLink & {
   marketCapUsdBn: number | null;
   /** links.ts measureLinkHistory applies (the relation implies a sign). */
   measurable: boolean;
+  /** A parent or spin-off of the primary (issuer.ts): the reason, else absent. */
+  corporateRelation?: string;
 };
 
 export type RelatedOptions = {
@@ -77,6 +86,8 @@ export type RelatedOptions = {
   maxPeers?: number;
   /** Tickers that may be listed (dotted, e.g. the news universe); default: every company in the industry table. */
   universe?: ReadonlySet<string>;
+  /** SEC CIK and name per ticker (issuer.ts): same-issuer securities left out, parents and spin-offs marked. */
+  issuer?: IssuerInfo;
   /** Industry table override (tests): ticker -> [sic, market cap USD bn | null]. */
   industry?: Readonly<Record<string, readonly [number, number | null]>>;
 };
@@ -341,11 +352,12 @@ export function relatedAsOf(edges: readonly PitEdge[], primary: string, asOf: st
   const cap = opts.cap ?? RELATED_CAP;
   const table = opts.industry ?? INDUSTRY;
   const p = dotted(primary);
-  const allowed = (t: string) => (opts.universe ? opts.universe.has(dotted(t)) : !!industryOf(table, t));
+  const relationOf = (t: string) => (opts.issuer ? issuerRelation(p, t, opts.issuer) : null);
+  const allowed = (t: string) => (opts.universe ? opts.universe.has(dotted(t)) : !!industryOf(table, t)) && relationOf(t)?.kind !== "same_issuer";
   const sicOf = (t: string) => industryOf(table, t)?.[0] ?? null;
   const capOf = (t: string) => industryOf(table, t)?.[1] ?? null;
 
-  const graph = rankGraphLinks(linksAsOf(edges, p, asOf), sicOf(p), sicOf);
+  const graph = rankGraphLinks(linksAsOf(edges, p, asOf), sicOf(p), sicOf).filter((l) => relationOf(l.ticker)?.kind !== "same_issuer");
   const graphBy = new Map(graph.map((l) => [l.ticker, l]));
   const peers = industryPeers(p, table, allowed);
   const peerBy = new Map(peers.map((x) => [x.ticker, x]));
@@ -376,7 +388,8 @@ export function relatedAsOf(edges: readonly PitEdge[], primary: string, asOf: st
     const vc = chainBy.get(t);
     const sources = SOURCE_ORDER.filter((s) => (s === "graph" ? g : s === "peer" ? peer : vc));
     const source = sources[0]!;
-    const why = [g ? `${g.relation} (${g.tier}) in annual reports since ${g.firstSeen}` : null, peer ? peer.why : null, vc ? `Falcon's curated map, ${vc.why}` : null].filter(Boolean).join("; ");
+    const corporate = relationOf(t);
+    const why = [corporate ? corporate.reason : null, g ? `${g.relation} (${g.tier}) in annual reports since ${g.firstSeen}` : null, peer ? peer.why : null, vc ? `Falcon's curated map, ${vc.why}` : null].filter(Boolean).join("; ");
     const base: PrimaryLink = g ?? {
       ticker: t,
       name: null,
@@ -398,6 +411,7 @@ export function relatedAsOf(edges: readonly PitEdge[], primary: string, asOf: st
         formerName: formerNameOf(t),
         marketCapUsdBn: capOf(t),
         measurable: base.relation !== "complement",
+        ...(corporate ? { corporateRelation: corporate.reason } : {}),
       },
     });
   }

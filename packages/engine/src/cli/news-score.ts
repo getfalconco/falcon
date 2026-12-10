@@ -20,9 +20,15 @@
  *      adds a row to public.news_link_history, one per link and independent
  *      event (src/news/link-learning.ts).
  *   3. candidate links: every 'candidate' or 'related' claim or hypothesis
- *      (a clear direction) is kept in public.news_candidate_links.
+ *      (a clear direction) is kept in public.news_candidate_links, except a
+ *      pair of one issuer (share classes, one CIK, ADR and ordinary;
+ *      src/news/issuer.ts), which is never written. With migration
+ *      20261215 applied, public.news_candidate_link_flags logs link
+ *      hygiene: stored same-issuer rows soft-removed, parent and spin-off
+ *      rows marked not promotable (without it the run only prints them).
  *   4. promotions: candidate pairs that meet PROMOTION_RULE are logged in
- *      public.news_link_promotions.
+ *      public.news_link_promotions; same-issuer pairs and corporate
+ *      relations never are.
  *
  * public.news_claim_outcomes (the old scorer's table) is never read or
  * written here. --dry-run reads only and prints what it would write.
@@ -34,6 +40,7 @@ import { env } from "../env.ts";
 import { createPool, type DayBar, type Listing, type Split } from "../news/store.ts";
 import { addDays, isNyseSession } from "../study/abnormal.ts";
 import { SCORE_METHOD_VERSION, SCORE_PRICE_SOURCE, anchorOf, scoreClaimWindow, windowOf, type ScoreRow } from "../news/claim-score.ts";
+import { ISSUER_RULE_VERSION, NO_ISSUER_INFO, candidateFlagOf, issuerInfo, issuerRelation, type IssuerInfo } from "../news/issuer.ts";
 import { GRAPH_RELATIONS, LINK_METHOD_VERSION, PROMOTION_RULE, eventKeyOf, independent, linkIdOf, pairKeyOf, promotionDecision, type CandidateObservation } from "../news/link-learning.ts";
 
 const log = (l: string) => console.log(l);
@@ -208,24 +215,51 @@ async function main() {
     log(`news-score: ${history} link history rows written (${candidates.length - fresh.length - corrections.length} overlapping an event already counted)`);
 
     // ---------------------------------------------------------- 3. candidate links
+    const issuers = await readIssuerInfo(pool);
+    const { rows: flagReady } = await pool.query<{ f: string | null }>(`select to_regclass('public.news_candidate_link_flags')::text as f`);
+    const canFlag = !!flagReady[0]?.f;
     const { rows: haveCand } = await pool.query<{ processing_id: string; ticker: string }>(`select processing_id::text as processing_id, ticker from public.news_candidate_links`);
     const have = new Set(haveCand.map((r) => `${r.processing_id}|${r.ticker}`));
     const newCand = claims.filter((c) => (c.link === "candidate" || c.link === "related") && c.primary_ticker && !have.has(`${c.processing_id}|${dotted(c.ticker)}`));
     let cand = 0;
+    let sameIssuer = 0;
     for (const c of newCand) {
       const a = (c.affected ?? {}) as Affected;
+      const flag = candidateFlagOf(c.primary_ticker!, c.ticker, issuers);
+      if (flag?.action === "removed") {
+        sameIssuer++;
+        log(`  candidate ${pairKeyOf(c.primary_ticker!, c.ticker)} not written: ${flag.reason}`);
+        continue;
+      }
       if (dry) {
         cand++;
         continue;
       }
-      const res = await pool.query(
+      const res = await pool.query<{ id: string }>(
         `insert into public.news_candidate_links (pair_key, primary_ticker, ticker, source, role, direction, reason, evidence_quote, evidence_found, related_label, story_id, processing_id, claim_id, headline, event_type, processed_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) on conflict do nothing`,
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) on conflict do nothing returning id::text as id`,
         [pairKeyOf(c.primary_ticker!, c.ticker), dotted(c.primary_ticker!), dotted(c.ticker), c.link, c.role, c.direction, a.reason ?? null, a.evidence?.quote ?? null, a.evidence ? a.evidence.found === true : null, a.sourceLabel ?? null, c.story_id, c.processing_id, c.id, c.headline, c.event_type, c.starts_after],
       );
       cand += res.rowCount ?? 0;
     }
-    log(`news-score: ${cand} candidate link rows ${dry ? "to write" : "written"}`);
+    log(`news-score: ${cand} candidate link rows ${dry ? "to write" : "written"}${sameIssuer ? `, ${sameIssuer} same-issuer pair(s) left out` : ""}`);
+
+    // Link hygiene over the stored queue (new corporate-relation rows included): flags, never edits or deletes.
+    const { rows: stored } = await pool.query<{ id: string; pair_key: string; primary_ticker: string; ticker: string }>(`select id::text as id, pair_key, primary_ticker, ticker from public.news_candidate_links order by id`);
+    const flagged = canFlag ? new Set((await pool.query<{ k: string }>(`select candidate_id::text || '|' || flag as k from public.news_candidate_link_flags where rule_version = $1`, [ISSUER_RULE_VERSION])).rows.map((r) => r.k)) : new Set<string>();
+    let flags = 0;
+    for (const r of stored) {
+      const f = candidateFlagOf(r.primary_ticker, r.ticker, issuers);
+      if (!f || flagged.has(`${r.id}|${f.flag}`)) continue;
+      log(`  candidate row ${r.id} ${r.pair_key}: ${f.action === "removed" ? "soft-remove" : "not promotable"} (${f.flag}): ${f.reason}${canFlag ? "" : " [flags table missing, migration 20261215 not applied: nothing written]"}`);
+      if (dry || !canFlag) continue;
+      const res = await pool.query(
+        `insert into public.news_candidate_link_flags (candidate_id, pair_key, flag, action, reason, rule_version) values ($1, $2, $3, $4, $5, $6) on conflict do nothing`,
+        [r.id, r.pair_key, f.flag, f.action, f.reason, ISSUER_RULE_VERSION],
+      );
+      flags += res.rowCount ?? 0;
+    }
+    log(`news-score: ${flags} candidate link flags written${canFlag ? "" : " (news_candidate_link_flags missing)"}`);
 
     // ---------------------------------------------------------- 4. promotions
     const { rows: candRows } = await pool.query<{ pair_key: string; primary_ticker: string; ticker: string; role: string; direction: "positive" | "negative"; story_id: string; claim_id: string | null }>(
@@ -246,7 +280,8 @@ async function main() {
     }
     let promoted = 0;
     for (const [pair, obs] of pairs) {
-      const d = promotionDecision(obs);
+      const [pp, tt] = pair.split(">") as [string, string];
+      const d = promotionDecision(obs, issuerRelation(pp, tt, issuers));
       if (!d.promote || !d.relation) continue;
       const [p, t] = pair.split(">") as [string, string];
       log(`  promote ${pair} as ${d.relation}: ${d.reason}`);
@@ -261,6 +296,16 @@ async function main() {
     log(`news-score: ${pairs.size} candidate pairs checked, ${promoted} promoted`);
   } finally {
     await pool.end();
+  }
+}
+
+/** Ticker -> SEC CIK and name from the news sweep's SEC map (public.filing_sweep_state.ciks); none when unreadable. */
+async function readIssuerInfo(pool: pg.Pool): Promise<IssuerInfo> {
+  try {
+    const { rows } = await pool.query<{ ciks: Record<string, [string, string[]]> | null }>(`select ciks from public.filing_sweep_state where id = 1`);
+    return rows[0]?.ciks ? issuerInfo(rows[0].ciks) : NO_ISSUER_INFO;
+  } catch {
+    return NO_ISSUER_INFO;
   }
 }
 

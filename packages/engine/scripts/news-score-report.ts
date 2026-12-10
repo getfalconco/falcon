@@ -80,8 +80,11 @@ async function main() {
       [now.toISOString()],
     );
     const { rows: history } = await pool.query<{ n: number }>(`select count(*)::int as n from public.news_link_history`);
+    // The queue without rows soft-removed by link hygiene (same issuer), once migration 20261215 is applied.
+    const { rows: activeView } = await pool.query<{ v: string | null }>(`select to_regclass('public.news_candidate_links_active')::text as v`);
+    const candTable = activeView[0]?.v ? "public.news_candidate_links_active" : "public.news_candidate_links";
     const { rows: cands } = await pool.query<{ pair_key: string; source: string; role: string; direction: "positive" | "negative"; story_id: string; claim_id: string | null; headline: string | null }>(
-      `select pair_key, source, role, direction, story_id, claim_id::text as claim_id, headline from public.news_candidate_links order by pair_key, id`,
+      `select pair_key, source, role, direction, story_id, claim_id::text as claim_id, headline from ${candTable} order by pair_key, id`,
     );
     const { rows: promos } = await pool.query<{ pair_key: string; relation: string; independent_events: number; scored_events: number; hits: number; promoted_at: Date }>(
       `select pair_key, relation, independent_events, scored_events, hits, promoted_at from public.news_link_promotions order by promoted_at`,
