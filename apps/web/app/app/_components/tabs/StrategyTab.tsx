@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useWorkspace } from "../context";
 import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { LabChat } from "../lab/LabChat";
-import { clearPendingAsk, usePendingAsk } from "../lab/app-bridge";
+import { clearPendingAsk, useChatsAsked, usePendingAsk } from "../lab/app-bridge";
 import { MemoryButton } from "../lab/MemoryView";
 import { publishOpenChat } from "../lab/open-chat";
 import { SessionGrid } from "../lab/SessionGrid";
@@ -25,16 +25,25 @@ export function StrategyTab({ tabId, headerExtra }: { tabId?: string; headerExtr
   const [openId, setOpenId] = useState<string | null>(null);
   const backTo = useRef<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  // "Ask Falcon AI" on a ticker, sighting or graph company: a new session with the prompt in the composer.
+  // "Ask Falcon AI" on a ticker, sighting or graph company: a new session with the prompt in the composer;
+  // the Today page's composer and suggestions send it (and its images) at once.
   const asked = usePendingAsk();
-  const [prefill, setPrefill] = useState<{ id: string; text: string } | null>(null);
+  const [prefill, setPrefill] = useState<{ id: string; text: string; send: boolean; files: File[] } | null>(null);
   useEffect(() => {
     if (!asked) return;
     const id = newId();
-    setPrefill({ id, text: asked });
+    setPrefill({ id, text: asked.prompt, send: asked.send, files: asked.files });
     setOpenId(id);
     clearPendingAsk();
   }, [asked]);
+  // The Today composer's history button: back to the list of chats.
+  const chatsAsked = useChatsAsked();
+  const chatsSeen = useRef(chatsAsked);
+  useEffect(() => {
+    if (chatsAsked === chatsSeen.current) return;
+    chatsSeen.current = chatsAsked;
+    setOpenId(null);
+  }, [chatsAsked]);
 
   const openTitle = openId === null ? null : sessions.find((s) => s.id === openId)?.title ?? LAB_NEW_LABEL;
   useEffect(() => {
@@ -61,6 +70,8 @@ export function StrategyTab({ tabId, headerExtra }: { tabId?: string; headerExtr
         title={session?.title ?? LAB_NEW_LABEL}
         headerExtra={<><MemoryButton scope={userId} />{headerExtra}</>}
         initialText={prefill?.id === openId ? prefill.text : undefined}
+        initialFiles={prefill?.id === openId ? prefill.files : undefined}
+        autoSend={prefill?.id === openId && prefill.send}
         onSend={(text, images) => send(openId, text, images)}
         onStop={() => stop(openId)}
         onRetry={(replyId) => retry(openId, replyId)}

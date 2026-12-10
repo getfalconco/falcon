@@ -54,6 +54,7 @@ import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
 import { TickerTab, useCompanyName } from "./tabs/TickerTab";
+import { TodayHome } from "./today/TodayHome";
 
 const IS_DEV = process.env.NODE_ENV === "development";
 
@@ -858,8 +859,12 @@ function WorkspaceScoped({
     if (!tab) return renderTarget(null, role);
     if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} />;
     if (tab.kind === "dashboard" || tab.kind === "metrics") {
-      // Today and Metrics are empty canvases while they are rebuilt.
-      return <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col" />;
+      // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics is empty while it is rebuilt.
+      return (
+        <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
+          {tab.kind === "dashboard" ? <TodayHome signedIn={viewer.client !== null} /> : null}
+        </div>
+      );
     }
     return (
       <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">

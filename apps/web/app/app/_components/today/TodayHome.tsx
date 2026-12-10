@@ -1,0 +1,341 @@
+"use client";
+
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, Newspaper, Paperclip, X } from "lucide-react";
+import { readProfile } from "@/lib/account/profile";
+import { useAuthUser } from "@/lib/account/profile-client";
+import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
+import { dayPart, greetingName } from "@/lib/workspace/greeting";
+import { addDays, buildSuggestions, nyDate, type NewsStory, type Suggestion, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
+import { useWorkspace } from "../context";
+import { ASSISTANT_NAME } from "../lab/FalconMark";
+import { askFalconAI, showFalconChats } from "../lab/app-bridge";
+import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
+import { ICON_STROKE } from "../Sidebar";
+
+/**
+ * The top of the Today page: a greeting by the member's local time, a
+ * composer that opens a new Falcon AI chat and sends what was typed (with any
+ * images), and suggestion chips built from the market calendar, the
+ * portfolio and high impact news (lib/workspace/today-suggestions.ts).
+ */
+
+const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
+const ICON_BTN = `inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fore-4 transition-colors hover:bg-line/[0.06] hover:text-fore disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
+const CHIP = `inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-line/[0.05] px-3 text-fs-13 font-medium text-fore-3 transition-colors hover:bg-line/[0.09] hover:text-fore ${FOCUS}`;
+const MAX_INPUT = 200;
+/** Chips shown before "More". */
+const VISIBLE = 3;
+/** Apple's emoji on Apple devices; other systems show their own (Apple's artwork is never bundled). */
+const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
+
+const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
+  earnings: CalendarDays,
+  portfolio: Briefcase,
+  reporting: CalendarClock,
+  news: Newspaper,
+  macro: Landmark,
+  market: ChartLine,
+  strategy: FlaskConical,
+};
+
+export function TodayHome({ signedIn }: { signedIn: boolean }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="max-w-[720px] px-8 pb-10 pt-9">
+        <Greeting signedIn={signedIn} />
+        <p className="mt-1.5 text-fs-14 leading-fs-20 text-quiet">Your markets, summarized and ready to explore.</p>
+        <Composer />
+        <Suggestions />
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ greeting */
+
+/** The hour in the viewer's time zone (New York when the browser gives none), re-read each minute. */
+function useGreetingHour(): number {
+  const read = () => {
+    let zone = "America/New_York";
+    try {
+      zone = Intl.DateTimeFormat().resolvedOptions().timeZone || zone;
+    } catch {
+      // keep New York
+    }
+    const h = new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: zone }).format(new Date());
+    return Number(h) % 24;
+  };
+  const [hour, setHour] = useState(read);
+  useEffect(() => {
+    const t = setInterval(() => setHour(read()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return hour;
+}
+
+function Greeting({ signedIn }: { signedIn: boolean }) {
+  const hour = useGreetingHour();
+  const user = useAuthUser(signedIn);
+  const profile = user ? readProfile(user.user_metadata) : null;
+  const name = profile ? greetingName(profile.preferredName, profile.fullName) : null;
+  // Wait for the account before greeting by name, so the line does not change under the reader.
+  const loading = signedIn && user === undefined;
+  return (
+    <h2 className={`text-fs-24 font-semibold leading-fs-32 tracking-[-0.01em] text-fore transition-opacity duration-150 ${loading ? "opacity-0" : "opacity-100"}`}>
+      Good {dayPart(hour).toLowerCase()}
+      {name ? `, ${name}` : ""}{" "}
+      <span aria-hidden style={{ fontFamily: EMOJI_FONT }} className="font-normal">
+        👋
+      </span>
+    </h2>
+  );
+}
+
+/* ------------------------------------------------------------ composer */
+
+type Attached = { id: string; file: File; preview: string };
+
+function Composer() {
+  const [text, setText] = useState("");
+  const [files, setFiles] = useState<Attached[]>([]);
+  const [notice, setNotice] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const noticeId = useId();
+  const canSend = !!text.trim() || files.length > 0;
+
+  // Grow with the text, then scroll inside.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT)}px`;
+  }, [text]);
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.preview)), []);
+
+  const addFiles = (list: File[]) => {
+    const images = list.filter((f) => f.type.startsWith("image/"));
+    if (!images.length) {
+      if (list.length) setNotice("Only images can be attached for now.");
+      return;
+    }
+    const ok = images.filter((f) => IMAGE_TYPES.includes(f.type));
+    const room = MAX_IMAGES - filesRef.current.length;
+    const take = ok.slice(0, Math.max(0, room));
+    setNotice(ok.length > room ? `Up to ${MAX_IMAGES} images per message.` : ok.length < images.length ? "Only PNG, JPEG, WebP or GIF images can be attached." : "");
+    setFiles((f) => [...f, ...take.map((file) => ({ id: `${file.name}:${file.size}:${Math.random().toString(36).slice(2)}`, file, preview: URL.createObjectURL(file) }))]);
+    inputRef.current?.focus();
+  };
+
+  const remove = (id: string) => {
+    setFiles((list) => {
+      const f = list.find((x) => x.id === id);
+      if (f) URL.revokeObjectURL(f.preview);
+      return list.filter((x) => x.id !== id);
+    });
+    setNotice("");
+    inputRef.current?.focus();
+  };
+
+  const submit = () => {
+    if (!canSend) return;
+    askFalconAI(text.trim(), { send: true, files: files.map((f) => f.file) });
+    files.forEach((f) => URL.revokeObjectURL(f.preview));
+    setFiles([]);
+    setText("");
+    setNotice("");
+  };
+
+  const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  return (
+    <form
+      className="mt-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <div
+        className="rounded-2xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03),0_2px_8px_rgba(0,0,0,0.03)] transition-colors focus-within:border-line/[0.16]"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) inputRef.current?.focus();
+        }}
+      >
+        {files.length ? (
+          <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Attached images">
+            {files.map((f, i) => (
+              <li key={f.id} className="relative h-14 w-14 shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview */}
+                <img src={f.preview} alt={`Attached image ${i + 1}`} className="h-14 w-14 rounded-lg border border-line/[0.1] object-cover" />
+                <button
+                  type="button"
+                  aria-label={`Remove image ${i + 1}`}
+                  title="Remove"
+                  onClick={() => remove(f.id)}
+                  className={`absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border border-line/[0.12] bg-surface text-fore-3 shadow-sm transition-colors hover:text-fore ${FOCUS}`}
+                >
+                  <X width={12} height={12} strokeWidth={ICON_STROKE} aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="flex items-end gap-1 py-2 pl-4 pr-2">
+          <textarea
+            ref={inputRef}
+            value={text}
+            rows={1}
+            maxLength={2000}
+            aria-label={`Ask ${ASSISTANT_NAME}`}
+            aria-describedby={notice ? noticeId : undefined}
+            aria-keyshortcuts="Enter Shift+Enter"
+            placeholder={`Ask ${ASSISTANT_NAME} anything...`}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onKey}
+            onPaste={(e) => {
+              const list = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+              if (!list.length) return;
+              e.preventDefault();
+              addFiles(list);
+            }}
+            className="block min-h-[32px] flex-1 resize-none self-center bg-transparent py-1 text-fs-15 leading-fs-24 text-fore outline-none placeholder:text-faint-2"
+          />
+          <button type="button" aria-label={`${ASSISTANT_NAME} chats`} title="Chat history" onClick={showFalconChats} className={ICON_BTN}>
+            <History width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
+          </button>
+          <button type="button" aria-label="Attach images" title="Attach images" disabled={files.length >= MAX_IMAGES} onClick={() => fileRef.current?.click()} className={ICON_BTN}>
+            <Paperclip width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept={IMAGE_TYPES.join(",")}
+            multiple
+            hidden
+            onChange={(e) => {
+              addFiles(Array.from(e.target.files ?? []));
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="submit"
+            aria-label={`Send to ${ASSISTANT_NAME}`}
+            title="Send (Enter)"
+            disabled={!canSend}
+            className={`ml-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
+              canSend ? "bg-fore text-surface hover:opacity-85" : "bg-line/[0.08] text-faint"
+            } ${FOCUS}`}
+          >
+            <ArrowUp width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
+          </button>
+        </div>
+      </div>
+      {notice ? (
+        <p id={noticeId} role="status" className="mt-2 px-1 text-fs-12.5 text-quiet">
+          {notice}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+/* ---------------------------------------------------------- suggestions */
+
+const WINDOW_DAYS = 6;
+const TIMEOUT_MS = 8000;
+
+async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`${res.status}`);
+  return (await res.json()) as T;
+}
+
+type NewsResponse = { items: { datetime: string; related: string[]; classification: { affected?: { ticker: string }[] } | null }[] };
+
+/** The chips' data: the calendar (earnings and macro, today and the next six days) and high impact news; null for a source that did not answer. */
+function useSuggestions(): Suggestion[] | null {
+  const { portfolio, portfolioLoaded } = useWorkspace();
+  const tickers = useMemo(() => portfolio.map((p) => p.ticker), [portfolio]);
+  const key = tickers.join(",");
+  const [out, setOut] = useState<Suggestion[] | null>(null);
+
+  useEffect(() => {
+    if (!portfolioLoaded) return;
+    let live = true;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    const nowMs = Date.now();
+    const today = nyDate(nowMs);
+    const windowEnd = addDays(today, WINDOW_DAYS);
+    const list = key ? key.split(",") : [];
+    Promise.allSettled([
+      getJson<CalendarResponse>(calendarUrl({ from: today, to: windowEnd, types: ["earnings", "macro"], tickers: list }), ctl.signal),
+      getJson<NewsResponse>("/api/news?impact=high&kind=news&limit=100", ctl.signal),
+    ]).then(([cal, news]) => {
+      clearTimeout(timer);
+      if (!live) return;
+      const stories: NewsStory[] | null =
+        news.status === "fulfilled" && Array.isArray(news.value.items)
+          ? news.value.items.map((n) => ({ datetime: n.datetime, tickers: n.classification?.affected?.length ? n.classification.affected.map((a) => a.ticker) : n.related ?? [] }))
+          : null;
+      setOut(
+        buildSuggestions({
+          today,
+          windowEnd,
+          nowMs,
+          events: cal.status === "fulfilled" && Array.isArray(cal.value.events) ? cal.value.events : null,
+          portfolio: list,
+          news: stories,
+        }),
+      );
+    });
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [key, portfolioLoaded]);
+
+  return out;
+}
+
+function Suggestions() {
+  const items = useSuggestions();
+  const [more, setMore] = useState(false);
+  const listId = useId();
+  if (!items) {
+    // Holds the row's height while the data loads, so nothing jumps.
+    return <div className="mt-3 h-8" aria-hidden />;
+  }
+  const shown = more ? items : items.slice(0, VISIBLE);
+  const hasMore = items.length > VISIBLE;
+  return (
+    <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Suggested questions" id={listId}>
+      {shown.map((s) => {
+        const I = CHIP_ICON[s.icon];
+        return (
+          <button key={s.id} type="button" className={CHIP} title={s.prompt} onClick={() => askFalconAI(s.prompt, { send: true })}>
+            <I width={14} height={14} strokeWidth={ICON_STROKE} className="shrink-0 text-fore-4" aria-hidden />
+            <span className="truncate">{s.label}</span>
+          </button>
+        );
+      })}
+      {hasMore ? (
+        <button type="button" className={CHIP} aria-expanded={more} aria-controls={listId} onClick={() => setMore((m) => !m)}>
+          <Ellipsis width={14} height={14} strokeWidth={ICON_STROKE} className="shrink-0 text-fore-4" aria-hidden />
+          {more ? "Less" : "More"}
+        </button>
+      ) : null}
+    </div>
+  );
+}

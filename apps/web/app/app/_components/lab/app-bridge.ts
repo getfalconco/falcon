@@ -88,13 +88,28 @@ export function readGraphFilters(scope: string): GraphFilterToken[] {
   }
 }
 
-/** A prompt an "Ask Falcon AI" button left for the Desk (a new session opens with it in the composer). */
-const pending = store<string | null>(null);
-export function askFalconAI(prompt: string): void {
-  pending.set(prompt.slice(0, 2000));
+/**
+ * A prompt an "Ask Falcon AI" button left for the Desk: a new session opens
+ * with it in the composer, or sends it at once with `send` (the Today page's
+ * composer and suggestions), with any images attached.
+ */
+export type PendingAsk = { prompt: string; send: boolean; files: File[] };
+const pending = store<PendingAsk | null>(null);
+export function askFalconAI(prompt: string, opts: { send?: boolean; files?: File[] } = {}): void {
+  pending.set({ prompt: prompt.slice(0, 2000), send: !!opts.send, files: opts.files ?? [] });
   bridge?.openDesk();
 }
-export function usePendingAsk(): string | null {
+export function usePendingAsk(): PendingAsk | null {
   return useSyncExternalStore(pending.subscribe, pending.get, () => null);
 }
 export const clearPendingAsk = () => pending.set(null);
+
+/** Opens the Desk on its list of chats (the Today composer's history button). */
+const chatsAsked = store(0);
+export function showFalconChats(): void {
+  chatsAsked.set(chatsAsked.get() + 1);
+  bridge?.openDesk();
+}
+export function useChatsAsked(): number {
+  return useSyncExternalStore(chatsAsked.subscribe, chatsAsked.get, () => 0);
+}

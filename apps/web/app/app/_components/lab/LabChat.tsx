@@ -71,6 +71,8 @@ export function LabChat({
   headerExtra,
   replyExtra,
   initialText,
+  initialFiles,
+  autoSend,
 }: {
   /** Undefined until the first message is sent. */
   session: LabSession | undefined;
@@ -96,6 +98,10 @@ export function LabChat({
   replyExtra?: (m: LabMessage) => ReactNode;
   /** Composer text to start with ("Ask Falcon AI" buttons, lab/app-bridge.ts). */
   initialText?: string;
+  /** Images to start with in the composer (the Today page's composer). */
+  initialFiles?: File[];
+  /** Sends the initial text and images as soon as the images are ready (the Today page). */
+  autoSend?: boolean;
 }) {
   const messages = session?.messages ?? NO_MESSAGES;
   const last = messages[messages.length - 1];
@@ -188,11 +194,12 @@ export function LabChat({
   pendingRef.current = pending;
   useEffect(() => () => pendingRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
 
-  const addFiles = (files: File[]) => {
+  /** Adds images to the composer; returns how many it took. */
+  const addFiles = (files: File[]): number => {
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (!images.length) {
       if (files.length) setNotice("Only images can be attached for now.");
-      return;
+      return 0;
     }
     const room = MAX_IMAGES - pendingRef.current.length;
     const take = images.slice(0, Math.max(0, room));
@@ -211,6 +218,7 @@ export function LabChat({
       );
     });
     inputRef.current?.focus();
+    return ok.length;
   };
 
   const remove = (id: string) => {
@@ -235,6 +243,22 @@ export function LabChat({
     setPending([]);
     setNotice("");
   };
+
+  // The starting images (once, also under Strict Mode's double effects), then the auto send once they are ready.
+  const seeded = useRef(false);
+  const autoSending = useRef(!!autoSend);
+  const awaiting = useRef(initialFiles?.length ? Number.POSITIVE_INFINITY : 0);
+  useEffect(() => {
+    if (seeded.current || !initialFiles?.length) return;
+    seeded.current = true;
+    awaiting.current = addFiles(initialFiles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, with the files the chat opened with
+  }, []);
+  useEffect(() => {
+    if (!autoSending.current || pending.length < awaiting.current || preparing || !canSend) return;
+    autoSending.current = false;
+    send();
+  });
 
   // The glossary card's action rows: ask Falcon AI (sent now, or left in the composer while a reply streams) or prefill a command.
   const prefill = (t: string) => {
