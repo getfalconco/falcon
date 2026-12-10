@@ -1,6 +1,6 @@
 # Processed news: claim scores and link learning
 
-Generated 2026-12-10 16:46 UTC by `pnpm --filter @falcon/engine run news-score-report` (read only). Prices in the store through 2026-12-09. No model produced any number here.
+Generated 2026-12-10 17:17 UTC by `pnpm --filter @falcon/engine run news-score-report` (read only). Prices in the store through 2026-12-09. No model produced any number here.
 
 ## What changed
 
@@ -9,12 +9,12 @@ Generated 2026-12-10 16:46 UTC by `pnpm --filter @falcon/engine run news-score-r
 - Item 4, candidate link hygiene (issuer-v1): no candidate or graph link is made between two securities of one issuer (same SEC CIK, share classes, an ADR and its ordinary shares). Parent and spin-off pairs are marked as a corporate relation and never promoted. Two stored rows are affected: WLY>WLYB (same issuer) would be soft-removed, and FDX>FDXF (spin-off) is kept but cannot be promoted. Flagging them needs migration 20261215_news_candidate_link_flags.sql (written, not applied). Until then they are only reported, and promotion already refuses both.
 - Item 5, repeated claims: when several stories make the same claim for the same link and event, the Process card shows it once with the number of stories (SNPS>CDNS: 10 stories) instead of once per story. Events are grouped with the scorer's own window rule, and the link record already counts such an event once.
 - Item 2, direction rule (claims-v3, new processing only; stored rows unchanged): no role implies a sign any more (a competitor was assumed to move against the primary, every other role with it). A link's sign is learned from its own record of the primary's past events before the analysis: "same" or "opposite" only when 10 or more events give a Wilson 95% lower bound of that share above 50%; that sign applied to the primary's direction is a claim. Without one the direction is unclear (no claim, no hypothesis), unless the story states the effect on that company: the model flags it (process-v1.3) and code checks that the quote is in the source and names the company; that is a hypothesis "stated in the story". Of the 436 directions stored by the last report: 335 unchanged (the primaries' own included), 0 flip, 101 become unclear; 8 would be claims (9 were). By role in "Directions under claims-v3" below.
-- Item 3, impact calibration (impact-rule-v1, off until switched on): a deterministic rule lowers a classifier "high" to mid unless it is the first high story on its company that reaction day, of a type whose highs moved prices (results, guidance, FDA and trials, bankruptcy), fresh results for an earnings story, high confidence and a market cap of $5 billion or more. Replayed on the last 7 trading days with stories (2026-12-02 to 2026-12-10): 167 high stories a day before, 15.3 after (6 to 26); share of high events whose primary moved 5% or more vs its sector on the reaction day: 34% before, 41% after. Details in "Impact calibration" below. Needs migration 20261216_news_impact_rule.sql (not applied) and NEWS_IMPACT_RULE=impact-rule-v1; no model call.
+- Item 3, impact calibration (impact-rule-v2, off until switched on): a deterministic rule lowers a classifier "high" to mid unless it is the first high story on its company that reaction day, of a type whose highs moved prices (results, guidance, FDA and trials, bankruptcy), fresh results for an earnings story, high confidence and a market cap of $5 billion or more; since v2 the scheduled CPI, jobs and FOMC releases (calendar_events) are high entries of their own. Replayed on the last 7 trading days with stories (2026-12-02 to 2026-12-10): 167 high stories a day before, 15.7 after (7 to 26); share of high events whose primary moved 5% or more vs its sector on the reaction day: 34% before, 41% after. Details in "Impact calibration" below. Migration 20261216_news_impact_rule.sql is applied (2026-12-10); on only with NEWS_IMPACT_RULE=impact-rule-v2, not set; no model call.
 
 ## Summary
 
-- Process has made 832 testable directions so far: 13 claims and 819 hypotheses, from 252 primary companies.
-- 0 are scored: 0 with a return (0 independent once repeat stories about the same event are counted once) and 0 excluded with a reason. 832 are still waiting for their 5-session window to close or for prices.
+- Process has made 839 testable directions so far: 13 claims and 826 hypotheses, from 255 primary companies.
+- 0 are scored: 0 with a return (0 independent once repeat stories about the same event are counted once) and 0 excluded with a reason. 839 are still waiting for their 5-session window to close or for prices.
 - No hit rate yet: the first windows close on 2026-12-11. The first scores land on the first run after that session's prices are stored.
 - Graph links have 0 scored observations; none is "measured" (10 needed). Process and Falcon AI show the scored record next to the older past-events history, as a separate measure.
 - 46 candidate pairs are waiting (companies the stories tied to a primary that are not filing-graph links); 0 promoted so far. None can be promoted before 3 independent stories are scored as hits.
@@ -25,20 +25,20 @@ Generated 2026-12-10 16:46 UTC by `pnpm --filter @falcon/engine run news-score-r
 
 | | Claims | Hypotheses | Total |
 |---|---|---|---|
-| Created | 13 | 819 | 832 |
-|   automatic | 13 | 819 | 832 |
+| Created | 13 | 826 | 839 |
+|   automatic | 13 | 826 | 839 |
 |   manual | 0 | 0 | 0 |
-|   impact high | 8 | 452 | 460 |
-|   impact mid | 5 | 367 | 372 |
+|   impact high | 8 | 458 | 466 |
+|   impact mid | 5 | 368 | 373 |
 | Scored, with a return | 0 | 0 | 0 |
 | Scored, excluded | 0 | 0 | 0 |
-| Waiting | 13 | 819 | 832 |
+| Waiting | 13 | 826 | 839 |
 
 Excluded, by reason: none yet.
 
-Waiting, by the session their window closes: 2026-12-11 17, 2026-12-14 110, 2026-12-15 137, 2026-12-16 539, 2026-12-17 29.
+Waiting, by the session their window closes: 2026-12-11 17, 2026-12-14 110, 2026-12-15 137, 2026-12-16 539, 2026-12-17 36.
 
-Follow-up and stale stories: 82 processed stories were follow-ups and 65 came more than 24 hours after their event; Process made no claims or hypotheses for either. Claims and hypotheses scored from the original event time: 0; excluded because the original time is unknown: 0.
+Follow-up and stale stories: 83 processed stories were follow-ups and 65 came more than 24 hours after their event; Process made no claims or hypotheses for either. Claims and hypotheses scored from the original event time: 0; excluded because the original time is unknown: 0.
 
 ## Hit rates
 
@@ -93,7 +93,7 @@ The 436 directions stored up to 2026-12-09 20:16 UTC (the set the previous repor
 | other | 15 | 0 | 0 | 15 | 12 | 0 | 0 |
 | **All** | 436 | 335 | 0 | 101 | 21 | 9 | 8 |
 
-All 832 rows stored by now (396 more since then): 624 unchanged, 0 flip, 208 unclear; 11 would be claims (13 stored as claims).
+All 839 rows stored by now (403 more since then): 629 unchanged, 0 flip, 210 unclear; 11 would be claims (13 stored as claims).
 
 ## Existing claims under the new rule
 
@@ -124,25 +124,27 @@ Stories measured from 2026-11-20 (the store holds stories from 2026-12-02; news_
 | Label | Events | Priced | Median abs. abnormal | Share >= 5% | Share >= 10% | Share >= 3 sd |
 |---|---|---|---|---|---|---|
 | high | 441 | 199 | 3.1% | 34% (low 27%) | 17% | 18% |
-| mid | 1729 | 807 | 1.4% | 13% (low 11%) | 3% | 3% |
-| low | 4656 | 2290 | 1.4% | 10% (low 9%) | 2% | 1% |
-| none | 2307 | 1187 | 1.2% | 7% (low 6%) | 0% | 0% |
+| mid | 1736 | 807 | 1.4% | 13% (low 11%) | 3% | 3% |
+| low | 4674 | 2293 | 1.4% | 10% (low 9%) | 2% | 1% |
+| none | 2320 | 1187 | 1.2% | 7% (low 6%) | 0% | 0% |
 
-#### The impact rule (impact-rule-v1) replayed
+#### The impact rule (impact-rule-v2) replayed
 
-A model "high" stays high only when it is the first story about its primary company that stays high for its reaction day, its event type is one of earnings_result, guidance_change, fda_or_clinical, bankruptcy_or_going_concern, an earnings_result has a report date in earnings_calendar within 4 days up to the reaction day, the classifier's confidence is high and the market cap is at least $5 billion (company-industry.json); otherwise it becomes mid. Nothing else changes. Replayed here over the stored labels in time order, as the live job would apply it; no model call.
+A model "high" stays high only when it is the first story about its primary company that stays high for its reaction day, its event type is one of earnings_result, guidance_change, fda_or_clinical, bankruptcy_or_going_concern, an earnings_result has a report date in earnings_calendar within 4 days up to the reaction day, the classifier's confidence is high and the market cap is at least $5 billion (company-industry.json); otherwise it becomes mid. Nothing else changes on stories. Since v2 the scheduled macro releases (cpi, jobs, fomc; calendar_events, the agencies' own schedules) are high entries of their own at their release time: Falcon stores company news only, so no story is the release itself. Replayed here over the stored labels in time order, as the live job would apply it; no model call.
 
-| Reaction day | Stories | High before | (companies) | High after | Mid before | Mid after | Priced movers (>= 10% or >= 4 sd) |
-|---|---|---|---|---|---|---|---|
-| 2026-12-02 | 2647 | 129 | 52 | 16 | 380 | 493 | 16 |
-| 2026-12-03 | 3769 | 233 | 78 | 26 | 617 | 824 | 28 |
-| 2026-12-04 | 3541 | 139 | 62 | 18 | 479 | 600 | 16 |
-| 2026-12-07 | 4490 | 136 | 64 | 8 | 612 | 740 | 13 |
-| 2026-12-08 | 3803 | 193 | 73 | 18 | 612 | 787 | 10 |
-| 2026-12-09 | 3826 | 226 | 65 | 15 | 545 | 756 | 21 |
-| 2026-12-10 | 1835 | 115 | 47 | 6 | 318 | 427 | n/a (no prices yet) |
+| Reaction day | Stories | High before | (companies) | High stories after | Macro releases | High after (total) | Total, Benzinga +4 h | Mid before | Mid after | Priced movers (>= 10% or >= 4 sd) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-02 | 2647 | 129 | 52 | 16 | - | 16 | 11 | 380 | 493 | 16 |
+| 2026-12-03 | 3769 | 233 | 78 | 26 | - | 26 | 18 | 617 | 824 | 28 |
+| 2026-12-04 | 3541 | 139 | 62 | 18 | JOBS | 19 | 19 | 479 | 600 | 16 |
+| 2026-12-07 | 4490 | 136 | 64 | 8 | - | 8 | 7 | 612 | 740 | 13 |
+| 2026-12-08 | 3803 | 193 | 73 | 18 | - | 18 | 11 | 612 | 787 | 10 |
+| 2026-12-09 | 3837 | 227 | 65 | 15 | FOMC | 16 | 14 | 548 | 760 | 21 |
+| 2026-12-10 | 1928 | 115 | 47 | 6 | CPI | 7 | 8 | 331 | 440 | n/a (no prices yet) |
 
-Mean per trading day with stories: 167.3 high before, 15.3 after (from 6 to 26). Highs lowered to mid, by the first reason: repeat 304, market_cap 288, event_type 259, confidence 190, not_fresh_results 23.
+Benzinga's times: Finnhub's Benzinga articles carry a publish time about 4 hours before the event (Broadcom's results, released after the 2026-12-09 close at 21:15 UTC, show at 17:15 UTC; 157 of 197 Benzinga results stories precede the company's own 8-K by more than 30 minutes, median 3.99 hours, while Yahoo's follow it; no Benzinga row was fetched sooner than 4.1 hours after its stored time, Yahoo's 0.2 hours). So an after-the-close report shows up as high on its report day too, before any price could react (Broadcom and Adobe on 2026-12-09). The "Benzinga +4 h" column replays the rule with those times moved 4 hours later; the stored times are not changed here.
+
+Mean per trading day with stories: 167.4 high before, 15.7 after, macro releases included (from 7 to 26). Highs lowered to mid, by the first reason: repeat 304, market_cap 288, event_type 260, confidence 190, not_fresh_results 23.
 
 Market cap threshold, everything else as in the rule:
 
@@ -156,11 +158,11 @@ Market cap threshold, everything else as in the rule:
 | After the rule | Events | Priced | Median abs. abnormal | Share >= 5% | Share >= 10% | Share >= 3 sd |
 |---|---|---|---|---|---|---|
 | high | 107 | 86 | 3.7% | 41% (low 31%) | 21% | 24% |
-| mid | 2063 | 920 | 1.6% | 15% (low 13%) | 4% | 4% |
-| low | 4656 | 2290 | 1.4% | 10% (low 9%) | 2% | 1% |
-| none | 2307 | 1187 | 1.2% | 7% (low 6%) | 0% | 0% |
+| mid | 2070 | 920 | 1.6% | 15% (low 13%) | 4% | 4% |
+| low | 4674 | 2293 | 1.4% | 10% (low 9%) | 2% | 1% |
+| none | 2320 | 1187 | 1.2% | 7% (low 6%) | 0% | 0% |
 
-The rule ships as prompt version news-v1.1+impact-rule-v1 for new stories only, switched off until NEWS_IMPACT_RULE=impact-rule-v1 is set and migration 20261216_news_impact_rule.sql is applied; stored labels stay as they are. No new model call is needed: it reuses the classifier's own labels (event type, confidence, primary) with data Falcon already stores.
+The rule ships as prompt version news-v1.1+impact-rule-v2 for new stories only, switched off until NEWS_IMPACT_RULE=impact-rule-v2 is set and migration 20261216_news_impact_rule.sql is applied; stored labels stay as they are. No new model call is needed: it reuses the classifier's own labels (event type, confidence, primary) with data Falcon already stores.
 
 ## Candidate links waiting for promotion
 
@@ -225,5 +227,5 @@ Promotions: none.
 - Link stats are point in time: an analysis reads only scores completed before it started; a corrected score counts from the moment the correction was written.
 - Candidate links: the directional 'candidate' (named in the story) and 'related' (industry peer or curated value-chain neighbour) hypotheses are kept; entries with an unclear direction are not. A pair whose role is 'peer' or 'other' is never promoted (not a graph relation). Promoted pairs join Process's graph as marginal links from their promotion date.
 - The claim rule (claims-v3) applies to new processing only; stored rows are immutable. A company other than the primary gets a direction only from its learned sign (its past-events record, point in time, applied to the primary's clear direction: a claim) or from an effect the story states and code verified (a hypothesis); otherwise it is unclear. The scored record is shown but neither makes nor blocks a claim. The primary's own clear direction is a hypothesis. Conservative choices: a stated effect that contradicts the record is a hypothesis, never a claim; stated and record agreeing is still a hypothesis; a mixed or unclear primary direction gives its links no direction.
-- Impact rule (impact-rule-v1): it only lowers high to mid, never raises a label and never touches low or none; a missing market cap or a missing report date counts against high; a repeat is lowered to mid, not low, so it stays in the high and mid feeds. Market caps are a recent snapshot (company-industry.json), not point in time.
+- Impact rule (impact-rule-v2): it only lowers high to mid, never raises a label and never touches low or none; a missing market cap or a missing report date counts against high; a repeat is lowered to mid, not low, so it stays in the high and mid feeds. Market caps are a recent snapshot (company-industry.json), not point in time.
 - news_claim_outcomes, the old scorer's table, is no longer read or written.

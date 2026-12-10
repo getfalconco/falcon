@@ -1,8 +1,9 @@
 /**
- * News impact calibration, rule impact-rule-v1: a deterministic post-filter
- * on the classifier's "high". The model's label stays as it said; the rule
- * only ever lowers a high to mid, never raises anything, and no model
- * produces any number in it.
+ * News impact calibration, rule impact-rule-v2: a deterministic post-filter
+ * on the classifier's "high", plus the scheduled top-tier macro releases.
+ * The model's label stays as it said; on stories the rule only ever lowers
+ * a high to mid, never raises anything, and no model produces any number in
+ * it.
  *
  * Why: from 2026-12-02 to 2026-12-10 the classifier labeled about 167
  * stories a day high (63 distinct companies a day), against a target of
@@ -28,11 +29,23 @@
  *   5. size: market cap at least HIGH_MIN_CAP_USD_BN (company-industry.json,
  *      Yahoo market cap; unknown counts as too small).
  *
+ * v2 (2026-12-10) adds the scheduled macro releases: the CPI report, the
+ * jobs report (Employment Situation) and the FOMC decision are high on
+ * their own, one entry each at the release time, read from calendar_events
+ * (type macro, the agencies' own schedules; packages/engine/src/calendar/
+ * macro.ts). They are not stories: Falcon stores company news only (the
+ * Finnhub market feed keeps a headline only when it names a company,
+ * apps/web/lib/news/market.ts), so no story is the release itself, and
+ * promoting a market wrap would pin the release on whichever company the
+ * wrap's headline names. GDP and PCE are not in the calendar yet (no BEA
+ * schedule parser), so they are not covered. Story labels are ruled exactly
+ * as in v1 (never ran live).
+ *
  * Versioned: labels written with the rule carry prompt_version
- * RULED_PROMPT_VERSION ("news-v1.1+impact-rule-v1"), the model's own impact
+ * RULED_PROMPT_VERSION ("news-v1.1+impact-rule-v2"), the model's own impact
  * in model_impact and the reason in impact_rule (migration
- * 20261216_news_impact_rule.sql, not applied yet). Older labels stay as
- * stored. Off unless NEWS_IMPACT_RULE=impact-rule-v1.
+ * 20261216_news_impact_rule.sql, applied 2026-12-10). Older labels stay as
+ * stored. Off unless NEWS_IMPACT_RULE=impact-rule-v2.
  *
  * Pure.
  */
@@ -40,7 +53,7 @@
 import { nyseSessions, reactionDayIndex, sessionCloseMs } from "../study/abnormal.ts";
 import { PROMPT_VERSION, type Confidence, type EventType, type Impact } from "./classify.ts";
 
-export const IMPACT_RULE_VERSION = "impact-rule-v1";
+export const IMPACT_RULE_VERSION = "impact-rule-v2";
 /** The prompt version stored with labels the rule has passed over: the same prompt, plus the rule. */
 export const RULED_PROMPT_VERSION = `${PROMPT_VERSION}+${IMPACT_RULE_VERSION}`;
 export const HIGH_EVENT_TYPES: readonly EventType[] = ["earnings_result", "guidance_change", "fda_or_clinical", "bankruptcy_or_going_concern"];
@@ -65,7 +78,7 @@ export type ImpactRuleInput = {
   earlierHigh: boolean;
 };
 
-/** Whether the rule is switched on (NEWS_IMPACT_RULE=impact-rule-v1). Pure. */
+/** Whether the rule is switched on (NEWS_IMPACT_RULE=impact-rule-v2). Pure. */
 export function impactRuleEnabled(value: string | null | undefined): boolean {
   return (value ?? "").trim() === IMPACT_RULE_VERSION;
 }
@@ -134,4 +147,25 @@ export function applyImpactRule(stories: readonly RuledStory[], seenHigh: Set<st
     out.set(s.id, { ...r, reactionDay });
   }
   return out;
+}
+
+/** calendar_events macro releases (details.release) that are high on their own: CPI, the jobs report, the FOMC decision. */
+export const HIGH_MACRO_RELEASES: readonly string[] = ["cpi", "jobs", "fomc"];
+
+/** A scheduled macro release from calendar_events (type macro): its id, details.release, title and starts_at. */
+export type MacroRelease = { id: string; release: string; title: string; at: string | null };
+
+/**
+ * The scheduled macro releases the rule counts as high: one entry per
+ * release in HIGH_MACRO_RELEASES with a release time, at its reaction day
+ * (the release time as a story's measure time). Pure.
+ */
+export function scheduledMacroHighs(events: readonly MacroRelease[]): (MacroRelease & { at: string; reactionDay: string })[] {
+  const out = new Map<string, MacroRelease & { at: string; reactionDay: string }>();
+  for (const e of events) {
+    if (!HIGH_MACRO_RELEASES.includes(e.release) || !e.at || out.has(e.id)) continue;
+    const reactionDay = reactionDayOf(e.at);
+    if (reactionDay) out.set(e.id, { ...e, at: e.at, reactionDay });
+  }
+  return [...out.values()].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
 }

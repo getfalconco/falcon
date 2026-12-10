@@ -36,9 +36,9 @@
  *       the next runs. Spends at most --budget per run and --daily-cap in
  *       any 24 hours (live runs only); at the cap it logs a warning and
  *       labels nothing. Runs only with NEWS_CLASSIFY_LIVE=1. With
- *       NEWS_IMPACT_RULE=impact-rule-v1 (and migration 20261216_news_impact_rule.sql
+ *       NEWS_IMPACT_RULE=impact-rule-v2 (and migration 20261216_news_impact_rule.sql
  *       applied) new labels pass the impact rule (src/news/impact-rule.ts) and
- *       are stored under news-v1.1+impact-rule-v1, the model's impact kept in
+ *       are stored under news-v1.1+impact-rule-v2, the model's impact kept in
  *       model_impact; off by default.
  *   pnpm --filter @falcon/engine run news-classify -- reclassify [--days 3] [--budget 3] [--max-minutes 15] [--dry-run]
  *       After a new prompt version: labels, under it, the stories of the
@@ -300,7 +300,7 @@ async function cmdLive() {
     log(`live: rows fetched since ${w.fetchedSince}; ${prefilterLine(counts)}; ${fresh.length} new stories from ${w.keepFrom} on (${stories.length - fresh.length} older left out)`);
     await sink.writeStories(fresh);
     await sink.writeLinks(links);
-    // The impact rule (impact-rule-v1): on only with NEWS_IMPACT_RULE=impact-rule-v1 and its migration applied; labels then go under RULED_PROMPT_VERSION.
+    // The impact rule (IMPACT_RULE_VERSION): on only with NEWS_IMPACT_RULE set to it and its migration applied; labels then go under RULED_PROMPT_VERSION.
     const rule = impactRuleEnabled(env("NEWS_IMPACT_RULE")) && (await impactRuleReady(pool));
     const promptVersion = rule ? RULED_PROMPT_VERSION : PROMPT_VERSION;
     log(`live: impact rule ${rule ? `on (${IMPACT_RULE_VERSION}; labels under ${RULED_PROMPT_VERSION})` : "off"}`);

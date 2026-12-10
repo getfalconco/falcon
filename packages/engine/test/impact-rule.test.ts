@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { PROMPT_VERSION } from "../src/news/classify.ts";
 import {
   FRESH_EARNINGS_DAYS,
+  HIGH_MACRO_RELEASES,
   HIGH_MIN_CAP_USD_BN,
   RULED_PROMPT_VERSION,
   applyImpactRule,
@@ -14,6 +15,7 @@ import {
   reactionDayOf,
   reactionWindow,
   ruleImpact,
+  scheduledMacroHighs,
   type ImpactRuleInput,
   type RuledStory,
 } from "../src/news/impact-rule.ts";
@@ -29,7 +31,7 @@ const base: ImpactRuleInput = {
   earlierHigh: false,
 };
 
-describe("impact rule v1", () => {
+describe("impact rule (stories, as in v1)", () => {
   it("keeps a high that passes every condition", () => {
     assert.deepEqual(ruleImpact(base), { impact: "high", reason: null });
   });
@@ -93,12 +95,36 @@ describe("impact rule v1", () => {
   });
 
   it("is versioned and off unless switched on", () => {
-    assert.equal(RULED_PROMPT_VERSION, `${PROMPT_VERSION}+impact-rule-v1`);
+    assert.equal(RULED_PROMPT_VERSION, `${PROMPT_VERSION}+impact-rule-v2`);
     assert.equal(impactRuleEnabled(undefined), false);
     assert.equal(impactRuleEnabled("1"), false);
-    assert.equal(impactRuleEnabled(" impact-rule-v1 "), true);
-    assert.equal(impactRuleNote(null), "impact-rule-v1");
-    assert.equal(impactRuleNote("repeat"), "impact-rule-v1: high to mid (repeat)");
+    assert.equal(impactRuleEnabled("impact-rule-v1"), false); // v1 never ran live; its flag no longer switches anything on
+    assert.equal(impactRuleEnabled(" impact-rule-v2 "), true);
+    assert.equal(impactRuleNote(null), "impact-rule-v2");
+    assert.equal(impactRuleNote("repeat"), "impact-rule-v2: high to mid (repeat)");
+  });
+
+  it("v2: the scheduled CPI, jobs and FOMC releases are high entries of their own, once each, on their reaction day", () => {
+    assert.deepEqual(HIGH_MACRO_RELEASES, ["cpi", "jobs", "fomc"]);
+    const ev = (id: string, release: string, at: string | null) => ({ id, release, title: release, at });
+    const out = scheduledMacroHighs([
+      ev("macro:cpi:2026-12-10", "cpi", "2026-12-10T13:30:00.000Z"), // 8:30 ET, before the open: that day
+      ev("macro:fomc:2026-12-09", "fomc", "2026-12-09T19:00:00.000Z"), // 2:00 PM ET: that day
+      ev("macro:jobs:2026-12-04", "jobs", "2026-12-04T13:30:00.000Z"),
+      ev("macro:cpi:2026-12-10", "cpi", "2026-12-10T13:30:00.000Z"), // listed twice: once
+      ev("macro:gdp:2026-12-11", "gdp", "2026-12-11T13:30:00.000Z"), // not a listed release
+      ev("macro:cpi:2027-01-13", "cpi", null), // no release time yet
+    ]);
+    assert.deepEqual(
+      out.map((m) => [m.id, m.reactionDay]),
+      [
+        ["macro:jobs:2026-12-04", "2026-12-04"],
+        ["macro:fomc:2026-12-09", "2026-12-09"],
+        ["macro:cpi:2026-12-10", "2026-12-10"],
+      ],
+    );
+    // A release after the close reacts the next session.
+    assert.equal(scheduledMacroHighs([ev("x", "fomc", "2026-12-09T21:30:00.000Z")])[0]!.reactionDay, "2026-12-10");
   });
 });
 

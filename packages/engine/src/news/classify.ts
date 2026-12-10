@@ -99,7 +99,7 @@ export type ClassificationRecord = {
   batchId?: string;
   error?: string;
   createdAt: string;
-  /** impact-rule-v1 (impact-rule.ts), only on labels written with the rule: the model's own impact (label.impact is the rule's) and the rule note. */
+  /** The impact rule (impact-rule.ts), only on labels written with the rule: the model's own impact (label.impact is the rule's) and the rule note. */
   modelImpact?: Impact;
   impactRule?: string;
 };
