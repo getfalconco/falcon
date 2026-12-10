@@ -1,14 +1,15 @@
 "use client";
 
 /**
- * GeoGlobe: a dotted globe of the land masses with a hairline coastline, the limb and location markers, drawn on one
- * canvas. A lean, decorative port of the GeoGlobe reference component: no arcs, packets, sparks, chip, drag, zoom or
- * keyboard, and no atmosphere glow. It is not interactive (aria-hidden, pointer-events none).
+ * GeoGlobe: a dotted globe of the land masses with a hairline coastline, the limb, location markers and dotted
+ * great-circle links between them, drawn on one canvas. A lean, decorative port of the GeoGlobe reference component:
+ * the links draw in once and then stay still; no packets, sparks, chip, drag, zoom or keyboard, and no atmosphere
+ * glow. It is not interactive (aria-hidden, pointer-events none).
  *
  * Land: Natural Earth 1:110m (public/geo/land-110m.json), decoded in geo-globe-utils/geo.ts.
  * Colours: the /app theme tokens (--f-fore, --f-surface, --f-line, --f-iris), re-read when <html> switches theme.
  * Cost: DPR capped at 2, at most ~24 frames a second while turning, stopped while the tab is hidden or the globe is
- * off screen, and a single still frame under prefers-reduced-motion.
+ * off screen, and a single still frame (links already drawn) under prefers-reduced-motion.
  */
 
 import * as React from "react";
@@ -47,6 +48,8 @@ export type GlobeLayout = (width: number, height: number, root: HTMLElement) => 
 
 export interface GeoGlobeProps {
   locations?: readonly GlobeLocation[];
+  /** Pairs of location ids joined by a dotted great-circle arc that rises with distance. */
+  links?: readonly (readonly [string, string])[];
   /** Where the globe faces on mount. */
   defaultCenter?: LatLon;
   /** Degrees per second the globe turns eastward; 0 or false holds it still. Off under reduced motion. */
@@ -98,8 +101,38 @@ function readPalette(element: Element): Palette {
 const rgba = ([r, g, b]: RGB, a = 1) => `rgba(${r},${g},${b},${a})`;
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
+/** A link sampled along its great circle and lifted: x, y, z per sample, its length above the unit sphere. */
+type ArcPath = Float32Array;
+
+const ARC_DRAW_MS = 900;
+const ARC_STAGGER_MS = 110;
+
+/** Samples the arc between two places: a great circle, raised by up to 6% to 26% of the radius as it gets longer. */
+function arcPath(from: GlobeLocation, to: GlobeLocation): ArcPath | null {
+  const a = toVector(from.lat, from.lon);
+  const b = toVector(to.lat, to.lon);
+  const dot = Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const angle = Math.acos(dot);
+  if (angle < 1e-3 || Math.PI - angle < 1e-3) return null;
+  const lift = 0.06 + 0.2 * (angle / Math.PI);
+  const samples = Math.max(16, Math.ceil(angle / (Math.PI / 180)));
+  const out = new Float32Array((samples + 1) * 3);
+  const sin = Math.sin(angle);
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const wa = Math.sin((1 - t) * angle) / sin;
+    const wb = Math.sin(t * angle) / sin;
+    const scale = 1 + lift * Math.sin(Math.PI * t);
+    out[i * 3] = (wa * a[0] + wb * b[0]) * scale;
+    out[i * 3 + 1] = (wa * a[1] + wb * b[1]) * scale;
+    out[i * 3 + 2] = (wa * a[2] + wb * b[2]) * scale;
+  }
+  return out;
+}
+
 export function GeoGlobe({
   locations = [],
+  links = [],
   defaultCenter = { lat: 24, lon: 12 },
   autoRotate = false,
   density = "regular",
@@ -115,6 +148,20 @@ export function GeoGlobe({
   // The latest props, read by the loop without restarting it.
   const props = React.useRef({ locations, autoRotate, density, coastline, layout });
   props.current = { locations, autoRotate, density, coastline, layout };
+
+  const arcs = React.useMemo(() => {
+    const byId = new Map(locations.map((place) => [place.id, place]));
+    const out: ArcPath[] = [];
+    for (const [fromId, toId] of links) {
+      const from = byId.get(fromId);
+      const to = byId.get(toId);
+      const path = from && to ? arcPath(from, to) : null;
+      if (path) out.push(path);
+    }
+    return out;
+  }, [locations, links]);
+  const arcsRef = React.useRef(arcs);
+  arcsRef.current = arcs;
 
   const centerLat = defaultCenter.lat;
   const centerLon = defaultCenter.lon;
@@ -139,6 +186,7 @@ export function GeoGlobe({
     let visible = true;
     let disposed = false;
     let shown = false;
+    let introStart = -1;
     let dpr = 1;
     // the shadow, disc, limb shading and rim: drawn once per size and theme, copied in each frame
     const discLayer = document.createElement("canvas");
@@ -276,6 +324,46 @@ export function GeoGlobe({
         context.stroke();
       }
 
+      // links: dotted arcs in the marker colour, drawn in one after another on load, then still; hidden behind the
+      // sphere, and kept to the right of the disc's left edge so they never reach over content beside the globe
+      const paths = arcsRef.current;
+      if (paths.length) {
+        const now = performance.now();
+        context.save();
+        context.beginPath();
+        context.rect(cx - radius, 0, width - (cx - radius), height);
+        context.clip();
+        context.beginPath();
+        paths.forEach((path, index) => {
+          const progress = introStart < 0 ? 1 : Math.min(1, Math.max(0, (now - introStart - index * ARC_STAGGER_MS) / ARC_DRAW_MS));
+          const last = Math.floor(progress * (path.length / 3 - 1));
+          let pen = false;
+          for (let i = 0; i <= last; i++) {
+            const x = path[i * 3];
+            const y = path[i * 3 + 1];
+            const z = path[i * 3 + 2];
+            const px = m[0] * x + m[1] * y + m[2] * z;
+            const py = m[3] * x + m[4] * y + m[5] * z;
+            const pz = m[6] * x + m[7] * y + m[8] * z;
+            if (pz < 0 && px * px + py * py < 1) {
+              pen = false;
+              continue;
+            }
+            const sx = cx + px * radius;
+            const sy = cy - py * radius;
+            if (pen) context.lineTo(sx, sy);
+            else context.moveTo(sx, sy);
+            pen = true;
+          }
+        });
+        context.setLineDash([0.5, 3.5]);
+        context.lineCap = "round";
+        context.lineWidth = 1.5;
+        context.strokeStyle = rgba(palette.accent, palette.dark ? 0.5 : 0.38);
+        context.stroke();
+        context.restore();
+      }
+
       // markers: an accent dot with a ring of the surface, fading out towards the limb
       for (const place of places) {
         const [x, y, z] = toVector(place.lat, place.lon);
@@ -313,7 +401,9 @@ export function GeoGlobe({
       schedule();
     };
 
-    const running = () => visible && !document.hidden && speed() > 0 && land !== null;
+    const introRunning = () =>
+      introStart >= 0 && performance.now() - introStart < ARC_DRAW_MS + arcsRef.current.length * ARC_STAGGER_MS + FRAME_MS;
+    const running = () => visible && !document.hidden && land !== null && (speed() > 0 || introRunning());
     function schedule() {
       if (frame || !running()) {
         if (!running()) lastTime = 0;
@@ -360,6 +450,8 @@ export function GeoGlobe({
       .then((loaded) => {
         if (disposed) return;
         land = loaded;
+        // the arcs draw in once, unless motion is reduced
+        introStart = reduced.matches ? -1 : performance.now();
         redraw();
       })
       .catch(() => {

@@ -2,9 +2,9 @@
 
 /**
  * The decorative globe on the right of the Today page: a large dotted sphere cut off by the frame's right edge and
- * running off the top, with the cities of the major stock exchanges marked. It opens on the North Atlantic and Europe
- * (New York, London, Frankfurt, Istanbul) and turns slowly east. Not interactive; sits behind the page content and
- * clear of the text block. The globe code loads lazily.
+ * running off the top, with the cities of the major stock exchanges marked and a sparse network of links between
+ * them. It opens on the North Atlantic and Europe (New York, London, Frankfurt, Istanbul) and turns slowly east. Not
+ * interactive; sits behind the page content and clear of the text block. The globe code loads lazily.
  */
 
 import dynamic from "next/dynamic";
@@ -34,6 +34,27 @@ export const EXCHANGE_CITIES: readonly GlobeLocation[] = [
   { id: "sydney", label: "Sydney (ASX)", lat: -33.87, lon: 151.21 },
 ];
 
+/** A sparse network between the main hubs, not every pair. */
+export const EXCHANGE_LINKS: readonly (readonly [string, string])[] = [
+  ["new-york", "london"],
+  ["new-york", "toronto"],
+  ["new-york", "sao-paulo"],
+  ["london", "paris"],
+  ["london", "frankfurt"],
+  ["london", "johannesburg"],
+  ["paris", "amsterdam"],
+  ["zurich", "frankfurt"],
+  ["frankfurt", "istanbul"],
+  ["istanbul", "mumbai"],
+  ["johannesburg", "mumbai"],
+  ["mumbai", "hong-kong"],
+  ["shenzhen", "shanghai"],
+  ["hong-kong", "shanghai"],
+  ["shanghai", "tokyo"],
+  ["tokyo", "seoul"],
+  ["hong-kong", "sydney"],
+];
+
 /** Gap kept between the text block's right edge and the globe. */
 const CLEARANCE = 32;
 /** Below this many visible pixels the globe is a sliver; it is left out. */
@@ -61,6 +82,7 @@ export function TodayGlobe() {
   return (
     <GeoGlobe
       locations={EXCHANGE_CITIES}
+      links={EXCHANGE_LINKS}
       defaultCenter={{ lat: 42, lon: 18 }}
       autoRotate={1.2}
       density="regular"
