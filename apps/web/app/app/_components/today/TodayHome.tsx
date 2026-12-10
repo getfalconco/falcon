@@ -422,7 +422,7 @@ function Summary({ data }: { data: TodayData | null }) {
       ),
     );
   return (
-    <section aria-labelledby={headingId} className="mt-16">
+    <section aria-labelledby={headingId} className="mt-24">
       <h3 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
         Daily summary
       </h3>
