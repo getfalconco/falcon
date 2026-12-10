@@ -54,6 +54,9 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
   strategy: FlaskConical,
 };
 
+/** The card row under the summary (TodayCards), off for now; set to true to bring it back with its entrance step. */
+const SHOW_TODAY_CARDS = false;
+
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
   return (
@@ -77,9 +80,11 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
         <div className="today-in" style={{ "--today-delay": "210ms" } as CSSProperties}>
           <Summary data={data} />
         </div>
-        <div className="today-in" style={{ "--today-delay": "280ms" } as CSSProperties}>
-          <TodayCards />
-        </div>
+        {SHOW_TODAY_CARDS ? (
+          <div className="today-in" style={{ "--today-delay": "280ms" } as CSSProperties}>
+            <TodayCards />
+          </div>
+        ) : null}
       </div>
     </div>
   );
