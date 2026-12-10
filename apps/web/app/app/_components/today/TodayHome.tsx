@@ -57,15 +57,16 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
   return (
-    // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 13% of the window
-    // down (72 to 140px), text up to 760px with a narrower composer; above any decoration on the page. The page is a
+    // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 10.5% of the window
+    // down (64 to 128px, so the cards under the summary fit at 1440x900), text up to 760px with a narrower composer; above any decoration on the page. The page is a
     // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
     // one after another and the globe fades in (.today-in / .today-page in globals.css).
-    <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(72px,13vh,140px)] dark:bg-surface-3">
+    <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(64px,10.5vh,128px)] dark:bg-surface-3">
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
         <div className="today-in">
           <Greeting signedIn={signedIn} />
+          <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
         </div>
         <div className="today-in" style={{ "--today-delay": "70ms" } as CSSProperties}>
           <Composer />
