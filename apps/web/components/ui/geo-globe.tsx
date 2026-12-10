@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * GeoGlobe: a dotted globe of the land masses with a hairline coastline, the limb, location markers and dotted
+ * GeoGlobe: a dotted globe of the land masses with a hairline coastline, the limb, location markers and solid
  * great-circle links between them, drawn on one canvas. A lean, decorative port of the GeoGlobe reference component:
  * the links draw in once and then stay still; no packets, sparks, chip, drag, zoom or keyboard, and no atmosphere
  * glow. It is not interactive (aria-hidden, pointer-events none).
@@ -48,7 +48,7 @@ export type GlobeLayout = (width: number, height: number, root: HTMLElement) => 
 
 export interface GeoGlobeProps {
   locations?: readonly GlobeLocation[];
-  /** Pairs of location ids joined by a dotted great-circle arc that rises with distance. */
+  /** Pairs of location ids joined by a solid great-circle arc that rises with distance. */
   links?: readonly (readonly [string, string])[];
   /** Where the globe faces on mount. */
   defaultCenter?: LatLon;
@@ -324,7 +324,7 @@ export function GeoGlobe({
         context.stroke();
       }
 
-      // links: dotted arcs in the marker colour, drawn in one after another on load, then still; hidden behind the
+      // links: solid arcs in the marker colour, drawn in one after another on load, then still; hidden behind the
       // sphere, and kept to the right of the disc's left edge so they never reach over content beside the globe
       const paths = arcsRef.current;
       if (paths.length) {
@@ -356,10 +356,10 @@ export function GeoGlobe({
             pen = true;
           }
         });
-        context.setLineDash([0.5, 3.5]);
         context.lineCap = "round";
-        context.lineWidth = 1.5;
-        context.strokeStyle = rgba(palette.accent, palette.dark ? 0.5 : 0.38);
+        context.lineJoin = "round";
+        context.lineWidth = 1.4;
+        context.strokeStyle = rgba(palette.accent, palette.dark ? 0.8 : 0.7);
         context.stroke();
         context.restore();
       }
