@@ -140,6 +140,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           NEWS_CLASSIFY_LIVE: "1"
+          # The impact rule (packages/engine/src/news/impact-rule.ts): on when the repo variable is "impact-rule-v2".
+          NEWS_IMPACT_RULE: ${{ vars.NEWS_IMPACT_RULE }}
         run: pnpm --filter @falcon/engine run news-classify -- live --hours "$HOURS" --budget "$BUDGET" --daily-cap "$DAILY_CAP"
 
       - name: Process new mid and high impact stories
