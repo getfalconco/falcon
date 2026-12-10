@@ -12,7 +12,7 @@ import { useWorkspace } from "../context";
 import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { askFalconAI, showFalconChats } from "../lab/app-bridge";
 import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
-import { FIELD_SURFACE, ICON_STROKE } from "../Sidebar";
+import { ICON_STROKE } from "../Sidebar";
 import { TodayGlobe } from "./TodayGlobe";
 
 /**
@@ -27,6 +27,10 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 const ICON_BTN = `inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fore-4 transition-colors hover:bg-line/[0.06] hover:text-fore disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
 const CHIP = `inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-line/[0.05] px-3 text-fs-13 font-medium text-fore-3 transition-colors hover:bg-line/[0.09] hover:text-fore ${FOCUS}`;
 const MAX_INPUT = 200;
+/** The composer: pure white (the elevated surface in dark) with a hairline border and a soft neutral shadow, so it
+ * lifts off the off-white Today page. */
+const COMPOSER_SURFACE =
+  "border border-line/[0.08] bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.03)] dark:bg-raised dark:shadow-[0_2px_8px_rgba(0,0,0,0.45),0_1px_2px_rgba(0,0,0,0.3)]";
 /** Chips shown before "More". */
 const VISIBLE = 2;
 /**
@@ -52,8 +56,9 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
   return (
     // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 13% of the window
-    // down (72 to 140px), text up to 760px with a narrower composer; above any decoration on the page.
-    <div className="min-h-0 flex-1 overflow-y-auto pb-10 pr-8 pt-[clamp(72px,13vh,140px)]">
+    // down (72 to 140px), text up to 760px with a narrower composer; above any decoration on the page. The page is a
+    // warm off-white (a lifted dark surface in dark) so the white composer stands out.
+    <div className="min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(72px,13vh,140px)] dark:bg-surface-3">
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
         <Greeting signedIn={signedIn} />
@@ -201,7 +206,7 @@ function Composer() {
       }}
     >
       <div
-        className={`${FIELD_SURFACE.replace("rounded-lg ", "")} ${multiline || files.length ? "rounded-[24px]" : "rounded-full"} transition-colors hover:border-line/[0.14] focus-within:border-line/[0.16]`}
+        className={`${COMPOSER_SURFACE} ${multiline || files.length ? "rounded-[24px]" : "rounded-full"} transition-colors hover:border-line/[0.14] focus-within:border-line/[0.16]`}
         onClick={(e) => {
           if (e.target === e.currentTarget) inputRef.current?.focus();
         }}
