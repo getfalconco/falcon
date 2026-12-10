@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import { describe, it } from "node:test";
 import { DatabentoClient, type HttpFn, type HttpResponseLike } from "../src/options/client.ts";
 import { memoryOptionsStore } from "../src/options/store.ts";
-import { barsToRows, chunkSessions, detectSplits, pricesLine, redetectSplits, reverseDivisor, runPrices, toDatabentoSymbol } from "../src/prices/daily.ts";
+import { BENCHMARK_ETFS, barsToRows, chunkSessions, detectSplits, pricesLine, pricesUniverse, redetectSplits, reverseDivisor, runPrices, toDatabentoSymbol } from "../src/prices/daily.ts";
 import { memoryPricesStore, type DayBar } from "../src/prices/store.ts";
 
 const zstd = (zlib as unknown as { zstdCompressSync: (b: Buffer) => Buffer }).zstdCompressSync;
@@ -67,6 +67,16 @@ function series(n: number, at: number, jump: number, volX: number): DayBar[] {
 }
 
 describe("helpers", () => {
+  it("universe: the 11 SPDR sector ETFs and SPY are always in it", () => {
+    assert.deepEqual(BENCHMARK_ETFS, ["SPY", "XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]);
+    const u = pricesUniverse(["NVDA", "AAPL", "XLK"]);
+    for (const t of BENCHMARK_ETFS) assert.ok(u.includes(t), t);
+    assert.equal(u.filter((t) => t === "XLK").length, 1);
+    // --max limits the stocks, never the benchmark ETFs.
+    const capped = pricesUniverse(["AAPL", "NVDA", "ZTS"], 1);
+    assert.deepEqual(capped, ["AAPL", ...BENCHMARK_ETFS].sort());
+  });
+
   it("symbols: graph form to Databento form", () => {
     assert.equal(toDatabentoSymbol("BRK-B"), "BRK.B");
     assert.equal(toDatabentoSymbol("NVDA"), "NVDA");
@@ -121,6 +131,18 @@ describe("split detection", () => {
     assert.equal(reverseDivisor(Math.log(9.46), 0.12), 10);
     assert.equal(reverseDivisor(Math.log(15.5), 0.12), 15);
     assert.equal(reverseDivisor(Math.log(3.6), 0.05), null);
+  });
+
+  it("the SPDR sector ETF 2-for-1 of 2025-12-05 (stored XLK bars) is found at ratio 2", () => {
+    // XLK in prices_daily: 20 ordinary sessions near 290, then 2025-12-04 close 291.07, 2025-12-05 open 146.21 close 146.6, share volume up ~1.3x.
+    const before: DayBar[] = Array.from({ length: 20 }, (_, i) => ({ date: addDay("2025-11-05", i), open: 289, high: 292, low: 287, close: 290, volume: 11_000_000 }));
+    const bars: DayBar[] = [...before, { date: "2025-12-04", open: 290.38, high: 292, low: 289, close: 291.07, volume: 4_997_634 }, { date: "2025-12-05", open: 146.21, high: 147.5, low: 145.9, close: 146.6, volume: 6_627_969 }];
+    const found = detectSplits("XLK", bars);
+    assert.equal(found.length, 1);
+    assert.equal(found[0]!.date, "2025-12-05");
+    assert.equal(found[0]!.ratio, 2);
+    // Split-adjusted (prices before divided by 2), the day is +0.72%: an ordinary session, not a -50% loss.
+    assert.ok(Math.abs(146.6 / (291.07 / 2) - 1 - 0.0073) < 0.001);
   });
 
   it("ordinary moves, odd ratios and too little history are left alone", () => {

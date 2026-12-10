@@ -49,8 +49,9 @@ async function main(): Promise<number> {
   const to = typeof args.to === "string" && DATE.test(args.to) ? args.to : undefined;
   const title = mode === "daily" ? "Daily prices" : "Prices backfill";
 
-  let tickers = typeof args.tickers === "string" ? args.tickers.split(",").map((t) => t.trim().toUpperCase()).filter(Boolean) : pricesUniverse(universeTickers(loadGraph()));
-  if (typeof args.max === "string") tickers = tickers.slice(0, Math.max(0, Math.floor(Number(args.max)) || 0));
+  const max = typeof args.max === "string" ? Number(args.max) : undefined;
+  let tickers = typeof args.tickers === "string" ? args.tickers.split(",").map((t) => t.trim().toUpperCase()).filter(Boolean) : pricesUniverse(universeTickers(loadGraph()), max);
+  if (typeof args.tickers === "string" && max !== undefined) tickers = tickers.slice(0, Math.max(0, Math.floor(max) || 0));
 
   if (!env("DATABENTO_API_KEY")) {
     console.log(`prices-${mode}: DATABENTO_API_KEY is not set; nothing to do`);

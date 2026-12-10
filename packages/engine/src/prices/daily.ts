@@ -70,9 +70,10 @@ export type PricesMode = "daily" | "backfill";
  */
 export const BENCHMARK_ETFS = [...new Set([...Object.values(SECTOR_ETF), MARKET_ETF])].sort();
 
-/** The price universe: the graph's US listings plus BENCHMARK_ETFS. Pure. */
-export function pricesUniverse(stocks: readonly string[]): string[] {
-  return [...new Set([...stocks, ...BENCHMARK_ETFS])].sort();
+/** The price universe: the graph's US listings (the first `maxStocks` when given, for test runs) plus BENCHMARK_ETFS, which a cap never drops. Pure. */
+export function pricesUniverse(stocks: readonly string[], maxStocks?: number): string[] {
+  const some = maxStocks === undefined ? stocks : [...stocks].sort().slice(0, Math.max(0, Math.floor(maxStocks) || 0));
+  return [...new Set([...some, ...BENCHMARK_ETFS])].sort();
 }
 
 /** Graph ticker to Databento raw symbol (BRK-B -> BRK.B). Pure. */
