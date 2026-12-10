@@ -978,8 +978,8 @@ type PageStripProps = { icon: Icon; name: string; detail?: React.ReactNode; acti
 function PageStrip({ icon: I, name, detail, actions }: PageStripProps) {
   return (
     <div data-pane-header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-line/[0.08] pl-4 pr-2">
-      <h1 className="flex min-w-0 flex-1 items-center gap-2 text-fs-13 leading-fs-18 text-fore">
-        <I width={15} height={15} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
+      <h1 className="flex min-w-0 flex-1 items-center gap-2 text-fs-14 leading-fs-20 text-fore">
+        <I width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
         <span className="min-w-0 truncate">
           <span className="font-semibold">{name}</span>
           {detail}
