@@ -17,6 +17,7 @@
     "news-classify": "node --import tsx src/cli/news-classify.ts",
     "news-score": "node --import tsx src/cli/news-score.ts",
     "news-score-report": "node --import tsx scripts/news-score-report.ts",
+    "classifier-missed-movers": "node --import tsx scripts/classifier-missed-movers.ts",
     "news-time-backfill": "node --import tsx scripts/news-time-backfill.ts",
     "news-process-auto": "node --import tsx src/cli/news-process-auto.ts",
     "today-brief": "node --import tsx src/cli/today-brief.ts",
