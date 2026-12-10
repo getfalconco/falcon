@@ -424,7 +424,7 @@ function Summary({ data }: { data: TodayData | null }) {
   const render = (parts: Part[]) =>
     parts.map((p, i) =>
       p.bold ? (
-        <span key={i} className="font-semibold text-fore">
+        <span key={i} className="font-medium text-fore">
           {p.text}
         </span>
       ) : (
@@ -436,8 +436,8 @@ function Summary({ data }: { data: TodayData | null }) {
       <h3 id={headingId} className="text-fs-16 font-semibold leading-fs-24 text-fore">
         Daily summary
       </h3>
-      <p className="mt-3 text-fs-15 leading-fs-26 text-fore-2">{render(summary.paragraph)}</p>
-      <p className="mt-3 text-fs-15 leading-fs-26 text-fore-2">{render(summary.recommendation)}</p>
+      <p className="mt-3 text-fs-15 leading-fs-26 text-fore-4">{render(summary.paragraph)}</p>
+      <p className="mt-3 text-fs-15 leading-fs-26 text-fore-4">{render(summary.recommendation)}</p>
     </section>
   );
 }
