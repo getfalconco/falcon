@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
 import { SESSION_ENDED } from "@/lib/workspace/api-auth";
+import type { ClaimRepeat } from "@/lib/news/process/repeats";
 import type { AffectedCompany, Claim, Fact, LinkHistory, MarketMove, ProcessResult, ProcessView, ScoredLinkStats } from "@/lib/news/process/types";
 import { MARKET_CLOSED_TEXT, briefLines, marketClosedSinceNews } from "@/lib/news/process/summary";
 import { cn } from "@/lib/utils";
@@ -576,12 +577,21 @@ function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t
       <Section n={5} title="Claims and hypotheses">
         {r.claims.length ? (
           <ul className="space-y-1.5">
-            {r.claims.map((c: Claim) => (
+            {r.claims.map((c: Claim & { repeat?: ClaimRepeat | null }) => (
               <li key={c.ticker} className="leading-relaxed">
                 <Badge variant="outline" className={cn("mr-2", c.kind === "claim" ? "border-transparent bg-warn/15 text-warn" : "text-muted-foreground")}>
                   {c.kind === "claim" ? "Claim" : "Hypothesis"}
                 </Badge>
                 <span>{c.statement}</span>
+                {c.repeat && c.repeat.stories > 1 ? (
+                  <Badge
+                    variant="outline"
+                    className="ml-2 align-middle text-muted-foreground"
+                    title={`The same claim for the same event (window from ${c.repeat.windowStart}) in ${c.repeat.stories} stories, counted once in the link's scored record.\n${c.repeat.headlines.join("\n")}`}
+                  >
+                    {c.repeat.stories} stories
+                  </Badge>
+                ) : null}
                 {c.kind === "claim" && c.linkN !== null ? <span className="text-xs text-muted-foreground"> (link: {c.linkN} events, {c.linkHits} hits)</span> : null}
                 <span className="ml-2 text-xs text-muted-foreground">
                   {c.outcome

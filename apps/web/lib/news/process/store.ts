@@ -24,6 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type pg from "pg";
 import type { Claim, ClaimOutcome, ProcessResult, ProcessStatus, Usage } from "./types.ts";
+import { repeatsOf, type ClaimRepeat } from "./repeats.ts";
 
 export type ProcessRow = {
   id: string;
@@ -61,6 +62,8 @@ export interface ProcessStore {
   spentLast24h(trigger?: "manual" | "auto"): Promise<number>;
   /** Scored outcomes of a done attempt's claims, by ticker. */
   outcomes(processingId: string): Promise<Map<string, ClaimOutcome>>;
+  /** How many stories made each of a done attempt's claims for the same link and event (repeats.ts), by ticker. */
+  repeats(processingId: string): Promise<Map<string, ClaimRepeat>>;
 }
 
 // ---------------------------------------------------------------- Postgres
@@ -204,7 +207,31 @@ export class PgProcessStore implements ProcessStore {
     );
     return new Map(rows.map((r) => [r.ticker, { entryDate: r.entry_date, exitDate: r.exit_date, stockReturn: r.stock_return, etfReturn: r.etf_return, abnormalReturn: r.abnormal_return, hit: r.hit, status: r.status }]));
   }
+
+  async repeats(processingId: string): Promise<Map<string, ClaimRepeat>> {
+    const { rows } = await this.pool.query<{ claim_id: string; story_id: string; ticker: string; direction: "positive" | "negative"; window_sessions: number; starts_after: Date; prim: string | null; headline: string | null; processed_at: string | null; measured_from: string | null; event_at: string | null; follow_up_at: string | null }>(REPEATS_SQL, [processingId]);
+    const mine = await this.pool.query<{ story_id: string }>(`select story_id from public.news_processing where id = $1`, [processingId]);
+    const storyId = mine.rows[0]?.story_id;
+    if (!storyId) return new Map();
+    return repeatsOf(
+      storyId,
+      rows.map((r) => ({ claimId: r.claim_id, storyId: r.story_id, primary: r.prim, ticker: r.ticker, direction: r.direction, windowSessions: Number(r.window_sessions), headline: r.headline, startsAfter: new Date(r.starts_after).toISOString(), processedAt: r.processed_at, measuredFrom: r.measured_from, eventAt: r.event_at, followUpAt: r.follow_up_at })),
+    );
+  }
 }
+
+// Every stored claim on the links of one attempt (same primary and ticker), with the scorer's time facts.
+const REPEATS_SQL = `
+  with mine as (
+    select c.ticker, n.result->'story'->>'primary' as prim
+      from public.news_claims c join public.news_processing n on n.id = c.processing_id where c.processing_id = $1)
+  select c.id::text as claim_id, c.story_id, c.ticker, c.direction, c.window_sessions, c.starts_after,
+         n.result->'story'->>'primary' as prim, n.result->'story'->>'headline' as headline,
+         n.result->>'processedAt' as processed_at, n.result->'market'->>'measuredFrom' as measured_from, n.result->'story'->>'eventAt' as event_at,
+         case when jsonb_typeof(n.result->'followUp') = 'object' then n.result->'followUp'->>'at' end as follow_up_at
+    from public.news_claims c join public.news_processing n on n.id = c.processing_id
+    join mine m on m.ticker = c.ticker and m.prim = n.result->'story'->>'primary'
+   where n.status = 'done'`;
 
 // ---------------------------------------------------------------- files (development)
 
@@ -346,6 +373,10 @@ export class FileProcessStore implements ProcessStore {
   }
 
   async outcomes(): Promise<Map<string, ClaimOutcome>> {
+    return new Map();
+  }
+
+  async repeats(): Promise<Map<string, ClaimRepeat>> {
     return new Map();
   }
 }

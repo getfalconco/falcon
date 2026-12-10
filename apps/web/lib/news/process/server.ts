@@ -20,7 +20,8 @@
 import type pg from "pg";
 import { resolveKeys, storyIdsFor, type SubjectRef } from "./keys.ts";
 import type { ProcessRow, ProcessStore } from "./store.ts";
-import { PROCESS_MODEL, PROCESS_PROMPT_VERSION, resultProblems, type ProcessStatus, type ProcessView } from "./types.ts";
+import { PROCESS_MODEL, PROCESS_PROMPT_VERSION, resultProblems, type Claim, type ClaimOutcome, type ProcessStatus, type ProcessView } from "./types.ts";
+import type { ClaimRepeat } from "./repeats.ts";
 
 /** Default dollars of processing allowed in any 24 hours (NEWS_PROCESS_DAILY_CAP_USD overrides). */
 export const DAILY_CAP_USD = 10;
@@ -74,14 +75,19 @@ export async function settleStale(store: ProcessStore, row: ProcessRow, dispatch
   return row;
 }
 
-/** The client's view of an attempt (claims carry their scored outcomes once there are any). */
+/**
+ * The client's view of an attempt: claims carry their scored outcomes once
+ * there are any, and `repeat` (repeats.ts): how many stories made the same
+ * claim for the same link and event, so the card shows "7 stories" once
+ * instead of the same claim seven times.
+ */
 export async function viewOf(store: ProcessStore, storyId: string, row: ProcessRow | null): Promise<ProcessView> {
   if (!row) return { storyId, status: "none", attempt: 0, createdAt: null, finishedAt: null, error: null, result: null };
   let result = row.status === "done" ? row.result : null;
   if (result && resultProblems(result).length) result = null;
   if (result) {
-    const outcomes = await store.outcomes(row.id).catch(() => new Map());
-    if (outcomes.size) result = { ...result, claims: result.claims.map((c) => ({ ...c, outcome: outcomes.get(c.ticker) ?? null })) };
+    const [outcomes, repeats] = await Promise.all([store.outcomes(row.id).catch(() => new Map<string, ClaimOutcome>()), store.repeats(row.id).catch(() => new Map<string, ClaimRepeat>())]);
+    if (outcomes.size || repeats.size) result = { ...result, claims: result.claims.map((c): Claim & { repeat?: ClaimRepeat | null } => ({ ...c, ...(outcomes.size ? { outcome: outcomes.get(c.ticker) ?? null } : {}), repeat: repeats.get(c.ticker) ?? null })) };
   }
   return { storyId: row.storyId, status: row.status, attempt: row.attempt, createdAt: row.createdAt, finishedAt: row.finishedAt, error: row.status === "failed" ? row.error : null, result };
 }
