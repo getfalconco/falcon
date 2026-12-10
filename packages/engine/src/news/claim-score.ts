@@ -56,6 +56,23 @@ export type TimeFacts = {
 
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
 
+/** A story's recorded time correction (news_time_corrections): its stored time and the corrected one. */
+export type TimeCorrection = { storedAt: string; correctedAt: string };
+
+/**
+ * The time facts measured from the corrected time: each of measuredFrom,
+ * eventAt and followUpAt that is the story's stored time (the same instant)
+ * becomes the corrected time; the rest stay. The processing time is never a
+ * story time and stays. Pure.
+ */
+export function correctTimes(t: TimeFacts, c: TimeCorrection | null | undefined): TimeFacts {
+  if (!c) return t;
+  const stored = ms(c.storedAt);
+  if (!Number.isFinite(stored)) return t;
+  const fix = (x: string | null | undefined) => (x && ms(x) === stored ? c.correctedAt : x);
+  return { ...t, measuredFrom: fix(t.measuredFrom), eventAt: fix(t.eventAt), followUpAt: fix(t.followUpAt) };
+}
+
 /**
  * The window's anchor. Processing time, unless the story came more than
  * FOLLOW_UP_HOURS after its event: then the original event time, or unknown.

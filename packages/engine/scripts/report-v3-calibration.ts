@@ -32,7 +32,8 @@ import { addDays, nyseSessions } from "../src/study/abnormal.ts";
 import { etfFor } from "../src/news/measure.ts";
 import { sectorOf } from "../src/news/pipeline.ts";
 import { wilsonLower } from "../src/news/link-learning.ts";
-import { HIGH_EVENT_TYPES, HIGH_MACRO_RELEASES, HIGH_MIN_CAP_USD_BN, IMPACT_RULE_VERSION, RULED_PROMPT_VERSION, applyImpactRule, scheduledMacroHighs, type ImpactRuleReason, type RuledStory } from "../src/news/impact-rule.ts";
+import { storyTimesSource } from "../src/news/store.ts";
+import { HIGH_EVENT_TYPES, HIGH_MACRO_RELEASES, HIGH_MIN_CAP_USD_BN, IMPACT_RULE_VERSION, RULED_PROMPT_VERSION, applyImpactRule, scheduledMacroHighs, type EarningsReport, type ImpactRuleReason, type RuledStory } from "../src/news/impact-rule.ts";
 import type { Impact } from "../src/news/classify.ts";
 import { CLAIM_RULE_VERSION, ruleDirection } from "../../../apps/web/lib/news/process/claims.ts";
 import { mentionAt, nameAliases } from "../../../apps/web/lib/news/relevance.ts";
@@ -105,25 +106,27 @@ export async function directionsSection(pool: pg.Pool, snapshotAt: string): Prom
 
 // ---------------------------------------------------------------- item 3: impact against realized moves
 
-type StoryRow = { id: string; source: string; primary_ticker: string | null; measure_at: Date; impact: Impact; event_type: string | null; confidence: string | null; affected: { ticker?: string; role?: string }[] | null; prompt_version: string };
+type StoryRow = { id: string; source: string; primary_ticker: string | null; measure_at: Date; corrected: boolean; impact: Impact; event_type: string | null; confidence: string | null; affected: { ticker?: string; role?: string }[] | null; prompt_version: string };
 type Obs = { id: string; primary: string | null; at: string; day: string | null; before: Impact; after: Impact; reason: ImpactRuleReason | null; ar: number | null; z: number | null };
 
 export type ImpactSummary = { days: string[]; beforeMean: number; afterMean: number; afterMin: number; afterMax: number; beforeHighPrecision: number | null; afterHighPrecision: number | null };
 
 export async function impactSection(pool: pg.Pool, opts: { from: string; lastDays: number }): Promise<{ lines: string[]; summary: ImpactSummary }> {
+  const times = await storyTimesSource(pool);
   const { rows } = await pool.query<StoryRow>(
-    `select s.id, s.source, s.primary_ticker, s.measure_at, c.impact, c.event_type, c.confidence, c.affected, c.prompt_version
+    `select s.id, s.source, s.primary_ticker, t.measure_at, t.corrected, c.impact, c.event_type, c.confidence, c.affected, c.prompt_version
        from public.news_stories s
+       join ${times} t on t.story_id = s.id
        join lateral (select * from public.news_classifications c where c.story_id = s.id and c.status in ('ok', 'prefiltered') order by c.created_at desc, c.id desc limit 1) c on true
-      where s.measure_at >= $1::timestamptz and c.impact is not null`,
+      where t.measure_at >= $1::timestamptz and c.impact is not null`,
     [opts.from],
   );
   const caps = new Map(
     Object.entries((JSON.parse(fs.readFileSync(path.join(ENGINE_ROOT, "data", "company-industry.json"), "utf8")) as { companies: Record<string, [number, number | null]> }).companies).map(([t, v]) => [dotted(t), v[1]]),
   );
-  const { rows: cal } = await pool.query<{ ticker: string; d: string }>(`select ticker, report_date::text as d from public.earnings_calendar`);
-  const reports = new Map<string, string[]>();
-  for (const r of cal) (reports.get(dotted(r.ticker)) ?? reports.set(dotted(r.ticker), []).get(dotted(r.ticker))!).push(r.d);
+  const { rows: cal } = await pool.query<{ ticker: string; d: string; t: string | null }>(`select ticker, report_date::text as d, report_time as t from public.earnings_calendar`);
+  const reports = new Map<string, EarningsReport[]>();
+  for (const r of cal) (reports.get(dotted(r.ticker)) ?? reports.set(dotted(r.ticker), []).get(dotted(r.ticker))!).push({ date: r.d, time: r.t });
 
   const primaryOf = (r: StoryRow) => {
     const a = Array.isArray(r.affected) ? r.affected.find((x) => x?.role === "primary" && typeof x.ticker === "string") : null;
@@ -132,7 +135,7 @@ export async function impactSection(pool: pg.Pool, opts: { from: string; lastDay
   };
   const ruled: RuledStory[] = rows.map((r) => {
     const p = primaryOf(r);
-    return { id: r.id, measureAt: r.measure_at.toISOString(), impact: r.impact, eventType: r.event_type ?? "other", confidence: r.confidence, primary: p, marketCapUsdBn: p ? (caps.get(p) ?? null) : null, reportDates: p ? (reports.get(p) ?? []) : [] };
+    return { id: r.id, measureAt: r.measure_at.toISOString(), impact: r.impact, eventType: r.event_type ?? "other", confidence: r.confidence, primary: p, marketCapUsdBn: p ? (caps.get(p) ?? null) : null, reports: p ? (reports.get(p) ?? []) : [] };
   });
   const after = applyImpactRule(ruled);
 
@@ -218,9 +221,8 @@ export async function impactSection(pool: pg.Pool, opts: { from: string; lastDay
   );
   const macro = scheduledMacroHighs(mac.map((m) => ({ id: m.id, release: m.release ?? "", title: m.title, at: m.at ? m.at.toISOString() : null })));
   const macroOn = (d: string) => macro.filter((m) => m.reactionDay === d);
-  // Sensitivity: Benzinga's stored times run about 4 hours early (see the note under the table); the same replay with them moved 4 hours later.
-  const shifted = applyImpactRule(ruled.map((r, i) => (rows[i]!.source === "Benzinga" ? { ...r, measureAt: new Date(Date.parse(r.measureAt) + 4 * 3_600_000).toISOString() } : r)));
-  const shiftedOn = (d: string) => [...shifted.values()].filter((v) => v.reactionDay === d && v.impact === "high").length;
+  const correctedStories = rows.filter((r) => r.corrected).length;
+  const benzingaStories = rows.filter((r) => r.source === "Benzinga").length;
   const count = (day: string, f: (o: Obs) => boolean) => obs.filter((o) => o.day === day && f(o)).length;
   const perDay = recent.map((d) => {
     const priced = ev.filter((e) => e.day === d && e.ar !== null);
@@ -231,7 +233,6 @@ export async function impactSection(pool: pg.Pool, opts: { from: string; lastDay
       hbp: new Set(obs.filter((o) => o.day === d && o.before === "high" && o.primary).map((o) => o.primary)).size,
       ha: count(d, (o) => o.after === "high"),
       mac: macroOn(d).map((m) => m.release.toUpperCase()),
-      sh: shiftedOn(d) + macroOn(d).length,
       mb: count(d, (o) => o.before === "mid"),
       ma: count(d, (o) => o.after === "mid"),
       movers: priced.length ? priced.filter((e) => Math.abs(e.ar!) >= 0.1 || (e.z ?? 0) >= 4).length : null,
@@ -282,13 +283,13 @@ export async function impactSection(pool: pg.Pool, opts: { from: string; lastDay
     "",
     `#### The impact rule (${IMPACT_RULE_VERSION}) replayed`,
     "",
-    `A model "high" stays high only when it is the first story about its primary company that stays high for its reaction day, its event type is one of ${HIGH_EVENT_TYPES.join(", ")}, an earnings_result has a report date in earnings_calendar within 4 days up to the reaction day, the classifier's confidence is high and the market cap is at least $${HIGH_MIN_CAP_USD_BN} billion (company-industry.json); otherwise it becomes mid. Nothing else changes on stories. Since v2 the scheduled macro releases (${HIGH_MACRO_RELEASES.join(", ")}; calendar_events, the agencies' own schedules) are high entries of their own at their release time: Falcon stores company news only, so no story is the release itself. Replayed here over the stored labels in time order, as the live job would apply it; no model call.`,
+    `A model "high" stays high only when it is the first story about its primary company that stays high for its reaction day, its event type is one of ${HIGH_EVENT_TYPES.join(", ")}, an earnings_result has a report date in earnings_calendar within 4 days up to the reaction day and the reaction day is that report's first session (the report day before the open, the next session after the close, either when the time is unknown; later re-tellings are mid, while later news of its own type, such as a guidance change, is judged on its own), the classifier's confidence is high and the market cap is at least $${HIGH_MIN_CAP_USD_BN} billion (company-industry.json); otherwise it becomes mid. Nothing else changes on stories. Since v2 the scheduled macro releases (${HIGH_MACRO_RELEASES.join(", ")}; calendar_events, the agencies' own schedules) are high entries of their own at their release time: Falcon stores company news only, so no story is the release itself. Replayed here over the stored labels in time order, as the live job would apply it; no model call.`,
     "",
-    "| Reaction day | Stories | High before | (companies) | High stories after | Macro releases | High after (total) | Total, Benzinga +4 h | Mid before | Mid after | Priced movers (>= 10% or >= 4 sd) |",
+    "| Reaction day | Stories | High before | (companies) | High stories after | Macro releases | High after (total) | Mid before | Mid after | Priced movers (>= 10% or >= 4 sd) |",
     "|---|---|---|---|---|---|---|---|---|---|---|",
-    ...perDay.map((x) => `| ${x.d} | ${x.stories} | ${x.hb} | ${x.hbp} | ${x.ha} | ${x.mac.join(", ") || "-"} | ${x.ha + x.mac.length} | ${x.sh} | ${x.mb} | ${x.ma} | ${x.movers ?? "n/a (no prices yet)"} |`),
+    ...perDay.map((x) => `| ${x.d} | ${x.stories} | ${x.hb} | ${x.hbp} | ${x.ha} | ${x.mac.join(", ") || "-"} | ${x.ha + x.mac.length} | ${x.mb} | ${x.ma} | ${x.movers ?? "n/a (no prices yet)"} |`),
     "",
-    "Benzinga's times: Finnhub's Benzinga articles carry a publish time about 4 hours before the event (Broadcom's results, released after the 2026-12-09 close at 21:15 UTC, show at 17:15 UTC; 157 of 197 Benzinga results stories precede the company's own 8-K by more than 30 minutes, median 3.99 hours, while Yahoo's follow it; no Benzinga row was fetched sooner than 4.1 hours after its stored time, Yahoo's 0.2 hours). So an after-the-close report shows up as high on its report day too, before any price could react (Broadcom and Adobe on 2026-12-09). The \"Benzinga +4 h\" column replays the rule with those times moved 4 hours later; the stored times are not changed here.",
+    `Times: measured from the corrected story times (view news_story_times; ${correctedStories} of the ${benzingaStories} Benzinga stories here corrected so far). Finnhub stores Benzinga's times 4 hours early, in summer and winter alike (checked against the companies' own 8-K times); ingestion adds the 4 hours back from 2026-12-10 on, and the stored Benzinga stories from before get a recorded correction (migration 20261217_news_time_corrections.sql, its backfill script). Stored rows keep their times.`,
     "",
     `Mean per trading day with stories: ${summary.beforeMean.toFixed(1)} high before, ${summary.afterMean.toFixed(1)} after, macro releases included (from ${summary.afterMin} to ${summary.afterMax}). Highs lowered to mid, by the first reason: ${[...reasons].sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}`).join(", ") || "none"}.`,
     "",

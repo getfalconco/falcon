@@ -1,0 +1,65 @@
+# One-off backfill of public.news_time_corrections
+# (packages/engine/scripts/news-time-backfill.ts, migration
+# apps/web/supabase/migrations/20261217_news_time_corrections.sql): records a
+# corrected publish time (stored + 4 hours) for the Benzinga news stories
+# ingested before the deploy of the ingestion fix (Finnhub stamps Benzinga
+# articles 4 hours early). Stored rows are not changed; measurement reads the
+# view public.news_story_times. Idempotent (on conflict do nothing), so a
+# second run adds nothing.
+#
+# On demand only: Actions > News time backfill > Run workflow, with the
+# deploy time of the fix as the cutoff (ISO with a zone, e.g.
+# 2026-12-10T21:00:00Z). dry_run=1 only counts.
+#
+# Repo secret: DATABASE_URL (the Supabase Postgres URL).
+name: News time backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      cutoff:
+        description: "Deploy time of the Benzinga time fix (ISO with zone, e.g. 2026-12-10T21:00:00Z)"
+        required: true
+      dry_run:
+        description: "1 to count only, nothing written"
+        default: "0"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: news-time-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      - name: Apply the time corrections migration (idempotent)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm --filter @falcon/engine run migrate -- --only 20261217_news_time_corrections.sql
+
+      - name: Backfill
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CUTOFF: ${{ inputs.cutoff }}
+          DRY_RUN: ${{ inputs.dry_run || '0' }}
+        run: |
+          args=(--cutoff "$CUTOFF")
+          if [ "$DRY_RUN" = "1" ]; then args+=(--dry-run); fi
+          pnpm --filter @falcon/engine run news-time-backfill -- "${args[@]}"

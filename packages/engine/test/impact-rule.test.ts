@@ -9,6 +9,8 @@ import {
   HIGH_MIN_CAP_USD_BN,
   RULED_PROMPT_VERSION,
   applyImpactRule,
+  firstResultsSession,
+  firstSessions,
   freshResults,
   impactRuleEnabled,
   impactRuleNote,
@@ -16,9 +18,13 @@ import {
   reactionWindow,
   ruleImpact,
   scheduledMacroHighs,
+  type EarningsReport,
   type ImpactRuleInput,
   type RuledStory,
 } from "../src/news/impact-rule.ts";
+
+/** An earnings report on `date`, its time unknown unless given. */
+const r = (date: string, time: string | null = "unknown"): EarningsReport => ({ date, time });
 
 const base: ImpactRuleInput = {
   impact: "high",
@@ -26,7 +32,7 @@ const base: ImpactRuleInput = {
   confidence: "high",
   primary: "MRVL",
   marketCapUsdBn: 90,
-  reportDates: ["2026-12-01"],
+  reports: [r("2026-12-01")],
   reactionDay: "2026-12-02",
   earlierHigh: false,
 };
@@ -40,25 +46,58 @@ describe("impact rule (stories, as in v1)", () => {
     assert.deepEqual(ruleImpact({ ...base, earlierHigh: true }), { impact: "mid", reason: "repeat" });
     assert.deepEqual(ruleImpact({ ...base, eventType: "m_and_a" }), { impact: "mid", reason: "event_type" });
     assert.deepEqual(ruleImpact({ ...base, eventType: "executive_change" }), { impact: "mid", reason: "event_type" });
-    assert.deepEqual(ruleImpact({ ...base, reportDates: ["2026-11-20"] }), { impact: "mid", reason: "not_fresh_results" });
-    assert.deepEqual(ruleImpact({ ...base, reportDates: [] }), { impact: "mid", reason: "not_fresh_results" });
+    assert.deepEqual(ruleImpact({ ...base, reports: [r("2026-11-20")] }), { impact: "mid", reason: "not_fresh_results" });
+    assert.deepEqual(ruleImpact({ ...base, reports: [] }), { impact: "mid", reason: "not_fresh_results" });
     assert.deepEqual(ruleImpact({ ...base, confidence: "medium" }), { impact: "mid", reason: "confidence" });
     assert.deepEqual(ruleImpact({ ...base, marketCapUsdBn: HIGH_MIN_CAP_USD_BN - 0.1 }), { impact: "mid", reason: "market_cap" });
     assert.deepEqual(ruleImpact({ ...base, marketCapUsdBn: null }), { impact: "mid", reason: "market_cap" });
     assert.deepEqual(ruleImpact({ ...base, primary: null }), { impact: "mid", reason: "no_primary" });
     // Guidance, FDA and bankruptcy stories need no report date.
-    assert.deepEqual(ruleImpact({ ...base, eventType: "fda_or_clinical", reportDates: [] }), { impact: "high", reason: null });
+    assert.deepEqual(ruleImpact({ ...base, eventType: "fda_or_clinical", reports: [] }), { impact: "high", reason: null });
     for (const impact of ["mid", "low", "none"] as const) assert.deepEqual(ruleImpact({ ...base, impact, eventType: "other", marketCapUsdBn: null, earlierHigh: true }), { impact, reason: null });
   });
 
   it("fresh results: a report date within the days up to the reaction day", () => {
-    assert.equal(freshResults(["2026-12-02"], "2026-12-02"), true);
-    assert.equal(freshResults(["2026-12-04"], "2026-12-07"), true); // Friday after the close, Monday's reaction
+    assert.equal(freshResults([r("2026-12-02")], "2026-12-02"), true);
+    assert.equal(freshResults([r("2026-12-04")], "2026-12-07"), true); // Friday after the close, Monday's reaction
     assert.equal(FRESH_EARNINGS_DAYS, 4);
-    assert.equal(freshResults(["2026-11-28"], "2026-12-02"), true);
-    assert.equal(freshResults(["2026-11-27"], "2026-12-02"), false);
-    assert.equal(freshResults(["2026-12-03"], "2026-12-02"), false); // a later report is not this story's
-    assert.equal(freshResults(["2026-12-02"], null), false);
+    assert.equal(freshResults([r("2026-11-28")], "2026-12-02"), true);
+    assert.equal(freshResults([r("2026-11-27")], "2026-12-02"), false);
+    assert.equal(freshResults([r("2026-12-03")], "2026-12-02"), false); // a later report is not this story's
+    assert.equal(freshResults([r("2026-12-02")], null), false);
+  });
+
+  it("first sessions of a report: the report day before the open or during it, the next session after the close, either when unknown", () => {
+    assert.deepEqual(firstSessions(r("2026-12-09", "before_open")), ["2026-12-09"]);
+    assert.deepEqual(firstSessions(r("2026-12-09", "during")), ["2026-12-09"]);
+    assert.deepEqual(firstSessions(r("2026-12-09", "after_close")), ["2026-12-10"]);
+    assert.deepEqual(firstSessions(r("2026-12-04", "after_close")), ["2026-12-07"]); // Friday after the close: Monday
+    assert.deepEqual(firstSessions(r("2026-12-09", "unknown")), ["2026-12-09", "2026-12-10"]);
+    assert.deepEqual(firstSessions(r("2026-12-09", null)), ["2026-12-09", "2026-12-10"]);
+    assert.equal(firstResultsSession([r("2026-12-08", "after_close")], "2026-12-09"), true);
+    assert.equal(firstResultsSession([r("2026-12-08", "after_close")], "2026-12-10"), false);
+    assert.equal(firstResultsSession([r("2026-12-08", "after_close")], null), false);
+  });
+
+  it("v2: a story re-telling earnings is high only in the report's first session; later news of its own kind is not capped", () => {
+    // Lululemon reported after the close on 2026-12-08: its first session is 12-09.
+    const lulu: ImpactRuleInput = { ...base, primary: "LULU", marketCapUsdBn: 11.9, reports: [r("2026-12-08", "after_close")], reactionDay: "2026-12-09" };
+    assert.deepEqual(ruleImpact(lulu), { impact: "high", reason: null });
+    assert.deepEqual(ruleImpact({ ...lulu, reactionDay: "2026-12-10" }), { impact: "mid", reason: "earnings_retold" }); // "Lululemon rebounds as Q3 results ..." a day later
+    assert.deepEqual(ruleImpact({ ...lulu, reactionDay: "2026-12-08" }), { impact: "mid", reason: "earnings_retold" }); // before the numbers trade
+    // New information later is judged on its own: a guidance change, an executive change.
+    assert.deepEqual(ruleImpact({ ...lulu, reactionDay: "2026-12-10", eventType: "guidance_change" }), { impact: "high", reason: null });
+    assert.deepEqual(ruleImpact({ ...lulu, reactionDay: "2026-12-10", eventType: "executive_change" }), { impact: "mid", reason: "event_type" });
+    // Chewy reported before the open on 2026-12-09: high that day, a re-telling on 12-10 is not.
+    const chwy: ImpactRuleInput = { ...base, primary: "CHWY", marketCapUsdBn: 8.1, reports: [r("2026-12-09", "before_open")], reactionDay: "2026-12-09" };
+    assert.deepEqual(ruleImpact(chwy), { impact: "high", reason: null });
+    assert.deepEqual(ruleImpact({ ...chwy, reactionDay: "2026-12-10" }), { impact: "mid", reason: "earnings_retold" });
+    // Unknown time: either of the two sessions, not the third.
+    const unk: ImpactRuleInput = { ...base, reports: [r("2026-12-08")], reactionDay: "2026-12-09" };
+    assert.deepEqual(ruleImpact(unk), { impact: "high", reason: null });
+    assert.deepEqual(ruleImpact({ ...unk, reactionDay: "2026-12-10" }), { impact: "mid", reason: "earnings_retold" });
+    // No fresh report at all stays not_fresh_results.
+    assert.deepEqual(ruleImpact({ ...unk, reports: [] }), { impact: "mid", reason: "not_fresh_results" });
   });
 
   it("reaction day: the first session whose close follows the story", () => {
@@ -72,12 +111,12 @@ describe("impact rule (stories, as in v1)", () => {
   });
 
   it("replayed in time order: only the first story about a company and reaction day that stays high keeps it", () => {
-    const s = (id: string, measureAt: string, over: Partial<RuledStory> = {}): RuledStory => ({ id, measureAt, impact: "high", eventType: "earnings_result", confidence: "high", primary: "MRVL", marketCapUsdBn: 90, reportDates: ["2026-12-01"], ...over });
+    const s = (id: string, measureAt: string, over: Partial<RuledStory> = {}): RuledStory => ({ id, measureAt, impact: "high", eventType: "earnings_result", confidence: "high", primary: "MRVL", marketCapUsdBn: 90, reports: [r("2026-12-01")], ...over });
     const out = applyImpactRule([
       s("b", "2026-12-02T12:00:00Z"),
       s("a", "2026-12-01T21:10:00Z", { confidence: "medium" }), // first, but lowered: does not block the next
       s("c", "2026-12-02T15:00:00Z"), // same reaction day as b: a repeat
-      s("d", "2026-12-02T22:00:00Z", { reportDates: ["2026-12-02"] }), // after the close: the next reaction day
+      s("d", "2026-12-02T22:00:00Z", { reports: [r("2026-12-02")] }), // after the close: the next reaction day
       s("e", "2026-12-02T12:30:00Z", { primary: "AVGO" }),
     ]);
     assert.deepEqual(

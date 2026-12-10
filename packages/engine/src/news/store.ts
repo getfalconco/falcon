@@ -182,6 +182,31 @@ type DbStory = {
   event_at: Date; event_at_basis: Story["eventAtBasis"]; published_at: Date; prefilter: Story["prefilter"];
 };
 
+/**
+ * Where each story's times are read from: the view public.news_story_times
+ * (migration 20261217_news_time_corrections.sql: the stored times with the
+ * recorded corrections applied, such as Finnhub's Benzinga times 4 hours
+ * early), or the stored times while the view is not there yet. Columns
+ * story_id, event_at, published_at, measure_at, corrected. Stored rows are
+ * never rewritten; measurement reads the corrected times.
+ */
+export async function storyTimesSource(pool: pg.Pool): Promise<string> {
+  const { rows } = await pool.query<{ ok: boolean }>(`select to_regclass('public.news_story_times') is not null as ok`);
+  return rows[0]?.ok ? "public.news_story_times" : STORED_TIMES;
+}
+export const STORED_TIMES = "(select id as story_id, event_at, published_at, measure_at, false as corrected from public.news_stories)";
+
+/** The recorded story time corrections by story id (news_time_corrections), empty while the table is missing. */
+export async function readTimeCorrections(pool: pg.Pool): Promise<Map<string, { storedAt: string; correctedAt: string }>> {
+  const { rows: ok } = await pool.query<{ ok: boolean }>(`select to_regclass('public.news_time_corrections') is not null as ok`);
+  if (!ok[0]?.ok) return new Map();
+  const { rows } = await pool.query<{ story_id: string; stored_at: Date; corrected_at: Date }>(`select story_id, stored_at, corrected_at from public.news_time_corrections`);
+  return new Map(rows.map((r) => [r.story_id, { storedAt: r.stored_at.toISOString(), correctedAt: r.corrected_at.toISOString() }]));
+}
+
+/** A story row with its times from `t` (storyTimesSource). */
+const STORY_COLUMNS = "s.id, s.kind, s.headline, s.body, s.source, s.url, s.form, s.items, s.symbols, s.primary_ticker, t.event_at, s.event_at_basis, t.published_at, s.prefilter";
+
 function fromDbStory(r: DbStory): Story {
   return {
     id: r.id, kind: r.kind, headline: r.headline, body: r.body, source: r.source, url: r.url, form: r.form, items: r.items, symbols: r.symbols, primary: r.primary_ticker,
@@ -208,8 +233,9 @@ export async function readUnclassifiedStories(pool: pg.Pool, q: { model: string;
     args.push(q.ingestedSince);
     where.push(`s.ingested_at >= $${args.length}::timestamptz`);
   }
+  const times = await storyTimesSource(pool);
   const { rows } = await pool.query<DbStory>(
-    `select s.* from public.news_stories s
+    `select ${STORY_COLUMNS} from public.news_stories s join ${times} t on t.story_id = s.id
       where ${where.join(" and ")}
         and not exists (select 1 from public.news_classifications c where c.story_id = s.id and c.model = $1 and c.prompt_version = any($2::text[]))
       order by s.measure_at desc`,
@@ -354,7 +380,9 @@ export class PgSink implements LabelSink {
   }
 
   async readStories(ids?: string[]): Promise<Story[]> {
-    const { rows } = await this.pool.query<DbStory>(`select * from public.news_stories ${ids ? "where id = any($1::text[])" : ""}`, ids ? [ids] : []);
+    // Times as corrected (storyTimesSource): outcome windows measure from them.
+    const times = await storyTimesSource(this.pool);
+    const { rows } = await this.pool.query<DbStory>(`select ${STORY_COLUMNS} from public.news_stories s join ${times} t on t.story_id = s.id ${ids ? "where s.id = any($1::text[])" : ""}`, ids ? [ids] : []);
     return rows.map(fromDbStory);
   }
 

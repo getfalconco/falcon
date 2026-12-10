@@ -24,7 +24,14 @@
  *      rarely moved the primary by 3 standard deviations);
  *   3. fresh results: an earnings_result needs a report date for the
  *      primary in earnings_calendar within the 4 days up to the reaction day
- *      (a story about results with no report then is a recap);
+ *      (a story about results with no report then is a recap), and since
+ *      v2 its reaction day must be the report's first session: the report
+ *      day for a release before the open or during the session, the next
+ *      session for one after the close, either of the two when the time is
+ *      unknown. A story that re-tells the results later is mid
+ *      (earnings_retold). New information that comes later (a guidance
+ *      change, an executive change, targets at an investor day) has its own
+ *      event type and is not capped by this;
  *   4. confidence: the classifier's confidence is high;
  *   5. size: market cap at least HIGH_MIN_CAP_USD_BN (company-industry.json,
  *      Yahoo market cap; unknown counts as too small).
@@ -61,7 +68,10 @@ export const HIGH_MIN_CAP_USD_BN = 5;
 /** An earnings_result is fresh when the primary has a report date this many calendar days before the reaction day, or on it. */
 export const FRESH_EARNINGS_DAYS = 4;
 
-export type ImpactRuleReason = "repeat" | "event_type" | "not_fresh_results" | "confidence" | "market_cap" | "no_primary";
+export type ImpactRuleReason = "repeat" | "event_type" | "not_fresh_results" | "earnings_retold" | "confidence" | "market_cap" | "no_primary";
+
+/** One earnings report from earnings_calendar: report_date and report_time ("before_open", "during", "after_close", "unknown"). */
+export type EarningsReport = { date: string; time: string | null };
 
 export type ImpactRuleInput = {
   impact: Impact;
@@ -70,8 +80,8 @@ export type ImpactRuleInput = {
   /** The label's primary company (affected role primary), else the story's. */
   primary: string | null;
   marketCapUsdBn: number | null;
-  /** The primary's earnings report dates (YYYY-MM-DD) known to Falcon. */
-  reportDates: readonly string[];
+  /** The primary's earnings reports known to Falcon (earnings_calendar). */
+  reports: readonly EarningsReport[];
   /** The story's reaction day (reactionDayOf). */
   reactionDay: string | null;
   /** Another story about the same primary and reaction day was already high under the rule. */
@@ -104,10 +114,33 @@ export function reactionWindow(day: string): { after: string; until: string } {
 }
 
 /** A report date within FRESH_EARNINGS_DAYS before the reaction day, or on it. Pure. */
-export function freshResults(reportDates: readonly string[], reactionDay: string | null): boolean {
+export function freshResults(reports: readonly EarningsReport[], reactionDay: string | null): boolean {
   if (!reactionDay) return false;
   const from = addDays(reactionDay, -FRESH_EARNINGS_DAYS);
-  return reportDates.some((d) => d >= from && d <= reactionDay);
+  return reports.some((r) => r.date >= from && r.date <= reactionDay);
+}
+
+/**
+ * The sessions in which a report's numbers first trade: the first session on
+ * or after the report date for a release before the open or during the
+ * session, the first session after it for one after the close, either of
+ * those two when the time is unknown. Pure.
+ */
+export function firstSessions(r: EarningsReport): string[] {
+  const sessions = nyseSessions(r.date, addDays(r.date, 12));
+  const on = sessions[0];
+  const next = sessions[0] === r.date ? sessions[1] : sessions[0];
+  if (!on || !next) return [];
+  if (r.time === "before_open" || r.time === "during") return [on];
+  if (r.time === "after_close") return [next];
+  return [...new Set([on, next])];
+}
+
+/** Whether the reaction day is the first session of a fresh report (freshResults and firstSessions). Pure. */
+export function firstResultsSession(reports: readonly EarningsReport[], reactionDay: string | null): boolean {
+  if (!reactionDay) return false;
+  const from = addDays(reactionDay, -FRESH_EARNINGS_DAYS);
+  return reports.some((r) => r.date >= from && r.date <= reactionDay && firstSessions(r).includes(reactionDay));
 }
 
 /** The rule's impact for one label, and why a high became mid (null when unchanged). `minCapUsdBn` is for sensitivity checks only. Pure. */
@@ -117,7 +150,8 @@ export function ruleImpact(x: ImpactRuleInput, minCapUsdBn = HIGH_MIN_CAP_USD_BN
   if (!x.primary || !x.reactionDay) return mid("no_primary");
   if (x.earlierHigh) return mid("repeat");
   if (!HIGH_EVENT_TYPES.includes(x.eventType as EventType)) return mid("event_type");
-  if (x.eventType === "earnings_result" && !freshResults(x.reportDates, x.reactionDay)) return mid("not_fresh_results");
+  if (x.eventType === "earnings_result" && !freshResults(x.reports, x.reactionDay)) return mid("not_fresh_results");
+  if (x.eventType === "earnings_result" && !firstResultsSession(x.reports, x.reactionDay)) return mid("earnings_retold");
   if (x.confidence !== "high") return mid("confidence");
   if (x.marketCapUsdBn === null || !(x.marketCapUsdBn >= minCapUsdBn)) return mid("market_cap");
   return { impact: "high", reason: null };

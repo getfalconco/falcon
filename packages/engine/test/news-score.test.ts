@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { GRACE_SESSIONS, anchorOf, isHit, scoreClaimWindow, windowOf, type ScoreInput } from "../src/news/claim-score.ts";
+import { GRACE_SESSIONS, anchorOf, correctTimes, isHit, scoreClaimWindow, windowOf, type ScoreInput } from "../src/news/claim-score.ts";
 import { eventKeyOf, independent, linkIdOf, linkStats, pairKeyOf, promotionDecision, summarize, wilsonInterval, wilsonLower, type CandidateObservation } from "../src/news/link-learning.ts";
 import { candidateFlagOf, issuerInfo, issuerRelation } from "../src/news/issuer.ts";
 import { nyseSessions } from "../src/study/abnormal.ts";
@@ -235,4 +235,24 @@ test("migrations: candidate link flags are append-only and registered (apply app
   assert.doesNotMatch(statements, /\b(delete from|update public\.|drop table|drop view)\b/i);
   const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/migrate.ts"), "utf8");
   assert.match(registry, /"20261215_news_candidate_link_flags\.sql"/);
+});
+
+test("time corrections (news_time_corrections)", async (tt) => {
+  // A Benzinga story Finnhub stamped 4 hours early: stored 17:15 UTC, published 21:15 UTC (after the close).
+  const c = { storedAt: "2026-12-09T17:15:00.000Z", correctedAt: "2026-12-09T21:15:00.000Z" };
+  await tt.test("measures from the corrected time wherever the stored story time appears; the processing time stays", () => {
+    const t = { startsAfter: "2026-12-10T15:00:00.000Z", processedAt: "2026-12-10T15:00:00.000Z", measuredFrom: "2026-12-09T17:15:00Z", eventAt: "2026-12-09T17:15:00.000Z", followUpAt: "2026-12-08T21:00:00.000Z" };
+    const fixed = correctTimes(t, c);
+    assert.equal(fixed.measuredFrom, c.correctedAt);
+    assert.equal(fixed.eventAt, c.correctedAt);
+    assert.equal(fixed.followUpAt, t.followUpAt); // another record's time
+    assert.equal(fixed.startsAfter, t.startsAfter);
+    assert.equal(correctTimes(t, undefined), t);
+    assert.equal(correctTimes(t, null), t);
+  });
+  await tt.test("can move an anchor: a story processed 26 hours after its stored time but 22 after the real one is not a follow-up", () => {
+    const t = { startsAfter: "2026-12-10T19:15:00.000Z", processedAt: "2026-12-10T19:15:00.000Z", measuredFrom: c.storedAt, eventAt: c.storedAt, followUpAt: null };
+    assert.equal(anchorOf(t).kind, "original_event");
+    assert.deepEqual(anchorOf(correctTimes(t, c)), { kind: "processing", at: t.startsAfter });
+  });
 });

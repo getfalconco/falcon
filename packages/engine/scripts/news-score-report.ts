@@ -13,8 +13,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { env } from "../src/env.ts";
 import { ENGINE_ROOT } from "../src/http.ts";
-import { createPool } from "../src/news/store.ts";
-import { FOLLOW_UP_HOURS, GRACE_SESSIONS, SCORE_METHOD_VERSION, anchorOf, windowOf } from "../src/news/claim-score.ts";
+import { createPool, readTimeCorrections } from "../src/news/store.ts";
+import { FOLLOW_UP_HOURS, GRACE_SESSIONS, SCORE_METHOD_VERSION, anchorOf, correctTimes, windowOf } from "../src/news/claim-score.ts";
 import { MIN_LINK_EVENTS, MIN_PROMOTION_EVENTS, PROMOTION_RULE, promotionDecision, wilsonLower, type CandidateObservation } from "../src/news/link-learning.ts";
 import { CLAIM_MIN_WILSON_LOWER, CLAIM_RULE_VERSION, recordOf, ruleDirection } from "../../../apps/web/lib/news/process/claims.ts";
 import type { AffectedCompany } from "../../../apps/web/lib/news/process/types.ts";
@@ -33,6 +33,7 @@ const signed = (x: number | null | undefined) => (x === null || x === undefined 
 
 type Row = {
   claim_id: string;
+  story_id: string;
   kind: string;
   link: string;
   role: string;
@@ -66,7 +67,7 @@ async function main() {
   const now = new Date();
   try {
     const { rows } = await pool.query<Row>(`
-      select c.id::text as claim_id, c.kind, c.link, c.role, c.ticker, c.direction, c.window_sessions, c.starts_after, c.etf, c.link_n, c.link_hits, n.trigger,
+      select c.id::text as claim_id, c.story_id, c.kind, c.link, c.role, c.ticker, c.direction, c.window_sessions, c.starts_after, c.etf, c.link_n, c.link_hits, n.trigger,
              n.result->>'eventType' as event_type, n.result->'story'->>'primary' as primary_ticker, n.result->>'processedAt' as processed_at,
              n.result->'market'->>'measuredFrom' as measured_from, n.result->'story'->>'eventAt' as event_at,
              case when jsonb_typeof(n.result->'followUp') = 'object' then n.result->'followUp'->>'at' end as follow_up_at,
@@ -107,7 +108,9 @@ async function main() {
     const ok = scored.filter((r) => r.status === "ok");
     const excluded = scored.filter((r) => r.status !== "ok");
     const pending = rows.filter((r) => r.status === null);
-    const anchors = rows.map((r) => anchorOf({ startsAfter: r.starts_after.toISOString(), processedAt: r.processed_at, measuredFrom: r.measured_from, eventAt: r.event_at, followUpAt: r.follow_up_at }));
+    const corrections = await readTimeCorrections(pool);
+    const anchorFor = (r: Row) => anchorOf(correctTimes({ startsAfter: r.starts_after.toISOString(), processedAt: r.processed_at, measuredFrom: r.measured_from, eventAt: r.event_at, followUpAt: r.follow_up_at }, corrections.get(r.story_id)));
+    const anchors = rows.map(anchorFor);
     const fromOriginal = anchors.filter((a) => a.kind === "original_event").length;
     const unknown = anchors.filter((a) => a.kind === "unknown").length;
     const exits = new Map<string, number>();
@@ -168,7 +171,7 @@ async function main() {
         const obs: CandidateObservation[] = list.flatMap((c) => {
           const r = c.claim_id ? rowBy.get(c.claim_id) : undefined;
           if (!r) return [];
-          const a = anchorOf({ startsAfter: r.starts_after.toISOString(), processedAt: r.processed_at, measuredFrom: r.measured_from, eventAt: r.event_at, followUpAt: r.follow_up_at });
+          const a = anchorFor(r);
           const w = r.window_start ? { entry: r.window_start, exit: r.window_end! } : a.kind === "unknown" ? null : windowOf(a.at, r.window_sessions);
           return w ? [{ key: pair, windowStart: w.entry, windowEnd: w.exit, claimId: Number(r.claim_id), role: c.role, direction: c.direction, storyId: c.story_id, score: r.status ? { status: r.status, hit: r.hit } : null }] : [];
         });
@@ -190,7 +193,7 @@ async function main() {
       "- Item 4, candidate link hygiene (issuer-v1): no candidate or graph link is made between two securities of one issuer (same SEC CIK, share classes, an ADR and its ordinary shares). Parent and spin-off pairs are marked as a corporate relation and never promoted. Two stored rows are affected: WLY>WLYB (same issuer) would be soft-removed, and FDX>FDXF (spin-off) is kept but cannot be promoted. Flagging them needs migration 20261215_news_candidate_link_flags.sql (written, not applied). Until then they are only reported, and promotion already refuses both.",
       "- Item 5, repeated claims: when several stories make the same claim for the same link and event, the Process card shows it once with the number of stories (SNPS>CDNS: 10 stories) instead of once per story. Events are grouped with the scorer's own window rule, and the link record already counts such an event once.",
       `- Item 2, direction rule (${CLAIM_RULE_VERSION}, new processing only; stored rows unchanged): no role implies a sign any more (a competitor was assumed to move against the primary, every other role with it). A link's sign is learned from its own record of the primary's past events before the analysis: "same" or "opposite" only when ${MIN_LINK_EVENTS} or more events give a Wilson 95% lower bound of that share above ${pct(CLAIM_MIN_WILSON_LOWER)}; that sign applied to the primary's direction is a claim. Without one the direction is unclear (no claim, no hypothesis), unless the story states the effect on that company: the model flags it (process-v1.3) and code checks that the quote is in the source and names the company; that is a hypothesis "stated in the story". Of the ${d1.rows} directions stored by the last report: ${d1.unchanged} unchanged (the primaries' own included), ${d1.flip} flip, ${d1.unclear} become unclear; ${d1.claimsV3} would be claims (${d1.claimsBefore} were). By role in "Directions under ${CLAIM_RULE_VERSION}" below.`,
-      `- Item 3, impact calibration (${IMPACT_RULE_VERSION}, off until switched on): a deterministic rule lowers a classifier "high" to mid unless it is the first high story on its company that reaction day, of a type whose highs moved prices (results, guidance, FDA and trials, bankruptcy), fresh results for an earnings story, high confidence and a market cap of $${HIGH_MIN_CAP_USD_BN} billion or more; since v2 the scheduled CPI, jobs and FOMC releases (calendar_events) are high entries of their own. Replayed on the last ${im.days.length} trading days with stories (${im.days[0] ?? "n/a"} to ${im.days[im.days.length - 1] ?? "n/a"}): ${im.beforeMean.toFixed(0)} high stories a day before, ${im.afterMean.toFixed(1)} after (${im.afterMin} to ${im.afterMax}); share of high events whose primary moved 5% or more vs its sector on the reaction day: ${pct(im.beforeHighPrecision)} before, ${pct(im.afterHighPrecision)} after. Details in "Impact calibration" below. Migration 20261216_news_impact_rule.sql is applied (2026-12-10); on only with NEWS_IMPACT_RULE=${IMPACT_RULE_VERSION}, not set; no model call.`,
+      `- Item 3, impact calibration (${IMPACT_RULE_VERSION}, off until switched on): a deterministic rule lowers a classifier "high" to mid unless it is the first high story on its company that reaction day, of a type whose highs moved prices (results, guidance, FDA and trials, bankruptcy), fresh results for an earnings story (in the report's first session only; a later re-telling is mid), high confidence and a market cap of $${HIGH_MIN_CAP_USD_BN} billion or more; since v2 the scheduled CPI, jobs and FOMC releases (calendar_events) are high entries of their own. Replayed on the last ${im.days.length} trading days with stories (${im.days[0] ?? "n/a"} to ${im.days[im.days.length - 1] ?? "n/a"}): ${im.beforeMean.toFixed(0)} high stories a day before, ${im.afterMean.toFixed(1)} after (${im.afterMin} to ${im.afterMax}); share of high events whose primary moved 5% or more vs its sector on the reaction day: ${pct(im.beforeHighPrecision)} before, ${pct(im.afterHighPrecision)} after. Details in "Impact calibration" below. Migration 20261216_news_impact_rule.sql is applied (2026-12-10); on only with NEWS_IMPACT_RULE=${IMPACT_RULE_VERSION}, not set; no model call.`,
       "",
     );
     md.push("## Summary", "");

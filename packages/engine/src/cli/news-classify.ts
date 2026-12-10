@@ -68,7 +68,7 @@ import { ENGINE_ROOT } from "../http.ts";
 import { seededRandom } from "../study/stats.ts";
 import { buildStories, measureAt, nyDayBounds, storiesOnDay, storyCounts, type PrefilterCounts, type Story } from "../news/stories.ts";
 import { CLASSIFIER_MODEL, PROMPT_VERSION, haikuClassifier, type ClassificationRecord, type Usage } from "../news/classify.ts";
-import { IMPACT_RULE_VERSION, RULED_PROMPT_VERSION, impactRuleEnabled, impactRuleNote, reactionDayOf, reactionWindow, ruleImpact } from "../news/impact-rule.ts";
+import { IMPACT_RULE_VERSION, RULED_PROMPT_VERSION, impactRuleEnabled, impactRuleNote, reactionDayOf, reactionWindow, ruleImpact, type EarningsReport } from "../news/impact-rule.ts";
 import { classifyLive, contexts, estimateCost, liveWindow, measurePending, prefilterLine, prepareStories, runBackfillBatches, withCurrentPrefilter, type CostEstimate } from "../news/pipeline.ts";
 import {
   createPool,
@@ -84,6 +84,7 @@ import {
   readUnclassifiedStories,
   readUniverse,
   startRun,
+  storyTimesSource,
   type LabelSink,
   type StoredClassification,
 } from "../news/store.ts";
@@ -369,23 +370,26 @@ function impactRuleAdjuster(pool: ReturnType<typeof createPool>): (s: Story, rec
     const primary = (label.affected.find((a) => a.role === "primary")?.ticker ?? s.primary ?? null)?.toUpperCase().replace(/-/g, ".") ?? null;
     const at = measureAt(s);
     const reactionDay = reactionDayOf(at);
-    let reportDates: string[] = [];
+    let reports: EarningsReport[] = [];
     let earlierHigh = false;
     if (label.impact === "high" && primary && reactionDay) {
       const variants = [primary, primary.replace(/\./g, "-")];
-      const { rows: dates } = await pool.query<{ d: string }>(`select report_date::text as d from public.earnings_calendar where ticker = any($1::text[])`, [variants]);
-      reportDates = dates.map((r) => r.d);
+      const { rows: dates } = await pool.query<{ d: string; t: string | null }>(`select report_date::text as d, report_time as t from public.earnings_calendar where ticker = any($1::text[])`, [variants]);
+      reports = dates.map((r) => ({ date: r.d, time: r.t }));
       const w = reactionWindow(reactionDay);
+      // Measure times as corrected (storyTimesSource), like this story's own.
+      const times = await storyTimesSource(pool);
       const { rows: high } = await pool.query<{ n: number }>(
         `select count(*)::int as n from public.news_stories s
+           join ${times} t on t.story_id = s.id
            join lateral (select c.impact, c.affected from public.news_classifications c where c.story_id = s.id and c.status in ('ok', 'prefiltered') order by c.created_at desc, c.id desc limit 1) c on true
-          where s.id <> $1 and s.measure_at > $2::timestamptz and s.measure_at <= $3::timestamptz and s.measure_at <= $4::timestamptz and c.impact = 'high'
+          where s.id <> $1 and t.measure_at > $2::timestamptz and t.measure_at <= $3::timestamptz and t.measure_at <= $4::timestamptz and c.impact = 'high'
             and (c.affected @> jsonb_build_array(jsonb_build_object('ticker', $5::text, 'role', 'primary')) or (s.primary_ticker = $5 and not exists (select 1 from jsonb_array_elements(c.affected) e where e->>'role' = 'primary')))`,
         [s.id, w.after, w.until, at, primary],
       );
       earlierHigh = (high[0]?.n ?? 0) > 0;
     }
-    const r = ruleImpact({ impact: label.impact, eventType: label.event_type, confidence: label.confidence, primary, marketCapUsdBn: primary ? (caps.get(primary) ?? null) : null, reportDates, reactionDay, earlierHigh });
+    const r = ruleImpact({ impact: label.impact, eventType: label.event_type, confidence: label.confidence, primary, marketCapUsdBn: primary ? (caps.get(primary) ?? null) : null, reports, reactionDay, earlierHigh });
     return { ...rec, label: { ...label, impact: r.impact }, modelImpact: label.impact, impactRule: impactRuleNote(r.reason) };
   };
 }

@@ -40,9 +40,10 @@ const FILES = [
   "20261212_news_claim_scores.sql",
   "20261213_news_link_history.sql",
   "20261214_news_candidate_links.sql",
-  "20261215_today_briefs.sql",
   "20261215_news_candidate_link_flags.sql",
+  "20261215_today_briefs.sql",
   "20261216_news_impact_rule.sql",
+  "20261217_news_time_corrections.sql",
 ];
 
 async function main() {

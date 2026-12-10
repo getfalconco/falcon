@@ -19,19 +19,20 @@
 --     published_at, as packages/engine/src/news/stories.ts measureAt), and
 --     whether it was corrected.
 --
--- Nothing reads them yet. Server only: RLS on with no policies, nothing
--- granted to anon or authenticated. Additive and idempotent. Not in
--- scripts/migrate.ts's list until it is approved.
+-- Read by the engine (packages/engine/src/news/store.ts storyTimesSource,
+-- readTimeCorrections): classifier outcome windows, the impact rule's
+-- reaction day, claim scoring anchors and the calibration report measure
+-- from the corrected times. Server only: RLS on with no policies, nothing
+-- granted to anon or authenticated. Additive and idempotent. Registered in
+-- scripts/migrate.ts (approved 2026-12-10).
 --
--- Backfill, once, after the ingestion fix is deployed (set :deployed_at to
--- the deploy time; rows ingested after it are already correct). A news
--- story's event_at and published_at both come from its first article:
---
---   insert into public.news_time_corrections (story_id, stored_at, corrected_at, rule)
---   select s.id, s.published_at, s.published_at + interval '4 hours', 'finnhub-benzinga-4h-v1'
---     from public.news_stories s
---    where s.kind = 'news' and s.source = 'Benzinga' and s.ingested_at < :deployed_at
---   on conflict (story_id) do nothing;
+-- Backfill, once, after the ingestion fix is deployed, with the deploy time
+-- as the cutoff (rows ingested after it are already correct):
+--   pnpm --filter @falcon/engine run news-time-backfill -- --cutoff <deploy time, ISO with zone> [--dry-run]
+-- (the "News time backfill" workflow runs it). It inserts stored_at + 4 hours
+-- for Benzinga news stories ingested before the cutoff, on conflict do
+-- nothing. A news story's event_at and published_at both come from its first
+-- article.
 --
 -- Rollback (by hand):
 --   drop view if exists public.news_story_times;

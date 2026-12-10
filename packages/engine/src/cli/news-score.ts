@@ -37,9 +37,9 @@
 
 import type pg from "pg";
 import { env } from "../env.ts";
-import { createPool, type DayBar, type Listing, type Split } from "../news/store.ts";
+import { createPool, readTimeCorrections, type DayBar, type Listing, type Split } from "../news/store.ts";
 import { addDays, isNyseSession } from "../study/abnormal.ts";
-import { SCORE_METHOD_VERSION, SCORE_PRICE_SOURCE, anchorOf, scoreClaimWindow, windowOf, type ScoreRow } from "../news/claim-score.ts";
+import { SCORE_METHOD_VERSION, SCORE_PRICE_SOURCE, anchorOf, correctTimes, scoreClaimWindow, windowOf, type ScoreRow } from "../news/claim-score.ts";
 import { ISSUER_RULE_VERSION, NO_ISSUER_INFO, candidateFlagOf, issuerInfo, issuerRelation, type IssuerInfo } from "../news/issuer.ts";
 import { GRAPH_RELATIONS, LINK_METHOD_VERSION, PROMOTION_RULE, eventKeyOf, independent, linkIdOf, pairKeyOf, promotionDecision, type CandidateObservation } from "../news/link-learning.ts";
 
@@ -110,7 +110,9 @@ async function main() {
       `select id::text as id, claim_id::text as claim_id, status, hit, abnormal_return, window_start::text as window_start, window_end::text as window_end, scored_at from public.news_claim_scores_current`,
     );
     const currentBy = new Map(current.map((r) => [r.claim_id, r]));
-    const anchors = new Map(claims.map((c) => [c.id, anchorOf({ startsAfter: c.starts_after.toISOString(), processedAt: c.processed_at, measuredFrom: c.measured_from, eventAt: c.event_at, followUpAt: c.follow_up_at })]));
+    // Anchors measure from corrected story times (news_time_corrections; the stored rows keep theirs).
+    const timeCorrections = await readTimeCorrections(pool);
+    const anchors = new Map(claims.map((c) => [c.id, anchorOf(correctTimes({ startsAfter: c.starts_after.toISOString(), processedAt: c.processed_at, measuredFrom: c.measured_from, eventAt: c.event_at, followUpAt: c.follow_up_at }, timeCorrections.get(c.story_id)))]));
 
     // ---------------------------------------------------------- 1. scores
     const todo = claims.filter((c) => !currentBy.has(c.id) || (recheck && RECHECK.includes(currentBy.get(c.id)!.status)));
