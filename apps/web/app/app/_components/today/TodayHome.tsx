@@ -26,8 +26,14 @@ const CHIP = `inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-li
 const MAX_INPUT = 200;
 /** Chips shown before "More". */
 const VISIBLE = 3;
-/** Apple's emoji on Apple devices; other systems show their own (Apple's artwork is never bundled). */
-const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
+/**
+ * The greeting's waving hand: Apple's emoji artwork on every system (the
+ * member's choice), public/emoji/1f44b.png = img/apple/64/1f44b.png from
+ * emoji-datasource-apple@16.0.0
+ * (https://cdn.jsdelivr.net/npm/emoji-datasource-apple@16.0.0/img/apple/64/1f44b.png),
+ * the 64px source drawn at the heading's size.
+ */
+const WAVE_SRC = "/emoji/1f44b.png";
 
 const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
   earnings: CalendarDays,
@@ -84,10 +90,17 @@ function Greeting({ signedIn }: { signedIn: boolean }) {
   return (
     <h2 className={`text-fs-24 font-semibold leading-fs-32 tracking-[-0.01em] text-fore transition-opacity duration-150 ${loading ? "opacity-0" : "opacity-100"}`}>
       Good {dayPart(hour).toLowerCase()}
-      {name ? `, ${name}` : ""}{" "}
-      <span aria-hidden style={{ fontFamily: EMOJI_FONT }} className="font-normal">
-        👋
-      </span>
+      {name ? `, ${name}` : ""}
+      {/* eslint-disable-next-line @next/next/no-img-element -- a 7 KB static emoji; next/image adds nothing here */}
+      <img
+        src={WAVE_SRC}
+        width={64}
+        height={64}
+        alt=""
+        aria-hidden
+        draggable={false}
+        className="ml-[0.2em] inline-block h-[1.1em] w-[1.1em] select-none align-[-0.2em]"
+      />
     </h2>
   );
 }
