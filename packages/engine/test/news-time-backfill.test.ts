@@ -22,6 +22,7 @@ describe("news time backfill", () => {
     assert.match(BACKFILL_SQL, /s\.source = 'Benzinga'/);
     assert.match(BACKFILL_SQL, /s\.kind = 'news'/);
     assert.match(BACKFILL_SQL, /s\.ingested_at < \$1::timestamptz/);
+    assert.match(BACKFILL_SQL, /i\.fetched_at < \$1::timestamptz/); // an article fetched by the old code, made a story after the cutoff
     assert.match(BACKFILL_SQL, /published_at \+ interval '4 hours'/);
     assert.match(BACKFILL_SQL, /on conflict \(story_id\) do nothing\s*$/);
     assert.doesNotMatch(BACKFILL_SQL + BACKFILL_COUNT_SQL, /\b(update|delete)\b/i);

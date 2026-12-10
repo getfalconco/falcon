@@ -9,8 +9,11 @@
  *
  *   pnpm --filter @falcon/engine run news-time-backfill -- --cutoff 2026-12-10T21:00:00Z [--dry-run]
  *
- * --cutoff: the deploy time of the ingestion fix (stories ingested at or
- * after it are already correct). Idempotent: a story already corrected is
+ * --cutoff: the time the ingestion fix went live. A story is corrected when
+ * it was stored before the cutoff, or its article (news_items) was fetched
+ * before it: the news classification turns fetched articles into stories
+ * up to 15 minutes later, so stories stored just after the cutoff can still
+ * carry an article fetched by the old code. Idempotent: a story already corrected is
  * left as it is (on conflict do nothing). Run by the "News time backfill"
  * workflow (.github/workflows/news-time-backfill.yml).
  */
@@ -25,13 +28,17 @@ export const BACKFILL_SQL = `
   insert into public.news_time_corrections (story_id, stored_at, corrected_at, rule)
   select s.id, s.published_at, s.published_at + interval '4 hours', $2
     from public.news_stories s
-   where s.kind = 'news' and s.source = 'Benzinga' and s.ingested_at < $1::timestamptz
+   where s.kind = 'news' and s.source = 'Benzinga'
+     and (s.ingested_at < $1::timestamptz
+          or exists (select 1 from public.news_items i where s.id = 'news:' || i.id::text and i.fetched_at < $1::timestamptz))
   on conflict (story_id) do nothing`;
 
 /** The dry run's count: stories the insert would add. */
 export const BACKFILL_COUNT_SQL = `
   select count(*)::int as n from public.news_stories s
-   where s.kind = 'news' and s.source = 'Benzinga' and s.ingested_at < $1::timestamptz
+   where s.kind = 'news' and s.source = 'Benzinga'
+     and (s.ingested_at < $1::timestamptz
+          or exists (select 1 from public.news_items i where s.id = 'news:' || i.id::text and i.fetched_at < $1::timestamptz))
      and not exists (select 1 from public.news_time_corrections c where c.story_id = s.id)`;
 
 /** Reads --cutoff (an ISO instant, not in the future, on or after the fix date) and --dry-run. Pure. */
