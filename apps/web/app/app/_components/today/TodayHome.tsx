@@ -199,7 +199,7 @@ function Composer() {
 
   return (
     <form
-      className="mt-6 max-w-[660px]"
+      className="mt-6 max-w-[740px]"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
