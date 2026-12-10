@@ -47,8 +47,20 @@ create table if not exists public.news_time_corrections (
   created_at timestamptz not null default now()
 );
 
+-- Append-only, like the other news tables (functions from 20261209_news_processing.sql).
+drop trigger if exists news_time_corrections_no_update on public.news_time_corrections;
+create trigger news_time_corrections_no_update before update on public.news_time_corrections
+  for each row execute function public.news_process_no_update();
+drop trigger if exists news_time_corrections_no_delete on public.news_time_corrections;
+create trigger news_time_corrections_no_delete before delete on public.news_time_corrections
+  for each row execute function public.news_process_no_delete();
+drop trigger if exists news_time_corrections_no_truncate on public.news_time_corrections;
+create trigger news_time_corrections_no_truncate before truncate on public.news_time_corrections
+  for each statement execute function public.news_process_no_delete();
+
 alter table public.news_time_corrections enable row level security;
-revoke all on public.news_time_corrections from anon, authenticated;
+revoke all on public.news_time_corrections from anon, authenticated, public;
+grant all on public.news_time_corrections to service_role;
 
 create or replace view public.news_story_times as
 select s.id as story_id,
@@ -60,6 +72,7 @@ select s.id as story_id,
   from public.news_stories s
   left join public.news_time_corrections c on c.story_id = s.id;
 
-revoke all on public.news_story_times from anon, authenticated;
+revoke all on public.news_story_times from anon, authenticated, public;
+grant select on public.news_story_times to service_role;
 
 notify pgrst, 'reload schema';

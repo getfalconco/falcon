@@ -36,7 +36,10 @@ describe("migration 20261217_news_time_corrections", () => {
     assert.match(sql, /create table if not exists public\.news_time_corrections/);
     assert.match(sql, /create or replace view public\.news_story_times/);
     assert.match(sql, /enable row level security/);
-    assert.doesNotMatch(sql, /\b(insert into|update public\.|delete from|drop |alter table public\.news_stories)/i);
+    assert.doesNotMatch(sql, /\b(insert into|update public\.|delete from|alter table public\.news_stories)/i);
+    assert.deepEqual([...sql.matchAll(/\bdrop (\w+)/gi)].map((m) => m[1]!.toLowerCase()), ["trigger", "trigger", "trigger"]); // only "drop trigger if exists" before re-creating
+    assert.match(sql, /news_time_corrections_no_update before update/);
+    assert.match(sql, /news_time_corrections_no_delete before delete/);
   });
   it("is registered after 20261216, and the registry runs in date order (and in file name order from 20261213 on)", () => {
     const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/migrate.ts"), "utf8");
