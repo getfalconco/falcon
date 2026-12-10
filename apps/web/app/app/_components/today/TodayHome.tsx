@@ -96,9 +96,21 @@ function Greeting({ signedIn }: { signedIn: boolean }) {
 
 type Attached = { id: string; file: File; preview: string };
 
+/**
+ * Unsent drafts by workspace scope, kept while the app is open: the Today
+ * pane remounts when the screen splits or goes back to one pane. Their image
+ * previews stay alive with them and go on remove or send.
+ */
+const drafts = new Map<string, { text: string; files: Attached[] }>();
+
 function Composer() {
-  const [text, setText] = useState("");
-  const [files, setFiles] = useState<Attached[]>([]);
+  const { userId } = useWorkspace();
+  const [text, setText] = useState(() => drafts.get(userId)?.text ?? "");
+  const [files, setFiles] = useState<Attached[]>(() => drafts.get(userId)?.files ?? []);
+  useEffect(() => {
+    if (text || files.length) drafts.set(userId, { text, files });
+    else drafts.delete(userId);
+  }, [files, text, userId]);
   const [notice, setNotice] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -114,7 +126,6 @@ function Composer() {
   }, [text]);
   const filesRef = useRef(files);
   filesRef.current = files;
-  useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.preview)), []);
 
   const addFiles = (list: File[]) => {
     const images = list.filter((f) => f.type.startsWith("image/"));
