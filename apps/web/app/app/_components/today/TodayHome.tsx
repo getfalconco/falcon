@@ -23,11 +23,11 @@ import { FIELD_SURFACE, ICON_STROKE } from "../Sidebar";
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
-const ICON_BTN = `inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fore-4 transition-colors hover:bg-line/[0.06] hover:text-fore disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
+const ICON_BTN = `inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fore-4 transition-colors hover:bg-line/[0.06] hover:text-fore disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
 const CHIP = `inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-line/[0.05] px-3 text-fs-13 font-medium text-fore-3 transition-colors hover:bg-line/[0.09] hover:text-fore ${FOCUS}`;
 const MAX_INPUT = 200;
 /** Chips shown before "More". */
-const VISIBLE = 3;
+const VISIBLE = 2;
 /**
  * The greeting's waving hand: Apple's emoji artwork on every system (the
  * member's choice), public/emoji/1f44b.png = img/apple/64/1f44b.png from
@@ -50,12 +50,12 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
   return (
-    // A 720px block, its contents left aligned, a tenth of the window in from the frame's left edge (39 to 160px)
-    // and in the upper part of the frame (14% of the window down, 56 to 150px); above any decoration on the page.
-    <div className="min-h-0 flex-1 overflow-y-auto pb-10 pr-8 pt-[clamp(56px,14vh,150px)]">
-      <div className="relative z-10 ml-[clamp(39px,10vw,160px)] max-w-[720px]">
+    // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 13% of the window
+    // down (72 to 140px), text up to 760px with a narrower composer; above any decoration on the page.
+    <div className="min-h-0 flex-1 overflow-y-auto pb-10 pr-8 pt-[clamp(72px,13vh,140px)]">
+      <div className="relative z-10 ml-[11.5%] max-w-[760px]">
         <Greeting signedIn={signedIn} />
-        <p className="mt-1.5 text-fs-14 leading-fs-20 text-quiet">Your markets, summarized and ready to explore.</p>
+        <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
         <Composer />
         <Suggestions data={data} />
         <Summary data={data} />
@@ -192,7 +192,7 @@ function Composer() {
 
   return (
     <form
-      className="mt-6"
+      className="mt-6 max-w-[660px]"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -223,7 +223,7 @@ function Composer() {
             ))}
           </ul>
         ) : null}
-        <div className="flex items-end gap-1 py-2 pl-5 pr-2">
+        <div className="flex items-end gap-0.5 py-[5px] pl-5 pr-[5px]">
           <textarea
             ref={inputRef}
             value={text}
@@ -241,13 +241,13 @@ function Composer() {
               e.preventDefault();
               addFiles(list);
             }}
-            className="block min-h-[32px] flex-1 resize-none self-center bg-transparent py-1 text-fs-15 leading-fs-24 text-fore outline-none placeholder:text-faint-2"
+            className="mr-1 block min-h-[36px] flex-1 resize-none self-center bg-transparent py-1.5 text-fs-15 leading-fs-24 text-fore outline-none placeholder:text-faint-2"
           />
           <button type="button" aria-label={`${ASSISTANT_NAME} chats`} title="Chat history" onClick={showFalconChats} className={ICON_BTN}>
-            <History width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
+            <History width={18} height={18} strokeWidth={ICON_STROKE} aria-hidden />
           </button>
           <button type="button" aria-label="Attach images" title="Attach images" disabled={files.length >= MAX_IMAGES} onClick={() => fileRef.current?.click()} className={ICON_BTN}>
-            <Paperclip width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
+            <Paperclip width={18} height={18} strokeWidth={ICON_STROKE} aria-hidden />
           </button>
           <input
             ref={fileRef}
@@ -265,11 +265,11 @@ function Composer() {
             aria-label={`Send to ${ASSISTANT_NAME}`}
             title="Send (Enter)"
             disabled={!canSend}
-            className={`ml-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
+            className={`ml-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
               canSend ? "bg-fore text-surface hover:opacity-85" : "bg-line/[0.08] text-faint"
             } ${FOCUS}`}
           >
-            <ArrowUp width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
+            <ArrowUp width={18} height={18} strokeWidth={ICON_STROKE} aria-hidden />
           </button>
         </div>
       </div>
@@ -367,12 +367,12 @@ function Suggestions({ data }: { data: TodayData | null }) {
   const listId = useId();
   if (!items) {
     // Holds the row's height while the data loads, so nothing jumps.
-    return <div className="mt-3 h-8" aria-hidden />;
+    return <div className="mt-[18px] h-8" aria-hidden />;
   }
   const shown = more ? items : items.slice(0, VISIBLE);
   const hasMore = items.length > VISIBLE;
   return (
-    <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Suggested questions" id={listId}>
+    <div className="mt-[18px] flex flex-wrap gap-2" role="group" aria-label="Suggested questions" id={listId}>
       {shown.map((s) => {
         const I = CHIP_ICON[s.icon];
         return (
@@ -425,12 +425,12 @@ function Summary({ data }: { data: TodayData | null }) {
       ),
     );
   return (
-    <section aria-labelledby={headingId} className="mt-[84px]">
-      <h3 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
+    <section aria-labelledby={headingId} className="mt-[76px]">
+      <h3 id={headingId} className="text-fs-16 font-semibold leading-fs-24 text-fore">
         Daily summary
       </h3>
-      <p className="mt-3 text-fs-14 leading-fs-23 text-fore-2">{render(summary.paragraph)}</p>
-      <p className="mt-3 text-fs-14 leading-fs-23 text-fore-2">{render(summary.recommendation)}</p>
+      <p className="mt-3 text-fs-15 leading-fs-26 text-fore-2">{render(summary.paragraph)}</p>
+      <p className="mt-3 text-fs-15 leading-fs-26 text-fore-2">{render(summary.recommendation)}</p>
     </section>
   );
 }
