@@ -892,3 +892,37 @@ html[data-f-motion="reduced"] .falcon-thinking .th-collapse {
     transition: none;
   }
 }
+
+/* Today page entrance (app/app/_components/today/TodayHome.tsx): each block
+   fades in and rises 8px, staggered by --today-delay; the globe (the page's
+   first child) only fades. Opacity and transform only, so nothing shifts;
+   the fill is backwards so a block's own opacity rules again once it is in.
+   Reduced motion: the global rule above makes it instant, and the delays go
+   too so nothing waits hidden. */
+@keyframes today-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes today-fade {
+  from {
+    opacity: 0;
+  }
+}
+.today-in {
+  animation: today-in 360ms cubic-bezier(0.22, 1, 0.36, 1) var(--today-delay, 0ms) backwards;
+}
+.today-page > :first-child {
+  animation: today-fade 600ms ease-out backwards;
+}
+html[data-f-motion="reduced"] .today-in,
+html[data-f-motion="reduced"] .today-page > :first-child {
+  animation-delay: 0s !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-f-motion="system"] .today-in,
+  html[data-f-motion="system"] .today-page > :first-child {
+    animation-delay: 0s !important;
+  }
+}

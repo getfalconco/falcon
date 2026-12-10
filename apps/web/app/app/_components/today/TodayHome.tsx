@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, Newspaper, Paperclip, X } from "lucide-react";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
@@ -59,14 +59,23 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
   return (
     // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 13% of the window
     // down (72 to 140px), text up to 760px with a narrower composer; above any decoration on the page. The page is a
-    // warm off-white (a lifted dark surface in dark) so the white composer stands out.
-    <div className="min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(72px,13vh,140px)] dark:bg-surface-3">
+    // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
+    // one after another and the globe fades in (.today-in / .today-page in globals.css).
+    <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(72px,13vh,140px)] dark:bg-surface-3">
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
-        <Greeting signedIn={signedIn} />
-        <Composer />
-        <Suggestions data={data} />
-        <Summary data={data} />
+        <div className="today-in">
+          <Greeting signedIn={signedIn} />
+        </div>
+        <div className="today-in" style={{ "--today-delay": "70ms" } as CSSProperties}>
+          <Composer />
+        </div>
+        <div className="today-in" style={{ "--today-delay": "140ms" } as CSSProperties}>
+          <Suggestions data={data} />
+        </div>
+        <div className="today-in" style={{ "--today-delay": "210ms" } as CSSProperties}>
+          <Summary data={data} />
+        </div>
       </div>
     </div>
   );
