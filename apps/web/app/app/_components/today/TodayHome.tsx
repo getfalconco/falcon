@@ -57,11 +57,11 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
   return (
-    // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 10.5% of the window
-    // down (64 to 128px, so the cards under the summary fit at 1440x900), text up to 760px with a narrower composer; above any decoration on the page. The page is a
+    // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 8% of the window
+    // down (56 to 112px), text up to 760px with a narrower composer; above any decoration on the page. The page is a
     // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
     // one after another and the globe fades in (.today-in / .today-page in globals.css).
-    <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(64px,10.5vh,128px)] dark:bg-surface-3">
+    <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(56px,8vh,112px)] dark:bg-surface-3">
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
         <div className="today-in">
@@ -512,7 +512,7 @@ function Summary({ data }: { data: TodayData | null }) {
   }, [data, brief, holdings.data]);
   if (brief === "error" && !skeleton) return null;
   return (
-    <div className="mt-6 grid [&>*]:[grid-area:1/1]">
+    <div className="mt-14 grid [&>*]:[grid-area:1/1]">
       {skeleton ? <SummarySkeleton hidden={shown} /> : null}
       {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} shown={shown} analysisLink={analysisLink} /> : null}
     </div>
@@ -550,7 +550,7 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
         <div className={`h-3 w-40 rounded bg-line/[0.05] ${pulse}`} />
       </div>
       <div className="mt-2">{SKELETON_MARKET.map(line)}</div>
-      <div className="mt-2 space-y-1">
+      <div className="mt-3 space-y-1">
         {SKELETON_STORIES.map((ws, i) => (
           <div key={i}>{ws.map(line)}</div>
         ))}
@@ -559,7 +559,7 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
         <div className={`h-3 w-28 rounded bg-line/[0.05] ${pulse}`} />
       </div>
       <div className="mt-1.5">{line("76%", "next")}</div>
-      <div className="mt-4 flex overflow-hidden">
+      <div className="mt-5 flex overflow-hidden">
         {SKELETON_METRICS.map((w, i) => (
           <div key={i} className={`flex flex-col pr-3.5 ${i ? "border-l border-line/[0.1] pl-3.5" : ""}`}>
             <div className="flex h-6 items-center">
@@ -571,7 +571,7 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
           </div>
         ))}
       </div>
-      <div className="mt-3 h-px bg-line/[0.08]" />
+      <div className="mt-5 h-px bg-line/[0.08]" />
       <div className="mt-2.5 flex h-[17px] items-center">
         <div className={`h-2.5 w-36 rounded bg-line/[0.05] ${pulse}`} />
       </div>
@@ -604,9 +604,9 @@ function SummaryBody({
       </div>
       {brief.market ? <p className={`mt-2 ${BRIEF_TEXT}`}>{renderParts(brief.market)}</p> : null}
       {brief.quiet || !stories.length ? (
-        <p className={`mt-2 ${BRIEF_TEXT}`}>{brief.quietText}</p>
+        <p className={`mt-3 ${BRIEF_TEXT}`}>{brief.quietText}</p>
       ) : (
-        <ul className="mt-2 space-y-1">
+        <ul className="mt-3 space-y-1">
           {stories.map((s) => (
             <li key={s.storyId} className={BRIEF_TEXT}>
               {renderParts(s.parts)}{" "}
@@ -634,7 +634,7 @@ function SummaryBody({
         </>
       ) : null}
       {brief.metrics?.length ? <MetricsRow metrics={brief.metrics} analysisLink={analysisLink} /> : null}
-      <div className="mt-3 h-px bg-line/[0.08]" />
+      <div className="mt-5 h-px bg-line/[0.08]" />
       <p className="mt-2.5 flex items-center gap-1.5 text-fs-12 leading-fs-17 text-quiet">
         <Clock width={13} height={13} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
         <time dateTime={brief.generatedAt}>{brief.updatedLabel}</time>
@@ -660,7 +660,7 @@ function MetricsRow({ metrics, analysisLink }: { metrics: Metric[]; analysisLink
   const { openTicker, openTab } = useWorkspace();
   const hover = `flex flex-col rounded-sm text-left transition-opacity hover:opacity-80 ${FOCUS}`;
   return (
-    <div className="mt-4 overflow-hidden">
+    <div className="mt-5 overflow-hidden">
       <ul className="-ml-3.5 flex flex-wrap gap-y-3" aria-label="Key numbers">
         {metrics.map((m) => {
           const body = (
@@ -698,7 +698,7 @@ function MetricsRow({ metrics, analysisLink }: { metrics: Metric[]; analysisLink
 /* ---------------------------------------------------------------- cards */
 
 /** The cards' surface: the composer's (white, raised in dark, hairline border, soft shadow) at a card radius. */
-const CARD = `${COMPOSER_SURFACE} min-h-[112px] rounded-[10px] p-3.5`;
+const CARD = `${COMPOSER_SURFACE} min-h-[112px] rounded-[10px] p-4`;
 
 /**
  * Three cards under the summary. The first names a coming feature (an
@@ -707,12 +707,12 @@ const CARD = `${COMPOSER_SURFACE} min-h-[112px] rounded-[10px] p-3.5`;
  */
 function TodayCards() {
   return (
-    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div className={CARD}>
         <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#2563EB]/10 text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#93C5FD]">
           <MoonStar width={15} height={15} strokeWidth={2} aria-hidden />
         </div>
-        <h4 className="mt-2 text-fs-14 font-semibold leading-fs-20 text-fore">Overnight summary</h4>
+        <h4 className="mt-3 text-fs-14 font-semibold leading-fs-20 text-fore">Overnight summary</h4>
         <p className="mt-0.5 text-fs-13 leading-fs-18 text-quiet">Daily snapshot of the markets while you were away.</p>
       </div>
       <div className={CARD} aria-hidden />
