@@ -51,9 +51,9 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
   return (
     // A 720px block, its contents left aligned, a tenth of the window in from the frame's left edge (39 to 160px)
-    // and in the upper part of the frame (a fifth of the window down, 80 to 200px).
-    <div className="min-h-0 flex-1 overflow-y-auto pb-10 pr-8 pt-[clamp(80px,20vh,200px)]">
-      <div className="ml-[clamp(39px,10vw,160px)] max-w-[720px]">
+    // and in the upper part of the frame (14% of the window down, 56 to 150px); above any decoration on the page.
+    <div className="min-h-0 flex-1 overflow-y-auto pb-10 pr-8 pt-[clamp(56px,14vh,150px)]">
+      <div className="relative z-10 ml-[clamp(39px,10vw,160px)] max-w-[720px]">
         <Greeting signedIn={signedIn} />
         <p className="mt-1.5 text-fs-14 leading-fs-20 text-quiet">Your markets, summarized and ready to explore.</p>
         <Composer />
@@ -196,7 +196,7 @@ function Composer() {
       }}
     >
       <div
-        className="rounded-2xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03),0_2px_8px_rgba(0,0,0,0.03)] transition-colors focus-within:border-line/[0.16]"
+        className="rounded-2xl border border-line/[0.08] bg-surface transition-colors focus-within:border-line/[0.16]"
         onClick={(e) => {
           if (e.target === e.currentTarget) inputRef.current?.focus();
         }}
@@ -422,7 +422,7 @@ function Summary({ data }: { data: TodayData | null }) {
       ),
     );
   return (
-    <section aria-labelledby={headingId} className="mt-11">
+    <section aria-labelledby={headingId} className="mt-16">
       <h3 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
         Daily summary
       </h3>
