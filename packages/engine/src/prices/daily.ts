@@ -62,6 +62,9 @@ export const CHUNK_SESSIONS = 63;
 export const DAILY_LOOKBACK_DAYS = 10;
 /** A session is stored when it has rows for this share of the universe. */
 export const DONE_SHARE = 0.8;
+/** Databento's limit on symbols in one request (get_cost and get_range). */
+export const MAX_SYMBOLS = 2000;
+
 /** Calendar days before the first session searched for the best-covered stored session (storedThreshold). */
 export const PEAK_LOOKBACK_DAYS = 30;
 
@@ -435,49 +438,57 @@ export async function runPrices(opts: PricesOptions): Promise<PricesSummary> {
     }
   }
   let cutoffs = cutoffsOf(listings);
+  // Databento takes at most MAX_SYMBOLS symbols a request: a larger universe goes in batches per chunk of sessions.
+  const batches: string[][] = [];
+  for (let i = 0; i < symbols.length; i += MAX_SYMBOLS) batches.push(symbols.slice(i, i + MAX_SYMBOLS));
   try {
-    for (const chunk of chunks) {
+    chunks: for (const chunk of chunks) {
       const start = chunk[0]!;
       const end = addDays(chunk[chunk.length - 1]!, 1);
       if (opts.priceOnly) {
-        const req: RangeRequest = { dataset: PRICES_DATASET, schema: "ohlcv-1d", symbols, start, end };
-        const priced = await client.getCost(req);
+        let priced = 0;
+        for (const batch of batches) {
+          const req: RangeRequest = { dataset: PRICES_DATASET, schema: "ohlcv-1d", symbols: batch, start, end };
+          priced += await client.getCost(req);
+          s.requests++;
+        }
         s.pricedUsd += priced;
-        s.requests++;
         log(`prices-${mode}: ${start} to ${chunk[chunk.length - 1]} (${chunk.length} sessions) would cost ${usd(priced)}`);
         continue;
       }
-      let got;
-      try {
-        got = await fetchStockDaily(client, { symbols, start, end, dataset: PRICES_DATASET, pull });
-      } catch (err) {
-        const acct = accountProblem(err);
-        if (acct) {
-          s.accountError = acct;
-          s.stopped = acct;
-        } else if (err instanceof BudgetError) s.stopped = err.message;
-        else if (err instanceof DatabentoError) s.stopped = `Databento: ${errText(err)}`;
-        else throw err;
-        break;
+      for (const batch of batches) {
+        let got;
+        try {
+          got = await fetchStockDaily(client, { symbols: batch, start, end, dataset: PRICES_DATASET, pull });
+        } catch (err) {
+          const acct = accountProblem(err);
+          if (acct) {
+            s.accountError = acct;
+            s.stopped = acct;
+          } else if (err instanceof BudgetError) s.stopped = err.message;
+          else if (err instanceof DatabentoError) s.stopped = `Databento: ${errText(err)}`;
+          else throw err;
+          break chunks;
+        }
+        s.requests++;
+        await syncLedger();
+        const { kept: rows, dropped } = dropBeforeListing(barsToRows(got, tickerOf), cutoffs);
+        s.dropped += dropped.length;
+        try {
+          s.rows += await opts.store!.save(rows);
+        } catch (err) {
+          s.stopped = `price store write failed (${errText(err)})`;
+          break chunks;
+        }
+        for (const r of rows) {
+          touched.add(r.ticker);
+          const had = firstOf.get(r.ticker);
+          if (!had || r.date < had.date) firstOf.set(r.ticker, { date: r.date, open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume });
+        }
+        if (!firstNew || start < firstNew) firstNew = start;
+        log(`prices-${mode}: ${start} to ${chunk[chunk.length - 1]}: ${rows.length} bars stored (${got.size} symbols${batches.length > 1 ? `, batch of ${batch.length}` : ""})${dropped.length ? `, ${dropped.length} dated before the ticker's listing start dropped` : ""}`);
       }
-      s.requests++;
       s.bought += chunk.length;
-      await syncLedger();
-      const { kept: rows, dropped } = dropBeforeListing(barsToRows(got, tickerOf), cutoffs);
-      s.dropped += dropped.length;
-      try {
-        s.rows += await opts.store!.save(rows);
-      } catch (err) {
-        s.stopped = `price store write failed (${errText(err)})`;
-        break;
-      }
-      for (const r of rows) {
-        touched.add(r.ticker);
-        const had = firstOf.get(r.ticker);
-        if (!had || r.date < had.date) firstOf.set(r.ticker, { date: r.date, open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume });
-      }
-      if (!firstNew || start < firstNew) firstNew = start;
-      log(`prices-${mode}: ${start} to ${chunk[chunk.length - 1]}: ${rows.length} bars stored (${got.size} symbols)${dropped.length ? `, ${dropped.length} dated before the ticker's listing start dropped` : ""}`);
     }
   } finally {
     await syncLedger();

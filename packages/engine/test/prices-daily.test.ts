@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import { describe, it } from "node:test";
 import { DatabentoClient, type HttpFn, type HttpResponseLike } from "../src/options/client.ts";
 import { memoryOptionsStore } from "../src/options/store.ts";
-import { BENCHMARK_ETFS, barsToRows, chunkSessions, detectSplits, pricesLine, pricesUniverse, storedThreshold, redetectSplits, reverseDivisor, runPrices, toDatabentoSymbol } from "../src/prices/daily.ts";
+import { BENCHMARK_ETFS, barsToRows, chunkSessions, detectSplits, pricesLine, pricesUniverse, storedThreshold, MAX_SYMBOLS, redetectSplits, reverseDivisor, runPrices, toDatabentoSymbol } from "../src/prices/daily.ts";
 import { memoryPricesStore, type DayBar } from "../src/prices/store.ts";
 
 const zstd = (zlib as unknown as { zstdCompressSync: (b: Buffer) => Buffer }).zstdCompressSync;
@@ -205,6 +205,22 @@ describe("runPrices", () => {
     assert.equal(again.bought, 0);
     assert.equal(again.stored, again.sessions);
     assert.equal(fake.ranges().length, n);
+  });
+
+  it("a universe over Databento's 2,000-symbol limit goes in batches, priced and pulled", async () => {
+    const tickers = Array.from({ length: 4118 }, (_, i) => `T${i}`);
+    const fake = fakeDatabento(0.001, "2024-07-04");
+    const store = memoryPricesStore();
+    const s = await runPrices({ client: client(fake.http), store, ledger: memoryOptionsStore(), tickers, mode: "backfill", nowMs: NOW });
+    assert.equal(s.sessions, 3);
+    assert.deepEqual(fake.ranges().map((r) => r.symbols.length), [2000, 2000, 118]);
+    assert.ok(fake.calls.filter((c) => c.endpoint === "metadata.get_cost").every((c) => c.symbols.length <= MAX_SYMBOLS));
+    assert.equal(s.bought, 3);
+    assert.equal(s.rows, 3 * 4118);
+    const priced = fakeDatabento(0.001, "2024-07-04");
+    const p = await runPrices({ client: client(priced.http), store: memoryPricesStore(), ledger: memoryOptionsStore(), tickers, mode: "backfill", nowMs: NOW, priceOnly: true });
+    assert.equal(p.requests, 3);
+    assert.equal(priced.ranges().length, 0);
   });
 
   it("stored threshold: DONE_SHARE of the best-covered session, or of the whole list when nothing is stored", () => {
