@@ -47,9 +47,10 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
 
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   return (
-    // A 720px block centered across the page, its contents left aligned in it, in the upper part of the frame (a fifth of the window down, 80 to 200px).
-    <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-[clamp(80px,20vh,200px)]">
-      <div className="mx-auto max-w-[720px]">
+    // A 720px block, its contents left aligned, a tenth of the window in from the frame's left edge (39 to 160px)
+    // and in the upper part of the frame (a fifth of the window down, 80 to 200px).
+    <div className="min-h-0 flex-1 overflow-y-auto pb-10 pr-8 pt-[clamp(80px,20vh,200px)]">
+      <div className="ml-[clamp(39px,10vw,160px)] max-w-[720px]">
         <Greeting signedIn={signedIn} />
         <p className="mt-1.5 text-fs-14 leading-fs-20 text-quiet">Your markets, summarized and ready to explore.</p>
         <Composer />
