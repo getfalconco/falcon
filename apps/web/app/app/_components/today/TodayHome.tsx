@@ -47,8 +47,8 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
 
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   return (
-    // Left aligned, 52px in from the frame's edge and 48px under the page header; the content itself is at most 720px.
-    <div className="min-h-0 flex-1 overflow-y-auto pb-10 pl-[52px] pr-8 pt-12">
+    // Left aligned with the page header's name ("Today": 16px padding + 15px icon + 8px gap = 39px), 48px under it; the content itself is at most 720px.
+    <div className="min-h-0 flex-1 overflow-y-auto pb-10 pl-[39px] pr-8 pt-12">
       <div className="max-w-[720px]">
         <Greeting signedIn={signedIn} />
         <p className="mt-1.5 text-fs-14 leading-fs-20 text-quiet">Your markets, summarized and ready to explore.</p>
