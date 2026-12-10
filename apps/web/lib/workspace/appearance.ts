@@ -1,7 +1,16 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { DARK_QUERY, DARK_THEME_COLOR, LIGHT_THEME_COLOR, THEME_LAST_KEY } from "./theme-boot";
+import {
+  DARK_QUERY,
+  DARK_THEME_COLOR,
+  LIGHT_THEME_COLOR,
+  THEME_LAST_KEY,
+  parseThemePref,
+  resolveThemePref,
+  type ResolvedTheme,
+  type ThemePref,
+} from "./theme-boot";
 
 /**
  * Appearance settings for the Workspace: theme, interface font, text size,
@@ -10,7 +19,7 @@ import { DARK_QUERY, DARK_THEME_COLOR, LIGHT_THEME_COLOR, THEME_LAST_KEY } from 
  * Every storage call is guarded: without storage the defaults still render.
  */
 
-export type ThemePref = "system" | "light" | "dark";
+export type { ThemePref };
 export type FontPref = "inter" | "system";
 export type SizePref = "small" | "medium" | "large";
 export type WidthPref = "narrow" | "wide";
@@ -36,7 +45,7 @@ function clean(raw: unknown): Appearance {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const d = DEFAULT_APPEARANCE;
   return {
-    theme: pick(o.theme, ["system", "light", "dark"], d.theme),
+    theme: parseThemePref(o.theme),
     // "geist" (the old default) reads as the default font now.
     font: pick(o.font, ["inter", "system"], d.font),
     size: pick(o.size, ["small", "medium", "large"], d.size),
@@ -51,7 +60,7 @@ export function readAppearance(userId: string): Appearance {
     if (raw) return clean(JSON.parse(raw));
     // A first visit for this user keeps the theme this browser last showed.
     const last = window.localStorage.getItem(THEME_LAST_KEY);
-    return { ...DEFAULT_APPEARANCE, theme: pick(last, ["system", "light", "dark"], DEFAULT_APPEARANCE.theme) };
+    return { ...DEFAULT_APPEARANCE, theme: parseThemePref(last) };
   } catch {
     return DEFAULT_APPEARANCE;
   }
@@ -74,8 +83,8 @@ function systemDark(): boolean {
   }
 }
 
-export function resolveTheme(pref: ThemePref): "light" | "dark" {
-  return pref === "dark" || (pref === "system" && systemDark()) ? "dark" : "light";
+export function resolveTheme(pref: ThemePref): ResolvedTheme {
+  return resolveThemePref(pref, systemDark());
 }
 
 /** Puts the theme on <html>: class, color-scheme and the browser's theme color. */
@@ -105,20 +114,39 @@ export function clearAppearance() {
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", LIGHT_THEME_COLOR));
 }
 
-/** The /app shell before the user is known: the last theme this browser showed (the inline script did the same before paint). */
+function lastThemePref(): ThemePref {
+  try {
+    return parseThemePref(window.localStorage.getItem(THEME_LAST_KEY));
+  } catch {
+    // No storage: the system's choice.
+    return "system";
+  }
+}
+
+/**
+ * The /app shell before the user is known: the last theme this browser showed
+ * (the inline script did the same before paint), following an OS switch live
+ * until the user's own Appearance takes over (it sets data-f-font).
+ */
 export function useBootTheme() {
   const useIso = typeof window === "undefined" ? useEffect : useLayoutEffect;
   useIso(() => {
-    if (!document.documentElement.dataset.fTheme) {
-      let last: unknown = null;
-      try {
-        last = window.localStorage.getItem(THEME_LAST_KEY);
-      } catch {
-        // No storage: light, or the system's choice.
-      }
-      applyTheme(resolveTheme(pick(last, ["system", "light", "dark"], "system")));
+    const root = document.documentElement;
+    if (!root.dataset.fTheme) applyTheme(resolveTheme(lastThemePref()));
+    let mq: MediaQueryList | null = null;
+    const on = () => {
+      if (!root.dataset.fFont) applyTheme(resolveTheme(lastThemePref()));
+    };
+    try {
+      mq = window.matchMedia(DARK_QUERY);
+      mq.addEventListener("change", on);
+    } catch {
+      // No matchMedia: the theme stays as it is.
     }
-    return clearAppearance;
+    return () => {
+      mq?.removeEventListener("change", on);
+      clearAppearance();
+    };
   }, []);
 }
 
@@ -147,6 +175,16 @@ export function useAppearanceState(userId: string): AppearanceApi {
   useLayoutEffect(() => {
     applyAppearance(appearance);
   }, [appearance, sysDark]);
+
+  // The next load's inline script reads this: keep it on this user's choice
+  // (another account on this browser, or a choice saved without it).
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_LAST_KEY, appearance.theme);
+    } catch {
+      // No storage: the next load starts from the system's choice.
+    }
+  }, [appearance.theme]);
 
   // System theme follows the OS live.
   useEffect(() => {
@@ -180,6 +218,6 @@ export function useAppearanceState(userId: string): AppearanceApi {
     [userId],
   );
 
-  const resolved: "light" | "dark" = appearance.theme === "system" ? (sysDark ? "dark" : "light") : appearance.theme;
+  const resolved = resolveThemePref(appearance.theme, sysDark);
   return useMemo(() => ({ appearance, resolved, update }), [appearance, resolved, update]);
 }
