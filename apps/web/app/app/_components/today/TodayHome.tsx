@@ -6,7 +6,8 @@ import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
 import { dayPart, greetingName } from "@/lib/workspace/greeting";
-import { addDays, buildSuggestions, nyDate, type NewsStory, type Suggestion, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
+import { buildDailySummary, type Part } from "@/lib/workspace/daily-summary";
+import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
 import { useWorkspace } from "../context";
 import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { askFalconAI, showFalconChats } from "../lab/app-bridge";
@@ -16,8 +17,9 @@ import { ICON_STROKE } from "../Sidebar";
 /**
  * The top of the Today page: a greeting by the member's local time, a
  * composer that opens a new Falcon AI chat and sends what was typed (with any
- * images), and suggestion chips built from the market calendar, the
- * portfolio and high impact news (lib/workspace/today-suggestions.ts).
+ * images), suggestion chips built from the market calendar, the portfolio
+ * and high impact news (lib/workspace/today-suggestions.ts), and a Daily
+ * summary written from the same data (lib/workspace/daily-summary.ts).
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
@@ -46,6 +48,7 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
 };
 
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
+  const data = useTodayData();
   return (
     // A 720px block, its contents left aligned, a tenth of the window in from the frame's left edge (39 to 160px)
     // and in the upper part of the frame (a fifth of the window down, 80 to 200px).
@@ -54,7 +57,8 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
         <Greeting signedIn={signedIn} />
         <p className="mt-1.5 text-fs-14 leading-fs-20 text-quiet">Your markets, summarized and ready to explore.</p>
         <Composer />
-        <Suggestions />
+        <Suggestions data={data} />
+        <Summary data={data} />
       </div>
     </div>
   );
@@ -275,10 +279,12 @@ function Composer() {
   );
 }
 
-/* ---------------------------------------------------------- suggestions */
+/* ------------------------------------------------------------- the data */
 
 const WINDOW_DAYS = 6;
 const TIMEOUT_MS = 8000;
+/** High and mid impact stories asked for at once (about a day of them; counts past it read "at least"). */
+const NEWS_LIMIT = 500;
 
 async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
   const res = await fetch(url, { signal });
@@ -286,14 +292,25 @@ async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
   return (await res.json()) as T;
 }
 
-type NewsResponse = { items: { datetime: string; related: string[]; classification: { affected?: { ticker: string }[] } | null }[] };
+type NewsResponse = { items: { datetime: string; related: string[]; classification: { impact?: string; affected?: { ticker: string }[] } | null }[] };
 
-/** The chips' data: the calendar (earnings and macro, today and the next six days) and high impact news; null for a source that did not answer. */
-function useSuggestions(): Suggestion[] | null {
+/** What the chips and the summary are built from; null for a source that did not answer. */
+type TodayData = {
+  today: string;
+  windowEnd: string;
+  nowMs: number;
+  events: CalendarItem[] | null;
+  news: NewsStory[] | null;
+  newsTruncated: boolean;
+  portfolio: string[];
+};
+
+/** The calendar (earnings and macro, today and the next six days) and high and mid impact news, fetched once for the chips and the summary. */
+function useTodayData(): TodayData | null {
   const { portfolio, portfolioLoaded } = useWorkspace();
   const tickers = useMemo(() => portfolio.map((p) => p.ticker), [portfolio]);
   const key = tickers.join(",");
-  const [out, setOut] = useState<Suggestion[] | null>(null);
+  const [out, setOut] = useState<TodayData | null>(null);
 
   useEffect(() => {
     if (!portfolioLoaded) return;
@@ -306,24 +323,28 @@ function useSuggestions(): Suggestion[] | null {
     const list = key ? key.split(",") : [];
     Promise.allSettled([
       getJson<CalendarResponse>(calendarUrl({ from: today, to: windowEnd, types: ["earnings", "macro"], tickers: list }), ctl.signal),
-      getJson<NewsResponse>("/api/news?impact=high&kind=news&limit=100", ctl.signal),
+      getJson<NewsResponse>(`/api/news?impact=high,mid&kind=news&limit=${NEWS_LIMIT}`, ctl.signal),
     ]).then(([cal, news]) => {
       clearTimeout(timer);
       if (!live) return;
-      const stories: NewsStory[] | null =
-        news.status === "fulfilled" && Array.isArray(news.value.items)
-          ? news.value.items.map((n) => ({ datetime: n.datetime, tickers: n.classification?.affected?.length ? n.classification.affected.map((a) => a.ticker) : n.related ?? [] }))
-          : null;
-      setOut(
-        buildSuggestions({
-          today,
-          windowEnd,
-          nowMs,
-          events: cal.status === "fulfilled" && Array.isArray(cal.value.events) ? cal.value.events : null,
-          portfolio: list,
-          news: stories,
-        }),
-      );
+      const items = news.status === "fulfilled" && Array.isArray(news.value.items) ? news.value.items : null;
+      const stories: NewsStory[] | null = items
+        ? items.map((n) => ({
+            datetime: n.datetime,
+            impact: n.classification?.impact === "mid" ? "mid" : "high",
+            tickers: n.classification?.affected?.length ? n.classification.affected.map((a) => a.ticker) : n.related ?? [],
+          }))
+        : null;
+      const oldest = items?.[items.length - 1];
+      setOut({
+        today,
+        windowEnd,
+        nowMs,
+        events: cal.status === "fulfilled" && Array.isArray(cal.value.events) ? cal.value.events : null,
+        news: stories,
+        newsTruncated: !!items && items.length >= NEWS_LIMIT && !!oldest && Date.parse(oldest.datetime) >= nowMs - 86_400_000,
+        portfolio: list,
+      });
     });
     return () => {
       live = false;
@@ -335,8 +356,10 @@ function useSuggestions(): Suggestion[] | null {
   return out;
 }
 
-function Suggestions() {
-  const items = useSuggestions();
+/* ---------------------------------------------------------- suggestions */
+
+function Suggestions({ data }: { data: TodayData | null }) {
+  const items = useMemo(() => (data ? buildSuggestions(data) : null), [data]);
   const [more, setMore] = useState(false);
   const listId = useId();
   if (!items) {
@@ -363,5 +386,48 @@ function Suggestions() {
         </button>
       ) : null}
     </div>
+  );
+}
+
+/* -------------------------------------------------------- daily summary */
+
+/** The Daily summary under the chips (lib/workspace/daily-summary.ts); hidden until the data is in, or when there is nothing to say. */
+function Summary({ data }: { data: TodayData | null }) {
+  const { holdings } = useWorkspace();
+  const summary = useMemo(() => {
+    if (!data) return null;
+    const h = holdings.data;
+    const main = h?.totals.find((c) => c.currency === h.weightCurrency) ?? h?.totals[0] ?? null;
+    const moves: Record<string, number> = {};
+    for (const tk of data.portfolio) {
+      const q = h?.quotes[tk]?.changePct ?? h?.positions.find((p) => (p.ticker ?? p.symbol) === tk && p.dayChangePct !== null)?.dayChangePct;
+      if (typeof q === "number" && Number.isFinite(q)) moves[tk] = q;
+    }
+    return buildDailySummary({
+      ...data,
+      holdings: main && main.value > 0 ? { currency: main.currency, value: main.value, dayChange: main.dayChange, positions: main.positions } : null,
+      moves,
+    });
+  }, [data, holdings.data]);
+  const headingId = useId();
+  if (!summary) return null;
+  const render = (parts: Part[]) =>
+    parts.map((p, i) =>
+      p.bold ? (
+        <span key={i} className="font-semibold text-fore">
+          {p.text}
+        </span>
+      ) : (
+        <span key={i}>{p.text}</span>
+      ),
+    );
+  return (
+    <section aria-labelledby={headingId} className="mt-11">
+      <h3 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
+        Daily summary
+      </h3>
+      <p className="mt-3 text-fs-14 leading-fs-23 text-fore-2">{render(summary.paragraph)}</p>
+      <p className="mt-3 text-fs-14 leading-fs-23 text-fore-2">{render(summary.recommendation)}</p>
+    </section>
   );
 }

@@ -34,8 +34,8 @@ export type CalendarItem = {
   details: Record<string, unknown>;
 };
 
-/** A high impact story: its time and the tickers it names (affected first). */
-export type NewsStory = { datetime: string; tickers: string[] };
+/** A classified story: its time, impact and the tickers it names (affected first). */
+export type NewsStory = { datetime: string; tickers: string[]; impact?: "high" | "mid" };
 
 export type SuggestionInput = {
   /** Today in New York, YYYY-MM-DD. */
@@ -47,7 +47,7 @@ export type SuggestionInput = {
   events: CalendarItem[] | null;
   /** The member's portfolio tickers. */
   portfolio: string[];
-  /** High impact stories, newest first; null when the news did not answer. */
+  /** High (and mid) impact stories, newest first; null when the news did not answer. Only high ones make a chip. */
   news: NewsStory[] | null;
 };
 
@@ -75,12 +75,12 @@ function shortList(tickers: string[], max = 3): string {
 }
 
 /** "before the open", "after the close", or the event's time label. */
-function timing(e: CalendarItem): string | null {
+export function timing(e: CalendarItem): string | null {
   const when = e.details.when;
   return typeof when === "string" && when ? when : e.timeLabel;
 }
 
-function uniqueTickers(events: CalendarItem[]): CalendarItem[] {
+export function uniqueTickers(events: CalendarItem[]): CalendarItem[] {
   const seen = new Set<string>();
   return events.filter((e) => e.ticker && !seen.has(e.ticker) && seen.add(e.ticker));
 }
@@ -146,7 +146,7 @@ export function buildSuggestions(input: SuggestionInput): Suggestion[] {
     });
   } else {
     const since = nowMs - DAY_MS;
-    const recent = news.filter((n) => Date.parse(n.datetime) >= since);
+    const recent = news.filter((n) => n.impact !== "mid" && Date.parse(n.datetime) >= since);
     if (recent.length) {
       const counts = new Map<string, number>();
       for (const n of recent) for (const t of new Set(n.tickers)) counts.set(t, (counts.get(t) ?? 0) + 1);
