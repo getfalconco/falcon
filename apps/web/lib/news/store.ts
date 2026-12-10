@@ -469,38 +469,74 @@ export async function releaseLease(pool: pg.Pool, owner: string): Promise<void> 
 type Tagged = { a: FinnhubArticle; symbols: string[] };
 
 /**
+ * Finnhub's `datetime` for Benzinga articles is exactly 4 hours (14,400 s)
+ * before the real publish time, in summer and winter alike (measured
+ * 2026-12-10 against the companies' own 8-K acceptance times: Benzinga's
+ * "EPS beats" headlines sat 3.9 to 4.1 hours before the filing for 21
+ * results from 2026-09-22 to 2026-12-09, under daylight time and standard
+ * time, while Yahoo's same-minute items match the filing; no stored Benzinga
+ * row was fetched sooner than 4.1 hours after its time). A fixed offset that
+ * does not follow daylight saving rules out a New York time read without its
+ * zone (that would be 4 hours in summer, 5 in winter): Finnhub subtracts a
+ * constant 4 hours from Benzinga's own UTC time. So 4 hours are added back
+ * here, before anything is stored.
+ */
+export const BENZINGA_DATETIME_LAG_S = 4 * 3600;
+
+/**
+ * An article's real publish time in Unix seconds: Finnhub's `datetime`, plus
+ * BENZINGA_DATETIME_LAG_S for Benzinga. Never later than `nowMs` (the fetch):
+ * should Finnhub fix its times, new Benzinga articles are stored at the
+ * fetch time instead of in the future. Pure.
+ */
+export function publishedSeconds(a: Pick<FinnhubArticle, "source" | "datetime">, nowMs: number): number {
+  const t = a.datetime ?? 0;
+  if (a.source !== "Benzinga") return t;
+  return Math.min(t + BENZINGA_DATETIME_LAG_S, Math.floor(nowMs / 1000));
+}
+
+/** The article with its corrected publish time (publishedSeconds). Pure. */
+const withPublished = (a: FinnhubArticle, nowMs: number): FinnhubArticle => {
+  const t = publishedSeconds(a, nowMs);
+  return t === a.datetime ? a : { ...a, datetime: t };
+};
+
+/**
  * Keeps the articles worth storing from one symbol's /company-news answer and
  * merges them into `into` by article id (an article found under two swept
- * symbols keeps both symbols' tickers). Pure.
+ * symbols keeps both symbols' tickers). Times are corrected first
+ * (publishedSeconds). Pure given `nowMs`.
  */
-export function collectArticles(into: Map<number, Tagged>, symbol: string, articles: FinnhubArticle[], keepAfterMs: number, names: Map<string, string>): void {
-  for (const a of articles) {
-    if (typeof a.id !== "number" || !a.headline || !a.url || typeof a.datetime !== "number") continue;
-    if (a.datetime * 1000 < keepAfterMs) continue;
+export function collectArticles(into: Map<number, Tagged>, symbol: string, articles: FinnhubArticle[], keepAfterMs: number, names: Map<string, string>, nowMs: number = Date.now()): void {
+  for (const raw of articles) {
+    if (typeof raw.id !== "number" || !raw.headline || !raw.url || typeof raw.datetime !== "number") continue;
+    const a = withPublished(raw, nowMs);
+    if (a.datetime! * 1000 < keepAfterMs) continue;
     const symbols = articleSymbols(symbol, a, names);
     if (!symbols.length) continue;
-    const seen = into.get(a.id);
+    const seen = into.get(raw.id);
     if (seen) seen.symbols = [...new Set([...seen.symbols, ...symbols])];
-    else into.set(a.id, { a, symbols });
+    else into.set(raw.id, { a, symbols });
   }
 }
 
 /**
  * Like collectArticles for a market-wide feed answer (no tickers): keeps the
  * articles whose headline names a company (lib/news/market.ts) and returns
- * how many. Pure.
+ * how many. Times are corrected first (publishedSeconds). Pure given `nowMs`.
  */
-export function collectFeed(into: Map<number, Tagged>, articles: FinnhubArticle[], keepAfterMs: number, index: FeedIndex, universe: ReadonlySet<string>, names: Map<string, string>): number {
+export function collectFeed(into: Map<number, Tagged>, articles: FinnhubArticle[], keepAfterMs: number, index: FeedIndex, universe: ReadonlySet<string>, names: Map<string, string>, nowMs: number = Date.now()): number {
   let kept = 0;
-  for (const a of articles) {
-    if (typeof a.id !== "number" || !a.headline || !a.url || typeof a.datetime !== "number") continue;
-    if (a.datetime * 1000 < keepAfterMs) continue;
-    const symbols = feedSymbols(index, universe, a.headline, names);
+  for (const raw of articles) {
+    if (typeof raw.id !== "number" || !raw.headline || !raw.url || typeof raw.datetime !== "number") continue;
+    const a = withPublished(raw, nowMs);
+    if (a.datetime! * 1000 < keepAfterMs) continue;
+    const symbols = feedSymbols(index, universe, raw.headline, names);
     if (!symbols.length) continue;
     kept++;
-    const seen = into.get(a.id);
+    const seen = into.get(raw.id);
     if (seen) seen.symbols = [...new Set([...seen.symbols, ...symbols])];
-    else into.set(a.id, { a, symbols });
+    else into.set(raw.id, { a, symbols });
   }
   return kept;
 }
