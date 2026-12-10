@@ -1,35 +1,41 @@
 # Processed news: claim scores and link learning
 
-Generated 2026-12-09 20:16 UTC by `pnpm --filter @falcon/engine run news-score-report` (read only). Prices in the store through 2026-12-08. No model produced any number here.
+Generated 2026-12-10 16:46 UTC by `pnpm --filter @falcon/engine run news-score-report` (read only). Prices in the store through 2026-12-09. No model produced any number here.
+
+## What changed
+
+- Items 1, 4 and 5 (ETF prices, candidate link hygiene, repeated claims shown once): to be filled in by that change.
+- Item 2, direction rule (claims-v3, new processing only; stored rows unchanged): no role implies a sign any more (a competitor was assumed to move against the primary, every other role with it). A link's sign is learned from its own record of the primary's past events before the analysis: "same" or "opposite" only when 10 or more events give a Wilson 95% lower bound of that share above 50%; that sign applied to the primary's direction is a claim. Without one the direction is unclear (no claim, no hypothesis), unless the story states the effect on that company: the model flags it (process-v1.3) and code checks that the quote is in the source and names the company; that is a hypothesis "stated in the story". Of the 436 directions stored by the last report: 335 unchanged (the primaries' own included), 0 flip, 101 become unclear; 8 would be claims (9 were). By role in "Directions under claims-v3" below.
+- Item 3, impact calibration (impact-rule-v1, off until switched on): a deterministic rule lowers a classifier "high" to mid unless it is the first high story on its company that reaction day, of a type whose highs moved prices (results, guidance, FDA and trials, bankruptcy), fresh results for an earnings story, high confidence and a market cap of $5 billion or more. Replayed on the last 7 trading days with stories (2026-12-02 to 2026-12-10): 167 high stories a day before, 15.3 after (6 to 26); share of high events whose primary moved 5% or more vs its sector on the reaction day: 34% before, 41% after. Details in "Impact calibration" below. Needs migration 20261216_news_impact_rule.sql (not applied) and NEWS_IMPACT_RULE=impact-rule-v1; no model call.
 
 ## Summary
 
-- Process has made 436 testable directions so far: 9 claims and 427 hypotheses, from 154 primary companies.
-- 0 are scored: 0 with a return (0 independent once repeat stories about the same event are counted once) and 0 excluded with a reason. 436 are still waiting for their 5-session window to close or for prices.
+- Process has made 832 testable directions so far: 13 claims and 819 hypotheses, from 252 primary companies.
+- 0 are scored: 0 with a return (0 independent once repeat stories about the same event are counted once) and 0 excluded with a reason. 832 are still waiting for their 5-session window to close or for prices.
 - No hit rate yet: the first windows close on 2026-12-11. The first scores land on the first run after that session's prices are stored.
 - Graph links have 0 scored observations; none is "measured" (10 needed). Process and Falcon AI show the scored record next to the older past-events history, as a separate measure.
-- 26 candidate pairs are waiting (companies the stories tied to a primary that are not filing-graph links); 0 promoted so far. None can be promoted before 3 independent stories are scored as hits.
-- The claim rule is stricter now (claims-v2): a link needs 10 or more events and a Wilson 95% lower bound above 50% in the claimed direction. 2 of the 9 existing claims would be hypotheses under it (they stay as labeled; rows are immutable).
-- Sector ETF prices are not in prices_daily yet (0 of 12): until the ETF backfill runs, due windows wait (nothing is written as missing before 3 more sessions close).
+- 46 candidate pairs are waiting (companies the stories tied to a primary that are not filing-graph links); 0 promoted so far. None can be promoted before 3 independent stories are scored as hits.
+- The claim rule is claims-v3 for new processing: a link's direction comes from its own learned sign (10 or more events, Wilson 95% lower bound above 50%), never from its role. Of the 13 existing claims, 10 would still be claims (stored rows stay as labeled; rows are immutable).
+- All 12 benchmark ETFs are in prices_daily.
 
 ## Counts
 
 | | Claims | Hypotheses | Total |
 |---|---|---|---|
-| Created | 9 | 427 | 436 |
-|   automatic | 9 | 427 | 436 |
+| Created | 13 | 819 | 832 |
+|   automatic | 13 | 819 | 832 |
 |   manual | 0 | 0 | 0 |
-|   impact high | 7 | 285 | 292 |
-|   impact mid | 2 | 142 | 144 |
+|   impact high | 8 | 452 | 460 |
+|   impact mid | 5 | 367 | 372 |
 | Scored, with a return | 0 | 0 | 0 |
 | Scored, excluded | 0 | 0 | 0 |
-| Waiting | 9 | 427 | 436 |
+| Waiting | 13 | 819 | 832 |
 
 Excluded, by reason: none yet.
 
-Waiting, by the session their window closes: 2026-12-11 17, 2026-12-14 110, 2026-12-15 137, 2026-12-16 172.
+Waiting, by the session their window closes: 2026-12-11 17, 2026-12-14 110, 2026-12-15 137, 2026-12-16 539, 2026-12-17 29.
 
-Follow-up and stale stories: 41 processed stories were follow-ups and 24 came more than 24 hours after their event; Process made no claims or hypotheses for either. Claims and hypotheses scored from the original event time: 0; excluded because the original time is unknown: 0.
+Follow-up and stale stories: 82 processed stories were follow-ups and 65 came more than 24 hours after their event; Process made no claims or hypotheses for either. Claims and hypotheses scored from the original event time: 0; excluded because the original time is unknown: 0.
 
 ## Hit rates
 
@@ -69,21 +75,89 @@ Independent scored observations only (one per ticker, direction and window start
 |---|---|---|---|---|---|---|---|
 | (no scored graph-link observation yet) | 0 | 0 | n/a | n/a | n/a | n/a | unmeasured |
 
+## Directions under claims-v3
+
+The 436 directions stored up to 2026-12-09 20:16 UTC (the set the previous report counted), read again under claims-v3 without rewriting any row: each row's stored past-events record (point in time: the primary's events before that processing) and the primary's stored direction, run through the new rule. Unchanged: the same direction; flip: the opposite one; unclear: no direction under claims-v3 (no claim, no hypothesis). The primary company keeps its own direction. Stored rows have no "stated in the story" flag, so none counts as stated here; "unclear, quote found" is the upper bound on how many a stated effect could keep (an evidence quote found in the source names the company; whether it states the effect is not checked).
+
+| Role | Directions | Unchanged | Flip | Unclear | Unclear, quote found | Claims (stored) | Claims under v3 |
+|---|---|---|---|---|---|---|---|
+| primary | 327 | 327 | 0 | 0 | 0 | 0 | 0 |
+| supplier | 19 | 0 | 0 | 19 | 1 | 0 | 0 |
+| customer | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
+| competitor | 34 | 7 | 0 | 27 | 7 | 9 | 7 |
+| partner | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
+| peer | 39 | 1 | 0 | 38 | 1 | 0 | 1 |
+| other | 15 | 0 | 0 | 15 | 12 | 0 | 0 |
+| **All** | 436 | 335 | 0 | 101 | 21 | 9 | 8 |
+
+All 832 rows stored by now (396 more since then): 624 unchanged, 0 flip, 208 unclear; 11 would be claims (13 stored as claims).
+
 ## Existing claims under the new rule
 
-The 9 claims were labeled under claims-v1 (n >= 10 only). Their past-events record counts moves in the direction the role implies relative to the primary's move; the claimed direction is read against the primary's stated direction. The rows stay as stored.
+The 13 claims were labeled under claims-v1 or v2. Their stored past-events record counted moves in the direction the role implied (a competitor against the primary); read again as moves with the primary, each link's own sign is learned (Wilson 95% lower bound of the share in parentheses) and applied to the primary's stored direction. The rows stay as stored.
 
-| Claim | Link | Primary / claimed direction | Stored record (role-implied hits) | In the claimed direction | Wilson 95% low | Labeled | Under claims-v2 |
+| Claim | Link | Primary / claimed direction | Stored record (role-implied hits) | With the primary | Learned sign | Labeled | Under claims-v3 |
 |---|---|---|---|---|---|---|---|
-| 178 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 (33%) | 26 of 39 | 51.0% | claim | claim |
-| 182 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 (33%) | 26 of 39 | 51.0% | claim | claim |
-| 217 | LULU > NKE (competitor) | negative / positive | 15 of 39 (38%) | 15 of 39 | 24.9% | claim | hypothesis |
-| 224 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 (33%) | 26 of 39 | 51.0% | claim | claim |
-| 232 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 (33%) | 26 of 39 | 51.0% | claim | claim |
-| 259 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 (33%) | 26 of 39 | 51.0% | claim | claim |
-| 269 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 (33%) | 26 of 39 | 51.0% | claim | claim |
-| 313 | LULU > NKE (competitor) | mixed / positive | 15 of 39 (38%) | n/a | n/a | claim | hypothesis |
-| 323 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 (33%) | 26 of 39 | 51.0% | claim | claim |
+| 178 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 182 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 217 | LULU > NKE (competitor) | negative / positive | 15 of 39 | 24 of 39 | none (45.9%) | claim | unclear |
+| 224 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 232 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 259 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 269 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 313 | LULU > NKE (competitor) | mixed / positive | 15 of 39 | 24 of 39 | none (45.9%) | claim | unclear |
+| 323 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 438 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 442 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+| 450 | LULU > NKE (competitor) | mixed / positive | 15 of 39 | 24 of 39 | none (45.9%) | claim | unclear |
+| 456 | SNPS > CDNS (competitor) | positive / positive | 13 of 39 | 26 of 39 | same (51.0%) | claim | claim, positive |
+
+## Impact calibration
+
+Stories measured from 2026-11-20 (the store holds stories from 2026-12-02; news_items keeps 14 days), each with its newest label (status ok or prefiltered). Prices in prices_daily through 2026-12-09. An event is one primary company on one reaction day, labeled with the highest label among its stories; "priced" events have the primary and its sector ETF in prices_daily (about 1,600 listed names, so most small caps are not priced).
+
+#### The classifier's label against the realized reaction-day move
+
+| Label | Events | Priced | Median abs. abnormal | Share >= 5% | Share >= 10% | Share >= 3 sd |
+|---|---|---|---|---|---|---|
+| high | 441 | 199 | 3.1% | 34% (low 27%) | 17% | 18% |
+| mid | 1729 | 807 | 1.4% | 13% (low 11%) | 3% | 3% |
+| low | 4656 | 2290 | 1.4% | 10% (low 9%) | 2% | 1% |
+| none | 2307 | 1187 | 1.2% | 7% (low 6%) | 0% | 0% |
+
+#### The impact rule (impact-rule-v1) replayed
+
+A model "high" stays high only when it is the first story about its primary company that stays high for its reaction day, its event type is one of earnings_result, guidance_change, fda_or_clinical, bankruptcy_or_going_concern, an earnings_result has a report date in earnings_calendar within 4 days up to the reaction day, the classifier's confidence is high and the market cap is at least $5 billion (company-industry.json); otherwise it becomes mid. Nothing else changes. Replayed here over the stored labels in time order, as the live job would apply it; no model call.
+
+| Reaction day | Stories | High before | (companies) | High after | Mid before | Mid after | Priced movers (>= 10% or >= 4 sd) |
+|---|---|---|---|---|---|---|---|
+| 2026-12-02 | 2647 | 129 | 52 | 16 | 380 | 493 | 16 |
+| 2026-12-03 | 3769 | 233 | 78 | 26 | 617 | 824 | 28 |
+| 2026-12-04 | 3541 | 139 | 62 | 18 | 479 | 600 | 16 |
+| 2026-12-07 | 4490 | 136 | 64 | 8 | 612 | 740 | 13 |
+| 2026-12-08 | 3803 | 193 | 73 | 18 | 612 | 787 | 10 |
+| 2026-12-09 | 3826 | 226 | 65 | 15 | 545 | 756 | 21 |
+| 2026-12-10 | 1835 | 115 | 47 | 6 | 318 | 427 | n/a (no prices yet) |
+
+Mean per trading day with stories: 167.3 high before, 15.3 after (from 6 to 26). Highs lowered to mid, by the first reason: repeat 304, market_cap 288, event_type 259, confidence 190, not_fresh_results 23.
+
+Market cap threshold, everything else as in the rule:
+
+| Minimum market cap | High stories per day (mean) | Range | Priced high events | Share >= 5% |
+|---|---|---|---|---|
+| $2 billion | 18.7 | 7 to 30 | 103 | 41% (low 32%) |
+| $5 billion (the rule) | 15.3 | 6 to 26 | 86 | 41% (low 31%) |
+| $10 billion | 11.1 | 4 to 20 | 63 | 33% (low 23%) |
+| $20 billion | 7.3 | 3 to 12 | 41 | 34% (low 22%) |
+
+| After the rule | Events | Priced | Median abs. abnormal | Share >= 5% | Share >= 10% | Share >= 3 sd |
+|---|---|---|---|---|---|---|
+| high | 107 | 86 | 3.7% | 41% (low 31%) | 21% | 24% |
+| mid | 2063 | 920 | 1.6% | 15% (low 13%) | 4% | 4% |
+| low | 4656 | 2290 | 1.4% | 10% (low 9%) | 2% | 1% |
+| none | 2307 | 1187 | 1.2% | 7% (low 6%) | 0% | 0% |
+
+The rule ships as prompt version news-v1.1+impact-rule-v1 for new stories only, switched off until NEWS_IMPACT_RULE=impact-rule-v1 is set and migration 20261216_news_impact_rule.sql is applied; stored labels stay as they are. No new model call is needed: it reuses the classifier's own labels (event type, confidence, primary) with data Falcon already stores.
 
 ## Candidate links waiting for promotion
 
@@ -99,24 +173,39 @@ Rule promote-v1: at least 3 independent events (stories whose windows do not ove
 | TOL>MTH | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | TOL>NVR | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | TOL>PHM | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| AVGO>MU | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| AVGO>SKHY | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| BIRK>SHOO | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| BIRK>WWW | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | BKV>SM | candidate | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | SUNB>EQPT | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | SUNB>URI | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | TSLA>SPCX | candidate | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | VZ>AD | candidate | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| INTC>AMAT | related | 2 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| INTC>KLAC | related | 2 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| INTC>LRCX | related | 2 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| ADBE>ANT | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| AMAT>KLAC | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| AMD>AMKR | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| AMD>MU | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| AMD>SKHY | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | AZO>ORLY | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | CHWY>CL | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | CHWY>TSCO | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| CTOR>CTXR | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| DERM>FBIO | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| DNTH>GRFS | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | FDX>FDXF | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | FIS>ADP | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | FNV>RIO | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | GIII>COLM | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| LAES>WQEY | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | MOD>JCI | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | MOD>VRT | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | NEE>D | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
-| ROIV>IMVT | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
-| VZ>TDS | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
-| WLY>WLYB | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| NXST>SSP | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| (6 more) | | | | | | |
 
 Promotions: none.
 
@@ -132,5 +221,6 @@ Promotions: none.
 - Link history holds only scored claims and hypotheses whose company was a filing-graph link (link 'graph'); the primary company's own hypotheses and related or candidate companies feed no link. Links are directed: a story at A about B builds A>B, not B>A.
 - Link stats are point in time: an analysis reads only scores completed before it started; a corrected score counts from the moment the correction was written.
 - Candidate links: the directional 'candidate' (named in the story) and 'related' (industry peer or curated value-chain neighbour) hypotheses are kept; entries with an unclear direction are not. A pair whose role is 'peer' or 'other' is never promoted (not a graph relation). Promoted pairs join Process's graph as marginal links from their promotion date.
-- The claim rule (claims-v2) applies to new processing only; stored rows are immutable. A graph link's direction becomes a claim when either record supports it on its own: the past-events record (read against the primary's stated direction; no clear primary direction, no support) or the scored record.
+- The claim rule (claims-v3) applies to new processing only; stored rows are immutable. A company other than the primary gets a direction only from its learned sign (its past-events record, point in time, applied to the primary's clear direction: a claim) or from an effect the story states and code verified (a hypothesis); otherwise it is unclear. The scored record is shown but neither makes nor blocks a claim. The primary's own clear direction is a hypothesis. Conservative choices: a stated effect that contradicts the record is a hypothesis, never a claim; stated and record agreeing is still a hypothesis; a mixed or unclear primary direction gives its links no direction.
+- Impact rule (impact-rule-v1): it only lowers high to mid, never raises a label and never touches low or none; a missing market cap or a missing report date counts against high; a repeat is lowered to mid, not low, so it stays in the high and mid feeds. Market caps are a recent snapshot (company-industry.json), not point in time.
 - news_claim_outcomes, the old scorer's table, is no longer read or written.

@@ -1,108 +1,148 @@
 /**
- * News processing, step 5: testable claims and hypotheses.
+ * News processing, step 5: directions, testable claims and hypotheses.
  *
- *   - A claim (CLAIM_RULE_VERSION claims-v2): a graph link with a clear
- *     direction (positive or negative) whose measured record supports that
- *     direction: n >= MIN_LINK_EVENTS events and the Wilson 95% lower bound
- *     of the hit rate in the claimed direction above 0.5. Two records count,
- *     each on its own:
- *       - the link's history over the primary's past events
- *         (links.ts measureLinkHistory, historical_events): its hits are
- *         moves in the direction the role implies relative to the primary's
- *         move, so they support the claim only when the claimed direction is
- *         that implied one given the primary's stated direction (the other
- *         way round, the misses do); with no clear primary direction this
- *         record cannot support a claim;
- *       - the link's scored record of past claims and hypotheses
- *         (public.news_link_stats as of processing, `scored`): its hits are
- *         already in the claimed direction.
- *   - A hypothesis: any other affected company with a clear direction (the
- *     primary itself, an unmeasured link, a link whose record does not
- *     support the direction, a related or candidate company). Stored and
- *     scored the same way, so links build a record, but never shown as a
+ * Rule claims-v3 (CLAIM_RULE_VERSION; new processing only, stored rows are
+ * never rewritten). No role implies a sign: a competitor is not assumed to
+ * move against the primary, nor a supplier or customer with it.
+ *
+ *   - The primary company keeps the model's direction; a clear one is a
+ *     hypothesis (never a claim: the primary is not a link).
+ *   - Any other company (graph link, related company, candidate) gets its
+ *     direction from code (withRuleDirections), in this order:
+ *       1. record: the link's own past-events record (links.ts
+ *          measureLinkHistory, historical_events before the analysis only)
+ *          gives it a sign, "same" or "opposite", only when n >=
+ *          MIN_LINK_EVENTS and the Wilson 95% lower bound of that share is
+ *          above 0.5 (links.ts learnedSign); applied to the primary's clear
+ *          direction. A claim, unless the story states the other direction.
+ *       2. stated: the model flagged the effect on this company as stated in
+ *          the sources (a lost contract, a share gain), and code checked it:
+ *          the direction is positive or negative and the evidence quote is
+ *          in the source and names the company (isStated). A hypothesis with
+ *          the reason "stated in the story", also when it contradicts the
+ *          record (then the record makes no claim).
+ *       3. otherwise "unclear": no claim and no hypothesis, whatever the
+ *          model said (kept as modelDirection).
+ *   - The scored record (public.news_link_stats) is shown next to the
+ *     past-events record; under claims-v3 it neither makes nor blocks a
  *     claim.
- *   - Mixed or unclear directions give neither.
  *
- * Scoring is the engine's (packages/engine/src/news/claim-score.ts, the
- * news-score job, public.news_claim_scores). Pure.
+ * The model never produces a number here; it only flags a statement that
+ * code then checks. Scoring is the engine's
+ * (packages/engine/src/news/claim-score.ts). Pure.
  */
 
-import { wilsonLower } from "../../../../../packages/engine/src/news/link-learning.ts";
-import { roleSign } from "./links.ts";
-import { CLAIM_WINDOW_SESSIONS, MIN_LINK_EVENTS, type AffectedCompany, type Claim } from "./types.ts";
+import { learnedSign } from "./links.ts";
+import { CLAIM_WINDOW_SESSIONS, MIN_LINK_EVENTS, type AffectedCompany, type Claim, type Direction } from "./types.ts";
 
 /** The claim rule; stored with every claim and hypothesis (news_claims.link_method) so rows stay traceable. */
-export const CLAIM_RULE_VERSION = "claims-v2";
-/** A claim needs the Wilson 95% lower bound of its supporting hit rate above this. */
+export const CLAIM_RULE_VERSION = "claims-v3";
+/** A link's sign counts only when the Wilson 95% lower bound of its share is above this. */
 export const CLAIM_MIN_WILSON_LOWER = 0.5;
 
-const LINK_WORDS: Record<AffectedCompany["link"], string> = { primary: "the primary company", graph: "a graph link", related: "a related company outside the filing graph", candidate: "a candidate link" };
-
-export type ClaimSupport = { source: "historical_events" | "scored"; n: number; k: number; wilsonLower: number | null; supports: boolean };
+const clear = (d: Direction | null | undefined): d is "positive" | "negative" => d === "positive" || d === "negative";
+const flip = (d: "positive" | "negative"): "positive" | "negative" => (d === "positive" ? "negative" : "positive");
 
 /**
- * The records that bear on a direction for an affected company: for each,
- * n, the events in the claimed direction (k) and whether they support a
- * claim (n >= MIN_LINK_EVENTS and Wilson lower bound > 0.5). Pure.
+ * Whether the story itself states the effect on a company: the model flagged
+ * it, the direction is clear, and the evidence quote was found in its source
+ * and names the company (`namesCompany`, checked by the caller with the
+ * ticker and name aliases). Pure.
  */
-export function claimSupport(a: AffectedCompany, primaryDirection: AffectedCompany["direction"] | null): ClaimSupport[] {
-  if (a.link !== "graph" || (a.direction !== "positive" && a.direction !== "negative")) return [];
-  const out: ClaimSupport[] = [];
-  const h = a.history;
-  if (h && h.status === "measured" && h.n > 0 && (primaryDirection === "positive" || primaryDirection === "negative")) {
-    const implied = (primaryDirection === "positive" ? 1 : -1) * roleSign(a.role) === 1 ? "positive" : "negative";
-    const k = a.direction === implied ? h.hits : h.n - h.hits;
-    const lb = wilsonLower(k, h.n);
-    out.push({ source: "historical_events", n: h.n, k, wilsonLower: lb, supports: h.n >= MIN_LINK_EVENTS && lb !== null && lb > CLAIM_MIN_WILSON_LOWER });
-  }
-  const s = a.scored;
-  if (s && s.n > 0) {
-    const lb = wilsonLower(s.hits, s.n);
-    out.push({ source: "scored", n: s.n, k: s.hits, wilsonLower: lb, supports: s.n >= MIN_LINK_EVENTS && lb !== null && lb > CLAIM_MIN_WILSON_LOWER });
-  }
-  return out;
+export function isStated(x: { flagged: boolean; direction: Direction; evidence: { quote: string; found: boolean } | null; namesCompany: boolean }): boolean {
+  return x.flagged && clear(x.direction) && !!x.evidence && x.evidence.found && x.evidence.quote.trim().length > 0 && x.namesCompany;
 }
 
-/** Claims and hypotheses for the affected companies. `etfOf` gives each ticker's sector ETF. Pure. */
+/** A link's past-events record read under claims-v3: n, events that moved with the primary (`same`) and the learned sign; older results (role-implied hits) are converted back. Null without a record. Pure. */
+export function recordOf(a: Pick<AffectedCompany, "history">): { n: number; same: number; sign: "same" | "opposite" | null; k: number; wilsonLower: number | null } | null {
+  const h = a.history;
+  if (!h || !(h.n > 0)) return null;
+  // Results stored before claims-v3 counted role-implied hits; turn them back into same-direction events.
+  const same = h.basis === "same_direction" ? h.hits : h.impliedSign === "opposite" ? h.n - h.hits : h.hits;
+  const l = learnedSign(h.n, same);
+  return { n: h.n, same, ...l };
+}
+
+export type RuleDirection = { direction: Direction; basis: "primary" | "record" | "stated" | "none"; recordDirection: "positive" | "negative" | null; conflict: boolean };
+
+/** The claims-v3 direction of one affected company, given the primary's (model) direction. Pure. */
+export function ruleDirection(a: AffectedCompany, primaryDirection: Direction | null): RuleDirection {
+  const model = a.modelDirection ?? a.direction;
+  if (a.link === "primary") return { direction: model, basis: "primary", recordDirection: null, conflict: false };
+  const r = recordOf(a);
+  const recordDirection = r?.sign && clear(primaryDirection) ? (r.sign === "same" ? primaryDirection : flip(primaryDirection)) : null;
+  const stated = a.stated === true && clear(model);
+  if (stated) return { direction: model, basis: "stated", recordDirection, conflict: !!recordDirection && recordDirection !== model };
+  if (recordDirection) return { direction: recordDirection, basis: "record", recordDirection, conflict: false };
+  return { direction: "unclear", basis: "none", recordDirection: null, conflict: false };
+}
+
+/** The affected companies with claims-v3 directions (modelDirection keeps the model's, directionBasis says why). Pure. */
+export function withRuleDirections(affected: readonly AffectedCompany[]): AffectedCompany[] {
+  const primary = affected.find((x) => x.link === "primary");
+  const primaryDirection = primary ? (primary.modelDirection ?? primary.direction) : null;
+  return affected.map((a) => {
+    const r = ruleDirection(a, primaryDirection);
+    return { ...a, modelDirection: a.modelDirection ?? a.direction, direction: r.direction, directionBasis: r.basis };
+  });
+}
+
+/**
+ * Claims and hypotheses for companies already given their claims-v3
+ * directions (withRuleDirections): a record direction is a claim, a stated
+ * one or the primary's a hypothesis, anything else nothing. `etfOf` gives
+ * each ticker's sector ETF. Pure.
+ */
 export function buildClaims(affected: readonly AffectedCompany[], processedAt: string, etfOf: (ticker: string) => string, windowSessions = CLAIM_WINDOW_SESSIONS): Claim[] {
   const out: Claim[] = [];
   const seen = new Set<string>();
-  const primaryDirection = affected.find((x) => x.link === "primary")?.direction ?? null;
+  const primary = affected.find((x) => x.link === "primary");
+  const primaryDirection = primary ? (primary.modelDirection ?? primary.direction) : null;
   for (const a of affected) {
-    if (a.direction !== "positive" && a.direction !== "negative") continue;
+    const rule = ruleDirection(a, primaryDirection);
+    // Only directions the rule set count; a company not run through withRuleDirections makes nothing (conservative).
+    if (!clear(a.direction) || a.direction !== rule.direction || (a.link !== "primary" && a.directionBasis !== rule.basis)) continue;
     if (seen.has(a.ticker)) continue;
     seen.add(a.ticker);
-    const support = claimSupport(a, primaryDirection);
-    // The scored record first (it measures these very claims), then the past-events history.
-    const backing = support.find((x) => x.source === "scored" && x.supports) ?? support.find((x) => x.supports) ?? null;
-    const shown = backing ?? support[0] ?? null;
+    const r = recordOf(a);
     const etf = etfOf(a.ticker);
     const span = `${a.direction} vs its sector (${etf}) over the next ${windowSessions} sessions`;
-    const why =
-      a.link !== "graph"
-        ? `${LINK_WORDS[a.link]} has no measured link history`
-        : !support.length
-          ? "the link has no measured history"
-          : `the link's record (${support.map((x) => `${x.k} of ${x.n} in this direction${x.source === "scored" ? ", scored" : ""}`).join("; ")}) does not support this direction`;
+    const recordText = r ? `${r.k} of ${r.n} past events ${r.sign === "opposite" || (!r.sign && r.k !== r.same) ? "against" : "with"} the primary` : "no past-events record";
+    let statement: string;
+    let method: string;
+    let linkN: number | null = r ? r.n : null;
+    let linkHits: number | null = r ? r.k : null;
+    if (rule.basis === "record") {
+      statement = `${a.ticker}, ${span}`;
+      method = "historical_events pit v1, learned sign";
+    } else if (rule.basis === "stated") {
+      statement = `${a.ticker}, ${span} (hypothesis only: stated in the story${rule.conflict ? `; the link's record (${recordText}) points the other way` : ""})`;
+      method = "stated in the story";
+    } else {
+      statement = `${a.ticker}, ${span} (hypothesis only: the primary company is not a link)`;
+      method = "primary";
+      linkN = null;
+      linkHits = null;
+    }
     out.push({
       ticker: a.ticker,
-      kind: backing ? "claim" : "hypothesis",
+      kind: rule.basis === "record" ? "claim" : "hypothesis",
       link: a.link,
       role: a.role,
       direction: a.direction,
       windowSessions,
       startsAfter: processedAt,
       etf,
-      statement: backing ? `${a.ticker}, ${span}` : `${a.ticker}, ${span} (hypothesis only: ${why})`,
-      linkN: shown ? shown.n : a.history ? a.history.n : null,
-      linkHits: shown ? shown.k : a.history ? a.history.hits : null,
-      linkMethod: `${CLAIM_RULE_VERSION}; ${shown ? (shown.source === "scored" ? "news_link_stats v1" : "historical_events pit v1") : "no record"}`,
+      statement,
+      linkN,
+      linkHits,
+      linkMethod: `${CLAIM_RULE_VERSION}; ${method}`,
     });
   }
   return out;
 }
 
-export const CLAIM_METHOD = `Claims (rule ${CLAIM_RULE_VERSION}) are made only for graph links whose measured record supports the stated direction: ${MIN_LINK_EVENTS} or more past events and a Wilson 95% lower bound of the hit rate in that direction above 50%. Every other clear direction is kept as a hypothesis. Both are scored the same way: from the first NYSE open after processing to the close of the ${CLAIM_WINDOW_SESSIONS}th session, the stock's buy-and-hold return minus its SPDR sector ETF's (prices_daily for both; a split inside the window excludes the score); a hit when the sign of that abnormal return is the claimed direction.`;
+export const CLAIM_METHOD = `Directions (rule ${CLAIM_RULE_VERSION}): no role implies a sign. A company linked to the primary gets a direction only from its own record of the primary's past events (before this analysis): it moved with the primary, or against it, in a share whose Wilson 95% lower bound is above 50% over ${MIN_LINK_EVENTS} or more events; that sign applied to the primary's direction is a claim. When the story itself states the effect on a company (a lost contract, a share gain) and the quote naming it is found in the source, that direction is a hypothesis ("stated in the story"), also when it disagrees with the record. Every other company is unclear: no claim and no hypothesis. The primary's own clear direction is a hypothesis. Both are scored the same way: from the first NYSE open after processing to the close of the ${CLAIM_WINDOW_SESSIONS}th session, the stock's buy-and-hold return minus its SPDR sector ETF's (prices_daily for both; a split inside the window excludes the score); a hit when the sign of that abnormal return is the claimed direction.`;
 
 /** Claims are made only this soon after the event (their window starts at the next open after processing). */
 export const CLAIM_MAX_DELAY_HOURS = 24;

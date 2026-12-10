@@ -51,7 +51,7 @@ import { sectorFor } from "../../../scripts/sic-sectors.mjs";
 import companySic from "../../../../../packages/engine/data/company-sic.json";
 import companyIndustry from "../../../../../packages/engine/data/company-industry.json";
 import pitGraph from "../../../../../packages/engine/data/graph-pit.json";
-import { buildClaims, claimsAllowed, CLAIM_METHOD } from "./claims.ts";
+import { buildClaims, claimsAllowed, isStated, withRuleDirections, CLAIM_METHOD } from "./claims.ts";
 import { issuerRelation, type IssuerInfo } from "../../../../../packages/engine/src/news/issuer.ts";
 import { SCORED_LINK_METHOD, linkIdOf, readPromotedEdges, readScoredLinks } from "./learned.ts";
 import { checkOrigin, etDate, haikuOrigin, haikuUsage, type OriginAsker, type OriginCheck } from "./origin.ts";
@@ -873,6 +873,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     seen.add(t);
     const kind: AffectedCompany["link"] = isPrimary ? "primary" : link ? (link.source === "graph" ? "graph" : "related") : "candidate";
     const evidenceText = g.texts.get(x.evidence_source) ?? "";
+    const evidence = x.evidence_quote ? { source: x.evidence_source, quote: x.evidence_quote, found: quoteFound(x.evidence_quote, evidenceText) } : null;
     affected.push({
       ticker: t,
       name,
@@ -884,7 +885,9 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
       graph: link ? { relation: link.relation, tier: link.tier, firstSeen: link.firstSeen, basis: link.basis, endedAt: link.endedAt } : null,
       ...(link ? { sourceLabel: link.sourceLabel, why: link.why, formerName: link.formerName } : tie ? { why: tie.reason } : {}),
       history: null,
-      evidence: x.evidence_quote ? { source: x.evidence_source, quote: x.evidence_quote, found: quoteFound(x.evidence_quote, evidenceText) } : null,
+      evidence,
+      // claims-v3: the model's "stated in the sources" flag counts only when the quote is in the source and names the company.
+      stated: isStated({ flagged: x.effect_stated, direction: x.direction, evidence, namesCompany: !!evidence && mentionAt(evidence.quote, t, nameAliases(name ?? "")) >= 0 }),
     });
   }
   // Every related company is listed; those the model left out have no stated direction.
@@ -897,7 +900,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   affected.sort((x, y) => Number(y.link === "primary") - Number(x.link === "primary"));
   for (const c of affected.filter((x) => x.link === "candidate" && x.evidence && !x.evidence.found)) warnings.push(`The quote given for the candidate link ${c.ticker} is not in the sources.`);
 
-  // Measured history of every related company whose relation implies a sign (measurable).
+  // Measured history of every related company: each learns its own sign (claims-v3; no role implies one).
   const kinds = historyKinds(a.event_type);
   await lap("links", async () => {
     // The graph links' scored records (Falcon's own past claims on them), only scores completed before now: a separate measure.
@@ -906,7 +909,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
       const scored = await readScoredLinks(deps.pool, s.primary, new Date(now()).toISOString());
       for (const x of graphLinks) x.scored = scored.get(linkIdOf(s.primary, x.ticker, linkBy.get(x.ticker)!.relation)) ?? null;
     }
-    const graphAffected = affected.filter((x) => (x.link === "graph" || x.link === "related") && linkBy.get(x.ticker)?.measurable);
+    const graphAffected = affected.filter((x) => (x.link === "graph" || x.link === "related") && linkBy.get(x.ticker));
     if (!graphAffected.length || !s.primary) return;
     const events = kinds ? await readPastEvents(deps.pool, s.primary, kinds, measureAtIso) : [];
     const sessions = events.length ? nyseSessions(addDays(events[0]!.eventDate, -10), addDays(events[events.length - 1]!.eventDate, 10)) : [];
@@ -921,10 +924,13 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
           if (!etfCloses.has(e)) etfCloses.set(e, await yahooCloses(e));
           [stock, etf] = [await yahooCloses(x.ticker), etfCloses.get(e) ?? null];
         }
-        x.history = measureLinkHistory({ events, link: { firstSeen: link.firstSeen, endedAt: link.endedAt }, role: x.role, eventKinds: kinds, stock, etf, sessions });
+        x.history = measureLinkHistory({ events, link: { firstSeen: link.firstSeen, endedAt: link.endedAt }, eventKinds: kinds, stock, etf, sessions });
       }),
     );
   });
+
+  // claims-v3 directions: every company other than the primary takes its learned sign or a stated effect, else unclear.
+  const directed = withRuleDirections(affected);
 
   // 4. Market so far.
   const market = await lap("market", () => marketSoFar(deps.pool, affected.map((x) => x.ticker).slice(0, 16), fromIso));
@@ -933,7 +939,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   // 5. Claims and hypotheses: made now, scored from the next open; never when processing is more than 24 h after the event.
   const processedAt = new Date(now()).toISOString();
   const allowed = claimsAllowed(fromIso, processedAt);
-  const claims = allowed.ok ? buildClaims(affected, processedAt, etfOf) : [];
+  const claims = allowed.ok ? buildClaims(directed, processedAt, etfOf) : [];
   if (!allowed.ok) warnings.push(allowed.reason);
 
   // 6. What to watch.
@@ -959,7 +965,7 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     facts,
     expectations,
     surprise: { verdict: a.surprise.verdict, versusConsensus: a.surprise.versus_consensus, versusGuidance: a.surprise.versus_guidance, unverifiedNumbers: unverified },
-    affected,
+    affected: directed,
     market: { asOf: market.asOf, measuredFrom: fromIso, sessionsSinceNews: sessionsSince(Date.parse(fromIso), Date.parse(processedAt)), note: market.note, moves: market.moves },
     claims,
     watch: { catalysts: cal.catalysts, notes, note: cal.note },

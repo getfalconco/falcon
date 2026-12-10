@@ -35,11 +35,11 @@
  * graph, peer, value chain.
  *
  * Measured history: every entry can be measured with links.ts
- * measureLinkHistory (`measurable`): a peer and a value-chain supplier or
- * customer move with the primary (the same sign), a competitor against it.
- * Peers and value-chain entries have no first-stated date (`firstSeen` is
- * ""), so all of the primary's past events count; fewer than
- * MIN_LINK_EVENTS stays "unmeasured".
+ * measureLinkHistory (`measurable`); no relation implies a sign (claims-v3),
+ * each entry learns its own from the primary's past events. Peers and
+ * value-chain entries have no first-stated date (`firstSeen` is ""), so all
+ * of the primary's past events count; fewer than MIN_LINK_EVENTS stays
+ * "unmeasured".
  *
  * Pure apart from the two data files it imports.
  */
@@ -69,7 +69,7 @@ export type RelatedCompany = PrimaryLink & {
   formerName: string | null;
   /** USD billions (company-industry.json), or null. */
   marketCapUsdBn: number | null;
-  /** links.ts measureLinkHistory applies (the relation implies a sign). */
+  /** links.ts measureLinkHistory applies: always true since claims-v3 (each link learns its sign; before, a complement had no implied sign). */
   measurable: boolean;
   /** A parent or spin-off of the primary (issuer.ts): the reason, else absent. */
   corporateRelation?: string;
@@ -410,7 +410,7 @@ export function relatedAsOf(edges: readonly PitEdge[], primary: string, asOf: st
         why,
         formerName: formerNameOf(t),
         marketCapUsdBn: capOf(t),
-        measurable: base.relation !== "complement",
+        measurable: true,
         ...(corporate ? { corporateRelation: corporate.reason } : {}),
       },
     });

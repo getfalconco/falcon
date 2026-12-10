@@ -20,14 +20,17 @@
  *     (close of the session before d0 to close of d1) minus its SPDR
  *     sector ETF's (the same ETF map as study/earnings-events.ts), Yahoo
  *     daily closes (split-adjusted) as historical_events uses;
- *   - a hit: that abnormal return has the sign the role implies, the
- *     primary's own sign for a supplier, customer, partner or peer, the
- *     opposite for a competitor.
+ *   - no role implies a sign (claims-v3): each link learns its own. An event
+ *     counts as "same" when the linked stock's abnormal return has the
+ *     primary's own abnormal sign; the link's sign is "same" (or
+ *     "opposite") only when n >= MIN_LINK_EVENTS and the Wilson 95% lower
+ *     bound of that share is above 0.5 (learnedSign), else null.
  * n below MIN_LINK_EVENTS is "unmeasured" (n is still reported).
  *
  * Pure apart from the graph file this module is given.
  */
 
+import { wilsonLower } from "../../../../../packages/engine/src/news/link-learning.ts";
 import { MIN_LINK_EVENTS, type GraphInfo, type LinkHistory, type Role } from "./types.ts";
 import tickerAudit from "../../../../../packages/engine/data/graph-ticker-audit.json";
 import type { TickerAuditFile } from "./ticker-audit.ts";
@@ -103,9 +106,25 @@ export function roleOfRelation(relation: string): Role {
   return relation === "supplier" || relation === "customer" || relation === "competitor" || relation === "partner" || relation === "peer" ? relation : "other";
 }
 
-/** +1 when the role implies moving with the primary, -1 against it (a competitor). Pure. */
-export function roleSign(role: Role): 1 | -1 {
-  return role === "competitor" ? -1 : 1;
+/** A link's sign counts only when the Wilson 95% lower bound of its share is above this. */
+export const SIGN_MIN_WILSON_LOWER = 0.5;
+
+/**
+ * The sign a link learned from its own past events (claims-v3): `same` of `n`
+ * events moved with the primary's abnormal sign. "same" when n >=
+ * MIN_LINK_EVENTS and the Wilson 95% lower bound of same/n is above 0.5,
+ * "opposite" when the bound of (n - same)/n is, else null. `k` is the count
+ * on the side reported (the supported one, else the larger one). Pure.
+ */
+export function learnedSign(n: number, same: number): { sign: "same" | "opposite" | null; k: number; wilsonLower: number | null } {
+  if (!(n > 0)) return { sign: null, k: 0, wilsonLower: null };
+  const opposite = n - same;
+  const lbSame = wilsonLower(same, n)!;
+  const lbOpp = wilsonLower(opposite, n)!;
+  const enough = n >= MIN_LINK_EVENTS;
+  if (enough && lbSame > SIGN_MIN_WILSON_LOWER) return { sign: "same", k: same, wilsonLower: lbSame };
+  if (enough && lbOpp > SIGN_MIN_WILSON_LOWER) return { sign: "opposite", k: opposite, wilsonLower: lbOpp };
+  return same >= opposite ? { sign: null, k: same, wilsonLower: lbSame } : { sign: null, k: opposite, wilsonLower: lbOpp };
 }
 
 /** historical_events kinds that match a story's event type, or null when Falcon stores no history for it. Pure. */
@@ -135,20 +154,20 @@ export type Closes = ReadonlyMap<string, number>;
 export function measureLinkHistory(input: {
   events: readonly PastEvent[];
   link: { firstSeen: string; endedAt: string | null };
-  role: Role;
   eventKinds: string[] | null;
   stock: Closes | null;
   etf: Closes | null;
   sessions: readonly string[];
 }): LinkHistory {
-  const sign = roleSign(input.role);
   const base: LinkHistory = {
     status: "unmeasured",
+    basis: "same_direction",
     n: 0,
     hits: 0,
     hitRate: null,
     meanAligned: null,
-    impliedSign: sign === 1 ? "same" : "opposite",
+    sign: null,
+    wilsonLower: null,
     eventKinds: input.eventKinds,
     firstSeen: input.link.firstSeen,
   };
@@ -174,20 +193,21 @@ export function measureLinkHistory(input: {
     const re = r(input.etf);
     if (rs === null || re === null) continue;
     const abn = rs - re;
-    const implied = Math.sign(e.primaryAbnormal) * sign;
+    const withPrimary = Math.sign(e.primaryAbnormal);
     n++;
-    if (Math.sign(abn) === implied) hits++;
-    aligned += abn * implied;
+    if (Math.sign(abn) === withPrimary) hits++;
+    aligned += abn * withPrimary;
   }
-  const out: LinkHistory = { ...base, n, hits, hitRate: n ? hits / n : null, meanAligned: n ? aligned / n : null };
+  const learned = learnedSign(n, hits);
+  const out: LinkHistory = { ...base, n, hits, hitRate: n ? hits / n : null, meanAligned: n ? aligned / n : null, sign: learned.sign, wilsonLower: learned.wilsonLower };
   if (n < MIN_LINK_EVENTS) return { ...out, status: "unmeasured", reason: `${n} past event${n === 1 ? "" : "s"} since the link was first stated, under the ${MIN_LINK_EVENTS} needed` };
   return { ...out, status: "measured" };
 }
 
-/** "43 events, 61%" or "unmeasured". Pure. */
+/** "43 events, 61% same direction" (claims-v3 rows), "43 events, 61%" (older rows: role-implied hits) or "unmeasured". Pure. */
 export function historyLabel(h: LinkHistory | null): string {
   if (!h || h.status !== "measured" || h.hitRate === null) return "unmeasured";
-  return `${h.n} events, ${Math.round(h.hitRate * 100)}%`;
+  return `${h.n} events, ${Math.round(h.hitRate * 100)}%${h.basis === "same_direction" ? " same direction" : ""}`;
 }
 
-export const LINK_METHOD = `Point in time from historical_events: the primary's past 8-K Item 2.02 events of the matching kind (earnings results, or preliminary results and guidance), filed on or after the link's first annual report and before any report that dropped it. For each, the linked stock's two-day abnormal return (close before the reaction day to close of the next session, minus its SPDR sector ETF, Yahoo daily closes) is a hit when its sign is the one the role implies: the primary's own two-day abnormal sign for a supplier, customer, partner or peer, the opposite for a competitor. Fewer than ${MIN_LINK_EVENTS} events: unmeasured.`;
+export const LINK_METHOD = `Point in time from historical_events: the primary's past 8-K Item 2.02 events of the matching kind (earnings results, or preliminary results and guidance), filed on or after the link's first annual report and before any report that dropped it. For each, the linked stock's two-day abnormal return (close before the reaction day to close of the next session, minus its SPDR sector ETF, Yahoo daily closes) counts as "same" when its sign is the primary's own two-day abnormal sign. No role implies a sign: the link's sign is learned from these events alone, "same" or "opposite" only when ${MIN_LINK_EVENTS} or more events give a Wilson 95% lower bound of that share above 50%; otherwise the link has no direction. Fewer than ${MIN_LINK_EVENTS} events: unmeasured.`;

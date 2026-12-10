@@ -48,11 +48,12 @@ surprise_line: one short sentence (under 25 words) saying what the surprise is a
 5. affected: the companies whose stock this news should move, primary company first, at most 14. Go through every related company in the graph block (filing links, industry peers and value-chain neighbours) and include each one the news plausibly reaches; use unclear when the sources give no reason for a direction.
 - ticker: the US ticker. Use the tickers given in the context; for a company the sources name without a ticker in the context, give its US ticker only if you are certain of it.
 - link_type: primary for the company where the event happened; graph when the company is listed in the graph block of the context (a filing link, a peer or a value-chain neighbour); new when the sources name a business relationship with the primary (supplier, customer, competitor, partner) that the graph does not list. Do not list a company that is neither a graph link nor named in the sources.
-- role, always relative to the primary company: supplier sells to it, customer buys from it, competitor competes with it, partner works with it, peer is in the same industry and tends to move with it, other is any other counterparty. For a graph link use the relation the context gives.
+- role, always relative to the primary company: supplier sells to it, customer buys from it, competitor competes with it, partner works with it, peer is in the same industry, other is any other counterparty. For a graph link use the relation the context gives. A role says nothing about direction: a competitor can move with the primary and a supplier against it.
 - direction: the expected effect of this news on that company's stock: positive, negative, mixed or unclear. Use unclear when the sources give no reason for a direction.
+- effect_stated: true only when the sources themselves state this news's effect on that specific company (for example it lost or won a contract, gains or loses market share, is the buyer or target in the deal, its product was approved or rejected), and evidence_quote is the exact passage that states it and names that company. false when the direction is your own inference (from the company's role, industry or the primary's results). For a company other than the primary, Falcon sets the direction from that company's own price record unless the effect is stated, so never mark an inference as stated.
 - channel: how the news reaches that company: demand, cost, capital, competition, regulation, sentiment or other.
 - reason: one sentence saying why, grounded in the sources.
-- evidence_source and evidence_quote: for link_type new, the source id and an exact passage that names the relationship; for the others, the passage that best supports the reason (or empty strings when none fits).
+- evidence_source and evidence_quote: when effect_stated is true, the source id and the exact passage that names the company and states the effect; otherwise, for link_type new, an exact passage that names the relationship, and for the others the passage that best supports the reason (or empty strings when none fits).
 - Do not list the analyst firm, bank, law firm or news outlet that reports on the news.
 
 6. watch_notes: up to 5 upcoming events or open questions the sources themselves mention (a deal closing, a vote, a regulatory decision, a product ramp, the next report), each with the source id and an exact quote. Leave the list empty when the sources mention none.
@@ -90,12 +91,13 @@ export const OUTPUT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["ticker", "link_type", "role", "direction", "channel", "reason", "evidence_source", "evidence_quote"],
+        required: ["ticker", "link_type", "role", "direction", "effect_stated", "channel", "reason", "evidence_source", "evidence_quote"],
         properties: {
           ticker: { type: "string" },
           link_type: { type: "string", enum: ["primary", "graph", "new"] },
           role: { type: "string", enum: [...ROLES] },
           direction: { type: "string", enum: [...DIRECTIONS] },
+          effect_stated: { type: "boolean" },
           channel: { type: "string", enum: [...CHANNELS] },
           reason: { type: "string" },
           evidence_source: { type: "string" },
@@ -117,7 +119,8 @@ export const OUTPUT_SCHEMA = {
 
 /** number: checked by the citation verifier and the quote; text (a name or phrase): the quote only. */
 export type ModelFact = { kind: "number" | "text"; label: string; value: string; source: string; quote: string };
-export type ModelAffected = { ticker: string; link_type: "primary" | "graph" | "new"; role: Role; direction: Direction; channel: Channel; reason: string; evidence_source: string; evidence_quote: string };
+/** effect_stated (process-v1.3): the model's flag that the sources state the effect on this company; code checks the quote before it counts (claims.ts isStated). */
+export type ModelAffected = { ticker: string; link_type: "primary" | "graph" | "new"; role: Role; direction: Direction; effect_stated: boolean; channel: Channel; reason: string; evidence_source: string; evidence_quote: string };
 export type ModelAnswer = {
   event_type: EventType;
   summary: string;
@@ -222,7 +225,7 @@ export function checkAnswer(json: unknown, sourceIds: ReadonlySet<string>): { va
       if (!oneOf(["primary", "graph", "new"] as const, x.link_type) || !oneOf(ROLES, x.role) || !oneOf(DIRECTIONS, x.direction) || !oneOf(CHANNELS, x.channel)) return errors.push(`affected[${i}] has a value outside its list`);
       const reason = str(x.reason);
       if (!reason) return errors.push(`affected[${i}].reason is empty`);
-      affected.push({ ticker, link_type: x.link_type, role: x.role, direction: x.direction, channel: x.channel, reason, evidence_source: str(x.evidence_source) ?? "", evidence_quote: str(x.evidence_quote) ?? "" });
+      affected.push({ ticker, link_type: x.link_type, role: x.role, direction: x.direction, effect_stated: x.effect_stated === true, channel: x.channel, reason, evidence_source: str(x.evidence_source) ?? "", evidence_quote: str(x.evidence_quote) ?? "" });
     });
   const notes: ModelAnswer["watch_notes"] = [];
   if (Array.isArray(o.watch_notes))

@@ -16,8 +16,16 @@ import { ENGINE_ROOT } from "../src/http.ts";
 import { createPool } from "../src/news/store.ts";
 import { FOLLOW_UP_HOURS, GRACE_SESSIONS, SCORE_METHOD_VERSION, anchorOf, windowOf } from "../src/news/claim-score.ts";
 import { MIN_LINK_EVENTS, MIN_PROMOTION_EVENTS, PROMOTION_RULE, promotionDecision, wilsonLower, type CandidateObservation } from "../src/news/link-learning.ts";
-import { CLAIM_MIN_WILSON_LOWER, CLAIM_RULE_VERSION, claimSupport } from "../../../apps/web/lib/news/process/claims.ts";
+import { CLAIM_MIN_WILSON_LOWER, CLAIM_RULE_VERSION, recordOf, ruleDirection } from "../../../apps/web/lib/news/process/claims.ts";
 import type { AffectedCompany } from "../../../apps/web/lib/news/process/types.ts";
+import { HIGH_MIN_CAP_USD_BN, IMPACT_RULE_VERSION } from "../src/news/impact-rule.ts";
+import { directionsSection, impactSection } from "./report-v3-calibration.ts";
+
+/** The previous report's snapshot (2026-12-09 20:16 UTC): the 436 directions the claims-v3 change is counted on. */
+const V3_SNAPSHOT_AT = "2026-12-09T20:16:59Z";
+/** Calibration data: stories from here (the store holds them from 2026-12-02); the last trading days shown. */
+const CALIBRATION_FROM = "2026-11-20T00:00:00Z";
+const CALIBRATION_DAYS = 10;
 
 const OUT = path.resolve(ENGINE_ROOT, "..", "..", "research", "scoring", "report.md");
 const pct = (x: number | null | undefined, d = 0) => (x === null || x === undefined || !Number.isFinite(x) ? "n/a" : `${(x * 100).toFixed(d)}%`);
@@ -138,16 +146,18 @@ async function main() {
     };
     const roleGroup = (r: Row) => (["primary", "supplier", "customer", "competitor"].includes(r.role) ? r.role : `other (${r.role})`);
 
-    // ------------------------------------------------------------ the 9 claims under claims-v2
+    // ------------------------------------------------------------ the stored claims under claims-v3
     const claimLines = claimRows.map((c) => {
       const list = Array.isArray(c.affected) ? c.affected : [];
       const a = list.find((x) => x.ticker === c.ticker);
       const p = list.find((x) => x.link === "primary");
-      const sup = a ? claimSupport(a, p?.direction ?? null) : [];
-      const s = sup.find((x) => x.source === "historical_events");
-      const v2 = sup.some((x) => x.supports) ? "claim" : "hypothesis";
-      return `| ${c.claim_id} | ${c.primary_ticker} > ${c.ticker} (${c.role}) | ${p?.direction ?? "n/a"} / ${c.direction} | ${c.link_hits} of ${c.link_n} (${pct(c.link_n ? (c.link_hits ?? 0) / c.link_n : null)}) | ${s ? `${s.k} of ${s.n}` : "n/a"} | ${pct(s?.wilsonLower ?? null, 1)} | claim | ${v2} |`;
+      const r = a ? recordOf(a) : null;
+      const v3 = a ? ruleDirection({ ...a, stated: false }, p?.direction ?? null) : null;
+      const under = !v3 || (v3.direction !== "positive" && v3.direction !== "negative") ? "unclear" : `${v3.basis === "record" ? "claim" : "hypothesis"}, ${v3.direction}`;
+      return `| ${c.claim_id} | ${c.primary_ticker} > ${c.ticker} (${c.role}) | ${p?.direction ?? "n/a"} / ${c.direction} | ${c.link_hits} of ${c.link_n} | ${r ? `${r.same} of ${r.n}` : "n/a"} | ${r?.sign ?? "none"} (${pct(r?.wilsonLower ?? null, 1)}) | claim | ${under} |`;
     });
+    const directions = await directionsSection(pool, V3_SNAPSHOT_AT);
+    const impact = await impactSection(pool, { from: CALIBRATION_FROM, lastDays: CALIBRATION_DAYS });
 
     // ------------------------------------------------------------ candidates
     const byPair = new Map<string, typeof cands>();
@@ -170,6 +180,15 @@ async function main() {
     const md: string[] = [];
     md.push("# Processed news: claim scores and link learning", "");
     md.push(`Generated ${now.toISOString().slice(0, 16).replace("T", " ")} UTC by \`pnpm --filter @falcon/engine run news-score-report\` (read only). Prices in the store through ${lastDate}. No model produced any number here.`, "");
+    const d1 = directions.first;
+    const im = impact.summary;
+    md.push("## What changed", "");
+    md.push(
+      "- Items 1, 4 and 5 (ETF prices, candidate link hygiene, repeated claims shown once): to be filled in by that change.",
+      `- Item 2, direction rule (${CLAIM_RULE_VERSION}, new processing only; stored rows unchanged): no role implies a sign any more (a competitor was assumed to move against the primary, every other role with it). A link's sign is learned from its own record of the primary's past events before the analysis: "same" or "opposite" only when ${MIN_LINK_EVENTS} or more events give a Wilson 95% lower bound of that share above ${pct(CLAIM_MIN_WILSON_LOWER)}; that sign applied to the primary's direction is a claim. Without one the direction is unclear (no claim, no hypothesis), unless the story states the effect on that company: the model flags it (process-v1.3) and code checks that the quote is in the source and names the company; that is a hypothesis "stated in the story". Of the ${d1.rows} directions stored by the last report: ${d1.unchanged} unchanged (the primaries' own included), ${d1.flip} flip, ${d1.unclear} become unclear; ${d1.claimsV3} would be claims (${d1.claimsBefore} were). By role in "Directions under ${CLAIM_RULE_VERSION}" below.`,
+      `- Item 3, impact calibration (${IMPACT_RULE_VERSION}, off until switched on): a deterministic rule lowers a classifier "high" to mid unless it is the first high story on its company that reaction day, of a type whose highs moved prices (results, guidance, FDA and trials, bankruptcy), fresh results for an earnings story, high confidence and a market cap of $${HIGH_MIN_CAP_USD_BN} billion or more. Replayed on the last ${im.days.length} trading days with stories (${im.days[0] ?? "n/a"} to ${im.days[im.days.length - 1] ?? "n/a"}): ${im.beforeMean.toFixed(0)} high stories a day before, ${im.afterMean.toFixed(1)} after (${im.afterMin} to ${im.afterMax}); share of high events whose primary moved 5% or more vs its sector on the reaction day: ${pct(im.beforeHighPrecision)} before, ${pct(im.afterHighPrecision)} after. Details in "Impact calibration" below. Needs migration 20261216_news_impact_rule.sql (not applied) and NEWS_IMPACT_RULE=${IMPACT_RULE_VERSION}; no model call.`,
+      "",
+    );
     md.push("## Summary", "");
     const overallK = okIndependent.filter((r) => r.hit).length;
     md.push(
@@ -180,7 +199,7 @@ async function main() {
         : `- No hit rate yet: the first windows close on ${[...exits.keys()].sort()[0]}. The first scores land on the first run after that session's prices are stored.`,
       `- Graph links have ${history[0]!.n} scored observations; none is "measured" (${MIN_LINK_EVENTS} needed). Process and Falcon AI show the scored record next to the older past-events history, as a separate measure.`,
       `- ${byPair.size} candidate pairs are waiting (companies the stories tied to a primary that are not filing-graph links); ${promos.length} promoted so far. None can be promoted before ${MIN_PROMOTION_EVENTS} independent stories are scored as hits.`,
-      `- The claim rule is stricter now (${CLAIM_RULE_VERSION}): a link needs ${MIN_LINK_EVENTS} or more events and a Wilson 95% lower bound above ${pct(CLAIM_MIN_WILSON_LOWER)} in the claimed direction. ${claimLines.filter((l) => l.endsWith("| hypothesis |")).length} of the ${claimLines.length} existing claims would be hypotheses under it (they stay as labeled; rows are immutable).`,
+      `- The claim rule is ${CLAIM_RULE_VERSION} for new processing: a link's direction comes from its own learned sign (${MIN_LINK_EVENTS} or more events, Wilson 95% lower bound above ${pct(CLAIM_MIN_WILSON_LOWER)}), never from its role. Of the ${claimLines.length} existing claims, ${claimLines.filter((l) => / claim, (positive|negative) \|$/.test(l)).length} would still be claims (stored rows stay as labeled; rows are immutable).`,
       etfRows[0]!.n < 12 ? `- Sector ETF prices are not in prices_daily yet (${etfRows[0]!.n} of 12): until the ETF backfill runs, due windows wait (nothing is written as missing before ${GRACE_SESSIONS} more sessions close).` : `- All 12 benchmark ETFs are in prices_daily.`,
       "",
     );
@@ -218,15 +237,17 @@ async function main() {
     for (const s of stats) md.push(`| ${s.link_id} | ${s.n} | ${s.hits} | ${pct(s.hit_rate)} | ${pct(s.wilson_lower)} | ${signed(s.mean_abnormal)} | ${signed(s.mean_aligned)} | ${s.status} |`);
     md.push("");
 
+    md.push(...directions.lines);
     md.push("## Existing claims under the new rule", "");
     md.push(
-      `The ${claimLines.length} claims were labeled under claims-v1 (n >= ${MIN_LINK_EVENTS} only). Their past-events record counts moves in the direction the role implies relative to the primary's move; the claimed direction is read against the primary's stated direction. The rows stay as stored.`,
+      `The ${claimLines.length} claims were labeled under claims-v1 or v2. Their stored past-events record counted moves in the direction the role implied (a competitor against the primary); read again as moves with the primary, each link's own sign is learned (Wilson 95% lower bound of the share in parentheses) and applied to the primary's stored direction. The rows stay as stored.`,
       "",
-      "| Claim | Link | Primary / claimed direction | Stored record (role-implied hits) | In the claimed direction | Wilson 95% low | Labeled | Under claims-v2 |",
+      `| Claim | Link | Primary / claimed direction | Stored record (role-implied hits) | With the primary | Learned sign | Labeled | Under ${CLAIM_RULE_VERSION} |`,
       "|---|---|---|---|---|---|---|---|",
       ...claimLines,
       "",
     );
+    md.push(...impact.lines);
 
     md.push("## Candidate links waiting for promotion", "");
     md.push(`Rule ${PROMOTION_RULE}: at least ${MIN_PROMOTION_EVENTS} independent events (stories whose windows do not overlap), one role that is a graph relation (supplier, customer, competitor, partner), at least ${MIN_PROMOTION_EVENTS} of them scored, every scored one a hit.`, "");
@@ -248,7 +269,8 @@ async function main() {
       "- Link history holds only scored claims and hypotheses whose company was a filing-graph link (link 'graph'); the primary company's own hypotheses and related or candidate companies feed no link. Links are directed: a story at A about B builds A>B, not B>A.",
       "- Link stats are point in time: an analysis reads only scores completed before it started; a corrected score counts from the moment the correction was written.",
       "- Candidate links: the directional 'candidate' (named in the story) and 'related' (industry peer or curated value-chain neighbour) hypotheses are kept; entries with an unclear direction are not. A pair whose role is 'peer' or 'other' is never promoted (not a graph relation). Promoted pairs join Process's graph as marginal links from their promotion date.",
-      `- The claim rule (${CLAIM_RULE_VERSION}) applies to new processing only; stored rows are immutable. A graph link's direction becomes a claim when either record supports it on its own: the past-events record (read against the primary's stated direction; no clear primary direction, no support) or the scored record.`,
+      `- The claim rule (${CLAIM_RULE_VERSION}) applies to new processing only; stored rows are immutable. A company other than the primary gets a direction only from its learned sign (its past-events record, point in time, applied to the primary's clear direction: a claim) or from an effect the story states and code verified (a hypothesis); otherwise it is unclear. The scored record is shown but neither makes nor blocks a claim. The primary's own clear direction is a hypothesis. Conservative choices: a stated effect that contradicts the record is a hypothesis, never a claim; stated and record agreeing is still a hypothesis; a mixed or unclear primary direction gives its links no direction.`,
+      `- Impact rule (${IMPACT_RULE_VERSION}): it only lowers high to mid, never raises a label and never touches low or none; a missing market cap or a missing report date counts against high; a repeat is lowered to mid, not low, so it stays in the high and mid feeds. Market caps are a recent snapshot (company-industry.json), not point in time.`,
       "- news_claim_outcomes, the old scorer's table, is no longer read or written.",
       "",
     );

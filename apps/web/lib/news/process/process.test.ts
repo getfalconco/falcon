@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { CLAIM_RULE_VERSION, buildClaims, claimSupport } from "./claims.ts";
-import { historyLabel, linksAsOf, measureLinkHistory, type PastEvent, type PitEdge } from "./links.ts";
+import { CLAIM_RULE_VERSION, buildClaims, isStated, recordOf, withRuleDirections } from "./claims.ts";
+import { historyLabel, learnedSign, linksAsOf, measureLinkHistory, type PastEvent, type PitEdge } from "./links.ts";
 import { moveSince, referenceSession } from "./market.ts";
 import { checkAnswer } from "./prompt.ts";
 import { CLAIM_SQL, FileProcessStore, PgProcessStore } from "./store.ts";
@@ -145,29 +145,46 @@ function series(n: number, primarySign: (i: number) => number, linked: (i: numbe
   return { sessions, stock, etf, events };
 }
 
-test("measured history: hit rate of the role's implied sign, n counted from first_seen on", () => {
+test("measured history (claims-v3): same-direction share and the learned sign, n counted from first_seen on; no role in it", () => {
+  // 11 of the first 11 events move with the primary, the last 3 against it: 11 of 14 the same way.
   const s = series(14, (i) => (i % 2 ? -1 : 1), (i) => (i < 11 ? (i % 2 ? -0.03 : 0.03) : i % 2 ? 0.03 : -0.03));
-  const supplier = measureLinkHistory({ events: s.events, link: { firstSeen: "2000-01-01", endedAt: null }, role: "supplier", eventKinds: ["earnings"], stock: s.stock, etf: s.etf, sessions: s.sessions });
-  assert.equal(supplier.status, "measured");
-  assert.equal(supplier.n, 14);
-  assert.equal(supplier.hits, 11);
-  assert.equal(historyLabel(supplier), "14 events, 79%");
-  // A competitor is expected to move against the primary: the same prices are 3 hits.
-  const competitor = measureLinkHistory({ events: s.events, link: { firstSeen: "2000-01-01", endedAt: null }, role: "competitor", eventKinds: ["earnings"], stock: s.stock, etf: s.etf, sessions: s.sessions });
-  assert.equal(competitor.hits, 3);
-  assert.equal(competitor.impliedSign, "opposite");
-  // Point in time: a link first stated after the 6th event counts only the later ones, too few to measure.
-  const late = measureLinkHistory({ events: s.events, link: { firstSeen: s.events[6]!.filedDate, endedAt: null }, role: "supplier", eventKinds: ["earnings"], stock: s.stock, etf: s.etf, sessions: s.sessions });
+  const h = measureLinkHistory({ events: s.events, link: { firstSeen: "2000-01-01", endedAt: null }, eventKinds: ["earnings"], stock: s.stock, etf: s.etf, sessions: s.sessions });
+  assert.equal(h.status, "measured");
+  assert.equal(h.basis, "same_direction");
+  assert.equal(h.n, 14);
+  assert.equal(h.hits, 11);
+  assert.equal(historyLabel(h), "14 events, 79% same direction");
+  // Wilson 95% low of 11 of 14 is ~0.52 > 0.5: the link moves with the primary.
+  assert.equal(h.sign, "same");
+  assert.ok(h.wilsonLower! > 0.5 && h.wilsonLower! < 0.53);
+  // The mirror image (3 of 14 the same way) learns "opposite" from its own record.
+  const m = series(14, (i) => (i % 2 ? -1 : 1), (i) => (i < 11 ? (i % 2 ? 0.03 : -0.03) : i % 2 ? -0.03 : 0.03));
+  const mirror = measureLinkHistory({ events: m.events, link: { firstSeen: "2000-01-01", endedAt: null }, eventKinds: ["earnings"], stock: m.stock, etf: m.etf, sessions: m.sessions });
+  assert.equal(mirror.hits, 3);
+  assert.equal(mirror.sign, "opposite");
+  // Point in time: a link first stated after the 6th event counts only the later ones, too few to measure or to learn a sign.
+  const late = measureLinkHistory({ events: s.events, link: { firstSeen: s.events[6]!.filedDate, endedAt: null }, eventKinds: ["earnings"], stock: s.stock, etf: s.etf, sessions: s.sessions });
   assert.equal(late.n, 8);
   assert.equal(late.status, "unmeasured");
+  assert.equal(late.sign, null);
   assert.ok(late.n < MIN_LINK_EVENTS);
   assert.equal(historyLabel(late), "unmeasured");
   // No stored history for this event type.
-  const none = measureLinkHistory({ events: s.events, link: { firstSeen: "2000-01-01", endedAt: null }, role: "supplier", eventKinds: null, stock: s.stock, etf: s.etf, sessions: s.sessions });
+  const none = measureLinkHistory({ events: s.events, link: { firstSeen: "2000-01-01", endedAt: null }, eventKinds: null, stock: s.stock, etf: s.etf, sessions: s.sessions });
   assert.equal(none.status, "unmeasured");
   assert.equal(none.n, 0);
 });
 
+test("learnedSign: Wilson 95% lower bound above 0.5 and n >= 10, either side; otherwise no sign", () => {
+  assert.deepEqual(learnedSign(39, 26).sign, "same"); // SNPS > CDNS: 26 of 39 with SNPS, low ~0.51
+  assert.deepEqual(learnedSign(39, 13).sign, "opposite"); // the mirror image
+  assert.equal(learnedSign(39, 25).sign, null); // 25 of 39: low ~0.48
+  assert.equal(learnedSign(10, 6).sign, null); // 6 of 10: low ~0.31
+  assert.equal(learnedSign(9, 9).sign, null); // under 10 events, however one-sided
+  assert.equal(learnedSign(10, 9).sign, "same"); // 9 of 10: low ~0.60
+  assert.equal(learnedSign(0, 0).sign, null);
+  assert.equal(learnedSign(0, 0).wilsonLower, null);
+});
 // ---------------------------------------------------------------- market so far
 
 test("market so far: reference close before the news, stock minus ETF", () => {
@@ -203,64 +220,85 @@ const company = (over: Partial<AffectedCompany>): AffectedCompany => ({
   evidence: null,
   ...over,
 });
-const measured = { status: "measured" as const, n: 43, hits: 26, hitRate: 26 / 43, meanAligned: 0.01, impliedSign: "same" as const, eventKinds: ["earnings"], firstSeen: "2020-01-01" };
+const measured = (n: number, same: number) => ({ status: (n >= MIN_LINK_EVENTS ? "measured" : "unmeasured") as "measured" | "unmeasured", basis: "same_direction" as const, n, hits: same, hitRate: same / n, meanAligned: 0.01, eventKinds: ["earnings"], firstSeen: "2020-01-01" });
+const AT = "2026-12-02T15:00:00Z";
+const directed = (list: AffectedCompany[]) => buildClaims(withRuleDirections(list), AT, () => "XLK");
 
-test("claims-v2: a claim needs n >= 10 and a Wilson 95% lower bound above 0.5 in the claimed direction; the rest are hypotheses; unclear gives neither", () => {
-  // LITE is MRVL's supplier: it moves with MRVL. 30 of 43 past events went the implied way (Wilson low ~0.55).
-  const strong = { ...measured, hits: 30, hitRate: 30 / 43 };
-  const claims = buildClaims(
-    [
-      company({ ticker: "MRVL", link: "primary", role: "primary", direction: "positive" }),
-      company({ ticker: "LITE", direction: "positive", history: strong }),
-      company({ ticker: "ALAB", history: { ...measured, status: "unmeasured", n: 3, hits: 1, hitRate: 1 / 3 } }),
-      company({ ticker: "AAOI", link: "candidate", role: "other" }),
-      company({ ticker: "COHR", direction: "unclear", history: measured }),
-    ],
-    "2026-12-02T15:00:00Z",
-    () => "XLK",
-  );
-  assert.deepEqual(
-    claims.map((c) => [c.ticker, c.kind]),
-    [
-      ["MRVL", "hypothesis"],
-      ["LITE", "claim"],
-      ["ALAB", "hypothesis"],
-      ["AAOI", "hypothesis"],
-    ],
-  );
-  assert.equal(claims[1]!.statement, "LITE, positive vs its sector (XLK) over the next 5 sessions");
-  assert.deepEqual([claims[1]!.linkN, claims[1]!.linkHits], [43, 30]);
-  assert.equal(claims[1]!.linkMethod, `${CLAIM_RULE_VERSION}; historical_events pit v1`);
+test("claims-v3: a competitor is not assumed to move against the primary; SNPS > CDNS learns 'same' from 26 of 39 and makes a claim", () => {
+  const snps = company({ ticker: "SNPS", link: "primary", role: "primary", direction: "positive" });
+  // The model said negative (the old competitor-opposite intuition); the record says CDNS moves with SNPS.
+  const cdns = company({ ticker: "CDNS", role: "competitor", direction: "negative", history: measured(39, 26) });
+  const list = withRuleDirections([snps, cdns]);
+  assert.equal(list[1]!.direction, "positive");
+  assert.equal(list[1]!.modelDirection, "negative");
+  assert.equal(list[1]!.directionBasis, "record");
+  const claims = buildClaims(list, AT, () => "XLK");
+  assert.deepEqual(claims.map((c) => [c.ticker, c.kind, c.direction]), [["SNPS", "hypothesis", "positive"], ["CDNS", "claim", "positive"]]);
+  assert.deepEqual([claims[1]!.linkN, claims[1]!.linkHits], [39, 26]);
+  assert.equal(claims[1]!.linkMethod, `${CLAIM_RULE_VERSION}; historical_events pit v1, learned sign`);
+  assert.equal(claims[1]!.statement, "CDNS, positive vs its sector (XLK) over the next 5 sessions");
+  // A supplier whose record says "opposite" moves against the primary, whatever its role suggests.
+  const lite = directed([company({ ticker: "MRVL", link: "primary", role: "primary", direction: "negative" }), company({ ticker: "LITE", role: "supplier", direction: "negative", history: measured(40, 10) })]);
+  assert.deepEqual([lite[1]!.kind, lite[1]!.direction], ["claim", "positive"]);
 });
 
-test("claims-v2: a measured link whose record goes against the direction stays a hypothesis (CDNS vs SNPS, 13 of 39)", () => {
-  // CDNS is SNPS's competitor: implied opposite. 13 of 39 past events moved opposite to SNPS.
-  const cdns = { ...measured, n: 39, hits: 13, hitRate: 13 / 39, impliedSign: "opposite" as const };
-  const primary = company({ ticker: "SNPS", link: "primary", role: "primary", direction: "positive" });
-  const against = buildClaims([primary, company({ ticker: "CDNS", role: "competitor", direction: "negative", history: cdns })], "2026-12-02T15:00:00Z", () => "XLK");
-  assert.equal(against[1]!.kind, "hypothesis");
-  assert.match(against[1]!.statement, /13 of 39 in this direction\) does not support this direction/);
-  // The same record read the other way: CDNS positive with SNPS positive is 26 of 39 (Wilson low ~0.51 > 0.5).
-  const along = buildClaims([primary, company({ ticker: "CDNS", role: "competitor", direction: "positive", history: cdns })], "2026-12-02T15:00:00Z", () => "XLK");
-  assert.equal(along[1]!.kind, "claim");
-  assert.equal(along[1]!.linkHits, 26);
-  // No clear primary direction: the past-events record cannot back a claim.
-  const noPrimary = buildClaims([company({ ticker: "CDNS", role: "competitor", direction: "positive", history: cdns })], "2026-12-02T15:00:00Z", () => "XLK");
-  assert.equal(noPrimary[0]!.kind, "hypothesis");
-  // n >= 10 alone is not enough: 6 of 10 has a Wilson low of ~0.31.
-  const s = claimSupport(company({ direction: "positive", history: { ...measured, n: 10, hits: 6, hitRate: 0.6 } }), "positive");
-  assert.equal(s[0]!.supports, false);
+test("claims-v3: Wilson gating; without a supported sign the direction is unclear (no claim, no hypothesis)", () => {
+  const primary = company({ ticker: "MRVL", link: "primary", role: "primary", direction: "positive" });
+  const list = withRuleDirections([
+    primary,
+    company({ ticker: "A1", direction: "positive", history: measured(39, 25) }), // low ~0.48
+    company({ ticker: "A2", direction: "positive", history: measured(10, 6) }), // low ~0.31
+    company({ ticker: "A3", direction: "positive", history: measured(9, 9) }), // n under 10
+    company({ ticker: "A4", direction: "positive", history: null }), // no record (e.g. an M&A story)
+    company({ ticker: "A5", link: "related", role: "peer", direction: "positive", history: measured(30, 30) }), // a peer with a record: claim
+    company({ ticker: "A6", link: "candidate", role: "other", direction: "positive" }), // a candidate, nothing stated
+  ]);
+  assert.deepEqual(list.map((x) => x.direction), ["positive", "unclear", "unclear", "unclear", "unclear", "positive", "unclear"]);
+  const claims = buildClaims(list, AT, () => "XLK");
+  assert.deepEqual(claims.map((c) => [c.ticker, c.kind]), [["MRVL", "hypothesis"], ["A5", "claim"]]);
+  // No clear primary direction: a learned sign has nothing to apply to.
+  const mixed = withRuleDirections([{ ...primary, direction: "mixed" }, company({ ticker: "CDNS", direction: "positive", history: measured(39, 26) })]);
+  assert.equal(mixed[1]!.direction, "unclear");
+  assert.deepEqual(buildClaims(mixed, AT, () => "XLK"), []);
+  // Companies not run through the rule make nothing (conservative).
+  assert.deepEqual(buildClaims([company({ ticker: "CDNS", direction: "positive", history: measured(39, 26) })], AT, () => "XLK"), []);
 });
 
-test("claims-v2: the scored record (news_link_stats) backs a claim on its own", () => {
-  const scored = (n: number, hits: number) => ({ linkId: "MRVL>LITE:supplier", status: (n >= 10 ? "measured" : "unmeasured") as "measured" | "unmeasured", n, hits, hitRate: hits / n, wilsonLower: null, meanAbnormal: 0.01, meanAligned: 0.01, asOf: "2026-12-02T00:00:00Z" });
-  const c = buildClaims([company({ direction: "negative", scored: scored(20, 16) })], "2026-12-02T15:00:00Z", () => "XLK");
-  assert.equal(c[0]!.kind, "claim");
-  assert.equal(c[0]!.linkMethod, `${CLAIM_RULE_VERSION}; news_link_stats v1`);
-  assert.equal(buildClaims([company({ direction: "negative", scored: scored(9, 9) })], "2026-12-02T15:00:00Z", () => "XLK")[0]!.kind, "hypothesis");
-  assert.equal(buildClaims([company({ direction: "negative", scored: scored(20, 12) })], "2026-12-02T15:00:00Z", () => "XLK")[0]!.kind, "hypothesis");
-  // A related (non-graph) company never makes a claim, whatever its record.
-  assert.equal(buildClaims([company({ link: "related", role: "peer", direction: "negative", scored: scored(40, 40) })], "2026-12-02T15:00:00Z", () => "XLK")[0]!.kind, "hypothesis");
+test("claims-v3: an effect stated in the story is a hypothesis ('stated in the story'), also against the record", () => {
+  const primary = company({ ticker: "AVGO", link: "primary", role: "primary", direction: "positive" });
+  const ev = { source: "s1", quote: "Acme lost the contract to Broadcom.", found: true };
+  const stated = company({ ticker: "ACME", link: "candidate", role: "competitor", direction: "negative", evidence: ev, stated: true });
+  const claims = directed([primary, stated]);
+  assert.deepEqual(claims.map((c) => [c.ticker, c.kind, c.direction]), [["AVGO", "hypothesis", "positive"], ["ACME", "hypothesis", "negative"]]);
+  assert.match(claims[1]!.statement, /hypothesis only: stated in the story\)$/);
+  assert.equal(claims[1]!.linkMethod, `${CLAIM_RULE_VERSION}; stated in the story`);
+  // Stated against a record that says "same": the story wins, as a hypothesis, and the record makes no claim.
+  const against = directed([primary, { ...stated, link: "graph", history: measured(39, 26) }]);
+  assert.deepEqual([against[1]!.kind, against[1]!.direction], ["hypothesis", "negative"]);
+  assert.match(against[1]!.statement, /stated in the story; the link's record \(26 of 39 past events with the primary\) points the other way/);
+  // Stated and the record agree: still a hypothesis (the statement decides; a claim needs the record alone).
+  const agree = directed([primary, { ...stated, link: "graph", direction: "positive", history: measured(39, 26) }]);
+  assert.equal(agree[1]!.kind, "hypothesis");
+});
+
+test("isStated: the model's flag counts only with a found quote that names the company and a clear direction", () => {
+  const ev = { quote: "Acme lost the contract to Broadcom.", found: true };
+  assert.equal(isStated({ flagged: true, direction: "negative", evidence: ev, namesCompany: true }), true);
+  assert.equal(isStated({ flagged: false, direction: "negative", evidence: ev, namesCompany: true }), false);
+  assert.equal(isStated({ flagged: true, direction: "negative", evidence: { ...ev, found: false }, namesCompany: true }), false);
+  assert.equal(isStated({ flagged: true, direction: "negative", evidence: ev, namesCompany: false }), false);
+  assert.equal(isStated({ flagged: true, direction: "mixed", evidence: ev, namesCompany: true }), false);
+  assert.equal(isStated({ flagged: true, direction: "positive", evidence: null, namesCompany: true }), false);
+});
+
+test("claims-v3: results stored before it (role-implied hits) are read back as same-direction events", () => {
+  // claims-v2 stored CDNS (competitor) as 13 role-implied hits of 39: 26 of 39 moved with SNPS.
+  const old = { status: "measured" as const, n: 39, hits: 13, hitRate: 13 / 39, meanAligned: 0, impliedSign: "opposite" as const, eventKinds: ["earnings"], firstSeen: "2020-01-01" };
+  const r = recordOf({ history: old });
+  assert.deepEqual([r!.same, r!.sign], [26, "same"]);
+  // The scored record no longer makes a claim on its own.
+  const scored = { linkId: "MRVL>LITE:supplier", status: "measured" as const, n: 20, hits: 16, hitRate: 0.8, wilsonLower: 0.58, meanAbnormal: 0.01, meanAligned: 0.01, asOf: "2026-12-02T00:00:00Z" };
+  assert.deepEqual(directed([company({ ticker: "MRVL", link: "primary", role: "primary", direction: "positive" }), company({ direction: "negative", scored })]).map((c) => c.ticker), ["MRVL"]);
 });
 
 // ---------------------------------------------------------------- checks and the result schema
@@ -363,9 +401,9 @@ function validResult(): ProcessResult {
     facts: [{ label: "Revenue", value: "$3.155 billion", source: "s1", quote: "q", status: "verified" }],
     expectations: { consensus: null, consensusNote: "No consensus available.", priorGuidance: null, priorGuidanceNote: "none" },
     surprise: { verdict: "no_expectation", versusConsensus: "No consensus available.", versusGuidance: "No prior guidance available.", unverifiedNumbers: [] },
-    affected: [company({ ticker: "MRVL", link: "primary", role: "primary" }), company({ history: measured })],
+    affected: [company({ ticker: "MRVL", link: "primary", role: "primary" }), company({ history: measured(43, 30) })],
     market: { asOf: "2026-12-04T21:00:00Z", note: "n", moves: [moveSince({ ticker: "MRVL", etf: "XLK", refDate: "2026-12-01", refClose: 100, etfRefClose: 100, price: 99, etfPrice: 100, priceTime: null, marketOpen: false })] },
-    claims: buildClaims([company({ history: measured })], "2026-12-06T12:00:00Z", () => "XLK"),
+    claims: buildClaims(withRuleDirections([company({ ticker: "MRVL", link: "primary", role: "primary" }), company({ history: measured(43, 30) })]), "2026-12-06T12:00:00Z", () => "XLK"),
     watch: { catalysts: [], notes: [], note: "n" },
     method: { facts: "f", links: "l", market: "m", claims: "c" },
     usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.1 },
@@ -378,7 +416,7 @@ test("result schema: a built result passes; broken ones are named", () => {
   assert.deepEqual(resultProblems(validResult()), []);
   const r = validResult();
   assert.match(resultProblems({ ...r, summary: "Record — revenue." }).join(), /em dash/);
-  assert.match(resultProblems({ ...r, affected: [company({ history: { ...measured, n: 4 } })] }).join(), /measured with fewer than/);
+  assert.match(resultProblems({ ...r, affected: [company({ history: { ...measured(43, 30), n: 4 } })] }).join(), /measured with fewer than/);
   assert.match(resultProblems({ ...r, claims: [{ ...r.claims[0]!, kind: "claim", linkN: 3 }] }).join(), /claim without a measured link/);
   assert.match(resultProblems({ ...r, eventType: "nope" }).join(), /eventType/);
   assert.match(resultProblems(null).join(), /not an object/);

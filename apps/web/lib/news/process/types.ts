@@ -14,7 +14,7 @@
 
 
 export const PROCESS_MODEL = "claude-opus-5-5";
-export const PROCESS_PROMPT_VERSION = "process-v1.2";
+export const PROCESS_PROMPT_VERSION = "process-v1.3";
 /** Fewer past events than this and a link counts as unmeasured. */
 export const MIN_LINK_EVENTS = 10;
 /** Claims are scored over this many sessions after the first open after processing. */
@@ -122,15 +122,26 @@ export type Surprise = {
 /** A link's measured history: how the linked stock moved on the primary's past events of this kind. */
 export type LinkHistory = {
   status: "measured" | "unmeasured";
+  /**
+   * What `hits` counts. "same_direction" (claims-v3 on): events where the
+   * linked stock's abnormal move had the primary's own sign. Absent (results
+   * stored before claims-v3): events where it had the sign the role implied
+   * (`impliedSign`). Stored results are never rewritten.
+   */
+  basis?: "same_direction";
   /** Past events measured (the linked stock and its ETF priced on both ends). */
   n: number;
-  /** Events where the linked stock's abnormal move had the sign the role implies. */
+  /** See `basis`. */
   hits: number;
   hitRate: number | null;
-  /** Mean of the linked stock's abnormal two-day return times the implied sign (positive: it moved the way the role implies). Fraction. */
+  /** Mean of the linked stock's abnormal two-day return times the primary's abnormal sign (claims-v3; before it, the role-implied sign). Fraction. */
   meanAligned: number | null;
-  /** The sign the role implies relative to the primary's own abnormal move: supplier, customer, partner and peer move with it, a competitor against it. */
-  impliedSign: "same" | "opposite";
+  /** claims-v3: the sign the link learned from these events (links.ts learnedSign), null when no direction is supported. */
+  sign?: "same" | "opposite" | null;
+  /** claims-v3: Wilson 95% lower bound of the share on the side reported (the learned sign's, else the larger side's). */
+  wilsonLower?: number | null;
+  /** Results stored before claims-v3 only: the sign the role implied (a competitor opposite, every other role the same). */
+  impliedSign?: "same" | "opposite";
   /** historical_events kinds used ("earnings"), or null when this event type has no stored history. */
   eventKinds: string[] | null;
   /** The link's first report date: events before it are not counted (point in time). */
@@ -183,6 +194,18 @@ export type AffectedCompany = {
   scored?: ScoredLinkStats | null;
   /** Where the text names the relationship (candidate links), and whether that quote is in the source. */
   evidence: { source: string; quote: string; found: boolean } | null;
+  /**
+   * claims-v3 (absent in older results). `direction` of a company other than
+   * the primary is then the rule's (claims.ts withRuleDirections): its
+   * learned sign applied to the primary's direction, else the direction the
+   * story states, else unclear. `modelDirection` keeps what the model said;
+   * `stated` is true when the model flagged the effect as stated in the
+   * sources and code verified it (the evidence quote is in the source and
+   * names the company); `directionBasis` says which one set `direction`.
+   */
+  modelDirection?: Direction;
+  stated?: boolean;
+  directionBasis?: "primary" | "record" | "stated" | "none";
 };
 
 export type MarketMove = {
@@ -238,7 +261,7 @@ export type Claim = {
   /** Events in the link record shown (the one backing a claim, else the first), and those in the claimed direction. */
   linkN: number | null;
   linkHits: number | null;
-  /** The claim rule and the record used ("claims-v2; historical_events pit v1"); news_claims.link_method. Absent before claims-v2. */
+  /** The claim rule and the record used ("claims-v3; historical_events pit v1, learned sign"); news_claims.link_method. Absent before claims-v2. */
   linkMethod?: string | null;
   /** Filled when read back after scoring. */
   outcome?: ClaimOutcome | null;
