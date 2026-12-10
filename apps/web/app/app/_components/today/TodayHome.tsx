@@ -136,12 +136,15 @@ function Composer() {
   const noticeId = useId();
   const canSend = !!text.trim() || files.length > 0;
 
-  // Grow with the text, then scroll inside.
+  // Grow with the text, then scroll inside; past one line the pill becomes a rounded box.
+  const [multiline, setMultiline] = useState(false);
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT)}px`;
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
+    setMultiline(el.scrollHeight > line * 1.5 + 8);
   }, [text]);
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -196,13 +199,13 @@ function Composer() {
       }}
     >
       <div
-        className={`${FIELD_SURFACE} transition-colors hover:border-line/[0.14] focus-within:border-line/[0.16]`}
+        className={`${FIELD_SURFACE.replace("rounded-lg ", "")} ${multiline || files.length ? "rounded-[24px]" : "rounded-full"} transition-colors hover:border-line/[0.14] focus-within:border-line/[0.16]`}
         onClick={(e) => {
           if (e.target === e.currentTarget) inputRef.current?.focus();
         }}
       >
         {files.length ? (
-          <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Attached images">
+          <ul className="flex flex-wrap gap-2 px-4 pt-3.5" aria-label="Attached images">
             {files.map((f, i) => (
               <li key={f.id} className="relative h-14 w-14 shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview */}
@@ -220,7 +223,7 @@ function Composer() {
             ))}
           </ul>
         ) : null}
-        <div className="flex items-end gap-1 py-2 pl-4 pr-2">
+        <div className="flex items-end gap-1 py-2 pl-5 pr-2">
           <textarea
             ref={inputRef}
             value={text}
