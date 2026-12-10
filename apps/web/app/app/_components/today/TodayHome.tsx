@@ -469,7 +469,7 @@ function renderParts(parts: readonly Part[]) {
   );
 }
 
-const BRIEF_TEXT = "text-fs-15 leading-fs-26 text-fore-4";
+const BRIEF_TEXT = "text-fs-14 leading-fs-22 text-fore-4";
 const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-fore-4";
 
 /**
@@ -511,7 +511,7 @@ function Summary({ data }: { data: TodayData | null }) {
   }, [data, brief, holdings.data]);
   if (brief === "error" && !skeleton) return null;
   return (
-    <div className="mt-[76px] grid [&>*]:[grid-area:1/1]">
+    <div className="mt-6 grid [&>*]:[grid-area:1/1]">
       {skeleton ? <SummarySkeleton hidden={shown} /> : null}
       {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} shown={shown} analysisLink={analysisLink} /> : null}
     </div>
@@ -538,31 +538,31 @@ const SKELETON_METRICS = [56, 64, 52, 60, 56];
 function SummarySkeleton({ hidden }: { hidden: boolean }) {
   const pulse = "animate-pulse motion-reduce:animate-none [html[data-f-motion=reduced]_&]:animate-none";
   const line = (w: string, k: number | string) => (
-    <div key={k} className="flex h-[26px] items-center">
-      <div className={`h-3.5 rounded bg-line/[0.06] ${pulse}`} style={{ width: w }} />
+    <div key={k} className="flex h-[22px] items-center">
+      <div className={`h-3 rounded bg-line/[0.06] ${pulse}`} style={{ width: w }} />
     </div>
   );
   return (
     <div aria-hidden className={`pointer-events-none ${FADE} ${hidden ? "opacity-0" : "opacity-100"}`}>
-      <div className="flex h-6 items-center gap-3">
+      <div className="flex h-[22px] items-center gap-3">
         <div className={`h-4 w-32 rounded bg-line/[0.08] ${pulse}`} />
         <div className={`h-3 w-40 rounded bg-line/[0.05] ${pulse}`} />
       </div>
-      <div className="mt-3">{SKELETON_MARKET.map(line)}</div>
-      <div className="mt-3 space-y-2">
+      <div className="mt-2">{SKELETON_MARKET.map(line)}</div>
+      <div className="mt-2 space-y-1">
         {SKELETON_STORIES.map((ws, i) => (
           <div key={i}>{ws.map(line)}</div>
         ))}
       </div>
-      <div className="mt-5 flex h-5 items-center">
+      <div className="mt-3 flex h-5 items-center">
         <div className={`h-3 w-28 rounded bg-line/[0.05] ${pulse}`} />
       </div>
-      <div className="mt-2">{line("76%", "next")}</div>
-      <div className="mt-6 flex overflow-hidden">
+      <div className="mt-1.5">{line("76%", "next")}</div>
+      <div className="mt-4 flex overflow-hidden">
         {SKELETON_METRICS.map((w, i) => (
           <div key={i} className={`flex flex-col pr-3.5 ${i ? "border-l border-line/[0.1] pl-3.5" : ""}`}>
-            <div className="flex h-7 items-center">
-              <div className={`h-5 rounded bg-line/[0.07] ${pulse}`} style={{ width: w }} />
+            <div className="flex h-6 items-center">
+              <div className={`h-[18px] rounded bg-line/[0.07] ${pulse}`} style={{ width: w }} />
             </div>
             <div className="mt-0.5 flex h-[17px] items-center">
               <div className={`h-2.5 rounded bg-line/[0.05] ${pulse}`} style={{ width: w + 56 }} />
@@ -570,8 +570,8 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
           </div>
         ))}
       </div>
-      <div className="mt-6 h-px bg-line/[0.08]" />
-      <div className="mt-3 flex h-[17px] items-center">
+      <div className="mt-3 h-px bg-line/[0.08]" />
+      <div className="mt-2.5 flex h-[17px] items-center">
         <div className={`h-2.5 w-36 rounded bg-line/[0.05] ${pulse}`} />
       </div>
     </div>
@@ -596,16 +596,16 @@ function SummaryBody({
   return (
     <section aria-labelledby={headingId} className={`${FADE} ${shown ? "opacity-100" : "opacity-0"}`}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 id={headingId} className="text-fs-16 font-semibold leading-fs-24 text-fore">
+        <h3 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
           Daily summary
         </h3>
         <span className="text-fs-13 text-quiet">{brief.editionLabel}</span>
       </div>
-      {brief.market ? <p className={`mt-3 ${BRIEF_TEXT}`}>{renderParts(brief.market)}</p> : null}
+      {brief.market ? <p className={`mt-2 ${BRIEF_TEXT}`}>{renderParts(brief.market)}</p> : null}
       {brief.quiet || !stories.length ? (
-        <p className={`mt-3 ${BRIEF_TEXT}`}>{brief.quietText}</p>
+        <p className={`mt-2 ${BRIEF_TEXT}`}>{brief.quietText}</p>
       ) : (
-        <ul className="mt-3 space-y-2">
+        <ul className="mt-2 space-y-1">
           {stories.map((s) => (
             <li key={s.storyId} className={BRIEF_TEXT}>
               {renderParts(s.parts)}{" "}
@@ -618,8 +618,8 @@ function SummaryBody({
           ))}
         </ul>
       )}
-      <h4 className={`mt-5 ${BRIEF_SUB}`}>{brief.nextHeading}</h4>
-      <div className="mt-2 space-y-1">
+      <h4 className={`mt-3 ${BRIEF_SUB}`}>{brief.nextHeading}</h4>
+      <div className="mt-1.5 space-y-1">
         {brief.next.map((line, i) => (
           <p key={i} className={BRIEF_TEXT}>
             {renderParts(line)}
@@ -628,13 +628,13 @@ function SummaryBody({
       </div>
       {portfolio ? (
         <>
-          <h4 className={`mt-5 ${BRIEF_SUB}`}>Your portfolio</h4>
-          <p className={`mt-2 ${BRIEF_TEXT}`}>{renderParts(portfolio)}</p>
+          <h4 className={`mt-3 ${BRIEF_SUB}`}>Your portfolio</h4>
+          <p className={`mt-1.5 ${BRIEF_TEXT}`}>{renderParts(portfolio)}</p>
         </>
       ) : null}
       {brief.metrics?.length ? <MetricsRow metrics={brief.metrics} analysisLink={analysisLink} /> : null}
-      <div className="mt-6 h-px bg-line/[0.08]" />
-      <p className="mt-3 flex items-center gap-1.5 text-fs-12 leading-fs-17 text-quiet">
+      <div className="mt-3 h-px bg-line/[0.08]" />
+      <p className="mt-2.5 flex items-center gap-1.5 text-fs-12 leading-fs-17 text-quiet">
         <Clock width={13} height={13} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
         <time dateTime={brief.generatedAt}>{brief.updatedLabel}</time>
       </p>
@@ -645,7 +645,7 @@ function SummaryBody({
 /** Every item has its rule on the left; the list is pulled left by its padding and clipped, so the item that starts a
  * line (the first, or the first after a wrap) shows none and lines up with the text above. */
 const METRIC_ITEM = "flex min-w-0 flex-col border-l border-line/[0.1] px-3.5";
-const METRIC_VALUE = "text-fs-20 font-semibold leading-fs-28 tabular-nums";
+const METRIC_VALUE = "text-fs-18 font-semibold leading-fs-24 tabular-nums";
 const METRIC_LABEL = "mt-0.5 whitespace-nowrap text-fs-12 leading-fs-17 text-quiet";
 const METRIC_TONE: Record<Metric["tone"], string> = { up: "text-up", down: "text-down", level: "text-fore" };
 
@@ -659,7 +659,7 @@ function MetricsRow({ metrics, analysisLink }: { metrics: Metric[]; analysisLink
   const { openTicker, openTab } = useWorkspace();
   const hover = `flex flex-col rounded-sm text-left transition-opacity hover:opacity-80 ${FOCUS}`;
   return (
-    <div className="mt-6 overflow-hidden">
+    <div className="mt-4 overflow-hidden">
       <ul className="-ml-3.5 flex flex-wrap gap-y-3" aria-label="Key numbers">
         {metrics.map((m) => {
           const body = (
@@ -697,7 +697,7 @@ function MetricsRow({ metrics, analysisLink }: { metrics: Metric[]; analysisLink
 /* ---------------------------------------------------------------- cards */
 
 /** The cards' surface: the composer's (white, raised in dark, hairline border, soft shadow) at a card radius. */
-const CARD = `${COMPOSER_SURFACE} min-h-[124px] rounded-[10px] p-4`;
+const CARD = `${COMPOSER_SURFACE} min-h-[112px] rounded-[10px] p-3.5`;
 
 /**
  * Three cards under the summary. The first names a coming feature (an
@@ -706,12 +706,12 @@ const CARD = `${COMPOSER_SURFACE} min-h-[124px] rounded-[10px] p-4`;
  */
 function TodayCards() {
   return (
-    <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div className={CARD}>
         <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#2563EB]/10 text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#93C5FD]">
           <MoonStar width={15} height={15} strokeWidth={2} aria-hidden />
         </div>
-        <h4 className="mt-3 text-fs-14 font-semibold leading-fs-20 text-fore">Overnight summary</h4>
+        <h4 className="mt-2 text-fs-14 font-semibold leading-fs-20 text-fore">Overnight summary</h4>
         <p className="mt-0.5 text-fs-13 leading-fs-18 text-quiet">Daily snapshot of the markets while you were away.</p>
       </div>
       <div className={CARD} aria-hidden />
