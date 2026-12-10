@@ -1,5 +1,6 @@
 /**
- * Daily stock prices for the whole universe (the graph's US listings) from
+ * Daily stock prices for the whole universe (prices/universe.ts: the graph,
+ * every story and calendar ticker, the benchmark ETFs) from
  * Databento EQUS.SUMMARY ohlcv-1d: the consolidated official daily summary
  * (open, high, low, close, volume across every US venue), unadjusted.
  * Stored in Supabase public.prices_daily (store.ts); the website serves it at
@@ -14,8 +15,10 @@
  *             2024-07-01) not stored yet, in requests of CHUNK_SESSIONS.
  *
  * A session counts as stored when it has rows for at least DONE_SHARE of the
- * universe, so a rerun buys nothing twice (a missed day is caught up by the
- * next run). Every request is priced with get_cost first and goes through the
+ * tickers that trade (storedThreshold: the best-covered stored session of the
+ * month before, or the whole list when nothing is stored), so a rerun buys
+ * nothing twice (a missed day is caught up by the next run) and symbols that
+ * never trade do not force a rebuy. Every request is priced with get_cost first and goes through the
  * shared spend guard (options/client.ts, cost.ts): a per-run cap and a
  * per-UTC-month cap per mode, counted in public.options_spend (callers
  * prices-daily@... and prices-backfill@...). A cap, or Databento refusing for
@@ -59,6 +62,20 @@ export const CHUNK_SESSIONS = 63;
 export const DAILY_LOOKBACK_DAYS = 10;
 /** A session is stored when it has rows for this share of the universe. */
 export const DONE_SHARE = 0.8;
+/** Calendar days before the first session searched for the best-covered stored session (storedThreshold). */
+export const PEAK_LOOKBACK_DAYS = 30;
+
+/**
+ * Rows a session needs to count as stored: DONE_SHARE of the tickers that
+ * trade, measured as the best-covered stored session nearby (`peak`), or of
+ * the whole list when nothing is stored yet (a new ticker list is bought
+ * once). Pure.
+ */
+export function storedThreshold(universe: number, peak: number): number {
+  const base = peak > 0 ? Math.min(universe, peak) : universe;
+  return Math.max(1, Math.floor(DONE_SHARE * base));
+}
+
 /** Calendar days of stored bars read before the new ones for split detection (the dollar-volume baseline). */
 export const SPLIT_CONTEXT_DAYS = 45;
 
@@ -353,7 +370,18 @@ export async function runPrices(opts: PricesOptions): Promise<PricesSummary> {
       return finish();
     }
   }
-  const need = Math.max(1, Math.floor(DONE_SHARE * opts.tickers.length));
+  // Against the tickers that actually trade: the best-covered session of the month before (a symbol that never trades, a
+  // pending IPO or a delisted name, must not make every session look unstored and bought again on each run).
+  let peak = 0;
+  if (opts.store) {
+    try {
+      const before = await opts.store.countByDate(addDays(s.from, -PEAK_LOOKBACK_DAYS), to, opts.tickers);
+      peak = Math.max(0, ...before.values());
+    } catch {
+      peak = 0;
+    }
+  }
+  const need = storedThreshold(opts.tickers.length, peak);
   const todo = new Set(sessions.filter((d) => (counts.get(d) ?? 0) < need));
   s.stored = sessions.length - todo.size;
   const chunks = chunkSessions(sessions, todo, mode === "daily" ? 1 : Math.max(1, opts.chunkSessions ?? CHUNK_SESSIONS));

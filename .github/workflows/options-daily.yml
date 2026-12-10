@@ -49,15 +49,17 @@
 # Databento EQUS.SUMMARY ohlcv-1d bars (consolidated official open, high, low,
 # close, volume) for the whole universe, for every session of the last 10 days
 # not stored yet (normally just the latest), into Supabase public.prices_daily
-# (served by /api/prices). About $0.0025 a session for the universe. Caps:
+# (served by /api/prices). The universe (prices/universe.ts) is the graph's
+# companies and link ends, every ticker of a stored story, filing,
+# classification, claim or calendar event, the SPDR sector ETFs and SPY:
+# about 5,800 tickers, about $0.009 a session. Caps:
 # PRICES_DAILY_RUN_CAP_USD a run, PRICES_DAILY_MONTH_CAP_USD a UTC month
 # (prices-daily callers in public.options_spend). With prices_backfill on
 # demand, every session since prices_from (default 2024-07-01, the dataset's
 # first day) not stored yet, capped by PRICES_BACKFILL_*_CAP_USD ($10);
 # prices_tickers limits a run to some tickers (a session counts as stored
 # per the tickers asked for, so new tickers such as the benchmark ETFs are
-# backfilled alone). The universe includes the SPDR sector ETFs and SPY. A
-# prices failure never stops the options step.
+# backfilled alone). A prices failure never stops the options step.
 #
 # Repo secrets: DATABENTO_API_KEY, DATABASE_URL (the Supabase Postgres URL).
 name: Options daily

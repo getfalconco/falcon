@@ -8,7 +8,8 @@
  *   pnpm --filter @falcon/engine run prices-daily -- --backfill --from 2025-01-02 --to 2025-06-30
  *   pnpm --filter @falcon/engine run prices-daily -- --price-only          # get_cost only, nothing bought or written
  *   pnpm --filter @falcon/engine run prices-daily -- --tickers NVDA,AMD
- *   (the universe: the graph's US listings plus the SPDR sector ETFs and SPY, prices/daily.ts BENCHMARK_ETFS)
+ *   (the universe, prices/universe.ts: the filing graph's companies and link ends, every ticker of a stored
+ *   story, classification, claim or calendar event, plus the SPDR sector ETFs and SPY, prices/daily.ts BENCHMARK_ETFS)
  *   pnpm --filter @falcon/engine run prices-daily -- --redetect          # split detection over every stored bar again (free)
  *
  * Needs DATABENTO_API_KEY and DATABASE_URL (environment or apps/web/.env.local).
@@ -23,6 +24,7 @@ import { universeTickers } from "../options/daily.ts";
 import { pgOptionsStore } from "../options/store.ts";
 import { pricesUniverse, redetectSplits, runPrices } from "../prices/daily.ts";
 import { pgPricesStore } from "../prices/store.ts";
+import { graphTickers, loadPitEdges, mergeUniverse, readStoryTickers } from "../prices/universe.ts";
 
 const inActions = process.env.GITHUB_ACTIONS === "true";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,8 +52,26 @@ async function main(): Promise<number> {
   const title = mode === "daily" ? "Daily prices" : "Prices backfill";
 
   const max = typeof args.max === "string" ? Number(args.max) : undefined;
-  let tickers = typeof args.tickers === "string" ? args.tickers.split(",").map((t) => t.trim().toUpperCase()).filter(Boolean) : pricesUniverse(universeTickers(loadGraph()), max);
-  if (typeof args.tickers === "string" && max !== undefined) tickers = tickers.slice(0, Math.max(0, Math.floor(max) || 0));
+  let tickers: string[];
+  if (typeof args.tickers === "string") {
+    tickers = args.tickers.split(",").map((t) => t.trim().toUpperCase()).filter(Boolean);
+    if (max !== undefined) tickers = tickers.slice(0, Math.max(0, Math.floor(max) || 0));
+  } else {
+    // The graph, every story and calendar ticker, and the benchmark ETFs (prices/universe.ts).
+    const fromGraph = graphTickers(loadGraph(), loadPitEdges());
+    let fromStories: string[] = [];
+    const url = env("DATABASE_URL");
+    if (url) {
+      try {
+        const r = await readStoryTickers(url);
+        fromStories = r.tickers;
+        console.log(`prices-${mode}: universe: ${universeTickers(loadGraph()).length} graph companies, ${r.tickers.length} story and calendar tickers (${Object.entries(r.counts).map(([k, n]) => `${k} ${n}`).join(", ")})${r.failed.length ? `; unreadable: ${r.failed.join(", ")}` : ""}`);
+      } catch (err) {
+        console.log(`prices-${mode}: story tickers unreadable (${(err instanceof Error ? err.message : String(err)).replace(/postgres(ql)?:\/\/\S+/g, "postgres://***").slice(0, 160)}); graph only`);
+      }
+    }
+    tickers = pricesUniverse(mergeUniverse(fromGraph, fromStories), max);
+  }
 
   if (!env("DATABENTO_API_KEY")) {
     console.log(`prices-${mode}: DATABENTO_API_KEY is not set; nothing to do`);

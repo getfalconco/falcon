@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import { describe, it } from "node:test";
 import { DatabentoClient, type HttpFn, type HttpResponseLike } from "../src/options/client.ts";
 import { memoryOptionsStore } from "../src/options/store.ts";
-import { BENCHMARK_ETFS, barsToRows, chunkSessions, detectSplits, pricesLine, pricesUniverse, redetectSplits, reverseDivisor, runPrices, toDatabentoSymbol } from "../src/prices/daily.ts";
+import { BENCHMARK_ETFS, barsToRows, chunkSessions, detectSplits, pricesLine, pricesUniverse, storedThreshold, redetectSplits, reverseDivisor, runPrices, toDatabentoSymbol } from "../src/prices/daily.ts";
 import { memoryPricesStore, type DayBar } from "../src/prices/store.ts";
 
 const zstd = (zlib as unknown as { zstdCompressSync: (b: Buffer) => Buffer }).zstdCompressSync;
@@ -27,7 +27,7 @@ function response(status: number, body: string | Buffer): HttpResponseLike {
 const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** A fake Databento: dataset range ends `end`; get_range answers one bar per symbol per weekday in [start, end). */
-function fakeDatabento(price: number, end = "2026-11-14", status: number | null = null) {
+function fakeDatabento(price: number, end = "2026-11-14", status: number | null = null, silent: ReadonlySet<string> = new Set()) {
   const calls: Array<{ endpoint: string; method: string; start: string; end: string; symbols: string[] }> = [];
   const http: HttpFn = async (url, init) => {
     const endpoint = url.split("?")[0]!.split("/").pop()!;
@@ -42,6 +42,7 @@ function fakeDatabento(price: number, end = "2026-11-14", status: number | null 
       const w = new Date(`${d}T00:00:00Z`).getUTCDay();
       if (w === 0 || w === 6) continue;
       symbols.forEach((sym, i) => {
+        if (silent.has(sym)) return;
         lines.push(JSON.stringify({ hd: { ts_event: `${d}T00:00:00.000000000Z`, rtype: 35, publisher_id: 90, instrument_id: i + 1 }, open: "10.5", high: "11", low: "10", close: "10.75", volume: "1000", symbol: sym }));
       });
     }
@@ -189,6 +190,29 @@ describe("runPrices", () => {
     assert.equal(fake.ranges().length, Math.ceil(s.sessions / 30));
     assert.equal(fake.ranges()[0]!.start, "2024-07-01");
     assert.equal(s.bought, s.sessions);
+  });
+
+  it("stored sessions are judged against the tickers that trade: symbols with no bars never force a rebuy", async () => {
+    // 10 tickers, 3 of which never trade (a pending IPO, a delisted name): 7 rows a session is 70%, under DONE_SHARE.
+    const tickers = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "XIPO", "XGONE", "XOTC"];
+    const fake = fakeDatabento(0.01, "2024-08-01", null, new Set(["XIPO", "XGONE", "XOTC"]));
+    const store = memoryPricesStore();
+    const ledger = memoryOptionsStore();
+    const first = await runPrices({ client: client(fake.http), store, ledger, tickers, mode: "backfill", nowMs: NOW });
+    assert.equal(first.bought, first.sessions);
+    const n = fake.ranges().length;
+    const again = await runPrices({ client: client(fake.http), store, ledger, tickers, mode: "backfill", nowMs: NOW });
+    assert.equal(again.bought, 0);
+    assert.equal(again.stored, again.sessions);
+    assert.equal(fake.ranges().length, n);
+  });
+
+  it("stored threshold: DONE_SHARE of the best-covered session, or of the whole list when nothing is stored", () => {
+    assert.equal(storedThreshold(10, 0), 8);
+    assert.equal(storedThreshold(10, 7), 5);
+    assert.equal(storedThreshold(5743, 1632), 1305);
+    assert.equal(storedThreshold(12, 40), 9);
+    assert.equal(storedThreshold(1, 0), 1);
   });
 
   it("caps: the monthly cap in the ledger stops the run before any pull", async () => {
