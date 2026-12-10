@@ -6,7 +6,8 @@ import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
 import { dayPart, greetingName } from "@/lib/workspace/greeting";
-import { buildDailySummary, type Part } from "@/lib/workspace/daily-summary";
+import { storiesFor, type Brief, type Part } from "@/lib/today/brief";
+import { portfolioLine } from "@/lib/today/brief-portfolio";
 import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
 import { useWorkspace } from "../context";
 import { ASSISTANT_NAME } from "../lab/FalconMark";
@@ -19,8 +20,9 @@ import { TodayGlobe } from "./TodayGlobe";
  * The top of the Today page: a greeting by the member's local time, a
  * composer that opens a new Falcon AI chat and sends what was typed (with any
  * images), suggestion chips built from the market calendar, the portfolio
- * and high impact news (lib/workspace/today-suggestions.ts), and a Daily
- * summary written from the same data (lib/workspace/daily-summary.ts).
+ * and high impact news (lib/workspace/today-suggestions.ts), and the Daily
+ * summary: the shared brief (/api/today/brief, lib/today/brief.ts) with the
+ * reader's own portfolio line built here (lib/today/brief-portfolio.ts).
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
@@ -62,7 +64,6 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
         <Greeting signedIn={signedIn} />
-        <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
         <Composer />
         <Suggestions data={data} />
         <Summary data={data} />
@@ -401,43 +402,160 @@ function Suggestions({ data }: { data: TodayData | null }) {
 
 /* -------------------------------------------------------- daily summary */
 
-/** The Daily summary under the chips (lib/workspace/daily-summary.ts); hidden until the data is in, or when there is nothing to say. */
+/** The shared brief, fetched once per visit (the CDN keeps it a minute; the job rewrites it only on a change). */
+function useBrief(): Brief | null | "error" {
+  const [brief, setBrief] = useState<Brief | null | "error">(null);
+  useEffect(() => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 25_000);
+    getJson<{ brief?: Brief }>("/api/today/brief", ctl.signal)
+      .then((r) => setBrief(r.brief ?? "error"))
+      .catch(() => {
+        setBrief("error");
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, []);
+  return brief;
+}
+
+/** A story's full analysis: the admin's News table (admin.getfalcon.co/news, /admin/news on a local server). */
+function analysisUrl(storyId: string): string {
+  const q = `?story=${encodeURIComponent(storyId)}`;
+  if (typeof window === "undefined") return `https://admin.getfalcon.co/news${q}`;
+  const { hostname, port, protocol } = window.location;
+  const local = hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "127.0.0.1";
+  return local ? `${protocol}//localhost${port ? `:${port}` : ""}/admin/news${q}` : `https://admin.getfalcon.co/news${q}`;
+}
+
+function renderParts(parts: readonly Part[]) {
+  return parts.map((p, i) =>
+    p.bold ? (
+      <span key={i} className="font-medium text-fore">
+        {p.text}
+      </span>
+    ) : (
+      <span key={i}>{p.text}</span>
+    ),
+  );
+}
+
+const BRIEF_TEXT = "text-fs-15 leading-fs-26 text-fore-4";
+const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-fore-4";
+
+/**
+ * The Daily summary under the chips: the market line, the top stories (the
+ * reader's holdings and watchlist first), the next session's calendar, and a
+ * line on the reader's own portfolio (code only, built here from their list).
+ * A skeleton of the same size holds the place while the brief loads and
+ * crossfades to the text; nothing when the brief cannot be read.
+ */
 function Summary({ data }: { data: TodayData | null }) {
+  const brief = useBrief();
+  const ready = !!brief && brief !== "error";
+  // The skeleton stays mounted for the crossfade, then goes.
+  const [skeleton, setSkeleton] = useState(true);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!brief) return;
+    const raf = requestAnimationFrame(() => setShown(true));
+    const timer = setTimeout(() => setSkeleton(false), SUMMARY_FADE_MS);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [brief]);
   const { holdings } = useWorkspace();
-  const summary = useMemo(() => {
-    if (!data) return null;
-    const h = holdings.data;
-    const main = h?.totals.find((c) => c.currency === h.weightCurrency) ?? h?.totals[0] ?? null;
-    const moves: Record<string, number> = {};
-    for (const tk of data.portfolio) {
-      const q = h?.quotes[tk]?.changePct ?? h?.positions.find((p) => (p.ticker ?? p.symbol) === tk && p.dayChangePct !== null)?.dayChangePct;
-      if (typeof q === "number" && Number.isFinite(q)) moves[tk] = q;
-    }
-    return buildDailySummary({
-      ...data,
-      holdings: main && main.value > 0 ? { currency: main.currency, value: main.value, dayChange: main.dayChange, positions: main.positions } : null,
-      moves,
-    });
-  }, [data, holdings.data]);
   const headingId = useId();
-  if (!summary) return null;
-  const render = (parts: Part[]) =>
-    parts.map((p, i) =>
-      p.bold ? (
-        <span key={i} className="font-medium text-fore">
-          {p.text}
-        </span>
-      ) : (
-        <span key={i}>{p.text}</span>
-      ),
-    );
+  const mine = useMemo(() => new Set(data?.portfolio ?? []), [data]);
+  const stories = useMemo(() => (brief && brief !== "error" ? storiesFor(brief.stories, mine) : []), [brief, mine]);
+  const portfolio = useMemo(() => {
+    if (!data || !brief || brief === "error" || !data.portfolio.length) return null;
+    return portfolioLine({
+      today: data.today,
+      tickers: data.portfolio,
+      positions: (holdings.data?.positions ?? []).map((p) => ({ ticker: p.ticker, kind: p.kind, value: p.value, currency: p.currency })),
+      events: (data.events ?? []).map((e) => ({ type: e.type, ticker: e.ticker ?? null, date: e.date, details: (e.details ?? {}) as Record<string, unknown> })),
+      tickerStories: brief.tickerStories,
+    });
+  }, [data, brief, holdings.data]);
+  if (brief === "error" && !skeleton) return null;
   return (
-    <section aria-labelledby={headingId} className="mt-[76px]">
-      <h3 id={headingId} className="text-fs-16 font-semibold leading-fs-24 text-fore">
-        Daily summary
-      </h3>
-      <p className="mt-3 text-fs-15 leading-fs-26 text-fore-4">{render(summary.paragraph)}</p>
-      <p className="mt-3 text-fs-15 leading-fs-26 text-fore-4">{render(summary.recommendation)}</p>
+    <div className="mt-[76px] grid [&>*]:[grid-area:1/1]">
+      {skeleton ? <SummarySkeleton hidden={shown} /> : null}
+      {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} shown={shown} /> : null}
+    </div>
+  );
+}
+
+const SUMMARY_FADE_MS = 300;
+const FADE = "transition-opacity duration-300 ease-out motion-reduce:transition-none [html[data-f-motion=reduced]_&]:transition-none";
+/** Bar widths of the skeleton's text lines: the market line (two lines), three stories, the calendar line. */
+const SKELETON_LINES = ["100%", "64%", "96%", "88%", "92%", "48%"];
+
+/** The summary's place while it loads: its heading and lines at the real sizes, pulsing softly (still under reduced motion). */
+function SummarySkeleton({ hidden }: { hidden: boolean }) {
+  const pulse = "animate-pulse motion-reduce:animate-none [html[data-f-motion=reduced]_&]:animate-none";
+  return (
+    <div aria-hidden className={`pointer-events-none ${FADE} ${hidden ? "opacity-0" : "opacity-100"}`}>
+      <div className="flex h-6 items-center gap-3">
+        <div className={`h-4 w-32 rounded bg-line/[0.08] ${pulse}`} />
+        <div className={`h-3 w-40 rounded bg-line/[0.05] ${pulse}`} />
+      </div>
+      <div className="mt-3">
+        {SKELETON_LINES.map((w, i) => (
+          <div key={i} className={`flex h-[26px] items-center ${i === 2 ? "mt-3" : ""}`}>
+            <div className={`h-3.5 rounded bg-line/[0.06] ${pulse}`} style={{ width: w }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SummaryBody({ brief, stories, portfolio, headingId, shown }: { brief: Brief; stories: ReturnType<typeof storiesFor>; portfolio: Part[] | null; headingId: string; shown: boolean }) {
+  return (
+    <section aria-labelledby={headingId} className={`${FADE} ${shown ? "opacity-100" : "opacity-0"}`}>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 id={headingId} className="text-fs-16 font-semibold leading-fs-24 text-fore">
+          Daily summary
+        </h3>
+        <span className="text-fs-13 text-quiet">
+          {brief.editionLabel} · {brief.updatedLabel}
+        </span>
+      </div>
+      {brief.market ? <p className={`mt-3 ${BRIEF_TEXT}`}>{renderParts(brief.market)}</p> : null}
+      {brief.quiet || !stories.length ? (
+        <p className={`mt-3 ${BRIEF_TEXT}`}>{brief.quietText}</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {stories.map((s) => (
+            <li key={s.storyId} className={BRIEF_TEXT}>
+              {renderParts(s.parts)}{" "}
+              <a href={analysisUrl(s.storyId)} target="_blank" rel="noopener noreferrer" className={`whitespace-nowrap text-fs-13 font-medium text-fore-3 underline decoration-line/30 underline-offset-2 hover:text-fore ${FOCUS}`}>
+                Analysis
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h4 className={`mt-5 ${BRIEF_SUB}`}>{brief.nextHeading}</h4>
+      <div className="mt-2 space-y-1">
+        {brief.next.map((line, i) => (
+          <p key={i} className={BRIEF_TEXT}>
+            {renderParts(line)}
+          </p>
+        ))}
+      </div>
+      {portfolio ? (
+        <>
+          <h4 className={`mt-5 ${BRIEF_SUB}`}>Your portfolio</h4>
+          <p className={`mt-2 ${BRIEF_TEXT}`}>{renderParts(portfolio)}</p>
+        </>
+      ) : null}
     </section>
   );
 }

@@ -18,6 +18,7 @@
     "news-score": "node --import tsx src/cli/news-score.ts",
     "news-score-report": "node --import tsx scripts/news-score-report.ts",
     "news-process-auto": "node --import tsx src/cli/news-process-auto.ts",
+    "today-brief": "node --import tsx src/cli/today-brief.ts",
     "prices-daily": "node --import tsx src/cli/prices-daily.ts",
     "filing-passages": "node --import tsx scripts/filing-passages.ts",
     "build-graph": "node --import tsx scripts/build-graph.ts",
