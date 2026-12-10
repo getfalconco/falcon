@@ -196,8 +196,9 @@ function fromDbStory(r: DbStory): Story {
  * stored at or after that instant; `ids` reads these stories instead of a
  * time range (`from` is then ignored).
  */
-export async function readUnclassifiedStories(pool: pg.Pool, q: { model: string; promptVersion: string; from: string; to?: string; ingestedSince?: string; ids?: string[] }): Promise<Story[]> {
-  const args: unknown[] = [q.model, q.promptVersion, q.ids ?? q.from];
+/** Stories without a label of `model` under `promptVersion` (or, with `orVersions`, under any of them too). */
+export async function readUnclassifiedStories(pool: pg.Pool, q: { model: string; promptVersion: string; orVersions?: string[]; from: string; to?: string; ingestedSince?: string; ids?: string[] }): Promise<Story[]> {
+  const args: unknown[] = [q.model, [q.promptVersion, ...(q.orVersions ?? [])], q.ids ?? q.from];
   const where = [q.ids ? "s.id = any($3::text[])" : "s.measure_at >= $3::timestamptz"];
   if (q.to) {
     args.push(q.to);
@@ -210,7 +211,7 @@ export async function readUnclassifiedStories(pool: pg.Pool, q: { model: string;
   const { rows } = await pool.query<DbStory>(
     `select s.* from public.news_stories s
       where ${where.join(" and ")}
-        and not exists (select 1 from public.news_classifications c where c.story_id = s.id and c.model = $1 and c.prompt_version = $2)
+        and not exists (select 1 from public.news_classifications c where c.story_id = s.id and c.model = $1 and c.prompt_version = any($2::text[]))
       order by s.measure_at desc`,
     args,
   );
@@ -323,15 +324,17 @@ export class PgSink implements LabelSink {
   }
 
   async writeClassification(c: ClassificationRecord): Promise<number | null> {
+    // model_impact and impact_rule (migration 20261216_news_impact_rule.sql) only for labels written with the impact rule.
+    const ruled = c.modelImpact !== undefined || c.impactRule !== undefined;
     const { rows } = await this.pool.query<{ id: string }>(
       `insert into public.news_classifications (story_id, model, prompt_version, status, impact, event_type, affected, summary, confidence, dropped_tickers, attempts,
-         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, batch_id, error, run_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, batch_id, error, run_id${ruled ? ", model_impact, impact_rule" : ""})
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19${ruled ? ", $20, $21" : ""})
        on conflict (story_id, model, prompt_version) do nothing returning id`,
       [
         c.storyId, c.model, c.promptVersion, c.status, c.label?.impact ?? null, c.label?.event_type ?? null, JSON.stringify(c.label?.affected ?? []), c.label?.summary ?? null,
         c.label?.confidence ?? null, JSON.stringify(c.dropped), c.attempts, c.usage.inputTokens, c.usage.outputTokens, c.usage.cacheReadTokens, c.usage.cacheWriteTokens,
-        c.usage.costUsd, c.batchId ?? null, c.error ?? null, this.runId,
+        c.usage.costUsd, c.batchId ?? null, c.error ?? null, this.runId, ...(ruled ? [c.modelImpact ?? null, c.impactRule ?? null] : []),
       ],
     );
     return rows[0] ? Number(rows[0].id) : null;

@@ -35,7 +35,11 @@
  *       Stories a stopped run left unlabeled (budget, cap) are picked up by
  *       the next runs. Spends at most --budget per run and --daily-cap in
  *       any 24 hours (live runs only); at the cap it logs a warning and
- *       labels nothing. Runs only with NEWS_CLASSIFY_LIVE=1.
+ *       labels nothing. Runs only with NEWS_CLASSIFY_LIVE=1. With
+ *       NEWS_IMPACT_RULE=impact-rule-v1 (and migration 20261216_news_impact_rule.sql
+ *       applied) new labels pass the impact rule (src/news/impact-rule.ts) and
+ *       are stored under news-v1.1+impact-rule-v1, the model's impact kept in
+ *       model_impact; off by default.
  *   pnpm --filter @falcon/engine run news-classify -- reclassify [--days 3] [--budget 3] [--max-minutes 15] [--dry-run]
  *       After a new prompt version: labels, under it, the stories of the
  *       last --days (measure time) and every story a member has processed
@@ -64,6 +68,7 @@ import { ENGINE_ROOT } from "../http.ts";
 import { seededRandom } from "../study/stats.ts";
 import { buildStories, measureAt, nyDayBounds, storiesOnDay, storyCounts, type PrefilterCounts, type Story } from "../news/stories.ts";
 import { CLASSIFIER_MODEL, PROMPT_VERSION, haikuClassifier, type ClassificationRecord, type Usage } from "../news/classify.ts";
+import { IMPACT_RULE_VERSION, RULED_PROMPT_VERSION, impactRuleEnabled, impactRuleNote, reactionDayOf, reactionWindow, ruleImpact } from "../news/impact-rule.ts";
 import { classifyLive, contexts, estimateCost, liveWindow, measurePending, prefilterLine, prepareStories, runBackfillBatches, withCurrentPrefilter, type CostEstimate } from "../news/pipeline.ts";
 import {
   createPool,
@@ -295,10 +300,16 @@ async function cmdLive() {
     log(`live: rows fetched since ${w.fetchedSince}; ${prefilterLine(counts)}; ${fresh.length} new stories from ${w.keepFrom} on (${stories.length - fresh.length} older left out)`);
     await sink.writeStories(fresh);
     await sink.writeLinks(links);
+    // The impact rule (impact-rule-v1): on only with NEWS_IMPACT_RULE=impact-rule-v1 and its migration applied; labels then go under RULED_PROMPT_VERSION.
+    const rule = impactRuleEnabled(env("NEWS_IMPACT_RULE")) && (await impactRuleReady(pool));
+    const promptVersion = rule ? RULED_PROMPT_VERSION : PROMPT_VERSION;
+    log(`live: impact rule ${rule ? `on (${IMPACT_RULE_VERSION}; labels under ${RULED_PROMPT_VERSION})` : "off"}`);
     // This run's stories and any a stopped live run left unlabeled (the last 72 hours; day runs' stories are theirs).
+    // A story labeled under the other version (before or after the rule was switched) is never labeled again.
     const pending = await readUnclassifiedStories(pool, {
       model: CLASSIFIER_MODEL,
-      promptVersion: PROMPT_VERSION,
+      promptVersion,
+      orVersions: [PROMPT_VERSION, RULED_PROMPT_VERSION].filter((v) => v !== promptVersion),
       from: new Date(Math.max(Date.parse(floor), now - 72 * 3_600_000)).toISOString(),
       ingestedSince: (await firstLiveRunStart(pool)) ?? run.startedAt,
     });
@@ -311,7 +322,9 @@ async function cmdLive() {
       stopped = "daily_cap";
       log(`::warning title=News classify daily cap::The live job spent $${spent.toFixed(2)} in the last 24 hours (cap $${cap}); ${pending.length} stories wait for the next runs.`);
     } else {
-      const res = await classifyLive(pending, { classifier: haikuClassifier(anthropic()), universe, ctx: contexts(universe), sink, budgetUsd: budget, concurrency: 4, deadline: now + 8 * 60_000, log });
+      const classifier = { ...haikuClassifier(anthropic()), promptVersion };
+      const adjust = rule ? impactRuleAdjuster(pool) : undefined;
+      const res = await classifyLive(pending, { classifier, universe, ctx: contexts(universe), sink, budgetUsd: budget, concurrency: 4, deadline: now + 8 * 60_000, log, adjust });
       classified = res.records.length;
       cost = res.usage.costUsd;
       if (classified < pending.length) {
@@ -324,6 +337,57 @@ async function cmdLive() {
   } finally {
     await pool.end().catch(() => undefined);
   }
+}
+
+/** Whether the impact rule's columns (migration 20261216_news_impact_rule.sql) exist; logs a warning when they do not. */
+async function impactRuleReady(pool: ReturnType<typeof createPool>): Promise<boolean> {
+  const { rows } = await pool.query<{ n: number }>(
+    `select count(*)::int as n from information_schema.columns where table_schema = 'public' and table_name = 'news_classifications' and column_name in ('model_impact', 'impact_rule')`,
+  );
+  if (rows[0]?.n === 2) return true;
+  log("::warning title=News impact rule::NEWS_IMPACT_RULE is set but migration 20261216_news_impact_rule.sql is not applied; labeling without the rule.");
+  return false;
+}
+
+/** Market caps (USD billions) by ticker, company-industry.json. */
+function marketCaps(): Map<string, number | null> {
+  const file = JSON.parse(fs.readFileSync(path.join(ENGINE_ROOT, "data", "company-industry.json"), "utf8")) as { companies: Record<string, [number, number | null]> };
+  return new Map(Object.entries(file.companies).map(([t, v]) => [t.replace(/-/g, "."), v[1]]));
+}
+
+/**
+ * The live job's impact rule step (impact-rule.ts ruleImpact): reads what the
+ * rule needs (the primary's earnings report dates, and whether a story about
+ * the same primary and reaction day is already high) and returns the label
+ * with the rule's impact, the model's in modelImpact.
+ */
+function impactRuleAdjuster(pool: ReturnType<typeof createPool>): (s: Story, rec: ClassificationRecord) => Promise<ClassificationRecord> {
+  const caps = marketCaps();
+  return async (s, rec) => {
+    if (rec.status !== "ok" || !rec.label) return rec;
+    const label = rec.label;
+    const primary = (label.affected.find((a) => a.role === "primary")?.ticker ?? s.primary ?? null)?.toUpperCase().replace(/-/g, ".") ?? null;
+    const at = measureAt(s);
+    const reactionDay = reactionDayOf(at);
+    let reportDates: string[] = [];
+    let earlierHigh = false;
+    if (label.impact === "high" && primary && reactionDay) {
+      const variants = [primary, primary.replace(/\./g, "-")];
+      const { rows: dates } = await pool.query<{ d: string }>(`select report_date::text as d from public.earnings_calendar where ticker = any($1::text[])`, [variants]);
+      reportDates = dates.map((r) => r.d);
+      const w = reactionWindow(reactionDay);
+      const { rows: high } = await pool.query<{ n: number }>(
+        `select count(*)::int as n from public.news_stories s
+           join lateral (select c.impact, c.affected from public.news_classifications c where c.story_id = s.id and c.status in ('ok', 'prefiltered') order by c.created_at desc, c.id desc limit 1) c on true
+          where s.id <> $1 and s.measure_at > $2::timestamptz and s.measure_at <= $3::timestamptz and s.measure_at <= $4::timestamptz and c.impact = 'high'
+            and (c.affected @> jsonb_build_array(jsonb_build_object('ticker', $5::text, 'role', 'primary')) or (s.primary_ticker = $5 and not exists (select 1 from jsonb_array_elements(c.affected) e where e->>'role' = 'primary')))`,
+        [s.id, w.after, w.until, at, primary],
+      );
+      earlierHigh = (high[0]?.n ?? 0) > 0;
+    }
+    const r = ruleImpact({ impact: label.impact, eventType: label.event_type, confidence: label.confidence, primary, marketCapUsdBn: primary ? (caps.get(primary) ?? null) : null, reportDates, reactionDay, earlierHigh });
+    return { ...rec, label: { ...label, impact: r.impact }, modelImpact: label.impact, impactRule: impactRuleNote(r.reason) };
+  };
 }
 
 /** Where the development server keeps processed stories when news_processing is missing (apps/web/lib/news/process/store.ts). */

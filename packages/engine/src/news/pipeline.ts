@@ -101,7 +101,19 @@ export function withCurrentPrefilter(story: Story): Story {
  */
 export async function classifyLive(
   stories: Story[],
-  opts: { classifier: Classifier; universe: Universe; ctx: Contexts; sink: LabelSink; budgetUsd: number; concurrency?: number; log: Log; /** Epoch ms after which no new call starts. */ deadline?: number },
+  opts: {
+    classifier: Classifier;
+    universe: Universe;
+    ctx: Contexts;
+    sink: LabelSink;
+    budgetUsd: number;
+    concurrency?: number;
+    log: Log;
+    /** Epoch ms after which no new call starts. */
+    deadline?: number;
+    /** A last step before each label is written (the impact rule); run one label at a time, in the order the labels come back. */
+    adjust?: (story: Story, rec: ClassificationRecord) => Promise<ClassificationRecord>;
+  },
 ): Promise<{ usage: Usage; records: ClassificationRecord[] }> {
   const done = await opts.sink.classified(opts.classifier.model, opts.classifier.promptVersion);
   const todo = stories.filter((s) => !done.has(s.id)).map(withCurrentPrefilter);
@@ -109,13 +121,27 @@ export async function classifyLive(
   const records: ClassificationRecord[] = [];
   let next = 0;
   let unanswered = 0;
+  // With `adjust`, adjusting and writing run one label at a time, so each adjustment sees the labels written before it.
+  let queue: Promise<unknown> = Promise.resolve();
+  const write = (s: Story, raw: ClassificationRecord): Promise<ClassificationRecord> => {
+    const adjust = opts.adjust;
+    const step = async () => {
+      const rec = adjust && raw.status === "ok" ? await adjust(s, raw) : raw;
+      await opts.sink.writeClassification(rec);
+      return rec;
+    };
+    const run = queue.then(step);
+    queue = run.catch(() => undefined);
+    return run;
+  };
   const worker = async () => {
     for (;;) {
       if (usage.costUsd >= opts.budgetUsd) return;
       if (opts.deadline && Date.now() >= opts.deadline) return;
       const s = todo[next++];
       if (!s) return;
-      const rec = await classifyStory(s, { classifier: opts.classifier, universe: opts.universe.tickers, context: contextFor(s, opts.ctx) });
+      const got = await classifyStory(s, { classifier: opts.classifier, universe: opts.universe.tickers, context: contextFor(s, opts.ctx) });
+      let rec = got;
       usage = {
         inputTokens: usage.inputTokens + rec.usage.inputTokens,
         outputTokens: usage.outputTokens + rec.usage.outputTokens,
@@ -129,7 +155,7 @@ export async function classifyLive(
         opts.log(`${s.id}: no answer (${rec.error}); left for a later run`);
         continue;
       }
-      await opts.sink.writeClassification(rec);
+      rec = await write(s, got);
       records.push(rec);
       if (rec.dropped.length) opts.log(`${s.id}: dropped tickers ${rec.dropped.map((d) => `${d.ticker} (${d.reason})`).join(", ")}`);
       if (rec.status === "failed") opts.log(`${s.id}: failed after ${rec.attempts} attempts: ${rec.error}`);
