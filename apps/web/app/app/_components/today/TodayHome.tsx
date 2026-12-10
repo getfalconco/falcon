@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, Newspaper, Paperclip, X } from "lucide-react";
+import { ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Clock, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
@@ -75,6 +75,9 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
         </div>
         <div className="today-in" style={{ "--today-delay": "210ms" } as CSSProperties}>
           <Summary data={data} />
+        </div>
+        <div className="today-in" style={{ "--today-delay": "280ms" } as CSSProperties}>
+          <TodayCards />
         </div>
       </div>
     </div>
@@ -567,6 +570,10 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
           </div>
         ))}
       </div>
+      <div className="mt-6 h-px bg-line/[0.08]" />
+      <div className="mt-3 flex h-[17px] items-center">
+        <div className={`h-2.5 w-36 rounded bg-line/[0.05] ${pulse}`} />
+      </div>
     </div>
   );
 }
@@ -592,9 +599,7 @@ function SummaryBody({
         <h3 id={headingId} className="text-fs-16 font-semibold leading-fs-24 text-fore">
           Daily summary
         </h3>
-        <span className="text-fs-13 text-quiet">
-          {brief.editionLabel}, {brief.updatedLabel.charAt(0).toLowerCase() + brief.updatedLabel.slice(1)}
-        </span>
+        <span className="text-fs-13 text-quiet">{brief.editionLabel}</span>
       </div>
       {brief.market ? <p className={`mt-3 ${BRIEF_TEXT}`}>{renderParts(brief.market)}</p> : null}
       {brief.quiet || !stories.length ? (
@@ -628,6 +633,11 @@ function SummaryBody({
         </>
       ) : null}
       {brief.metrics?.length ? <MetricsRow metrics={brief.metrics} analysisLink={analysisLink} /> : null}
+      <div className="mt-6 h-px bg-line/[0.08]" />
+      <p className="mt-3 flex items-center gap-1.5 text-fs-12 leading-fs-17 text-quiet">
+        <Clock width={13} height={13} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
+        <time dateTime={brief.generatedAt}>{brief.updatedLabel}</time>
+      </p>
     </section>
   );
 }
@@ -680,6 +690,32 @@ function MetricsRow({ metrics, analysisLink }: { metrics: Metric[]; analysisLink
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- cards */
+
+/** The cards' surface: the composer's (white, raised in dark, hairline border, soft shadow) at a card radius. */
+const CARD = `${COMPOSER_SURFACE} min-h-[124px] rounded-[10px] p-4`;
+
+/**
+ * Three cards under the summary. The first names a coming feature (an
+ * overnight summary); the other two hold places for later ones. None does
+ * anything yet, so none looks clickable.
+ */
+function TodayCards() {
+  return (
+    <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className={CARD}>
+        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#2563EB]/10 text-[#2563EB] dark:bg-[#60A5FA]/15 dark:text-[#93C5FD]">
+          <MoonStar width={15} height={15} strokeWidth={2} aria-hidden />
+        </div>
+        <h4 className="mt-3 text-fs-14 font-semibold leading-fs-20 text-fore">Overnight summary</h4>
+        <p className="mt-0.5 text-fs-13 leading-fs-18 text-quiet">Daily snapshot of the markets while you were away.</p>
+      </div>
+      <div className={CARD} aria-hidden />
+      <div className={CARD} aria-hidden />
     </div>
   );
 }
