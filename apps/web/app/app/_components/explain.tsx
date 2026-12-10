@@ -254,6 +254,7 @@ export function SightingCardBody({
         {ex.title}
       </h3>
       <p className="mt-1 text-fs-13 leading-fs-19 text-quiet">{ex.whyShort}</p>
+      <MergedNote card={card} />
       <div className="mt-3">
         <AffectedCompanies card={card} highlight={highlight} maxHits={maxHits} interactive={interactive} />
       </div>
@@ -264,6 +265,17 @@ export function SightingCardBody({
         </div>
       ) : null}
     </>
+  );
+}
+
+/** Other readings of the same filing folded into this card (@falcon/ripple mergeEventCards), in one plain line. */
+export function MergedNote({ card, className = "mt-1" }: { card: RippleCard; className?: string }) {
+  const events = card.merged?.events ?? [];
+  if (!events.length) return null;
+  return (
+    <span className={`${className} block text-fs-12 leading-fs-17 text-faint`} title={events.map((e) => e.headline).join("\n")}>
+      Same filing, also: {events.map((e) => e.label).join(", ")}
+    </span>
   );
 }
 

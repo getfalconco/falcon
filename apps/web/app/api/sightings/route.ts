@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { cardLive, isMeasured, isWeakSignal, opportunityCards, type RippleCard, type SightingsFeed } from "@falcon/ripple";
+import { cardLive, isMeasured, isWeakSignal, mergeEventCards, opportunityCards, type RippleCard, type SightingsFeed } from "@falcon/ripple";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { optionsDisplayMode, optionsForViewer } from "@/lib/sightings-options";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
@@ -150,7 +150,9 @@ export async function GET(request: Request) {
           .filter((s) => TICKER.test(s))
           .slice(0, MAX_TICKERS);
 
-  const loaded = await loadFeed();
+  const raw = await loadFeed();
+  // One row per filing: cards of the same filing or event that share hits are folded together (@falcon/ripple mergeEventCards).
+  const loaded = { ...raw, feed: { ...raw.feed, cards: mergeEventCards(raw.feed.cards) } };
   const { source } = loaded;
   // Options blocks (OPRA-derived) only for the viewers OPTIONS_DISPLAY allows; stripped before anything else reads the feed.
   const mode = optionsDisplayMode();

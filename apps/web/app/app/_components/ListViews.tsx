@@ -8,7 +8,7 @@ import { useWorkspace } from "./context";
 import { FeedNotice } from "./FeedNotice";
 import { OptionsChip } from "./OptionsBlock";
 import { MONO, timeAgo } from "./parts";
-import { StrengthBadge, useExplain } from "./explain";
+import { MergedNote, StrengthBadge, useExplain } from "./explain";
 import { CardBody, CardHeader, TextButton } from "./shell/ui";
 
 /**
@@ -38,6 +38,7 @@ function SightingRow({ card, mine, onOpen }: { card: RippleCard; mine: boolean; 
             </span>
           </span>
           <span className="mt-0.5 line-clamp-2 text-fs-13.5 leading-fs-19 text-fore">{ex.title}</span>
+          <MergedNote card={card} className="mt-0.5" />
           {cardPricedIn(card) ? <span className="mt-0.5 block text-fs-12 text-quiet">May be priced in</span> : null}
         </span>
       </button>

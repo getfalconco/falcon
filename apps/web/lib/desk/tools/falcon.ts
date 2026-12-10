@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
-import { cardLive, opportunityCards, tierLabel, type RippleCard, type RippleHit, type SightingsFeed } from "@falcon/ripple";
+import { cardLive, mergeEventCards, opportunityCards, tierLabel, type RippleCard, type RippleHit, type SightingsFeed } from "@falcon/ripple";
 import { optionsDisplayMode, optionsForViewer } from "@/lib/sightings-options";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { ActionInputError, actionFromTool, actionLabel, actionTicker, isAppActionTool, type AppAction, type AppContext, type PortfolioWeight } from "../app-actions";
@@ -414,6 +414,8 @@ async function loadRawFeed(): Promise<SightingsFeed> {
   }
   if (!feed && process.env.NODE_ENV !== "production") feed = await local();
   feed ??= { generatedAt: new Date().toISOString(), cards: [] };
+  // The same folding as /api/sightings: one card per filing or event when its cards share hits.
+  feed = { ...feed, cards: mergeEventCards(feed.cards) };
   feedCache = { at: Date.now(), feed };
   return feed;
 }

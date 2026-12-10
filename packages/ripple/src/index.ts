@@ -295,6 +295,12 @@ export type RippleCard = {
    * strips it unless OPTIONS_DISPLAY allows the viewer.
    */
   options?: RippleOptions;
+  /**
+   * Optional (added on read, mergeEventCards): the other cards of the same
+   * filing or event that shared a hit with this one and were folded into it.
+   * The card keeps its own event; `events` lists the others for display.
+   */
+  merged?: { cardIds: string[]; events: { id: string; label: string; headline: string }[] };
 };
 
 /** An options-implied move over a number of trading sessions (see RippleOptions). */
@@ -1103,4 +1109,95 @@ export function withoutOptions<T extends RippleCard>(card: T): T {
     return hit;
   });
   return rest;
+}
+
+// ---------------------------------------------------------------------------
+// One row per filing: cards of the same event that share hits.
+
+/** The filing or event a card comes from: the EDGAR accession in its id or source URL, else its event id. Pure. */
+export function cardEventKey(card: Pick<RippleCard, "id" | "event">): string {
+  const fromId = /(\d{10}-\d{2}-\d{6})$/.exec(card.id)?.[1];
+  const fromUrl = /\/edgar\/data\/\d+\/(\d{10})(\d{2})(\d{6})\//.exec(card.event.source?.url ?? "");
+  const acc = fromId ?? (fromUrl ? `${fromUrl[1]}-${fromUrl[2]}-${fromUrl[3]}` : null);
+  return `${card.event.ticker.toUpperCase()}|${acc ?? card.event.id}`;
+}
+
+const hitScore = (h: Pick<RippleHit, "score">) => (typeof h.score === "number" ? h.score : -1);
+const cardTop = (c: RippleCard) => Math.max(-1, ...c.hits.map(hitScore));
+
+/**
+ * Folds cards of one filing or event (same event company, same EDGAR
+ * accession; cardEventKey) that share at least one hit into one card, so a
+ * filing read two ways (an earnings read-through and an outlook raise) is one
+ * row instead of two repeating the same companies. The card with the best hit
+ * score leads and keeps its event; hits are the union, one per ticker (the
+ * higher score wins); tier and confidence are the best, expiresAt and
+ * generatedAt the latest, pricedIn only when every card was; `merged` names
+ * the folded cards. Cards that share no hit stay apart (an outlook cut and an
+ * outlook raise on one filing touching different companies). Order is kept
+ * (a merged card takes its first member's place). Pure.
+ */
+export function mergeEventCards(cards: readonly RippleCard[]): RippleCard[] {
+  const groups = new Map<string, number[]>();
+  cards.forEach((c, i) => {
+    const k = cardEventKey(c);
+    (groups.get(k) ?? groups.set(k, []).get(k)!).push(i);
+  });
+  const parent = cards.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  for (const idx of groups.values()) {
+    for (let a = 0; a < idx.length; a++)
+      for (let b = a + 1; b < idx.length; b++) {
+        const A = cards[idx[a]!]!;
+        const B = cards[idx[b]!]!;
+        const tickers = new Set(A.hits.map((h) => h.ticker.toUpperCase()));
+        if (B.hits.some((h) => tickers.has(h.ticker.toUpperCase()))) parent[find(idx[b]!)] = find(idx[a]!);
+      }
+  }
+  const members = new Map<number, number[]>();
+  cards.forEach((_, i) => {
+    const r = find(i);
+    (members.get(r) ?? members.set(r, []).get(r)!).push(i);
+  });
+  const out: RippleCard[] = [];
+  const done = new Set<number>();
+  cards.forEach((_, i) => {
+    const r = find(i);
+    if (done.has(r)) return;
+    done.add(r);
+    const list = members.get(r)!.map((j) => cards[j]!);
+    if (list.length === 1) {
+      out.push(list[0]!);
+      return;
+    }
+    const lead = [...list].sort((x, y) => cardTop(y) - cardTop(x))[0]!;
+    const byTicker = new Map<string, RippleHit>();
+    for (const c of [lead, ...list.filter((c) => c !== lead)])
+      for (const h of c.hits) {
+        const k = h.ticker.toUpperCase();
+        const had = byTicker.get(k);
+        if (!had || hitScore(h) > hitScore(had)) byTicker.set(k, h);
+      }
+    const hits = [...byTicker.values()].sort((x, y) => hitScore(y) - hitScore(x));
+    const tiers = list.map((c) => c.tier).filter((t): t is Tier => validTier(t));
+    const tier = tiers.length ? tiers.reduce((a, b) => (TIER_RANK[b] > TIER_RANK[a] ? b : a)) : undefined;
+    const confs = list.map((c) => cardConfidence(c));
+    const confidence = confs.reduce((a, b) => (CONFIDENCE_ORDER[b] > CONFIDENCE_ORDER[a] ? b : a));
+    const latest = (xs: (string | undefined)[]) => xs.filter((x): x is string => !!x).sort().pop();
+    const others = list.filter((c) => c !== lead);
+    out.push({
+      ...lead,
+      hits,
+      confidence,
+      ...(tier ? { tier } : {}),
+      generatedAt: latest(list.map((c) => c.generatedAt)) ?? lead.generatedAt,
+      ...(latest(list.map((c) => c.expiresAt)) ? { expiresAt: latest(list.map((c) => c.expiresAt)) } : {}),
+      ...(list.some((c) => c.pricedIn !== undefined) ? { pricedIn: list.every((c) => c.pricedIn === true) } : {}),
+      merged: {
+        cardIds: others.map((c) => c.id),
+        events: others.map((c) => ({ id: c.event.id, label: c.event.eventLabel ?? c.event.kind, headline: c.event.headline })),
+      },
+    });
+  });
+  return out;
 }
