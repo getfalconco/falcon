@@ -13,6 +13,7 @@ import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { askFalconAI, showFalconChats } from "../lab/app-bridge";
 import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
 import { FIELD_SURFACE, ICON_STROKE } from "../Sidebar";
+import { TodayGlobe } from "./TodayGlobe";
 
 /**
  * The top of the Today page: a greeting by the member's local time, a
@@ -53,6 +54,7 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
     // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 13% of the window
     // down (72 to 140px), text up to 760px with a narrower composer; above any decoration on the page.
     <div className="min-h-0 flex-1 overflow-y-auto pb-10 pr-8 pt-[clamp(72px,13vh,140px)]">
+      <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
         <Greeting signedIn={signedIn} />
         <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
