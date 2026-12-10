@@ -3,7 +3,7 @@ import type pg from "pg";
 import { createNewsPool } from "@/lib/news/store";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { logSystemError } from "@/lib/system-errors";
-import { servedBrief } from "@/lib/today/brief-server";
+import { replayedBrief, servedBrief } from "@/lib/today/brief-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -30,6 +30,9 @@ export async function GET(request: Request) {
   const url = process.env.DATABASE_URL;
   if (url) pool ??= createNewsPool(url, 2);
   try {
+    // `next dev` only: ?at=ISO replays the template at a past instant (read-only), for checking the page's states.
+    const at = process.env.NODE_ENV === "development" ? Date.parse(new URL(request.url).searchParams.get("at") ?? "") : NaN;
+    if (Number.isFinite(at)) return NextResponse.json({ brief: await replayedBrief(pool, at), stored: false, replay: true }, { headers: { "Cache-Control": "no-store" } });
     const { brief, stored } = await servedBrief(pool, Date.now());
     return NextResponse.json({ brief, stored }, { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=300" } });
   } catch (err) {

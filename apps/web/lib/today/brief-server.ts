@@ -550,6 +550,16 @@ let templateLoading: Promise<Brief> | null = null;
  * GET /api/today/brief: the latest stored brief while it is fresh, else the
  * code template built now (no model call), held for TEMPLATE_TTL_MS.
  */
+/**
+ * Development only: the code template as it would have read at a past instant
+ * (replayed against the database, read-only; nothing stored, no model), for
+ * checking the page's states. The route serves it under `next dev` only.
+ */
+export async function replayedBrief(pool: pg.Pool | null, atMs: number): Promise<Brief> {
+  const inputs = await loadBriefInputs(pool, atMs, "replay", AbortSignal.timeout(60_000));
+  return assembleBrief(buildFacts(inputs), null, atMs);
+}
+
 export async function servedBrief(pool: pg.Pool | null, nowMs: number): Promise<{ brief: Brief; stored: boolean }> {
   if (pool) {
     try {

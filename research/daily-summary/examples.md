@@ -1,48 +1,57 @@
 # Today brief: three examples from real data
 
-Generated locally on 2026-12-10 with `pnpm --filter engine today-brief -- --replay --no-store --json --at <instant>`: real Supabase data read only (news_processing, the calendar), Yahoo index closes and 5-minute bars for the replayed instant, one claude-haiku-5-5 call each (prompt brief-v1, effort low, thinking off, JSON schema output). Nothing was stored. The final text below is the saved model output assembled by the committed code (no further model calls).
+Generated locally on 2026-12-10 with `pnpm --filter engine today-brief -- --replay --no-store --json --at <instant>`: real Supabase data read only (news_processing, the calendar), Yahoo index closes and 5-minute bars for the replayed instant, one claude-haiku-5-5 call each (effort low, thinking off, JSON schema output). Pre-market and open used prompt brief-v2; after the close used brief-v3 (one added paragraph: write the placeholders, never the text they stand for; added after the first after-close answer copied the filled text and fell back entirely). Nothing was stored. The final text below is the saved model output assembled by the committed code; the length rule, the trimming and the key numbers are code, with no further model calls.
 
-The model writes templates with {placeholders} only; code fills every number and every comparison word (bold below). A section that fails the validator (digits, unknown placeholders, advice or comparison words, more than two sentences, too long) falls back to its code template, marked "template".
+Rules in force: the market line names the S&P 500 and at most one other mover (the largest of the Nasdaq-100, Russell 2000, 10-year yield and VIX against its typical day), then the reason. Stories keep a 35-word limit and name one or two affected companies. The market line, the first three stories and the calendar must fit 80 to 120 words; past 120, code trims every story alike (one affected company, then none, then the first sentence only).
 
-Model calls for this work: 6 in all, $0.00509 together (two early prompt iterations, one call that spent its whole budget thinking and returned nothing, then these three final runs). The three below cost $0.00045, $0.00063 and $0.00064.
+Screenshots are 1440x900 through the dev-only `/app?preview=1&briefAt=<instant>` replay, which shows the code template (no model), so their story sentences differ from the model text below; the market line, calendar and key numbers are the same code.
+
+Model calls for this work: 10 in all, $0.00737 together. The first 6 ($0.00509) were the earlier round (prompt iterations, one call that spent its whole budget thinking, three examples under the old length rules); the last 4 ($0.00228) were three runs under the new rules and one after-close retry with brief-v3. The three below cost $0.00039, $0.00058, $0.00062.
 
 Each brief carries up to six candidate stories so a reader's holdings can be promoted; a reader without holdings sees the first three (a, b, c). Part d (the portfolio line) is built in the browser per reader and is not part of the shared brief.
 
 ## Pre-market (replayed at 2026-12-10 8:45 AM ET)
 
-Pre-market · Updated 8:45 AM ET · source: mixed · 136 words (market line, first three stories, calendar) · 2788 input / 339 output tokens, $0.00045
+Pre-market, Updated 8:45 AM ET; source mixed; 99 words (market line, first three stories, calendar); 2490 input and 285 output tokens, $0.00039. Screenshot: research/daily-summary/today-premarket-light.png
 
 ### Final text
 
-The **S&P 500** **was little changed**, the **Nasdaq-100** **rose 0.6%** and the **Russell 2000** **rose 0.7%** **as of yesterday's close**; the **10-year yield** **fell 7 basis points to 4.94%** and the **VIX** **fell 1.1 points to 20.73**, after **the CPI inflation report** came **out at 8:30 AM ET**.
+The **S&P 500** **was little changed** **as of yesterday's close**, and the **10-year yield** **fell 7 basis points to 4.94%**, after **the CPI inflation report** came **out at 8:30 AM ET**.
 
-- [a, template, news:144470046] **Adobe** (ADBE) reported quarterly results; the stock **has not traded since the news**. Also affected: **MSFT (peer) and SAP (peer)**.
-- [b, template, news:144469892] **Broadcom** (AVGO) reported quarterly results that **beat expectations**; the stock **has not traded since the news**. Also affected: **GFS (supplier) and NVDA (competitor)**.
-- [c, template, news:144470167] **J M Smucker** (SJM) announced a debt financing; the stock **has not traded since the news**. Also affected: **WMT (customer) and KDP (competitor)**.
+- [a, template, news:144470046] **Adobe** (ADBE) reported quarterly results; the stock **has not traded since the news**.
+- [b, template, news:144469892] **Broadcom** (AVGO) reported quarterly results that **beat expectations**; the stock **has not traded since the news**.
+- [c, model, news:144470167] **J M Smucker** (SJM) announced tender offer results, accepting portions of several senior notes for cash purchase.
 
 **Today**
 
 Earnings: **CIEN** before the open (Falcon expects **9.8%**, options imply **12.2%**) and **COST** after the close (Falcon expects **2.4%**, options imply **3.2%**).
 
-Validator notes: story a: more than 35 words; story b: comparison word "higher" (must come from a placeholder); story c: more than 35 words; 136 words (more than 130)
+**Key numbers**
+
+- 0.0%: S&P 500, prior close (level)
+- −7 bp: 10-year yield, prior close (down)
+- ±9.8%: CIEN expected move, today (level, opens ticker)
+- ±2.4%: COST expected move, today (level, opens ticker)
+
+Validator notes: story a: has a bracket; story b: has a bracket; story b: comparison word "higher" (must come from a placeholder); trimmed to fit 120 words (step 2)
 
 ### Raw model output (template)
 
 ```json
 {
-  "market": "The {spx} {spx_move}, the {ndx} {ndx_move} and the {rut} {rut_move} {market_basis}; the {ten_year} {ten_year_move} and the {vix} {vix_move}, after {macro} came {macro_when}.",
+  "market": "The {spx} {spx_move} {market_basis}, and the {other} {other_move}, after {macro} came {macro_when}.",
   "stories": [
     {
       "id": "a",
-      "text": "{a_company} (ADBE) posted record results for its fiscal year and guided next-year revenue to a range with slower recurring revenue growth. The stock {a_reaction}, and {a_also} are also exposed."
+      "text": "{a_company} (ADBE) posted record FY[number] results and guided revenue to a range with slower ARR growth. The stock {a_reaction}, and {a_also} are also exposed."
     },
     {
       "id": "b",
-      "text": "{b_company} (AVGO) reported quarterly revenue and AI semiconductor revenue that {b_vs}, and guided next-quarter revenue higher. The stock {b_reaction}, and {b_also} are also exposed."
+      "text": "{b_company} (AVGO) reported Q[number] revenue and AI semiconductor revenue that {b_vs}, and guided Q[number] revenue higher. The stock {b_reaction}, and {b_also} are also exposed."
     },
     {
       "id": "c",
-      "text": "J M Smucker (SJM) announced the results of a tender offer, accepting portions of several senior notes for cash purchase. The stock {c_reaction}, and {c_also} are also exposed."
+      "text": "{c_company} (SJM) announced tender offer results, accepting portions of several senior notes for cash purchase. The stock {c_reaction}, and {c_also} are also exposed."
     }
   ]
 }
@@ -55,33 +64,14 @@ Validator notes: story a: more than 35 words; story b: comparison word "higher" 
   "edition": "Pre-market",
   "market": {
     "basis": "{market_basis}",
-    "all_indexes": "{indexes_direction}",
-    "indexes": [
-      {
-        "name": "{spx}",
-        "move": "{spx_move}",
-        "direction": "flat"
-      },
-      {
-        "name": "{ndx}",
-        "move": "{ndx_move}",
-        "direction": "up"
-      },
-      {
-        "name": "{rut}",
-        "move": "{rut_move}",
-        "direction": "up"
-      }
-    ],
-    "ten_year": {
-      "name": "{ten_year}",
-      "move": "{ten_year_move}",
-      "direction": "down"
+    "sp500": {
+      "name": "{spx}",
+      "move": "{spx_move}",
+      "direction": "flat"
     },
-    "vix": {
-      "name": "{vix}",
-      "move": "{vix_move}",
-      "direction": "down"
+    "other_mover": {
+      "name": "{other}",
+      "move": "{other_move}"
     }
   },
   "macro_release": {
@@ -95,15 +85,8 @@ Validator notes: story a: more than 35 words; story b: comparison word "higher" 
     "{market_basis}": "as of yesterday's close",
     "{spx}": "S&P [number]",
     "{spx_move}": "was little changed",
-    "{ndx}": "Nasdaq-[number]",
-    "{ndx_move}": "rose [number]",
-    "{rut}": "Russell [number]",
-    "{rut_move}": "rose [number]",
-    "{indexes_direction}": "were mixed",
-    "{ten_year}": "[number]-year yield",
-    "{ten_year_move}": "fell [number] basis points to [number]",
-    "{vix}": "VIX",
-    "{vix_move}": "fell [number] points to [number]",
+    "{other}": "[number]-year yield",
+    "{other_move}": "fell [number] basis points to [number]",
     "{macro}": "the CPI inflation report",
     "{macro_when}": "out at [number]:[number] AM ET"
   },
@@ -167,7 +150,7 @@ Validator notes: story a: more than 35 words; story b: comparison word "higher" 
 ```json
 {
   "v": 1,
-  "promptVersion": "brief-v1",
+  "promptVersion": "brief-v2",
   "edition": "premarket",
   "editionLabel": "Pre-market",
   "key": "premarket:2026-12-10",
@@ -803,6 +786,8 @@ Validator notes: story a: more than 35 words; story b: comparison word "higher" 
     "ten_year_move": "fell 7 basis points to 4.94%",
     "vix": "VIX",
     "vix_move": "fell 1.1 points to 20.73",
+    "other": "10-year yield",
+    "other_move": "fell 7 basis points to 4.94%",
     "macro": "the CPI inflation report",
     "macro_when": "out at 8:30 AM ET",
     "a_company": "Adobe",
@@ -822,46 +807,54 @@ Validator notes: story a: more than 35 words; story b: comparison word "higher" 
 
 ## Market open (replayed at 2026-12-10 11:30 AM ET)
 
-Market open · Updated 11:30 AM ET · source: mixed · 147 words (market line, first three stories, calendar) · 3667 input / 527 output tokens, $0.00063
+Market open, Updated 11:30 AM ET; source mixed; 112 words (market line, first three stories, calendar); 3367 input and 493 output tokens, $0.00058. Screenshot: research/daily-summary/today-open-light.png (dark: today-open-dark.png)
 
 ### Final text
 
-The **S&P 500** **fell 1.8%**, the **Nasdaq-100** **fell 1.8%** and the **Russell 2000** **fell 2.0%** **as of 11:30 AM ET**; the **10-year yield** **was unchanged at 4.94%** and the **VIX** **rose 2.8 points to 23.53**, after **the CPI inflation report** came **out at 8:30 AM ET**.
+The **S&P 500** **fell 1.8%** **as of 11:30 AM ET**, and the **VIX** **rose 2.8 points to 23.53**, after **the CPI inflation report** came **out at 8:30 AM ET**.
 
-- [a, model, news:144503263] **Ciena** (CIEN) posted results that **matched expectations** and gave a mixed quarterly outlook. The stock **underperformed its sector by 8.8%**, and **LITE (peer) and FN (peer)** are also exposed.
-- [b, model, news:144469892] **Broadcom** (AVGO) reported quarterly revenue and AI semiconductor revenue that **beat expectations**. The stock **outperformed its sector by 6.3%**, and **GFS (supplier) and NVDA (competitor)** are also exposed.
-- [c, model, news:144470872] **Micron Technology** (MU) saw its CHIPS Act buyback restriction expire, freeing it to execute a repurchase authorization. The stock **outperformed its sector by 3.3%**, and **LRCX (supplier) and RMBS (supplier)** are also exposed.
-- (candidate) [d, model, news:144470921] **Intel** (INTC) said supply constraints will limit data center CPU shipments in the first half of the year. The stock **underperformed its sector by 2.7%**, and **TSM (supplier) and AMAT (supplier)** are also exposed.
+- [a, model, news:144503263] **Ciena** (CIEN) reported results that **matched expectations** and gave a mixed outlook. The stock **underperformed its sector by 8.8%**, and **LITE (peer) and FN (peer)** are also exposed.
+- [b, template, news:144469892] **Broadcom** (AVGO) reported quarterly results that **beat expectations**; the stock **outperformed its sector by 6.3%**. Also affected: **GFS (supplier) and NVDA (competitor)**.
+- [c, template, news:144470872] **Micron Technology** (MU) changed its buyback or dividend; the stock **outperformed its sector by 3.3%**. Also affected: **LRCX (supplier) and RMBS (supplier)**.
+- (candidate) [d, model, news:144470921] **Intel** (INTC) said supply constraints will limit data center CPU shipments in the first half, with added capacity later. The stock **underperformed its sector by 2.7%**, and **TSM (supplier) and AMAT (supplier)** are also exposed.
 - (candidate) [e, model, news:144476420] **Meta Platforms** (META) faces a UK competition probe over restrictions on rival AI assistants in WhatsApp. The stock **outperformed its sector by 2.4%**, and **GOOGL (supplier) and NBIS (supplier)** are also exposed.
-- (candidate) [f, template, news:144469994] **Pultegroup** (PHM) got an analyst rating change; the stock **underperformed its sector by 2.1%**. Also affected: **DHI (peer) and NVR (peer)**.
+- (candidate) [f, model, news:144469994] Citi upgraded **Pultegroup** (PHM) in a mixed review of homebuilders. The stock **underperformed its sector by 2.1%**, and **DHI (peer) and NVR (peer)** are also exposed.
 
 **Rest of today**
 
 Earnings: **COST** after the close (Falcon expects **2.4%**, options imply **3.2%**).
 
-Validator notes: story f: advice language "buy"; 147 words (more than 130)
+**Key numbers**
+
+- −1.8%: S&P 500 today (down)
+- +2.8: VIX points today (up)
+- −8.8%: CIEN vs sector, earnings (down, opens story)
+- +6.3%: AVGO vs sector, earnings (up, opens story)
+- ±2.4%: COST expected move, today (level, opens ticker)
+
+Validator notes: story b: comparison word "higher" (must come from a placeholder); story c: unknown placeholder {c_number}
 
 ### Raw model output (template)
 
 ```json
 {
-  "market": "The {spx} {spx_move}, the {ndx} {ndx_move} and the {rut} {rut_move} {market_basis}; the {ten_year} {ten_year_move} and the {vix} {vix_move}, after {macro} came {macro_when}.",
+  "market": "The {spx} {spx_move} {market_basis}, and the {other} {other_move}, after {macro} came {macro_when}.",
   "stories": [
     {
       "id": "a",
-      "text": "{a_company} (CIEN) posted results that {a_vs} and gave a mixed quarterly outlook. The stock {a_reaction}, and {a_also} are also exposed."
+      "text": "{a_company} (CIEN) reported results that {a_vs} and gave a mixed outlook. The stock {a_reaction}, and {a_also} are also exposed."
     },
     {
       "id": "b",
-      "text": "{b_company} (AVGO) reported quarterly revenue and AI semiconductor revenue that {b_vs}. The stock {b_reaction}, and {b_also} are also exposed."
+      "text": "{b_company} (AVGO) reported fourth quarter results and AI semiconductor revenue that {b_vs}, with revenue guided higher. The stock {b_reaction}, and {b_also} are also exposed."
     },
     {
       "id": "c",
-      "text": "{c_company} (MU) saw its CHIPS Act buyback restriction expire, freeing it to execute a repurchase authorization. The stock {c_reaction}, and {c_also} are also exposed."
+      "text": "{c_company} (MU) freed from its CHIPS Act buyback restriction, allowing a repurchase authorization of more than {c_number}. The stock {c_reaction}, and {c_also} are also exposed."
     },
     {
       "id": "d",
-      "text": "{d_company} (INTC) said supply constraints will limit data center CPU shipments in the first half of the year. The stock {d_reaction}, and {d_also} are also exposed."
+      "text": "{d_company} (INTC) said supply constraints will limit data center CPU shipments in the first half, with added capacity later. The stock {d_reaction}, and {d_also} are also exposed."
     },
     {
       "id": "e",
@@ -869,7 +862,7 @@ Validator notes: story f: advice language "buy"; 147 words (more than 130)
     },
     {
       "id": "f",
-      "text": "Citi upgraded {f_company} (PHM) to buy in a mixed review of homebuilders. The stock {f_reaction}, and {f_also} are also exposed."
+      "text": "Citi upgraded {f_company} (PHM) in a mixed review of homebuilders. The stock {f_reaction}, and {f_also} are also exposed."
     }
   ]
 }
@@ -882,33 +875,14 @@ Validator notes: story f: advice language "buy"; 147 words (more than 130)
   "edition": "Market open",
   "market": {
     "basis": "{market_basis}",
-    "all_indexes": "{indexes_direction}",
-    "indexes": [
-      {
-        "name": "{spx}",
-        "move": "{spx_move}",
-        "direction": "down"
-      },
-      {
-        "name": "{ndx}",
-        "move": "{ndx_move}",
-        "direction": "down"
-      },
-      {
-        "name": "{rut}",
-        "move": "{rut_move}",
-        "direction": "down"
-      }
-    ],
-    "ten_year": {
-      "name": "{ten_year}",
-      "move": "{ten_year_move}",
-      "direction": "flat"
+    "sp500": {
+      "name": "{spx}",
+      "move": "{spx_move}",
+      "direction": "down"
     },
-    "vix": {
-      "name": "{vix}",
-      "move": "{vix_move}",
-      "direction": "up"
+    "other_mover": {
+      "name": "{other}",
+      "move": "{other_move}"
     }
   },
   "macro_release": {
@@ -922,15 +896,8 @@ Validator notes: story f: advice language "buy"; 147 words (more than 130)
     "{market_basis}": "as of [number]:[number] AM ET",
     "{spx}": "S&P [number]",
     "{spx_move}": "fell [number]",
-    "{ndx}": "Nasdaq-[number]",
-    "{ndx_move}": "fell [number]",
-    "{rut}": "Russell [number]",
-    "{rut_move}": "fell [number]",
-    "{indexes_direction}": "fell",
-    "{ten_year}": "[number]-year yield",
-    "{ten_year_move}": "was unchanged at [number]",
-    "{vix}": "VIX",
-    "{vix_move}": "rose [number] points to [number]",
+    "{other}": "VIX",
+    "{other_move}": "rose [number] points to [number]",
     "{macro}": "the CPI inflation report",
     "{macro_when}": "out at [number]:[number] AM ET"
   },
@@ -1043,7 +1010,7 @@ Validator notes: story f: advice language "buy"; 147 words (more than 130)
 ```json
 {
   "v": 1,
-  "promptVersion": "brief-v1",
+  "promptVersion": "brief-v2",
   "edition": "open",
   "editionLabel": "Market open",
   "key": "open:2026-12-10",
@@ -1835,6 +1802,8 @@ Validator notes: story f: advice language "buy"; 147 words (more than 130)
     "ten_year_move": "was unchanged at 4.94%",
     "vix": "VIX",
     "vix_move": "rose 2.8 points to 23.53",
+    "other": "VIX",
+    "other_move": "rose 2.8 points to 23.53",
     "macro": "the CPI inflation report",
     "macro_when": "out at 8:30 AM ET",
     "a_company": "Ciena",
@@ -1864,18 +1833,18 @@ Validator notes: story f: advice language "buy"; 147 words (more than 130)
 
 ## After the close (replayed at 2026-12-09 4:30 PM ET)
 
-After the close · Updated 4:30 PM ET · source: mixed · 167 words (market line, first three stories, calendar) · 3682 input / 545 output tokens, $0.00064
+After the close, Updated 4:30 PM ET; source mixed; 109 words (market line, first three stories, calendar); 3513 input and 529 output tokens, $0.00062. Screenshot: research/daily-summary/today-afterclose-light.png
 
 ### Final text
 
-The **S&P 500** **was little changed**, the **Nasdaq-100** **rose 0.6%** and the **Russell 2000** **rose 0.7%** **at the close**; the **10-year yield** **fell 7 basis points to 4.94%** and the **VIX** **fell 1.1 points to 20.73**, after **the FOMC rate decision** came **out at 2:00 PM ET**.
+The **S&P 500** **was little changed** **at the close**, and the **10-year yield** **fell 7 basis points to 4.94%**, after **the FOMC rate decision** came **out at 2:00 PM ET**.
 
-- [a, model, news:144468721] **Micron Technology** (MU) said buybacks under its expanded authorization can start in December, combining programmatic and opportunistic repurchases. The stock **outperformed its sector by 8.4%**, and **LRCX (supplier) and RMBS (supplier)** are also exposed.
-- [b, model, filing:1119312526491035] **Synopsys** (SNPS) reported record quarterly revenue, a larger backlog and fiscal targets that **beat expectations**. The stock **outperformed its sector by 8.1%**, and **CDNS (competitor) and PLTR (peer)** are also exposed.
-- [c, template, news:144424369] **Lululemon athletica** (LULU) reported quarterly results that **were mixed against expectations**; the stock **outperformed its sector by 4.1%**. Also affected: **NKE (competitor) and UAA (peer)**.
-- (candidate) [d, model, news:144431214] **Robinhood Markets** (HOOD) launched crypto perpetual futures for eligible U.S. customers, weeks after introducing the product at its summit. The stock **outperformed its sector by 6.0%**, and **MORN (supplier) and BULL (competitor)** are also exposed.
-- (candidate) [e, model, news:144461594] **Super Micro Computer** (SMCI) said it blocked Megaspeed and is not charged or a target of the investigation. The stock **outperformed its sector by 6.0%**, and **SNDK (supplier) and WDC (supplier)** are also exposed.
-- (candidate) [f, template, news:144464707] **Pultegroup** (PHM) got an analyst rating change; the stock **outperformed its sector by 4.0%**. Also affected: **DHI (peer) and NVR (peer)**.
+- [a, template, news:144468721] **Micron Technology** (MU) changed its buyback or dividend; the stock **outperformed its sector by 8.4%**.
+- [b, model, filing:1119312526491035] **Synopsys** (SNPS) reported record quarterly revenue, a rise in backlog, and fiscal targets that **beat expectations**.
+- [c, template, news:144424369] **Lululemon athletica** (LULU) reported quarterly results that **were mixed against expectations**; the stock **outperformed its sector by 4.1%**.
+- (candidate) [d, model, news:144431214] **Robinhood Markets** (HOOD) launched crypto perpetual futures for eligible U.S. customers, weeks after introducing the product at its summit.
+- (candidate) [e, template, news:144461594] **Super Micro Computer** (SMCI) had a regulatory or legal development; the stock **outperformed its sector by 6.0%**.
+- (candidate) [f, model, news:144464707] **Pultegroup** (PHM) was upgraded by Citigroup, which also lifted its price target.
 
 **Tomorrow**
 
@@ -1883,25 +1852,33 @@ Earnings: **CIEN** before the open (Falcon expects **9.8%**, options imply **12.
 
 Macro: CPI inflation report at **8:30 AM ET**.
 
-Validator notes: story c: more than 35 words; story f: advice language "Buy"; 167 words (more than 130)
+**Key numbers**
+
+- 0.0%: S&P 500 at the close (level)
+- −7 bp: 10-year yield at the close (down)
+- +8.4%: MU vs sector, news (up, opens story)
+- +8.1%: SNPS vs sector, earnings (up, opens story)
+- ±9.8%: CIEN expected move, tomorrow (level, opens ticker)
+
+Validator notes: story a: has a bracket; story c: comparison word "beat" (must come from a placeholder); story c: 3 sentences (at most 2); story e: more than 35 words; trimmed to fit 120 words (step 2)
 
 ### Raw model output (template)
 
 ```json
 {
-  "market": "The {spx} {spx_move}, the {ndx} {ndx_move} and the {rut} {rut_move} {market_basis}; the {ten_year} {ten_year_move} and the {vix} {vix_move}, after {macro} came {macro_when}.",
+  "market": "The {spx} {spx_move} {market_basis}, and the {other} {other_move}, after {macro} came {macro_when}.",
   "stories": [
     {
       "id": "a",
-      "text": "{a_company} (MU) said buybacks under its expanded authorization can start in December, combining programmatic and opportunistic repurchases. The stock {a_reaction}, and {a_also} are also exposed."
+      "text": "{a_company} (MU) said buybacks under its [number] authorization can start Dec. [number], combining programmatic and opportunistic repurchases, per the CFO. The stock {a_reaction}, and {a_also} are also exposed."
     },
     {
       "id": "b",
-      "text": "{b_company} (SNPS) reported record quarterly revenue, a larger backlog and fiscal targets that {b_vs}. The stock {b_reaction}, and {b_also} are also exposed."
+      "text": "{b_company} (SNPS) reported record quarterly revenue, a rise in backlog, and fiscal targets that {b_vs}. The stock {b_reaction}, and {b_also} are also exposed."
     },
     {
       "id": "c",
-      "text": "{c_company} (LULU) reported a quarter that {c_vs}, cut its full-year outlook and said it will exit footwear. The stock {c_reaction}, and {c_also} are also exposed."
+      "text": "{c_company} (LULU) beat company guidance for the quarter, but lowered its full-year outlook and will exit footwear. Quarterly results {c_vs}. The stock {c_reaction}, and {c_also} are also exposed."
     },
     {
       "id": "d",
@@ -1909,11 +1886,11 @@ Validator notes: story c: more than 35 words; story f: advice language "Buy"; 16
     },
     {
       "id": "e",
-      "text": "{e_company} (SMCI) said it blocked Megaspeed and is not charged or a target of the investigation. The stock {e_reaction}, and {e_also} are also exposed."
+      "text": "{e_company} (SMCI) said it blocked Megaspeed and has not been charged or named a target in the related investigation. The stock {e_reaction}, and {e_also} are also exposed."
     },
     {
       "id": "f",
-      "text": "Citigroup upgraded {f_company} (PHM) to Buy and raised its price target. The stock {f_reaction}, and {f_also} are also exposed."
+      "text": "{f_company} (PHM) was upgraded by Citigroup, which also lifted its price target. The stock {f_reaction}, and {f_also} are also exposed."
     }
   ]
 }
@@ -1926,33 +1903,14 @@ Validator notes: story c: more than 35 words; story f: advice language "Buy"; 16
   "edition": "After the close",
   "market": {
     "basis": "{market_basis}",
-    "all_indexes": "{indexes_direction}",
-    "indexes": [
-      {
-        "name": "{spx}",
-        "move": "{spx_move}",
-        "direction": "flat"
-      },
-      {
-        "name": "{ndx}",
-        "move": "{ndx_move}",
-        "direction": "up"
-      },
-      {
-        "name": "{rut}",
-        "move": "{rut_move}",
-        "direction": "up"
-      }
-    ],
-    "ten_year": {
-      "name": "{ten_year}",
-      "move": "{ten_year_move}",
-      "direction": "down"
+    "sp500": {
+      "name": "{spx}",
+      "move": "{spx_move}",
+      "direction": "flat"
     },
-    "vix": {
-      "name": "{vix}",
-      "move": "{vix_move}",
-      "direction": "down"
+    "other_mover": {
+      "name": "{other}",
+      "move": "{other_move}"
     }
   },
   "macro_release": {
@@ -1966,15 +1924,8 @@ Validator notes: story c: more than 35 words; story f: advice language "Buy"; 16
     "{market_basis}": "at the close",
     "{spx}": "S&P [number]",
     "{spx_move}": "was little changed",
-    "{ndx}": "Nasdaq-[number]",
-    "{ndx_move}": "rose [number]",
-    "{rut}": "Russell [number]",
-    "{rut_move}": "rose [number]",
-    "{indexes_direction}": "were mixed",
-    "{ten_year}": "[number]-year yield",
-    "{ten_year_move}": "fell [number] basis points to [number]",
-    "{vix}": "VIX",
-    "{vix_move}": "fell [number] points to [number]",
+    "{other}": "[number]-year yield",
+    "{other_move}": "fell [number] basis points to [number]",
     "{macro}": "the FOMC rate decision",
     "{macro_when}": "out at [number]:[number] PM ET"
   },
@@ -2087,7 +2038,7 @@ Validator notes: story c: more than 35 words; story f: advice language "Buy"; 16
 ```json
 {
   "v": 1,
-  "promptVersion": "brief-v1",
+  "promptVersion": "brief-v3",
   "edition": "afterclose",
   "editionLabel": "After the close",
   "key": "afterclose:2026-12-09",
@@ -3556,6 +3507,8 @@ Validator notes: story c: more than 35 words; story f: advice language "Buy"; 16
     "ten_year_move": "fell 7 basis points to 4.94%",
     "vix": "VIX",
     "vix_move": "fell 1.1 points to 20.73",
+    "other": "10-year yield",
+    "other_move": "fell 7 basis points to 4.94%",
     "macro": "the FOMC rate decision",
     "macro_when": "out at 2:00 PM ET",
     "a_company": "Micron Technology",

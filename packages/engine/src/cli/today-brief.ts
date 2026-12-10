@@ -25,7 +25,7 @@ const SERVER_MODULE = "../../../../apps/web/lib/today/brief-server.ts";
 const BRIEF_MODULE = "../../../../apps/web/lib/today/brief.ts";
 
 type Part = { text: string; bold?: boolean };
-type Brief = { editionLabel: string; updatedLabel: string; market: Part[] | null; stories: { id: string; storyId: string; parts: Part[]; source: string }[]; quiet: boolean; quietText: string; nextHeading: string; next: Part[][]; source: string; problems: string[]; words: number };
+type Brief = { editionLabel: string; updatedLabel: string; market: Part[] | null; stories: { id: string; storyId: string; parts: Part[]; source: string }[]; quiet: boolean; quietText: string; nextHeading: string; next: Part[][]; source: string; problems: string[]; words: number; metrics?: { value: string; label: string }[] };
 type JobResult = { skipped: boolean; reason: string; brief: Brief; facts: unknown; raw: string | null; usage: { costUsd: number; inputTokens: number; outputTokens: number }; storedId: number | null };
 type ServerModule = {
   runBriefJob: (o: { pool: unknown; nowMs: number; mode: "live" | "replay"; writer: unknown; store: boolean; force?: boolean; log?: (l: string) => void }) => Promise<JobResult>;
@@ -66,7 +66,8 @@ async function main() {
     }
     const r = await server.runBriefJob({ pool, nowMs, mode: flag("replay") ? "replay" : "live", writer, store: !dry && !flag("no-store"), force: flag("force"), log: (l) => console.log(l) });
     const b = r.brief;
-    console.log(`\n${b.editionLabel} · ${b.updatedLabel} · ${b.source} · ${b.words} words`);
+    console.log(`\n${b.editionLabel}, ${b.updatedLabel}, ${b.source}, ${b.words} words`);
+    if (b.metrics?.length) console.log(`metrics: ${b.metrics.map((m) => `${m.value} (${m.label})`).join("; ")}`);
     if (b.market) console.log(`\n${text(b.market)}`);
     if (b.quiet) console.log(`\n${b.quietText}`);
     for (const s of b.stories) console.log(`\n[${s.id} ${s.storyId} ${s.source}] ${text(s.parts)}`);

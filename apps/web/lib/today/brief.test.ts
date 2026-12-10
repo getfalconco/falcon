@@ -9,6 +9,10 @@ import {
   compareRelease,
   fill,
   groupStories,
+  notableMover,
+  buildMetrics,
+  METRICS_MAX,
+  WORD_RANGE,
   maskNumbers,
   partsText,
   rankStories,
@@ -287,4 +291,98 @@ test("portfolio line: earnings this week with a dollar move; none without positi
   assert.match(noOpt, /ZZZ reports Friday before the open \(Falcon expects a move of about 5\.0%; no options data\)/);
   const empty = portfolioLine({ today: "2026-12-10", tickers: ["MSFT"], positions: [], events: [], tickerStories: [] });
   assert.ok(empty && /Nothing on Falcon's calendar/.test(partsText(empty)));
+});
+
+/* ------------------------------------------------------------ length */
+
+test("market line: the S&P 500 and at most one notable other mover", () => {
+  assert.equal(notableMover({ indexes: { ndx: { level: 1, changePct: -1.8 }, rut: { level: 1, changePct: -2 } }, tenYear: { level: 4.9, changeBp: 0 }, vix: { level: 23.5, change: 2.8 } }), "vix");
+  assert.equal(notableMover({ indexes: { ndx: { level: 1, changePct: 0.2 } }, tenYear: { level: 4.9, changeBp: 1 }, vix: { level: 20, change: 0.1 } }), null);
+  const f = buildFacts(inputs([]));
+  const b = assembleBrief(f, null, at("2026-12-10T16:30:00Z"));
+  const line = partsText(b.market!);
+  assert.match(line, /^The S&P 500 fell 1\.8% as of 11:30 AM ET, and the (Nasdaq-100|VIX) /);
+  assert.doesNotMatch(line, /Russell/);
+  // The full numbers stay in the facts.
+  assert.equal(f.values.rut, "Russell 2000");
+});
+
+test("word range is hard: affected names go first, then second sentences", () => {
+  const aff = [
+    { ticker: "PEER1", role: "peer", direction: "up", measured: true },
+    { ticker: "PEER2", role: "supplier", direction: "up", measured: true },
+  ];
+  const stories = ["AAA", "BBB", "CCC"].map((tk, i) => story({ storyId: `news:${i + 1}`, primary: tk, moves: { [tk]: 0.05 - i * 0.01 }, affected: aff }));
+  const f = buildFacts(inputs(stories, { sharedUniverse: new Set(["AAA", "BBB", "CCC"]) }));
+  const long = "{x_company} (TKR) reported results that {x_vs} after a long and detailed quarter with many moving parts. The stock {x_reaction}, and {x_also} are also exposed.";
+  const output = { market: "The {spx} {spx_move} {market_basis}.", stories: ["a", "b", "c"].map((id) => ({ id, text: long.replaceAll("x_", `${id}_`).replace("TKR", f.stories.find((s) => s.id === id)!.ticker!) })) };
+  const b = assembleBrief(f, output, at("2026-12-10T16:30:00Z"));
+  assert.ok(b.words <= WORD_RANGE[1], `${b.words} words`);
+  assert.ok(b.problems.some((p) => p.startsWith("trimmed")));
+  for (const s of b.stories.slice(0, 3)) {
+    const x = partsText(s.parts);
+    assert.ok(!(x.includes("PEER1") && x.includes("PEER2")), x);
+    assert.doesNotMatch(x, /\) are also/);
+  }
+});
+
+/* ------------------------------------------------------------ metrics row */
+
+test("metrics: summary order (market, stories, next), changes coloured, levels plain", () => {
+  const stories = ["AAA", "BBB", "CCC"].map((tk, i) => story({ storyId: `news:${i + 1}`, primary: tk, moves: { [tk]: i === 1 ? -0.04 : 0.05 - i * 0.01 } }));
+  const f = buildFacts(inputs(stories, { sharedUniverse: new Set(["AAA", "BBB", "CCC"]) }));
+  const m = buildMetrics(f);
+  assert.ok(m.length >= 2 && m.length <= METRICS_MAX);
+  const ids = m.map((x) => x.id);
+  assert.equal(ids[0], "spx");
+  const firstStory = ids.findIndex((x) => x.startsWith("story:"));
+  const firstNext = ids.findIndex((x) => x.startsWith("earnings:"));
+  assert.ok(firstStory > 0 && firstNext > firstStory, ids.join(","));
+  const spx = m.find((x) => x.id === "spx")!;
+  assert.equal(spx.value, "\u22121.8%");
+  assert.equal(spx.tone, "down");
+  assert.equal(spx.label, "S&P 500 today");
+  const bbb = m.find((x) => x.label.startsWith("BBB"))!;
+  assert.equal(bbb.tone, "down");
+  assert.equal(m.find((x) => x.label.startsWith("AAA"))!.tone, "up");
+  const cost = m.find((x) => x.id === "earnings:COST")!;
+  assert.equal(cost.value, "\u00b12.4%");
+  assert.equal(cost.tone, "level");
+  assert.deepEqual(cost.link, { kind: "ticker", ticker: "COST" });
+  assert.deepEqual(m.find((x) => x.label.startsWith("AAA"))!.link, { kind: "story", storyId: "news:1", ticker: "AAA" });
+  // Never a count, never a middle dot.
+  for (const x of m) {
+    assert.doesNotMatch(`${x.value} ${x.label}`, /\u00b7/);
+    assert.doesNotMatch(x.label, /\b\d+ (stories|items|events|names)\b/);
+  }
+});
+
+test("metrics: at most five; a quiet day has fewer", () => {
+  const many = ["AAA", "BBB", "CCC", "DDD"].map((tk, i) => story({ storyId: `news:${i + 1}`, primary: tk, moves: { [tk]: 0.05 } }));
+  const full = buildMetrics(buildFacts(inputs(many, { sharedUniverse: new Set(["AAA", "BBB", "CCC", "DDD"]) })));
+  assert.equal(full.length, METRICS_MAX);
+  const quiet = buildMetrics(buildFacts(inputs([], { calendar: [] })));
+  assert.ok(quiet.length >= 1 && quiet.length <= 2, String(quiet.length));
+});
+
+test("metrics: end-of-day numbers say so; a macro reading shows its consensus", () => {
+  const pre = at("2026-12-10T13:45:00Z");
+  const f = buildFacts(
+    inputs([], {
+      edition: resolveEdition(pre),
+      nowMs: pre,
+      market: { basis: "previous_close", asOfMs: at("2026-12-09T21:00:00Z"), indexes: { spx: { level: 6800, changePct: 0.4 } }, tenYear: { level: 4.9, changeBp: -7 }, vix: null, source: "test" },
+      macro: [release({ atMs: at("2026-12-10T13:30:00Z"), actual: 0.2, consensus: 0.3 })],
+    }),
+  );
+  const m = buildMetrics(f);
+  assert.equal(m.find((x) => x.id === "spx")!.label, "S&P 500, prior close");
+  assert.equal(m.find((x) => x.id === "ten_year")!.label, "10-year yield, prior close");
+  const cpi = m.find((x) => x.id === "macro")!;
+  assert.equal(cpi.value, "+0.2%");
+  assert.equal(cpi.label, "CPI, expected +0.3%");
+  assert.equal(cpi.tone, "level");
+  // The brief and its row carry no middle dot.
+  const b = assembleBrief(f, null, pre);
+  assert.doesNotMatch(JSON.stringify(b), /\u00b7/);
 });

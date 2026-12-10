@@ -6,7 +6,7 @@ import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
 import { dayPart, greetingName } from "@/lib/workspace/greeting";
-import { storiesFor, type Brief, type Part } from "@/lib/today/brief";
+import { storiesFor, type Brief, type Metric, type Part } from "@/lib/today/brief";
 import { portfolioLine } from "@/lib/today/brief-portfolio";
 import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
 import { useWorkspace } from "../context";
@@ -416,8 +416,10 @@ function useBrief(): Brief | null | "error" {
   const [brief, setBrief] = useState<Brief | null | "error">(null);
   useEffect(() => {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 25_000);
-    getJson<{ brief?: Brief }>("/api/today/brief", ctl.signal)
+    const timer = setTimeout(() => ctl.abort(), 60_000);
+    // A local server can replay a past instant (?briefAt=ISO on the page; the route ignores it in production).
+    const at = process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("briefAt") : null;
+    getJson<{ brief?: Brief }>(at ? `/api/today/brief?at=${encodeURIComponent(at)}` : "/api/today/brief", ctl.signal)
       .then((r) => setBrief(r.brief ?? "error"))
       .catch(() => {
         setBrief("error");
@@ -431,13 +433,25 @@ function useBrief(): Brief | null | "error" {
   return brief;
 }
 
-/** A story's full analysis: the admin's News table (admin.getfalcon.co/news, /admin/news on a local server). */
-function analysisUrl(storyId: string): string {
-  const q = `?story=${encodeURIComponent(storyId)}`;
-  if (typeof window === "undefined") return `https://admin.getfalcon.co/news${q}`;
-  const { hostname, port, protocol } = window.location;
-  const local = hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "127.0.0.1";
-  return local ? `${protocol}//localhost${port ? `:${port}` : ""}/admin/news${q}` : `https://admin.getfalcon.co/news${q}`;
+/**
+ * The admin's analysis page for a story, or null when this viewer may not
+ * open it. Members never get a link (there is no member analysis view yet, and
+ * it would send them to the admin sign-in). The admin is reachable from the
+ * member app only on a local server (localhost:3000/admin); on
+ * app.getfalcon.co its API answers 404, so no link shows there either.
+ */
+function useAnalysisLink(): ((storyId: string) => string) | null {
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    const { hostname } = window.location;
+    if (hostname !== "localhost" && hostname !== "127.0.0.1") return;
+    const ctl = new AbortController();
+    fetch("/api/admin/session", { cache: "no-store", signal: ctl.signal })
+      .then((r) => setAdmin(r.ok))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, []);
+  return admin ? (storyId) => `/admin/news?story=${encodeURIComponent(storyId)}` : null;
 }
 
 function renderParts(parts: readonly Part[]) {
@@ -464,6 +478,7 @@ const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-for
  */
 function Summary({ data }: { data: TodayData | null }) {
   const brief = useBrief();
+  const analysisLink = useAnalysisLink();
   const ready = !!brief && brief !== "error";
   // The skeleton stays mounted for the crossfade, then goes.
   const [skeleton, setSkeleton] = useState(true);
@@ -495,29 +510,60 @@ function Summary({ data }: { data: TodayData | null }) {
   return (
     <div className="mt-[76px] grid [&>*]:[grid-area:1/1]">
       {skeleton ? <SummarySkeleton hidden={shown} /> : null}
-      {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} shown={shown} /> : null}
+      {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} shown={shown} analysisLink={analysisLink} /> : null}
     </div>
   );
 }
 
 const SUMMARY_FADE_MS = 300;
 const FADE = "transition-opacity duration-300 ease-out motion-reduce:transition-none [html[data-f-motion=reduced]_&]:transition-none";
-/** Bar widths of the skeleton's text lines: the market line (two lines), three stories, the calendar line. */
-const SKELETON_LINES = ["100%", "64%", "96%", "88%", "92%", "48%"];
+/**
+ * The skeleton's lines, laid out like a typical summary so the section keeps
+ * its height when the text comes in: the market line (two lines), three
+ * stories of two lines each, the calendar heading, one calendar line and the
+ * row of key numbers.
+ */
+const SKELETON_MARKET = ["100%", "58%"];
+const SKELETON_STORIES = [
+  ["100%", "72%"],
+  ["100%", "64%"],
+  ["100%", "80%"],
+];
+const SKELETON_METRICS = [56, 64, 52, 60, 56];
 
 /** The summary's place while it loads: its heading and lines at the real sizes, pulsing softly (still under reduced motion). */
 function SummarySkeleton({ hidden }: { hidden: boolean }) {
   const pulse = "animate-pulse motion-reduce:animate-none [html[data-f-motion=reduced]_&]:animate-none";
+  const line = (w: string, k: number | string) => (
+    <div key={k} className="flex h-[26px] items-center">
+      <div className={`h-3.5 rounded bg-line/[0.06] ${pulse}`} style={{ width: w }} />
+    </div>
+  );
   return (
     <div aria-hidden className={`pointer-events-none ${FADE} ${hidden ? "opacity-0" : "opacity-100"}`}>
       <div className="flex h-6 items-center gap-3">
         <div className={`h-4 w-32 rounded bg-line/[0.08] ${pulse}`} />
         <div className={`h-3 w-40 rounded bg-line/[0.05] ${pulse}`} />
       </div>
-      <div className="mt-3">
-        {SKELETON_LINES.map((w, i) => (
-          <div key={i} className={`flex h-[26px] items-center ${i === 2 ? "mt-3" : ""}`}>
-            <div className={`h-3.5 rounded bg-line/[0.06] ${pulse}`} style={{ width: w }} />
+      <div className="mt-3">{SKELETON_MARKET.map(line)}</div>
+      <div className="mt-3 space-y-2">
+        {SKELETON_STORIES.map((ws, i) => (
+          <div key={i}>{ws.map(line)}</div>
+        ))}
+      </div>
+      <div className="mt-5 flex h-5 items-center">
+        <div className={`h-3 w-28 rounded bg-line/[0.05] ${pulse}`} />
+      </div>
+      <div className="mt-2">{line("76%", "next")}</div>
+      <div className="mt-6 flex overflow-hidden">
+        {SKELETON_METRICS.map((w, i) => (
+          <div key={i} className={`flex flex-col pr-3.5 ${i ? "border-l border-line/[0.1] pl-3.5" : ""}`}>
+            <div className="flex h-7 items-center">
+              <div className={`h-5 rounded bg-line/[0.07] ${pulse}`} style={{ width: w }} />
+            </div>
+            <div className="mt-0.5 flex h-[17px] items-center">
+              <div className={`h-2.5 rounded bg-line/[0.05] ${pulse}`} style={{ width: w + 56 }} />
+            </div>
           </div>
         ))}
       </div>
@@ -525,7 +571,21 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
   );
 }
 
-function SummaryBody({ brief, stories, portfolio, headingId, shown }: { brief: Brief; stories: ReturnType<typeof storiesFor>; portfolio: Part[] | null; headingId: string; shown: boolean }) {
+function SummaryBody({
+  brief,
+  stories,
+  portfolio,
+  headingId,
+  shown,
+  analysisLink,
+}: {
+  brief: Brief;
+  stories: ReturnType<typeof storiesFor>;
+  portfolio: Part[] | null;
+  headingId: string;
+  shown: boolean;
+  analysisLink: ((storyId: string) => string) | null;
+}) {
   return (
     <section aria-labelledby={headingId} className={`${FADE} ${shown ? "opacity-100" : "opacity-0"}`}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -533,7 +593,7 @@ function SummaryBody({ brief, stories, portfolio, headingId, shown }: { brief: B
           Daily summary
         </h3>
         <span className="text-fs-13 text-quiet">
-          {brief.editionLabel} · {brief.updatedLabel}
+          {brief.editionLabel}, {brief.updatedLabel.charAt(0).toLowerCase() + brief.updatedLabel.slice(1)}
         </span>
       </div>
       {brief.market ? <p className={`mt-3 ${BRIEF_TEXT}`}>{renderParts(brief.market)}</p> : null}
@@ -544,9 +604,11 @@ function SummaryBody({ brief, stories, portfolio, headingId, shown }: { brief: B
           {stories.map((s) => (
             <li key={s.storyId} className={BRIEF_TEXT}>
               {renderParts(s.parts)}{" "}
-              <a href={analysisUrl(s.storyId)} target="_blank" rel="noopener noreferrer" className={`whitespace-nowrap text-fs-13 font-medium text-fore-3 underline decoration-line/30 underline-offset-2 hover:text-fore ${FOCUS}`}>
-                Analysis
-              </a>
+              {analysisLink ? (
+                <a href={analysisLink(s.storyId)} target="_blank" rel="noopener noreferrer" className={`whitespace-nowrap text-fs-13 font-medium text-fore-3 underline decoration-line/30 underline-offset-2 hover:text-fore ${FOCUS}`}>
+                  Analysis
+                </a>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -565,6 +627,59 @@ function SummaryBody({ brief, stories, portfolio, headingId, shown }: { brief: B
           <p className={`mt-2 ${BRIEF_TEXT}`}>{renderParts(portfolio)}</p>
         </>
       ) : null}
+      {brief.metrics?.length ? <MetricsRow metrics={brief.metrics} analysisLink={analysisLink} /> : null}
     </section>
+  );
+}
+
+/** Every item has its rule on the left; the list is pulled left by its padding and clipped, so the item that starts a
+ * line (the first, or the first after a wrap) shows none and lines up with the text above. */
+const METRIC_ITEM = "flex min-w-0 flex-col border-l border-line/[0.1] px-3.5";
+const METRIC_VALUE = "text-fs-20 font-semibold leading-fs-28 tabular-nums";
+const METRIC_LABEL = "mt-0.5 whitespace-nowrap text-fs-12 leading-fs-17 text-quiet";
+const METRIC_TONE: Record<Metric["tone"], string> = { up: "text-up", down: "text-down", level: "text-fore" };
+
+/**
+ * The summary's key numbers in one row (lib/today/brief.ts buildMetrics): a
+ * value over a one-line label, thin rules between, wrapping on narrow widths.
+ * A story's number opens its analysis for an admin and the stock page for a
+ * member; an earnings number opens the stock page; a macro one the calendar.
+ */
+function MetricsRow({ metrics, analysisLink }: { metrics: Metric[]; analysisLink: ((storyId: string) => string) | null }) {
+  const { openTicker, openTab } = useWorkspace();
+  const hover = `flex flex-col rounded-sm text-left transition-opacity hover:opacity-80 ${FOCUS}`;
+  return (
+    <div className="mt-6 overflow-hidden">
+      <ul className="-ml-3.5 flex flex-wrap gap-y-3" aria-label="Key numbers">
+        {metrics.map((m) => {
+          const body = (
+            <>
+              <span className={`${METRIC_VALUE} ${METRIC_TONE[m.tone]}`}>{m.value}</span>
+              <span className={METRIC_LABEL}>{m.label}</span>
+            </>
+          );
+          const link = m.link;
+          return (
+            <li key={m.id} className={METRIC_ITEM}>
+              {link?.kind === "story" && analysisLink ? (
+                <a href={analysisLink(link.storyId)} target="_blank" rel="noopener noreferrer" className={hover} title="Open the analysis">
+                  {body}
+                </a>
+              ) : link?.kind === "story" || link?.kind === "ticker" ? (
+                <button type="button" className={hover} onClick={() => openTicker(link.ticker)} title={`Open ${link.ticker}`}>
+                  {body}
+                </button>
+              ) : link?.kind === "calendar" ? (
+                <button type="button" className={hover} onClick={() => openTab("calendar")} title="Open the calendar">
+                  {body}
+                </button>
+              ) : (
+                <div className="flex flex-col">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
