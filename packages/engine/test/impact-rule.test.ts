@@ -103,14 +103,13 @@ describe("impact rule v1", () => {
 });
 
 describe("impact rule migration", () => {
-  it("only adds two nullable columns and is NOT registered until the user approves applying it", () => {
+  it("only adds two nullable columns and is registered (apply approved 2026-12-10)", () => {
     const sql = fs.readFileSync(path.resolve(import.meta.dirname, "../../../apps/web/supabase/migrations/20261216_news_impact_rule.sql"), "utf8");
     const statements = sql.replace(/--[^\n]*/g, "");
     assert.match(statements, /add column if not exists model_impact text/);
     assert.match(statements, /add column if not exists impact_rule text/);
     assert.doesNotMatch(statements, /\b(delete from|update public\.|drop |not null|default )/i);
-    // Registering it in scripts/migrate.ts is the apply step (the daily workflow runs migrate): pending approval.
     const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/migrate.ts"), "utf8");
-    assert.doesNotMatch(registry, /20261216_news_impact_rule/);
+    assert.match(registry, /"20261216_news_impact_rule\.sql"/);
   });
 });

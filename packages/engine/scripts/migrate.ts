@@ -5,6 +5,7 @@
  * before every run.
  *
  *   pnpm --filter @falcon/engine run migrate
+ *   pnpm --filter @falcon/engine run migrate -- --only 20261215_today_briefs.sql   # registered files named only
  */
 
 import fs from "node:fs";
@@ -40,12 +41,18 @@ const FILES = [
   "20261213_news_link_history.sql",
   "20261214_news_candidate_links.sql",
   "20261215_today_briefs.sql",
+  "20261215_news_candidate_link_flags.sql",
+  "20261216_news_impact_rule.sql",
 ];
 
 async function main() {
   const url = env("DATABASE_URL");
   if (!url) throw new Error("DATABASE_URL is not set (environment or apps/web/.env.local)");
-  for (const name of FILES) {
+  // `-- --only a.sql,b.sql`: apply just those registered files (a newly approved migration alone).
+  const i = process.argv.indexOf("--only");
+  const only = i >= 0 ? new Set((process.argv[i + 1] ?? "").split(",").map((x) => x.trim()).filter(Boolean)) : null;
+  if (only) for (const f of only) if (!FILES.includes(f)) throw new Error(`${f} is not registered in scripts/migrate.ts`);
+  for (const name of only ? FILES.filter((f) => only.has(f)) : FILES) {
     await runSql(url, fs.readFileSync(path.join(DIR, name), "utf8"));
     console.log(`applied ${name}`);
   }

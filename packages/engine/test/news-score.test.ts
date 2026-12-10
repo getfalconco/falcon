@@ -225,7 +225,7 @@ test("migrations: scores, link history and candidates are append-only and regist
   for (const [file] of tables) assert.match(registry, new RegExp(`"${file.replace(/\./g, "\\.")}"`));
 });
 
-test("migrations: candidate link flags are append-only and NOT registered until the user approves applying them", () => {
+test("migrations: candidate link flags are append-only and registered (apply approved 2026-12-10)", () => {
   const dir = path.resolve(import.meta.dirname, "../../../apps/web/supabase/migrations");
   const sql = fs.readFileSync(path.join(dir, "20261215_news_candidate_link_flags.sql"), "utf8");
   for (const op of ["update", "delete", "truncate"]) assert.match(sql, new RegExp(`create trigger news_candidate_link_flags_no_${op} before ${op} on public\\.news_candidate_link_flags`));
@@ -233,7 +233,6 @@ test("migrations: candidate link flags are append-only and NOT registered until 
   // Statements only (comments hold the manual rollback): nothing deleted, edited or dropped.
   const statements = sql.replace(/--[^\n]*/g, "");
   assert.doesNotMatch(statements, /\b(delete from|update public\.|drop table|drop view)\b/i);
-  // Registering it in scripts/migrate.ts is the apply step (the daily workflow runs migrate): pending approval.
   const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/migrate.ts"), "utf8");
-  assert.doesNotMatch(registry, /20261215_news_candidate_link_flags/);
+  assert.match(registry, /"20261215_news_candidate_link_flags\.sql"/);
 });
