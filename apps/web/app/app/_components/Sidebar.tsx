@@ -42,6 +42,9 @@ export type NavId = "dashboard" | "metrics" | "sightings" | "graph" | "calendar"
 /** Stroke for the rail's and the top bar's icons: lucide's 2, rounded caps and joins. */
 export const ICON_STROKE = 2;
 
+/** The surface of the sidebar's Search field, shared with the Today composer so they stay identical: radius, hairline border, background, soft shadow. */
+export const FIELD_SURFACE = "rounded-lg border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]";
+
 export const TAB_ICON: Record<TabKind, Icon> = {
   dashboard: DashboardIcon,
   metrics: DashboardIcon,
@@ -441,7 +444,7 @@ export function Sidebar<T extends string>({
               aria-label={`Search stocks (${app.searchHint})`}
               aria-keyshortcuts="Control+K Meta+K"
               {...nameTip("Search")}
-              className="flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg border border-line/[0.08] bg-surface px-[11px] text-left text-fs-14 text-faint shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-colors hover:border-line/[0.14] focus-visible:ring-2 focus-visible:ring-line/20"
+              className={`flex h-8 w-full shrink-0 items-center gap-2.5 ${FIELD_SURFACE} px-[11px] text-left text-fs-14 text-faint outline-none transition-colors hover:border-line/[0.14] focus-visible:ring-2 focus-visible:ring-line/20`}
             >
               <Search width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0 text-quiet" aria-hidden />
               <span className={`${LABEL} ${wide} flex-1`}>Search</span>

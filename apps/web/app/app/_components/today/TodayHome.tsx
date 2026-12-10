@@ -12,7 +12,7 @@ import { useWorkspace } from "../context";
 import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { askFalconAI, showFalconChats } from "../lab/app-bridge";
 import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
-import { ICON_STROKE } from "../Sidebar";
+import { FIELD_SURFACE, ICON_STROKE } from "../Sidebar";
 
 /**
  * The top of the Today page: a greeting by the member's local time, a
@@ -196,7 +196,7 @@ function Composer() {
       }}
     >
       <div
-        className="rounded-2xl border border-line/[0.08] bg-surface transition-colors focus-within:border-line/[0.16]"
+        className={`${FIELD_SURFACE} transition-colors hover:border-line/[0.14] focus-within:border-line/[0.16]`}
         onClick={(e) => {
           if (e.target === e.currentTarget) inputRef.current?.focus();
         }}
