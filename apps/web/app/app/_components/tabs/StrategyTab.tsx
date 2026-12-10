@@ -6,6 +6,7 @@ import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { LabChat } from "../lab/LabChat";
 import { clearPendingAsk, usePendingAsk } from "../lab/app-bridge";
 import { MemoryButton } from "../lab/MemoryView";
+import { publishOpenChat } from "../lab/open-chat";
 import { SessionGrid } from "../lab/SessionGrid";
 import { LAB_NEW_LABEL, newId, useLabSessions } from "../lab/sessions";
 import { CardHeader } from "../shell/ui";
@@ -14,9 +15,11 @@ import { CardHeader } from "../shell/ui";
  * Desk: a grid with the New card and this workspace's Falcon AI sessions
  * (lab/SessionGrid.tsx: search, pin, rename, delete, drag to reorder); a card
  * opens its chat (lab/LabChat.tsx). Sessions live in sessionStorage for now
- * (lab/sessions.ts).
+ * (lab/sessions.ts). With `tabId`, the open chat's title goes to the pane's
+ * page header (lab/open-chat.ts); that header also names the page, so the
+ * grid's own header keeps only its actions.
  */
-export function StrategyTab({ headerExtra }: { headerExtra?: React.ReactNode }) {
+export function StrategyTab({ tabId, headerExtra }: { tabId?: string; headerExtra?: React.ReactNode }) {
   const { userId } = useWorkspace();
   const { sessions, send, stop, answer, retry, edit, vote, rename, pin, moveTo, remove } = useLabSessions(userId);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -32,6 +35,13 @@ export function StrategyTab({ headerExtra }: { headerExtra?: React.ReactNode }) 
     setOpenId(id);
     clearPendingAsk();
   }, [asked]);
+
+  const openTitle = openId === null ? null : sessions.find((s) => s.id === openId)?.title ?? LAB_NEW_LABEL;
+  useEffect(() => {
+    if (!tabId || openId === null || openTitle === null) return;
+    publishOpenChat(tabId, { title: openTitle });
+    return () => publishOpenChat(tabId, null);
+  }, [openId, openTitle, tabId]);
 
   // Back from a chat: put focus on that session's card (or the New card).
   useEffect(() => {
@@ -74,7 +84,7 @@ export function StrategyTab({ headerExtra }: { headerExtra?: React.ReactNode }) 
 
   return (
     <>
-      <CardHeader serif title={ASSISTANT_NAME} actions={<><MemoryButton scope={userId} />{headerExtra}</>} />
+      <CardHeader title={ASSISTANT_NAME} hideTitle actions={<><MemoryButton scope={userId} />{headerExtra}</>} />
       <div ref={gridRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-b-xl">
         <SessionGrid
           sessions={sessions}

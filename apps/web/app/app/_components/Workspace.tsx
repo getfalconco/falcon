@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, PictureInPicture2, X } from "lucide-react";
+import { BookOpen, CircleHelp, Loader2, PictureInPicture2, X } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isApproved } from "@/lib/auth";
 import { needsWelcome } from "@/lib/onboarding";
@@ -38,8 +38,10 @@ import { pushGraphFilters, useAppBridge } from "./lab/app-bridge";
 import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
-import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton } from "./shell/ui";
-import { RAILS, Sidebar, navTarget, type NavId, type OpenItem } from "./Sidebar";
+import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton, type Icon } from "./shell/ui";
+import { ICON_STROKE, RAILS, Sidebar, TAB_ICON, navTarget, type NavId, type OpenItem } from "./Sidebar";
+import { ASSISTANT_NAME } from "./lab/FalconMark";
+import { useOpenChat } from "./lab/open-chat";
 import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpChat";
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
@@ -51,7 +53,7 @@ import { CalendarView } from "./tabs/CalendarView";
 import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
-import { TickerTab, TickerTitle } from "./tabs/TickerTab";
+import { TickerTab, useCompanyName } from "./tabs/TickerTab";
 
 const IS_DEV = process.env.NODE_ENV === "development";
 
@@ -789,6 +791,57 @@ function WorkspaceScoped({
     );
   };
 
+  /** The pane's page header: the page's sidebar icon and name (with its detail), and the pane's actions at the right. */
+  const stripFor = (target: string | null, role: PaneRole): PageStripProps | null => {
+    if (!target) return null;
+    const actions = paneActions(target, role);
+    if (target === "sightings") {
+      return {
+        icon: TAB_ICON.sighting,
+        name: "Sightings",
+        actions: (
+          <>
+            <TextButton icon={BookOpen} onClick={() => setGuideOpen(true)}>
+              How to read
+            </TextButton>
+            {actions}
+          </>
+        ),
+      };
+    }
+    if (target === "help") return { icon: CircleHelp, name: "Help", actions };
+    const tab = tabFromTarget(target, layout.tabs);
+    if (!tab) return null;
+    switch (tab.kind) {
+      case "dashboard":
+        return { icon: TAB_ICON.dashboard, name: "Today", detail: <TodayDate />, actions };
+      case "metrics":
+        return { icon: TAB_ICON.metrics, name: "Metrics", actions };
+      case "graph":
+      case "calendar":
+        return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
+      case "strategy":
+        return { icon: TAB_ICON.strategy, name: ASSISTANT_NAME, detail: <ChatTitle tabId={tab.id} />, actions };
+      case "ticker":
+        return { icon: TAB_ICON.ticker, name: tab.ticker, detail: <CompanyName ticker={tab.ticker} />, actions };
+      case "sighting":
+        return {
+          icon: TAB_ICON.sighting,
+          name: titleFor(tab),
+          actions: (
+            <>
+              {role === "single" ? (
+                <TextButton icon={X} onClick={() => close(tab.id)}>
+                  Close
+                </TextButton>
+              ) : null}
+              {actions}
+            </>
+          ),
+        };
+    }
+  };
+
   const renderTarget = (target: string | null, role: PaneRole) => {
     if (!target) {
       return (
@@ -798,49 +851,20 @@ function WorkspaceScoped({
         </>
       );
     }
-    const extra = paneActions(target, role);
-    if (target === "sightings") return <SightingsListView onGuide={() => setGuideOpen(true)} headerExtra={extra} />;
-    if (target === "help") {
-      return (
-        <>
-          <CardHeader title="Help" actions={extra} />
-          <HelpThread view={helpView} autoFocus />
-        </>
-      );
-    }
+    // The page header (stripFor) names the page and carries the pane's buttons; the views below add only their own.
+    if (target === "sightings") return <SightingsListView />;
+    if (target === "help") return <HelpThread view={helpView} autoFocus />;
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return renderTarget(null, role);
-    if (tab.kind === "strategy") return <StrategyTab key={tab.id} headerExtra={extra} />;
+    if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} />;
     if (tab.kind === "dashboard" || tab.kind === "metrics") {
-      // Today and Metrics are empty canvases while they are rebuilt; a split pane keeps a bare header for its close button.
-      return (
-        <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
-          {extra ? <CardHeader title={titleFor(tab)} hideTitle actions={extra} /> : null}
-        </div>
-      );
+      // Today and Metrics are empty canvases while they are rebuilt.
+      return <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col" />;
     }
     return (
       <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
-        <CardHeader
-          title={tab.kind === "ticker" ? <TickerTitle ticker={tab.ticker} /> : titleFor(tab)}
-          serif={tab.kind === "graph"}
-          overlay={tab.kind === "graph"}
-          rule={tab.kind !== "ticker" && tab.kind !== "calendar"}
-          actions={
-            tab.kind === "graph" || tab.kind === "calendar" || tab.kind === "ticker" ? undefined : (
-            <>
-              {role === "single" ? (
-                <TextButton icon={X} onClick={() => close(tab.id)}>
-                  Close
-                </TextButton>
-              ) : null}
-              {extra}
-            </>
-            )
-          }
-        />
         <div className="flex min-h-0 flex-1">
-          <CardBody fill={tab.kind === "graph" || tab.kind === "calendar"} roundTop={tab.kind === "graph"}>
+          <CardBody fill={tab.kind === "graph" || tab.kind === "calendar"}>
             <TabContent tab={tab} />
           </CardBody>
         </div>
@@ -857,6 +881,10 @@ function WorkspaceScoped({
       focused={role !== "single" && (role === focused)}
       onFocus={() => role !== "single" && setFocused(role)}
     >
+      {(() => {
+        const strip = stripFor(target, role);
+        return strip ? <PageStrip {...strip} /> : null;
+      })()}
       {renderTarget(target, role)}
     </Pane>
   );
@@ -933,6 +961,57 @@ function WorkspaceScoped({
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
+
+type PageStripProps = { icon: Icon; name: string; detail?: React.ReactNode; actions?: React.ReactNode };
+
+/**
+ * A pane's page header: a slim strip with the page's sidebar icon, its name in
+ * semibold and a detail in regular weight after a comma ("Today, Dec 10,
+ * 2026"), the pane's buttons at the right, and a hairline under it. It is the
+ * pane's drag handle in split view (`data-pane-header`).
+ */
+function PageStrip({ icon: I, name, detail, actions }: PageStripProps) {
+  return (
+    <div data-pane-header className="flex h-11 shrink-0 items-center gap-3 border-b border-line/[0.08] pl-4 pr-2">
+      <h1 className="flex min-w-0 flex-1 items-center gap-2 text-fs-13 leading-fs-18 text-fore">
+        <I width={15} height={15} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
+        <span className="min-w-0 truncate">
+          <span className="font-semibold">{name}</span>
+          {detail}
+        </span>
+      </h1>
+      {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+    </div>
+  );
+}
+
+/** ", <text>" after a page name in its header, in regular weight; nothing when there is no text. */
+function StripDetail({ text }: { text: string | null | undefined }) {
+  return text ? <span className="text-fore-3">, {text}</span> : null;
+}
+
+/** Today's date in New York ("Dec 10, 2026"); rechecked every minute, so it turns over at midnight. */
+function TodayDate() {
+  const fmt = useMemo(() => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }), []);
+  const [date, setDate] = useState(() => fmt.format(new Date()));
+  useEffect(() => {
+    const t = setInterval(() => setDate(fmt.format(new Date())), 60_000);
+    return () => clearInterval(t);
+  }, [fmt]);
+  return <StripDetail text={date} />;
+}
+
+/** A ticker page's company name once it loads (nothing when only the ticker is known). */
+function CompanyName({ ticker }: { ticker: string }) {
+  const name = useCompanyName(ticker);
+  return <StripDetail text={name && name !== ticker ? name : null} />;
+}
+
+/** The open Falcon AI chat's title, when it is short and on one line; the chat list shows just "Falcon AI". */
+function ChatTitle({ tabId }: { tabId: string }) {
+  const title = useOpenChat(tabId)?.title.trim() ?? "";
+  return <StripDetail text={title && title.length <= 48 && !/[\r\n]/.test(title) ? title : null} />;
+}
 
 /** The sidebar's workspace selector (WorkspaceSwitcher.tsx), hidden for now; its menu and the workspace index stay in place. */
 const SHOW_WORKSPACE_SWITCHER = false;

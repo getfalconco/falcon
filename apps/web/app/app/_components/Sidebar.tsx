@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
-import { CalendarDays, ChevronDown, CircleGauge, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, Search, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, Search, Waypoints, X, Zap } from "lucide-react";
 import { CircleGaugeIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
@@ -43,8 +43,8 @@ export type NavId = "dashboard" | "metrics" | "sightings" | "graph" | "calendar"
 export const ICON_STROKE = 2;
 
 export const TAB_ICON: Record<TabKind, Icon> = {
-  dashboard: CircleGauge,
-  metrics: CircleGauge,
+  dashboard: DashboardIcon,
+  metrics: DashboardIcon,
   graph: Waypoints,
   calendar: CalendarDays,
   ticker: LineChart,
@@ -66,7 +66,7 @@ export type RailItem<T extends string = string> = { id: T; label: string; icon: 
  * rail's 16px slot like the lucide icons, in the current text color. The
  * stroke is ICON_STROKE in grid units, so the size does not thin it.
  */
-function DashboardIcon({ width = 16, className }: SVGProps<SVGSVGElement>) {
+export function DashboardIcon({ width = 16, className }: SVGProps<SVGSVGElement>) {
   return (
     <HugeiconsIcon
       icon={CircleGaugeIcon}

@@ -17,12 +17,6 @@ export function useCompanyName(ticker: string): string | null {
   return portfolio.find((p) => p.ticker === ticker)?.name || companyNameFor(feed, ticker) || ticker;
 }
 
-/** The ticker page's title in the pane header: the company name, not the ticker. */
-export function TickerTitle({ ticker }: { ticker: string }) {
-  const name = useCompanyName(ticker);
-  return <span title={ticker}>{name ?? ""}</span>;
-}
-
 /** The ticker page body: the earnings card top right when a report is near (loaded after the page); other sections go in this column. */
 export function TickerTab({ ticker }: { ticker: string }) {
   const earnings = useEarningsMove(ticker);

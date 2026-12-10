@@ -61,7 +61,8 @@ function FilterChip({ on, onClick, count, children }: { on: boolean; onClick: ()
   );
 }
 
-export function SightingsListView({ onGuide, headerExtra }: { onGuide: () => void; headerExtra?: React.ReactNode }) {
+/** The Sightings list; the Workspace's page header names it and holds How to read. */
+export function SightingsListView() {
   const { feed, feedStatus, portfolioSet, openSighting } = useWorkspace();
   const all = useMemo(() => feed?.cards ?? [], [feed]);
   const types = useMemo(() => eventTypeCounts(all), [all]);
@@ -73,17 +74,6 @@ export function SightingsListView({ onGuide, headerExtra }: { onGuide: () => voi
 
   return (
     <>
-      <CardHeader
-        title="Sightings"
-        actions={
-          <>
-            <TextButton icon={BookOpen} onClick={onGuide}>
-              How to read
-            </TextButton>
-            {headerExtra}
-          </>
-        }
-      />
       <CardBody>
         <div className="mx-auto w-full max-w-[760px] px-7 py-6">
           <FeedNotice />
