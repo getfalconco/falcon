@@ -1,6 +1,6 @@
 # Processed news: claim scores and link learning
 
-Generated 2026-12-10 17:17 UTC by `pnpm --filter @falcon/engine run news-score-report` (read only). Prices in the store through 2026-12-09. No model produced any number here.
+Generated 2026-12-10 18:21 UTC by `pnpm --filter @falcon/engine run news-score-report` (read only). Prices in the store through 2026-12-09. No model produced any number here.
 
 ## What changed
 
@@ -9,7 +9,7 @@ Generated 2026-12-10 17:17 UTC by `pnpm --filter @falcon/engine run news-score-r
 - Item 4, candidate link hygiene (issuer-v1): no candidate or graph link is made between two securities of one issuer (same SEC CIK, share classes, an ADR and its ordinary shares). Parent and spin-off pairs are marked as a corporate relation and never promoted. Two stored rows are affected: WLY>WLYB (same issuer) would be soft-removed, and FDX>FDXF (spin-off) is kept but cannot be promoted. Flagging them needs migration 20261215_news_candidate_link_flags.sql (written, not applied). Until then they are only reported, and promotion already refuses both.
 - Item 5, repeated claims: when several stories make the same claim for the same link and event, the Process card shows it once with the number of stories (SNPS>CDNS: 10 stories) instead of once per story. Events are grouped with the scorer's own window rule, and the link record already counts such an event once.
 - Item 2, direction rule (claims-v3, new processing only; stored rows unchanged): no role implies a sign any more (a competitor was assumed to move against the primary, every other role with it). A link's sign is learned from its own record of the primary's past events before the analysis: "same" or "opposite" only when 10 or more events give a Wilson 95% lower bound of that share above 50%; that sign applied to the primary's direction is a claim. Without one the direction is unclear (no claim, no hypothesis), unless the story states the effect on that company: the model flags it (process-v1.3) and code checks that the quote is in the source and names the company; that is a hypothesis "stated in the story". Of the 436 directions stored by the last report: 335 unchanged (the primaries' own included), 0 flip, 101 become unclear; 8 would be claims (9 were). By role in "Directions under claims-v3" below.
-- Item 3, impact calibration (impact-rule-v2, off until switched on): a deterministic rule lowers a classifier "high" to mid unless it is the first high story on its company that reaction day, of a type whose highs moved prices (results, guidance, FDA and trials, bankruptcy), fresh results for an earnings story, high confidence and a market cap of $5 billion or more; since v2 the scheduled CPI, jobs and FOMC releases (calendar_events) are high entries of their own. Replayed on the last 7 trading days with stories (2026-12-02 to 2026-12-10): 167 high stories a day before, 15.7 after (7 to 26); share of high events whose primary moved 5% or more vs its sector on the reaction day: 34% before, 41% after. Details in "Impact calibration" below. Migration 20261216_news_impact_rule.sql is applied (2026-12-10); on only with NEWS_IMPACT_RULE=impact-rule-v2, not set; no model call.
+- Item 3, impact calibration (impact-rule-v2, off until switched on): a deterministic rule lowers a classifier "high" to mid unless it is the first high story on its company that reaction day, of a type whose highs moved prices (results, guidance, FDA and trials, bankruptcy), fresh results for an earnings story (in the report's first session only; a later re-telling is mid), high confidence and a market cap of $5 billion or more; since v2 the scheduled CPI, jobs and FOMC releases (calendar_events) are high entries of their own. Replayed on the last 7 trading days with stories (2026-12-02 to 2026-12-10): 168 high stories a day before, 10.9 after (4 to 17); share of high events whose primary moved 5% or more vs its sector on the reaction day: 42% before, 46% after. Details in "Impact calibration" below. Migration 20261216_news_impact_rule.sql is applied (2026-12-10); on only with NEWS_IMPACT_RULE=impact-rule-v2, not set; no model call.
 
 ## Summary
 
@@ -17,7 +17,7 @@ Generated 2026-12-10 17:17 UTC by `pnpm --filter @falcon/engine run news-score-r
 - 0 are scored: 0 with a return (0 independent once repeat stories about the same event are counted once) and 0 excluded with a reason. 839 are still waiting for their 5-session window to close or for prices.
 - No hit rate yet: the first windows close on 2026-12-11. The first scores land on the first run after that session's prices are stored.
 - Graph links have 0 scored observations; none is "measured" (10 needed). Process and Falcon AI show the scored record next to the older past-events history, as a separate measure.
-- 46 candidate pairs are waiting (companies the stories tied to a primary that are not filing-graph links); 0 promoted so far. None can be promoted before 3 independent stories are scored as hits.
+- 47 candidate pairs are waiting (companies the stories tied to a primary that are not filing-graph links); 0 promoted so far. None can be promoted before 3 independent stories are scored as hits.
 - The claim rule is claims-v3 for new processing: a link's direction comes from its own learned sign (10 or more events, Wilson 95% lower bound above 50%), never from its role. Of the 13 existing claims, 10 would still be claims (stored rows stay as labeled; rows are immutable).
 - All 12 benchmark ETFs are in prices_daily.
 
@@ -123,44 +123,44 @@ Stories measured from 2026-11-20 (the store holds stories from 2026-12-02; news_
 
 | Label | Events | Priced | Median abs. abnormal | Share >= 5% | Share >= 10% | Share >= 3 sd |
 |---|---|---|---|---|---|---|
-| high | 441 | 199 | 3.1% | 34% (low 27%) | 17% | 18% |
-| mid | 1736 | 807 | 1.4% | 13% (low 11%) | 3% | 3% |
-| low | 4674 | 2293 | 1.4% | 10% (low 9%) | 2% | 1% |
-| none | 2320 | 1187 | 1.2% | 7% (low 6%) | 0% | 0% |
+| high | 389 | 327 | 3.8% | 42% (low 36%) | 24% | 26% |
+| mid | 1700 | 1497 | 2.1% | 24% (low 22%) | 10% | 4% |
+| low | 4679 | 4225 | 1.7% | 17% (low 16%) | 6% | 2% |
+| none | 2348 | 2118 | 1.4% | 10% (low 9%) | 3% | 1% |
 
 #### The impact rule (impact-rule-v2) replayed
 
-A model "high" stays high only when it is the first story about its primary company that stays high for its reaction day, its event type is one of earnings_result, guidance_change, fda_or_clinical, bankruptcy_or_going_concern, an earnings_result has a report date in earnings_calendar within 4 days up to the reaction day, the classifier's confidence is high and the market cap is at least $5 billion (company-industry.json); otherwise it becomes mid. Nothing else changes on stories. Since v2 the scheduled macro releases (cpi, jobs, fomc; calendar_events, the agencies' own schedules) are high entries of their own at their release time: Falcon stores company news only, so no story is the release itself. Replayed here over the stored labels in time order, as the live job would apply it; no model call.
+A model "high" stays high only when it is the first story about its primary company that stays high for its reaction day, its event type is one of earnings_result, guidance_change, fda_or_clinical, bankruptcy_or_going_concern, an earnings_result has a report date in earnings_calendar within 4 days up to the reaction day and the reaction day is that report's first session (the report day before the open, the next session after the close, either when the time is unknown; later re-tellings are mid, while later news of its own type, such as a guidance change, is judged on its own), the classifier's confidence is high and the market cap is at least $5 billion (company-industry.json); otherwise it becomes mid. Nothing else changes on stories. Since v2 the scheduled macro releases (cpi, jobs, fomc; calendar_events, the agencies' own schedules) are high entries of their own at their release time: Falcon stores company news only, so no story is the release itself. Replayed here over the stored labels in time order, as the live job would apply it; no model call.
 
-| Reaction day | Stories | High before | (companies) | High stories after | Macro releases | High after (total) | Total, Benzinga +4 h | Mid before | Mid after | Priced movers (>= 10% or >= 4 sd) |
+| Reaction day | Stories | High before | (companies) | High stories after | Macro releases | High after (total) | Mid before | Mid after | Priced movers (>= 10% or >= 4 sd) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 2026-12-02 | 2647 | 129 | 52 | 16 | - | 16 | 11 | 380 | 493 | 16 |
-| 2026-12-03 | 3769 | 233 | 78 | 26 | - | 26 | 18 | 617 | 824 | 28 |
-| 2026-12-04 | 3541 | 139 | 62 | 18 | JOBS | 19 | 19 | 479 | 600 | 16 |
-| 2026-12-07 | 4490 | 136 | 64 | 8 | - | 8 | 7 | 612 | 740 | 13 |
-| 2026-12-08 | 3803 | 193 | 73 | 18 | - | 18 | 11 | 612 | 787 | 10 |
-| 2026-12-09 | 3837 | 227 | 65 | 15 | FOMC | 16 | 14 | 548 | 760 | 21 |
-| 2026-12-10 | 1928 | 115 | 47 | 6 | CPI | 7 | 8 | 331 | 440 | n/a (no prices yet) |
+| 2026-12-02 | 2579 | 106 | 42 | 11 | - | 11 | 368 | 463 | 82 |
+| 2026-12-03 | 3755 | 222 | 59 | 17 | - | 17 | 607 | 812 | 102 |
+| 2026-12-04 | 3566 | 169 | 59 | 14 | JOBS | 15 | 487 | 642 | 79 |
+| 2026-12-07 | 4500 | 132 | 59 | 4 | - | 4 | 613 | 741 | 101 |
+| 2026-12-08 | 3774 | 164 | 61 | 11 | - | 11 | 601 | 754 | 85 |
+| 2026-12-09 | 3881 | 245 | 58 | 12 | FOMC | 13 | 564 | 797 | 97 |
+| 2026-12-10 | 2100 | 138 | 51 | 4 | CPI | 5 | 360 | 494 | n/a (no prices yet) |
 
-Benzinga's times: Finnhub's Benzinga articles carry a publish time about 4 hours before the event (Broadcom's results, released after the 2026-12-09 close at 21:15 UTC, show at 17:15 UTC; 157 of 197 Benzinga results stories precede the company's own 8-K by more than 30 minutes, median 3.99 hours, while Yahoo's follow it; no Benzinga row was fetched sooner than 4.1 hours after its stored time, Yahoo's 0.2 hours). So an after-the-close report shows up as high on its report day too, before any price could react (Broadcom and Adobe on 2026-12-09). The "Benzinga +4 h" column replays the rule with those times moved 4 hours later; the stored times are not changed here.
+Times: measured from the corrected story times (view news_story_times; 3746 of the 3746 Benzinga stories here corrected so far). Finnhub stores Benzinga's times 4 hours early, in summer and winter alike (checked against the companies' own 8-K times); ingestion adds the 4 hours back from 2026-12-10 on, and the stored Benzinga stories from before get a recorded correction (migration 20261217_news_time_corrections.sql, its backfill script). Stored rows keep their times.
 
-Mean per trading day with stories: 167.4 high before, 15.7 after, macro releases included (from 7 to 26). Highs lowered to mid, by the first reason: repeat 304, market_cap 288, event_type 260, confidence 190, not_fresh_results 23.
+Mean per trading day with stories: 168.0 high before, 10.9 after, macro releases included (from 4 to 17). Highs lowered to mid, by the first reason: repeat 327, market_cap 281, event_type 262, confidence 180, earnings_retold 30, not_fresh_results 23.
 
 Market cap threshold, everything else as in the rule:
 
 | Minimum market cap | High stories per day (mean) | Range | Priced high events | Share >= 5% |
 |---|---|---|---|---|
-| $2 billion | 18.7 | 7 to 30 | 103 | 41% (low 32%) |
-| $5 billion (the rule) | 15.3 | 6 to 26 | 86 | 41% (low 31%) |
-| $10 billion | 11.1 | 4 to 20 | 63 | 33% (low 23%) |
-| $20 billion | 7.3 | 3 to 12 | 41 | 34% (low 22%) |
+| $2 billion | 13.0 | 4 to 20 | 86 | 47% (low 36%) |
+| $5 billion (the rule) | 10.4 | 4 to 17 | 68 | 46% (low 34%) |
+| $10 billion | 7.7 | 3 to 14 | 50 | 40% (low 28%) |
+| $20 billion | 5.7 | 3 to 10 | 37 | 35% (low 22%) |
 
 | After the rule | Events | Priced | Median abs. abnormal | Share >= 5% | Share >= 10% | Share >= 3 sd |
 |---|---|---|---|---|---|---|
-| high | 107 | 86 | 3.7% | 41% (low 31%) | 21% | 24% |
-| mid | 2070 | 920 | 1.6% | 15% (low 13%) | 4% | 4% |
-| low | 4674 | 2293 | 1.4% | 10% (low 9%) | 2% | 1% |
-| none | 2320 | 1187 | 1.2% | 7% (low 6%) | 0% | 0% |
+| high | 73 | 68 | 4.1% | 46% (low 34%) | 24% | 35% |
+| mid | 2016 | 1756 | 2.2% | 26% (low 24%) | 12% | 7% |
+| low | 4679 | 4225 | 1.7% | 17% (low 16%) | 6% | 2% |
+| none | 2348 | 2118 | 1.4% | 10% (low 9%) | 3% | 1% |
 
 The rule ships as prompt version news-v1.1+impact-rule-v2 for new stories only, switched off until NEWS_IMPACT_RULE=impact-rule-v2 is set and migration 20261216_news_impact_rule.sql is applied; stored labels stay as they are. No new model call is needed: it reuses the classifier's own labels (event type, confidence, primary) with data Falcon already stores.
 
@@ -171,6 +171,10 @@ Rule promote-v1: at least 3 independent events (stories whose windows do not ove
 | Pair | Source | Stories | Independent events | Scored | Hits | Status |
 |---|---|---|---|---|---|---|
 | AD>TDS | candidate | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| AVGO>MU | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| AVGO>SKHY | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| CIEN>FN | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
+| CIEN>LITE | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | TOL>DHI | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | TOL>GRBK | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | TOL>KBH | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
@@ -178,8 +182,6 @@ Rule promote-v1: at least 3 independent events (stories whose windows do not ove
 | TOL>MTH | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | TOL>NVR | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | TOL>PHM | related | 4 | 1 | 0 | 0 | 1 independent event, 3 needed |
-| AVGO>MU | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
-| AVGO>SKHY | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | BIRK>SHOO | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | BIRK>WWW | related | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | BKV>SM | candidate | 3 | 1 | 0 | 0 | 1 independent event, 3 needed |
@@ -208,9 +210,7 @@ Rule promote-v1: at least 3 independent events (stories whose windows do not ove
 | LAES>WQEY | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | MOD>JCI | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
 | MOD>VRT | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
-| NEE>D | related | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
-| NXST>SSP | candidate | 1 | 1 | 0 | 0 | 1 independent event, 3 needed |
-| (6 more) | | | | | | |
+| (7 more) | | | | | | |
 
 Promotions: none.
 
