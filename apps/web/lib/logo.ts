@@ -16,7 +16,9 @@
  *                   marks on transparent backgrounds, drawn as silhouettes. The repo states no licence.
  *     crypto        NVSTly icons (crypto_icons/<SYMBOL>.png).
  * Review both before public launch. A miss is a 404 and the UI falls back
- * (colour, then mono, then letters: PositionLogo.tsx). Pure; safe on both sides.
+ * (colour, then mono, then the boxed logo as a tile, then letters: PositionLogo.tsx).
+ * Most FMP logos outside the largest caps are flattened onto a white or brand-colour box.
+ * Pure; safe on both sides.
  */
 
 export type LogoStyle = "color" | "mono";
