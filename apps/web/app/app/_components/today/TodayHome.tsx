@@ -130,6 +130,8 @@ type BrokerTile = {
   inset?: boolean;
   /** Enlarges an icon whose mark sits on a square of another colour, so the mark's colour fills the tile. */
   zoom?: number;
+  /** A cell past the four rows (1-based grid row and column), still on the same lattice. */
+  at?: { row: number; col: number };
 };
 
 /**
@@ -139,7 +141,10 @@ type BrokerTile = {
  * older marquee files), else its logo through the logo route. The top row
  * runs past the card's top edge and fades out. The best known (Robinhood,
  * Schwab, Fidelity, Coinbase) sit where the fade leaves them whole, strong
- * colours apart; Public, the plainest, fills the sixteenth place twice.
+ * colours apart; Public, the plainest, fills the sixteenth place twice. Two
+ * more fill the lattice's bottom corners (the bottom-left place and one cell
+ * of a fifth row), with brokers that connect through SnapTrade (the list in
+ * app/components/BrokerMarquee.tsx), each well away from its twin.
  */
 const BROKER_GRID: BrokerTile[] = [
   { name: "Tradier", icon: "/brokers/tradier.png", bg: "#FFFFFF", inset: true },
@@ -154,21 +159,25 @@ const BROKER_GRID: BrokerTile[] = [
   { name: "Coinbase", icon: "/brokers/coinbase.jpg" },
   { name: "Robinhood", icon: "/brokers/robinhood.png" },
   { name: "Interactive Brokers", icon: "/brokers/ibkr.jpg" },
-  { name: "Public", icon: "/brokers/public.jpg" },
+  { name: "Alpaca 2", icon: "/brokers/alpaca.png", zoom: 1.5 },
   { name: "Fidelity", icon: "/brokers/fidelity.jpg" },
   { name: "Charles Schwab", icon: "/brokers/schwab.jpg" },
   { name: "eToro", icon: "/brokers/etoro.jpg" },
+  { name: "E*TRADE 2", icon: "/brokers/etrade.jpg", at: { row: 5, col: 3 } },
 ];
 
 /** Fades the cluster out on all four sides, screen-aligned (on the flat container, not the tilted plane): only the
  * middle icons are fully visible. */
 const CLUSTER_FADE =
   "linear-gradient(to right, transparent, #000 55%, #000 62%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,0.3) 25%, #000 55%, #000 60%, transparent)";
+/** Lets a little more through at the two bottom corner tiles (added on top of the fade, in the 300x176 cluster), so
+ * their top edges show faintly; the middle tiles are outside both and keep their opacity. */
+const CLUSTER_CORNERS = "radial-gradient(38px 30px at 106px 172px, rgba(0,0,0,0.28), transparent), radial-gradient(40px 40px at 276px 146px, rgba(0,0,0,0.3), transparent)";
 const CLUSTER_MASK: CSSProperties = {
-  maskImage: CLUSTER_FADE,
-  maskComposite: "intersect",
-  WebkitMaskImage: CLUSTER_FADE,
-  WebkitMaskComposite: "source-in",
+  maskImage: `${CLUSTER_CORNERS}, ${CLUSTER_FADE}`,
+  maskComposite: "add, add, intersect",
+  WebkitMaskImage: `${CLUSTER_CORNERS}, ${CLUSTER_FADE}`,
+  WebkitMaskComposite: "source-over, source-over, source-in",
   perspective: 1000,
 };
 /** One plane for every tile, laid back and turned so every tile shares the same angle. */
@@ -195,12 +204,17 @@ function ConnectBrokerageCard() {
   return (
     <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
       <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[300px] xl:block" style={CLUSTER_MASK}>
-        <div className="absolute left-[43%] top-[31%] grid grid-cols-[repeat(4,58px)] gap-[15px]" style={CLUSTER_PLANE}>
+        <div className="absolute left-[43%] top-[31%] grid h-[277px] grid-cols-[repeat(4,58px)] auto-rows-[58px] gap-[15px]" style={CLUSTER_PLANE}>
           {BROKER_GRID.map((t) => {
             const src = t.icon ?? (t.ticker ? `/api/logo/${t.ticker}?style=color` : null);
             return (
               // Flat app icons: no shadow, only a faint edge so white icons (Public, Webull) keep their shape.
-              <div key={t.name} className="flex h-[58px] w-[58px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]" style={t.bg ? { background: t.bg } : undefined}>
+              // The plane keeps its four-row size (so its angle and place stay put); a fifth-row cell sits past it.
+              <div
+                key={t.name}
+                className="flex h-[58px] w-[58px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]"
+                style={{ ...(t.bg ? { background: t.bg } : null), ...(t.at ? { gridRow: t.at.row, gridColumn: t.at.col } : null) }}
+              >
                 {src ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here.
                   <img src={src} alt="" width={58} height={58} decoding="async" className={t.icon && !t.inset ? "h-full w-full object-cover" : "h-9 w-9 object-contain"} style={t.zoom ? { transform: `scale(${t.zoom})` } : undefined} />
