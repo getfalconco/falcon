@@ -1,6 +1,6 @@
 "use client";
 
-import { ConstructionIcon } from "@hugeicons/core-free-icons";
+import { TestTube01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ListChecks } from "lucide-react";
 
@@ -12,7 +12,7 @@ export const APP_BANNER: {
   notice: string;
   setup: { step: number; total: number; label: string } | null;
 } = {
-  notice: "Falcon is still in development",
+  notice: "Early Access",
   setup: { step: 1, total: 3, label: "Importing portfolio" },
 };
 
@@ -38,9 +38,9 @@ export function AppBanner() {
   return (
     <div role="status" className="flex h-10 shrink-0 items-center justify-between gap-4 px-4 text-fs-13 leading-fs-18 text-white/90">
       <div className="flex min-w-0 items-center gap-2">
-        {/* Hugeicons' Construction (free stroke-rounded set), drawn at size 32 and fitted to 16px, like the sidebar's Dashboard icon. */}
+        {/* Hugeicons' TestTube01 (free stroke-rounded set), drawn at size 32 and fitted to 16px, like the sidebar's Dashboard icon. */}
         <HugeiconsIcon
-          icon={ConstructionIcon}
+          icon={TestTube01Icon}
           size={32}
           strokeWidth={2}
           color="currentColor"
@@ -49,6 +49,13 @@ export function AppBanner() {
           aria-hidden
         />
         <span className="truncate">{notice}</span>
+        {/* Looks like a button but does nothing yet: a span, not focusable, hidden from screen readers, no hover change. */}
+        <span
+          aria-hidden
+          className="ml-1 inline-flex h-6 shrink-0 cursor-default select-none items-center rounded-full border border-white/[0.18] bg-white/[0.06] px-2.5 text-fs-12 font-medium text-white/80"
+        >
+          Send Feedback
+        </span>
       </div>
       {setup ? (
         <div className="flex shrink-0 items-center gap-2">
