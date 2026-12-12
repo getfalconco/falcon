@@ -57,8 +57,16 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
 /** The card row under the summary (TodayCards), off for now; set to true to bring it back with its entrance step. */
 const SHOW_TODAY_CARDS = false;
 
+/** Time between one entrance step and the next. */
+const ENTRANCE_STEP_MS = 70;
+const entranceDelay = (step: number) => ({ "--today-delay": `${step * ENTRANCE_STEP_MS}ms` }) as CSSProperties;
+
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
+  const connect = useConnectCard();
+  // The connect card, when shown on arrival, is the first step and the rest come one step later. Fixed at mount:
+  // a delay changed under a running entrance would restart it.
+  const [first] = useState(() => (connect.show ? 1 : 0));
   return (
     // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 8% of the window
     // down (56 to 112px), text up to 760px with a narrower composer; above any decoration on the page. The page is a
@@ -67,26 +75,132 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
     <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(56px,8vh,112px)] dark:bg-surface-3">
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
-        <div className="today-in">
+        {connect.show ? (
+          <div className="today-in mb-8">
+            <ConnectBrokerageCard onDismiss={connect.dismiss} />
+          </div>
+        ) : null}
+        <div className="today-in" style={entranceDelay(first)}>
           <Greeting signedIn={signedIn} />
           <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
         </div>
-        <div className="today-in" style={{ "--today-delay": "70ms" } as CSSProperties}>
+        <div className="today-in" style={entranceDelay(first + 1)}>
           <Composer />
         </div>
-        <div className="today-in" style={{ "--today-delay": "140ms" } as CSSProperties}>
+        <div className="today-in" style={entranceDelay(first + 2)}>
           <Suggestions data={data} />
         </div>
-        <div className="today-in" style={{ "--today-delay": "210ms" } as CSSProperties}>
-          <Summary data={data} />
+        <div className="today-in" style={entranceDelay(first + 3)}>
+          <Summary data={data} slotDelay={(first + 3) * ENTRANCE_STEP_MS} />
         </div>
         {SHOW_TODAY_CARDS ? (
-          <div className="today-in" style={{ "--today-delay": "280ms" } as CSSProperties}>
+          <div className="today-in" style={entranceDelay(first + 4)}>
             <TodayCards />
           </div>
         ) : null}
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------- connect card */
+
+const CONNECT_DISMISSED_KEY = "falcon.today.connect-dismissed.v1";
+
+/**
+ * Whether to show the connect card: the member's portfolio (the list the
+ * summary's portfolio line is built from) has loaded and is empty, and they
+ * have not closed the card in this browser (per member, like the other
+ * workspace prefs). The preview starts with no portfolio, so it shows there.
+ */
+function useConnectCard(): { show: boolean; dismiss: () => void } {
+  const { userId, portfolio, portfolioLoaded } = useWorkspace();
+  const key = `${CONNECT_DISMISSED_KEY}:${userId}`;
+  const [dismissed, setDismissed] = useState<string | null>(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem(key) ? key : null;
+    } catch {
+      return null;
+    }
+  });
+  const dismiss = () => {
+    setDismissed(key);
+    try {
+      localStorage.setItem(key, "1");
+    } catch {
+      // Storage blocked: the card comes back next visit.
+    }
+  };
+  return { show: portfolioLoaded && portfolio.length === 0 && dismissed !== key, dismiss };
+}
+
+/**
+ * Brokerage logos for the connect card's cluster, through Falcon's own logo
+ * route (lib/logo.ts). Listed brokers only: private ones (Fidelity, Vanguard)
+ * have no ticker logo. `boxed`: the logo comes on its own background, so it
+ * fills the tile; the others sit inset on a white tile.
+ */
+const BROKER_TILES: { ticker: string; boxed: boolean }[] = [
+  { ticker: "SCHW", boxed: true },
+  { ticker: "HOOD", boxed: false },
+  { ticker: "FUTU", boxed: true },
+  { ticker: "IBKR", boxed: false },
+  { ticker: "COIN", boxed: false },
+  { ticker: "ETOR", boxed: true },
+  { ticker: "LPLA", boxed: false },
+  { ticker: "BULL", boxed: false },
+  { ticker: "TIGR", boxed: false },
+];
+
+/** Fades the cluster out on all four sides. */
+const CLUSTER_MASK: CSSProperties = {
+  maskImage: "linear-gradient(to right, transparent, #000 35%, #000 75%, transparent), linear-gradient(to bottom, transparent, #000 25%, #000 75%, transparent)",
+  maskComposite: "intersect",
+  WebkitMaskImage: "linear-gradient(to right, transparent, #000 35%, #000 75%, transparent), linear-gradient(to bottom, transparent, #000 25%, #000 75%, transparent)",
+  WebkitMaskComposite: "source-in",
+};
+
+/**
+ * A wide card above the greeting for a member with no portfolio: what
+ * connecting a brokerage gives them, a Connect button (not wired yet) and a
+ * close button that hides it for good in this browser. On wide screens a
+ * tilted cluster of brokerage app icons fills its right side.
+ */
+function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
+  // TODO: open the brokerage connection flow once it exists.
+  const onConnect = () => {};
+  const columns = [BROKER_TILES.slice(0, 3), BROKER_TILES.slice(3, 6), BROKER_TILES.slice(6, 9)];
+  return (
+    <section aria-labelledby="today-connect-title" className={`${COMPOSER_SURFACE} relative overflow-hidden rounded-xl p-5`}>
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[260px] xl:block" style={CLUSTER_MASK}>
+        <div className="absolute left-[56%] top-1/2 flex -translate-x-1/2 -translate-y-1/2 rotate-[-14deg] gap-3">
+          {columns.map((col, c) => (
+            <div key={c} className={`flex flex-col gap-3 ${c === 1 ? "translate-y-8" : ""}`}>
+              {col.map((t) => (
+                <div key={t.ticker} className="flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-[13px] border border-black/[0.08] bg-white shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:border-white/[0.1] dark:shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a small same-origin logo; next/image adds nothing here. */}
+                  <img src={`/api/logo/${t.ticker}?style=color`} alt="" width={52} height={52} decoding="async" className={t.boxed ? "h-full w-full object-cover" : "h-8 w-8 object-contain"} />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      <button type="button" onClick={onDismiss} aria-label="Dismiss" className={`absolute right-3 top-3 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md border border-line/[0.1] bg-surface text-fore-4 transition-colors hover:text-fore dark:bg-raised ${FOCUS}`}>
+        <X width={14} height={14} strokeWidth={ICON_STROKE} aria-hidden />
+      </button>
+      <div className="relative max-w-[520px] pr-8 xl:pr-0">
+        <h2 id="today-connect-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
+          Connect your brokerage
+        </h2>
+        <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
+          Falcon turns your portfolio into a daily briefing. See which news, earnings and supplier moves actually touch your stocks, how much each one could swing your account in dollars, and where your risk is concentrated, all in one place across every account you hold.
+        </p>
+        <button type="button" onClick={onConnect} className={`mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-line/[0.03] px-3 text-fs-13 font-medium text-fore transition-colors hover:bg-line/[0.07] ${FOCUS}`}>
+          Connect
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -505,7 +619,7 @@ const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-for
  * brief already read in this tab skips the skeleton and comes in with the
  * page's entrance. Nothing when the brief cannot be read.
  */
-function Summary({ data }: { data: TodayData | null }) {
+function Summary({ data, slotDelay }: { data: TodayData | null; slotDelay: number }) {
   const { brief, cached } = useBrief();
   const analysisLink = useAnalysisLink();
   const ready = !!brief && brief !== "error";
@@ -539,15 +653,13 @@ function Summary({ data }: { data: TodayData | null }) {
   return (
     <div className={`${SECTION_GAP} grid [&>*]:[grid-area:1/1]`}>
       {skeleton ? <SummarySkeleton hidden={leaving} /> : null}
-      {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} baseDelay={cached ? SUMMARY_SLOT_DELAY_MS : 0} analysisLink={analysisLink} /> : null}
+      {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} baseDelay={cached ? slotDelay : 0} analysisLink={analysisLink} /> : null}
     </div>
   );
 }
 
 const SKELETON_FADE_MS = 200;
 const FADE = "transition-opacity duration-200 ease-out motion-reduce:transition-none [html[data-f-motion=reduced]_&]:transition-none";
-/** The summary slot's own entrance delay (TodayHome); a cached brief's pieces start with it. */
-const SUMMARY_SLOT_DELAY_MS = 210;
 /** Time between one summary piece and the next. */
 const PIECE_STEP_MS = 70;
 /**
