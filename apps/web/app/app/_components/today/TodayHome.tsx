@@ -180,6 +180,10 @@ const CLUSTER_PLANE: CSSProperties = {
   backfaceVisibility: "hidden",
 };
 
+/** The connect card's surface: the composer's (white, raised in dark, hairline border) with a soft shadow below only. */
+const CONNECT_SURFACE =
+  "border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_8px_-4px_rgba(0,0,0,0.06)] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3),0_4px_8px_-4px_rgba(0,0,0,0.45)]";
+
 /**
  * A wide card above the greeting for a member with no portfolio: what
  * connecting a brokerage gives them, a Connect button (not wired yet) and a
@@ -190,7 +194,7 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
   // TODO: open the brokerage connection flow once it exists.
   const onConnect = () => {};
   return (
-    <section aria-labelledby="today-connect-title" className={`${COMPOSER_SURFACE} relative overflow-hidden rounded-xl p-5`}>
+    <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
       <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[280px] xl:block" style={CLUSTER_MASK}>
         <div className="absolute left-[60%] top-1/2 grid grid-cols-[repeat(4,52px)] gap-3.5" style={CLUSTER_PLANE}>
           {BROKER_GRID.map((t, i) => (
