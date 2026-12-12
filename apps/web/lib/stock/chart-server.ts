@@ -58,7 +58,7 @@ export function db(): pg.Pool | null {
 
 /** The view with corrected story times, or the stored times while it is missing (packages/engine/src/news/store.ts storyTimesSource). */
 let timesSource: string | null = null;
-async function storyTimes(p: pg.Pool): Promise<string> {
+export async function storyTimes(p: pg.Pool): Promise<string> {
   if (timesSource) return timesSource;
   const { rows } = await p.query<{ ok: boolean }>(`select to_regclass('public.news_story_times') is not null as ok`);
   timesSource = rows[0]?.ok ? "public.news_story_times" : "(select id as story_id, event_at, published_at, measure_at, false as corrected from public.news_stories)";

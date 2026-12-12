@@ -9,7 +9,7 @@ export const revalidate = 0;
 /**
  * The stock page Overview's News list (lib/stock/news-server.ts).
  *
- *   GET /api/stock/NVDA/news?filter=all|high|filings  ->  200 { items: ChartNews[] } (newest first, up to 40)
+ *   GET /api/stock/NVDA/news?filter=all|high|filings  ->  200 { items: NewsListItem[] } (labelled; high then mid impact first, newest first; up to 150)
  *
  * Read only. News lands every few minutes: 2 minutes in the browser and at
  * the CDN, served stale for 10 while it refreshes.

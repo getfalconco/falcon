@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, FilterHorizontalIcon, Linkedin01Icon, NewTwitterIcon, Tick02Icon } from "@hugeicons/core-free-icons";
-import type { ChartNews } from "@/lib/stock/chart";
+import { ArrowDown02Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowUp02Icon, ArrowUpRight01Icon, FilterHorizontalIcon, Linkedin01Icon, NewTwitterIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { shownByDefault, type NewsListItem, type NewsRelation } from "@/lib/stock/news";
 import type { StockDescription } from "@/lib/stock/description-server";
 import type { CompanyProfile } from "@/lib/stock/profile";
 import { PublisherBadge } from "./PublisherBadge";
@@ -232,16 +232,73 @@ function ago(iso: string): string {
   return `${Math.round(s / 86_400)}d ago`;
 }
 
+/**
+ * Admins on a local server open a processed story's analysis view
+ * (/admin/news?story=news:123, the popup the Today feed links to); everyone
+ * else gets null and the publisher's article. On app.getfalcon.co the admin
+ * API answers 404, so no analysis link shows there.
+ */
+function useAnalysisLink(): ((storyId: string) => string) | null {
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    const { hostname } = window.location;
+    if (hostname !== "localhost" && hostname !== "127.0.0.1") return;
+    const ctl = new AbortController();
+    fetch("/api/admin/session", { cache: "no-store", signal: ctl.signal })
+      .then((r) => setAdmin(r.ok))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, []);
+  return admin ? (storyId) => `/admin/news?story=${encodeURIComponent(storyId)}` : null;
+}
+
+const RELATION_LABEL: Record<NewsRelation, string> = { primary: "", competitor: "Competitor", supplier: "Supplier", customer: "Customer" };
+const PILL = "inline-flex h-[18px] items-center rounded px-1.5 text-fs-11 font-medium leading-none";
+
+/** Impact, this ticker's relation and its expected direction, from the stored classification; nothing for what is not known. */
+function StoryLabels({ n, ticker }: { n: NewsListItem; ticker: string }) {
+  return (
+    <>
+      {n.impact === "high" ? <span className={`${PILL} bg-fore/[0.08] text-fore-3`}>High</span> : null}
+      {n.impact === "mid" ? <span className={`${PILL} bg-line/[0.06] text-quiet`}>Mid</span> : null}
+      {n.relation ? <span className={`${PILL} bg-line/[0.06] text-quiet`}>{n.relation === "primary" ? `About ${ticker}` : RELATION_LABEL[n.relation]}</span> : null}
+      {n.direction === "positive" ? (
+        <span className="inline-flex text-up" title={`Expected positive for ${ticker}`} aria-label={`Expected positive for ${ticker}`}>
+          <Hi icon={ArrowUp02Icon} px={13} />
+        </span>
+      ) : null}
+      {n.direction === "negative" ? (
+        <span className="inline-flex text-down" title={`Expected negative for ${ticker}`} aria-label={`Expected negative for ${ticker}`}>
+          <Hi icon={ArrowDown02Icon} px={13} />
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Recent stories, high then mid impact first (the server's order). On All,
+ * low impact and unclassified stories wait behind "Show all news"; High
+ * impact and Filings show their whole list. Four per page.
+ */
 function News({ ticker }: { ticker: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [page, setPage] = useState(0);
-  const data = useJson<{ items: ChartNews[] }>(`/api/stock/${encodeURIComponent(ticker)}/news?filter=${filter}`);
-  const items = data?.items ?? [];
+  const [showAll, setShowAll] = useState(false);
+  const analysisLink = useAnalysisLink();
+  const data = useJson<{ items: NewsListItem[] }>(`/api/stock/${encodeURIComponent(ticker)}/news?filter=${filter}`);
+  const all = data?.items ?? [];
+  const gated = filter === "all";
+  const items = gated && !showAll ? all.filter(shownByDefault) : all;
   const pages = Math.max(1, Math.ceil(items.length / PAGE));
   const current = Math.min(page, pages - 1);
   const shown = items.slice(current * PAGE, current * PAGE + PAGE);
+  const hidden = all.length - all.filter(shownByDefault).length;
 
-  useEffect(() => setPage(0), [filter, ticker]);
+  useEffect(() => {
+    setPage(0);
+    setShowAll(false);
+  }, [filter, ticker]);
 
   return (
     <div className="min-w-0">
@@ -259,27 +316,46 @@ function News({ ticker }: { ticker: string }) {
           </button>
         </div>
       </div>
-      <ul className={`mt-2 min-h-[176px] transition-opacity ${data === undefined ? "opacity-50" : ""}`} aria-busy={data === undefined}>
-        {shown.map((n) => (
-          <li key={n.id}>
-            <a
-              href={n.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="-mx-2 flex items-start gap-3 rounded-lg px-2 py-2 outline-none transition-colors hover:bg-line/[0.04] focus-visible:ring-2 focus-visible:ring-line/20"
-            >
-              <PublisherBadge item={n} size={22} className="mt-px" />
-              <span className="min-w-0 flex-1">
-                <span className="line-clamp-2 text-fs-14 leading-fs-20 text-fore-3">{n.headline}</span>
-                <span className="mt-0.5 block text-fs-12 leading-fs-16 text-faint">
-                  {n.source || "News"}, {ago(n.at)}
+      <ul className={`mt-2 transition-opacity ${data === undefined ? "min-h-[176px] opacity-50" : shown.length ? "min-h-[176px]" : ""}`} aria-busy={data === undefined}>
+        {shown.map((n) => {
+          const href = n.processed && analysisLink ? analysisLink(n.id) : n.url;
+          return (
+            <li key={n.id}>
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="-mx-2 flex items-start gap-3 rounded-lg px-2 py-2 outline-none transition-colors hover:bg-line/[0.04] focus-visible:ring-2 focus-visible:ring-line/20"
+              >
+                <PublisherBadge item={n} size={22} className="mt-px" />
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 text-fs-14 leading-fs-20 text-fore-3">{n.headline}</span>
+                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-fs-12 leading-fs-16 text-faint">
+                    <span>
+                      {n.source || "News"}, {ago(n.at)}
+                    </span>
+                    <StoryLabels n={n} ticker={ticker} />
+                  </span>
                 </span>
-              </span>
-            </a>
-          </li>
-        ))}
-        {data !== undefined && !items.length ? <li className="py-2 text-fs-14 leading-fs-20 text-faint">{filter === "filings" ? "No recent filings." : "No recent news."}</li> : null}
+              </a>
+            </li>
+          );
+        })}
+        {data !== undefined && !all.length ? <li className="py-2 text-fs-14 leading-fs-20 text-faint">{filter === "filings" ? "No recent filings." : "No recent news."}</li> : null}
       </ul>
+      {gated && data !== undefined && (hidden > 0 || showAll) ? (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          onClick={() => {
+            setShowAll((v) => !v);
+            setPage(0);
+          }}
+          className="mt-2 rounded text-fs-13 leading-fs-20 text-fore-3 outline-none hover:text-fore focus-visible:underline"
+        >
+          {showAll ? "Show fewer" : "Show all news"}
+        </button>
+      ) : null}
     </div>
   );
 }
