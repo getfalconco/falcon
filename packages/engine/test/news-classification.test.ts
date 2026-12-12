@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildStories, eventTime, headlineNumbers, measureAt, nyDay, nyDayBounds, prefilterRule, primaryTicker, storiesOnDay, storyCounts, urlKey, type SourceRow } from "../src/news/stories.ts";
-import { liveWindow, withCurrentPrefilter } from "../src/news/pipeline.ts";
+import { classifyLive, liveWindow, withCurrentPrefilter } from "../src/news/pipeline.ts";
 import { clickbaitRule } from "../../../apps/web/lib/news/relevance.ts";
 import { indexGraph, indexNames, namedTickers, storyContext } from "../src/news/context.ts";
 import {
+  accountProblem,
   classifyStory,
   filterTickers,
   messageParams,
@@ -363,6 +364,46 @@ describe("schema validation and retry", () => {
     const err = await classifyStory(story, { classifier: fake([new Error("overloaded"), { stopReason: "max_tokens", json: good }]), universe: new Set(["MRVL"]), context });
     assert.equal(err.status, "failed");
     assert.match(err.error!, /cut off/);
+  });
+
+  const credit = new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}');
+
+  it("accountProblem: no credit or a refused key stops everything; rate limits and bad answers do not", () => {
+    assert.match(accountProblem(`request failed: ${credit.message}`)!, /credit balance too low/);
+    assert.match(accountProblem('request failed: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}')!, /key was refused/);
+    assert.match(accountProblem('request failed: 403 {"type":"error","error":{"type":"permission_error"}}')!, /403/);
+    assert.equal(accountProblem('request failed: 429 {"type":"error","error":{"type":"rate_limit_error"}}'), null);
+    assert.equal(accountProblem("request failed: 529 overloaded"), null);
+    assert.equal(accountProblem("the answer was not valid JSON"), null);
+    assert.equal(accountProblem(undefined), null);
+  });
+
+  it("classifyLive stops at the first account refusal instead of calling for every story", async () => {
+    const stories = Array.from({ length: 40 }, (_, i) => ({ ...story, id: `news:${i + 1}` }));
+    let calls = 0;
+    const broke: Classifier = { model: "test-model", promptVersion: "test-v1", async call() { calls++; throw credit; } };
+    const written: unknown[] = [];
+    const sink = { classified: async () => new Set<string>(), writeClassification: async (r: unknown) => (written.push(r), 1) } as never;
+    const universe = { tickers: new Set(["MRVL"]), names: new Map([["MRVL", "Marvell Technology"]]) };
+    const ctx = { graph: indexGraph({ edges: [] }), names: indexNames(universe.names, universe.tickers) };
+    const res = await classifyLive(stories, { classifier: broke, universe, ctx, sink, budgetUsd: 1, concurrency: 4, log: () => undefined });
+    assert.match(res.halted!, /credit balance too low/);
+    assert.equal(res.records.length, 0);
+    assert.equal(written.length, 0, "an unanswered story is not stored, so a later run tries it again");
+    // Each of the 4 workers stops after its first story (2 attempts each), not 40 stories x 2.
+    assert.ok(calls <= 8, `calls ${calls}`);
+  });
+
+  it("classifyLive keeps going past an outage that is not the account", async () => {
+    const stories = Array.from({ length: 6 }, (_, i) => ({ ...story, id: `news:${i + 1}` }));
+    let calls = 0;
+    const flaky: Classifier = { model: "test-model", promptVersion: "test-v1", async call() { calls++; throw new Error("529 overloaded"); } };
+    const sink = { classified: async () => new Set<string>(), writeClassification: async () => 1 } as never;
+    const universe = { tickers: new Set(["MRVL"]), names: new Map([["MRVL", "Marvell Technology"]]) };
+    const ctx = { graph: indexGraph({ edges: [] }), names: indexNames(universe.names, universe.tickers) };
+    const res = await classifyLive(stories, { classifier: flaky, universe, ctx, sink, budgetUsd: 1, concurrency: 2, log: () => undefined });
+    assert.equal(res.halted, null);
+    assert.equal(calls, 12);
   });
 
   it("a pre-filtered story gets impact none without a call", async () => {

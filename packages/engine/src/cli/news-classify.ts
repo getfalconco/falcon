@@ -266,9 +266,10 @@ async function cmdDay() {
     await sink.writeLinks(built.links);
     const pending = await readUnclassifiedStories(pool, { model: CLASSIFIER_MODEL, promptVersion: PROMPT_VERSION, from: start, to: end });
     const ctx = contexts(universe);
-    const { usage, records } = await classifyLive(pending, { classifier: haikuClassifier(anthropic()), universe, ctx, sink, budgetUsd: budget, concurrency: Number(arg("concurrency") ?? 4), deadline, log });
+    const { usage, records, halted } = await classifyLive(pending, { classifier: haikuClassifier(anthropic()), universe, ctx, sink, budgetUsd: budget, concurrency: Number(arg("concurrency") ?? 4), deadline, log });
     const remaining = pending.length - records.length;
-    const stopped = remaining ? (usage.costUsd >= budget ? "budget" : Date.now() >= deadline ? "time" : "unanswered") : null;
+    const stopped = remaining ? (halted ? `account: ${halted}` : usage.costUsd >= budget ? "budget" : Date.now() >= deadline ? "time" : "unanswered") : null;
+    if (halted) accountWarning(halted, remaining);
     await finishRun(pool, run.id, { stories: stories.length, classified: records.length, remaining, costUsd: usage.costUsd, stopped });
     log(`day ${day}: ${records.length} labeled, ${remaining} left${stopped ? ` (stopped: ${stopped}; the next run continues)` : ""}; $${usage.costUsd.toFixed(4)}`);
   } finally {
@@ -329,7 +330,8 @@ async function cmdLive() {
       classified = res.records.length;
       cost = res.usage.costUsd;
       if (classified < pending.length) {
-        stopped = spent + cost >= cap ? "daily_cap" : cost >= budget ? "budget" : Date.now() >= now + 8 * 60_000 ? "time" : "unanswered";
+        stopped = res.halted ? `account: ${res.halted}` : spent + cost >= cap ? "daily_cap" : cost >= budget ? "budget" : Date.now() >= now + 8 * 60_000 ? "time" : "unanswered";
+        if (res.halted) accountWarning(res.halted, pending.length - classified);
         if (stopped === "daily_cap") log(`::warning title=News classify daily cap::Reached the $${cap} daily cap ($${(spent + cost).toFixed(2)} in the last 24 hours); ${pending.length - classified} stories wait for the next runs.`);
       }
     }
@@ -338,6 +340,11 @@ async function cmdLive() {
   } finally {
     await pool.end().catch(() => undefined);
   }
+}
+
+/** The Actions annotation for a run the Anthropic account stopped (no credit, a refused key): nothing is labeled until someone fixes the account. */
+function accountWarning(why: string, left: number) {
+  log(`::error title=News classify: Anthropic account::${why}. ${left} stories wait; no story is labeled until the account is fixed (console.anthropic.com).`);
 }
 
 /** Whether the impact rule's columns (migration 20261216_news_impact_rule.sql) exist; logs a warning when they do not. */

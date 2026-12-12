@@ -19,6 +19,7 @@ import {
   MAX_TOKENS,
   PROMPT_VERSION,
   ZERO_USAGE,
+  accountProblem,
   answerProblems,
   classifyStory,
   finishLabel,
@@ -97,7 +98,9 @@ export function withCurrentPrefilter(story: Story): Story {
  * Classifies stories live, `concurrency` at a time, writing each label as it
  * comes. Stops sending once `budgetUsd` is spent (the rest wait for the next
  * run). Stored stories get the current clickbait rules (withCurrentPrefilter).
- * Returns the spend.
+ * Stops at the first answer that says the Anthropic account itself is refused
+ * (accountProblem: no credit, a bad key), since every other call would fail
+ * the same way; `halted` then says why. Returns the spend.
  */
 export async function classifyLive(
   stories: Story[],
@@ -114,13 +117,14 @@ export async function classifyLive(
     /** A last step before each label is written (the impact rule); run one label at a time, in the order the labels come back. */
     adjust?: (story: Story, rec: ClassificationRecord) => Promise<ClassificationRecord>;
   },
-): Promise<{ usage: Usage; records: ClassificationRecord[] }> {
+): Promise<{ usage: Usage; records: ClassificationRecord[]; halted: string | null }> {
   const done = await opts.sink.classified(opts.classifier.model, opts.classifier.promptVersion);
   const todo = stories.filter((s) => !done.has(s.id)).map(withCurrentPrefilter);
   let usage: Usage = { ...ZERO_USAGE };
   const records: ClassificationRecord[] = [];
   let next = 0;
   let unanswered = 0;
+  let halted: string | null = null;
   // With `adjust`, adjusting and writing run one label at a time, so each adjustment sees the labels written before it.
   let queue: Promise<unknown> = Promise.resolve();
   const write = (s: Story, raw: ClassificationRecord): Promise<ClassificationRecord> => {
@@ -136,6 +140,7 @@ export async function classifyLive(
   };
   const worker = async () => {
     for (;;) {
+      if (halted) return;
       if (usage.costUsd >= opts.budgetUsd) return;
       if (opts.deadline && Date.now() >= opts.deadline) return;
       const s = todo[next++];
@@ -152,6 +157,12 @@ export async function classifyLive(
       // No answer came back at all (rate limits, outages): not a label, so nothing is stored and a later run tries again.
       if (rec.status === "failed" && rec.usage.inputTokens === 0 && rec.usage.outputTokens === 0 && rec.usage.cacheReadTokens === 0) {
         unanswered++;
+        const account = accountProblem(rec.error);
+        if (account) {
+          if (!halted) opts.log(`${s.id}: no answer; ${account}; stopping, the rest are left for a later run`);
+          halted ??= account;
+          return;
+        }
         opts.log(`${s.id}: no answer (${rec.error}); left for a later run`);
         continue;
       }
@@ -163,7 +174,7 @@ export async function classifyLive(
   };
   await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? 4) }, worker));
   opts.log(`classified ${records.length} of ${todo.length} stories (${records.filter((r) => r.status === "ok").length} ok, ${records.filter((r) => r.status === "prefiltered").length} prefiltered, ${records.filter((r) => r.status === "failed").length} failed${unanswered ? `, ${unanswered} without an answer` : ""}); $${usage.costUsd.toFixed(4)}`);
-  return { usage, records };
+  return { usage, records, halted };
 }
 
 // ---------------------------------------------------------------- outcomes

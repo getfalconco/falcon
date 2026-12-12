@@ -448,6 +448,21 @@ export function prefilteredRecord(story: Pick<Story, "id" | "prefilter" | "prima
 }
 
 /**
+ * Why no story can be labeled until someone fixes the Anthropic account, from
+ * a failed record's error ("request failed: 400 {...credit balance is too
+ * low...}", a refused or missing key, a disabled organization); null for
+ * errors a later call may get past (rate limits, overloads, bad answers).
+ * Pure.
+ */
+export function accountProblem(error: string | undefined): string | null {
+  if (!error) return null;
+  if (/credit balance is too low|billing/i.test(error)) return "Anthropic refused the request: credit balance too low (Plans & Billing)";
+  if (/request failed: 401\b|authentication_error|invalid x-api-key/i.test(error)) return "Anthropic refused the request: the API key was refused (HTTP 401)";
+  if (/request failed: 403\b|permission_error/i.test(error)) return "Anthropic refused the request: access denied (HTTP 403)";
+  return null;
+}
+
+/**
  * Classifies one story: a pre-filtered story without a call; otherwise one
  * call, one retry with the problems listed when the answer is invalid, then
  * status "failed". API errors count as a failed attempt. `prior` is a first
