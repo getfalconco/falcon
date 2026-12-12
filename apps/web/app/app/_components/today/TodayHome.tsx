@@ -130,41 +130,31 @@ type BrokerTile = {
   inset?: boolean;
   /** Enlarges an icon whose mark sits on a square of another colour, so the mark's colour fills the tile. */
   zoom?: number;
-  /** A cell past the four rows (1-based grid row and column), still on the same lattice. */
-  at?: { row: number; col: number };
 };
 
+const TRADIER: BrokerTile = { name: "Tradier", icon: "/brokers/tradier.png", bg: "#FFFFFF", inset: true };
+const ALPACA: BrokerTile = { name: "Alpaca", icon: "/brokers/alpaca.png", zoom: 1.5 };
+const TRADING212: BrokerTile = { name: "Trading 212", icon: "/brokers/trading212.png", bg: "#000000" };
+const icon = (name: string, file: string): BrokerTile => ({ name, icon: `/brokers/${file}` });
+
 /**
- * The connect card's icon grid, four rows of four on the plane, row by row.
- * Each broker uses its app icon from public/brokers/ (App Store artwork;
- * Robinhood's supplied by the user; Alpaca, Trading 212 and Tradier from the
- * older marquee files), else its logo through the logo route. The top row
- * runs past the card's top edge and fades out. The best known (Robinhood,
- * Schwab, Fidelity, Interactive Brokers) sit where the fade leaves them
- * whole, strong colours apart. Places past the twelve icons, and the
- * lattice's bottom corners (the bottom-left place and one cell of a fifth
- * row), repeat brokers that connect through SnapTrade (the list in
- * app/components/BrokerMarquee.tsx), each well away from its twin.
+ * The connect card's icon lattice, row by row (four columns; a fifth row
+ * past the plane's four-row size). Each broker uses its app icon from
+ * public/brokers/ (App Store artwork; Robinhood's supplied by the user;
+ * Alpaca, Trading 212 and Tradier from the older marquee files). Every app
+ * appears once: the cells the card's fade lets show hold the fourteen icons,
+ * and cells left fully clipped or faded are empty (null) rather than repeats.
+ * The best known (Robinhood, Schwab, Fidelity, Interactive Brokers) sit in
+ * the middle, where the fade leaves them whole.
  */
-const BROKER_GRID: BrokerTile[] = [
-  { name: "Tradier", icon: "/brokers/tradier.png", bg: "#FFFFFF", inset: true },
-  { name: "moomoo", icon: "/brokers/moomoo.jpg" },
-  { name: "Public", icon: "/brokers/public.jpg" },
-  { name: "Alpaca", icon: "/brokers/alpaca.png", zoom: 1.5 },
-  { name: "Vanguard", icon: "/brokers/vanguard.jpg" },
-  { name: "Webull", icon: "/brokers/webull.jpg" },
-  { name: "E*TRADE", icon: "/brokers/etrade.jpg" },
-  { name: "Trading 212", icon: "/brokers/trading212.png", bg: "#000000" },
-  { name: "SoFi", icon: "/brokers/sofi.jpg" },
-  { name: "Interactive Brokers", icon: "/brokers/ibkr.jpg" },
-  { name: "Robinhood", icon: "/brokers/robinhood.png" },
-  { name: "Vanguard 2", icon: "/brokers/vanguard.jpg" },
-  { name: "Alpaca 2", icon: "/brokers/alpaca.png", zoom: 1.5 },
-  { name: "Fidelity", icon: "/brokers/fidelity.jpg" },
-  { name: "Charles Schwab", icon: "/brokers/schwab.jpg" },
-  { name: "eToro", icon: "/brokers/etoro.jpg" },
-  { name: "E*TRADE 2", icon: "/brokers/etrade.jpg", at: { row: 5, col: 3 } },
+const BROKER_ROWS: (BrokerTile | null)[][] = [
+  [null, null, icon("Public", "public.jpg"), null],
+  [icon("Vanguard", "vanguard.jpg"), icon("Webull", "webull.jpg"), icon("E*TRADE", "etrade.jpg"), TRADING212],
+  [icon("SoFi", "sofi.jpg"), icon("Interactive Brokers", "ibkr.jpg"), icon("Robinhood", "robinhood.png"), TRADIER],
+  [ALPACA, icon("Fidelity", "fidelity.jpg"), icon("Charles Schwab", "schwab.jpg"), icon("eToro", "etoro.jpg")],
+  [null, null, icon("moomoo", "moomoo.jpg"), null],
 ];
+const BROKER_CELLS = BROKER_ROWS.flatMap((row, r) => row.flatMap((t, c) => (t ? [{ t, row: r + 1, col: c + 1 }] : [])));
 
 /** Fades the cluster out on all four sides, screen-aligned (on the flat container, not the tilted plane): only the
  * middle icons are fully visible. */
@@ -205,15 +195,16 @@ function ConnectBrokerageCard() {
     <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
       <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[300px] xl:block" style={CLUSTER_MASK}>
         <div className="absolute left-[43%] top-[31%] grid h-[277px] grid-cols-[repeat(4,58px)] auto-rows-[58px] gap-[15px]" style={CLUSTER_PLANE}>
-          {BROKER_GRID.map((t) => {
+          {BROKER_CELLS.map(({ t, row, col }) => {
             const src = t.icon ?? (t.ticker ? `/api/logo/${t.ticker}?style=color` : null);
             return (
               // Flat app icons: no shadow, only a faint edge so white icons (Public, Webull) keep their shape.
-              // The plane keeps its four-row size (so its angle and place stay put); a fifth-row cell sits past it.
+              // Every cell placed by row and column: empty cells stay empty, and the plane keeps its four-row size (so its
+              // angle and place stay put) with the fifth row past it.
               <div
                 key={t.name}
                 className="flex h-[58px] w-[58px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]"
-                style={{ ...(t.bg ? { background: t.bg } : null), ...(t.at ? { gridRow: t.at.row, gridColumn: t.at.col } : null) }}
+                style={{ gridRow: row, gridColumn: col, ...(t.bg ? { background: t.bg } : null) }}
               >
                 {src ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here.
