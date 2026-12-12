@@ -25,7 +25,7 @@ import { monogram } from "@/lib/workspace/positions-view";
  *
  * A boxed logo (it brings its own opaque background) is drawn full-bleed:
  * cover-fitted to the whole box and clipped by its radius, with a hairline
- * edge only when that background is white. With `tile` (the stock page
+ * edge when that background is white (and, in the dark theme, near black). With `tile` (the stock page
  * header), a free-standing logo sits at `size` on a neutral rounded tile of
  * `tile.size`, and a boxed one fills the tile itself instead.
  */
@@ -48,31 +48,46 @@ function readLook(img: HTMLImageElement): LogoLook | null {
   }
 }
 
-/** The loaded image's corners are near white (a white box, which needs a hairline edge on light surfaces). */
-function readWhiteBox(img: HTMLImageElement): boolean {
+type BoxTone = "white" | "dark" | null;
+
+/** The loaded image's box colour from its corners: near white or near black (each needs a hairline edge in one theme), else null. */
+function readBoxTone(img: HTMLImageElement): BoxTone {
   try {
     const n = 16;
     const canvas = document.createElement("canvas");
     canvas.width = n;
     canvas.height = n;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return false;
+    if (!ctx) return null;
     ctx.drawImage(img, 0, 0, n, n);
     const d = ctx.getImageData(0, 0, n, n).data;
-    const corner = (x: number, y: number) => {
-      const i = (y * n + x) * 4;
-      return d[i + 3]! > 200 && d[i]! > 235 && d[i + 1]! > 235 && d[i + 2]! > 235;
-    };
-    return [corner(0, 0), corner(n - 1, 0), corner(0, n - 1), corner(n - 1, n - 1)].filter(Boolean).length >= 3;
+    const corners = [
+      [0, 0],
+      [n - 1, 0],
+      [0, n - 1],
+      [n - 1, n - 1],
+    ].map(([x, y]) => {
+      const i = (y! * n + x!) * 4;
+      return [d[i]!, d[i + 1]!, d[i + 2]!, d[i + 3]!] as const;
+    });
+    const opaque = corners.filter((c) => c[3] > 200);
+    if (opaque.length < 3) return null;
+    if (opaque.every((c) => c[0] > 235 && c[1] > 235 && c[2] > 235)) return "white";
+    if (opaque.every((c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 48)) return "dark";
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 const SILHOUETTE = "opacity-80 [filter:brightness(0)]";
-const HAIRLINE = "pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-black/[0.08] dark:ring-white/[0.12]";
+/** The edge over a full-bleed box: white boxes in both themes, near-black ones in the dark theme only. */
+const HAIRLINE: Record<"white" | "dark", string> = {
+  white: "pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-black/[0.08] dark:ring-white/[0.12]",
+  dark: "pointer-events-none absolute inset-0 hidden rounded-[inherit] ring-1 ring-inset ring-white/[0.08] dark:block",
+};
 
-type State = { url: string | null; stage: Stage; look: LogoLook | null; colorBoxed: boolean; tile: string | null; white: boolean };
+type State = { url: string | null; stage: Stage; look: LogoLook | null; colorBoxed: boolean; tile: string | null; tone: BoxTone };
 
 export function PositionLogo({
   row,
@@ -87,7 +102,7 @@ export function PositionLogo({
   const color = logoUrl(row, "color");
   const mono = logoUrl(row, "mono");
   // Per source URL, so a different row never inherits another's stage.
-  const fresh: State = { url: color, stage: "color", look: null, colorBoxed: false, tile: null, white: false };
+  const fresh: State = { url: color, stage: "color", look: null, colorBoxed: false, tile: null, tone: null };
   const [state, setState] = useState<State>(fresh);
   const current = state.url === color ? state : fresh;
   const stage: Stage = !color ? "letters" : current.stage;
@@ -103,17 +118,17 @@ export function PositionLogo({
 
   const onLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     if (stage === "tile") {
-      const white = readWhiteBox(e.currentTarget);
-      if (white !== current.white) setState({ ...current, white });
+      const tone = readBoxTone(e.currentTarget);
+      if (tone !== current.tone) setState({ ...current, tone });
       return;
     }
     const look = readLook(e.currentTarget) ?? { background: false, dark: false, light: false };
     if (stage === "color") {
       // A boxed colour logo is drawn full-bleed; only a white box gives way to the mono mark, which reads better in both themes.
-      const white = look.background && readWhiteBox(e.currentTarget);
+      const tone = look.background ? readBoxTone(e.currentTarget) : null;
       if (!look.background) go({ look });
-      else if (white && mono) go({ stage: "mono", colorBoxed: true });
-      else go({ stage: "tile", colorBoxed: true, tile: color, white });
+      else if (tone === "white" && mono) go({ stage: "mono", colorBoxed: true });
+      else go({ stage: "tile", colorBoxed: true, tile: color, tone });
     } else if (stage === "mono") {
       if (look.background) fromMono(true);
       else go({ look });
@@ -156,13 +171,13 @@ export function PositionLogo({
       </span>
     );
 
-  // A boxed logo fills its box, the tile when there is one, clipped by the radius; white boxes get a hairline edge.
+  // A boxed logo fills its box, the tile when there is one, clipped by the radius; white boxes get a hairline edge, near-black ones in the dark theme.
   if (boxed) {
     const px = tile?.size ?? size;
     return (
       <span aria-hidden className="relative block shrink-0 overflow-hidden" style={{ width: px, height: px, borderRadius: tile ? tile.radius : "22%" }}>
         {image(px)}
-        {current.white ? <span className={HAIRLINE} /> : null}
+        {current.tone ? <span className={HAIRLINE[current.tone]} /> : null}
       </span>
     );
   }
