@@ -57,6 +57,7 @@ import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
 import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
+import { OrderPanel } from "./stock/OrderPanel";
 import { TodayHome } from "./today/TodayHome";
 
 const IS_DEV = process.env.NODE_ENV === "development";
@@ -1002,9 +1003,9 @@ function WorkspaceScoped({
               }
             />
             {stockTicker ? (
-              // A stock page on its own is a split screen: two of the main frame side by side (2 : 1), each with its
-              // own header strip; the left carries the back arrow and "Markets > Company", the right is kept for trading.
-              <div ref={areaRef} className="my-3 mr-3 grid min-w-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2.5">
+              // A stock page on its own is a split screen: two of the main frame side by side (the right one 352px wide), each with its
+              // own header strip; the left carries the back arrow and "Markets > Company", the right holds the order ticket (stock/OrderPanel.tsx).
+              <div ref={areaRef} className="my-3 mr-3 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_352px] gap-2.5">
                 <section aria-label={labelFor(primary ?? "")} className={MAIN_FRAME}>
                   {(() => {
                     const strip = stripFor(primary, "single");
@@ -1012,9 +1013,8 @@ function WorkspaceScoped({
                   })()}
                   <StockMain key={stockTicker} ticker={stockTicker} />
                 </section>
-                <section aria-label="Trading" className={MAIN_FRAME}>
-                  <div data-pane-header className="h-[54px] shrink-0 border-b border-line/[0.08]" />
-                  <div className="min-h-0 flex-1 overflow-y-auto" />
+                <section aria-label="Stock order" className={MAIN_FRAME}>
+                  <OrderPanel key={stockTicker} ticker={stockTicker} />
                 </section>
               </div>
             ) : (

@@ -23,6 +23,7 @@ import { useWorkspace } from "../context";
 import { ICON_BUTTON } from "../shell/ui";
 import { StockChart } from "../stock/StockChart";
 import { StockOverview } from "../stock/StockOverview";
+import { OrderPanel } from "../stock/OrderPanel";
 import { EarningsCard, useEarningsMove } from "./EarningsCard";
 import { PositionLogo } from "./PositionLogo";
 
@@ -89,7 +90,9 @@ export function TickerTab({ ticker }: { ticker: string }) {
       <div className="flex min-h-0 flex-col">
         <StockMain ticker={ticker} />
       </div>
-      <div role="region" aria-label="Trading" className="min-h-0 overflow-y-auto border-l border-line/[0.08]" />
+      <div role="region" aria-label="Stock order" className="flex min-h-0 flex-col border-l border-line/[0.08]">
+        <OrderPanel ticker={ticker} />
+      </div>
     </div>
   );
 }
