@@ -104,9 +104,7 @@ function CompanyHeader({ ticker }: { ticker: string }) {
   const label = name || ticker;
   return (
     <header className="flex items-center gap-5 px-7 pb-6 pt-7">
-      <div className="flex h-[92px] w-[92px] shrink-0 items-center justify-center rounded-[18px] bg-surface-2 ring-1 ring-inset ring-line/[0.06]">
-        <PositionLogo row={{ kind: "stock", ticker, symbol: ticker, label }} size={56} />
-      </div>
+      <PositionLogo row={{ kind: "stock", ticker, symbol: ticker, label }} size={56} tile={{ size: 92, radius: 18 }} />
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-fs-28 font-medium leading-tight tracking-[-0.01em] text-fore">{name ?? ticker}</h2>
         {sector ? (

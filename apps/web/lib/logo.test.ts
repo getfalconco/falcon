@@ -32,6 +32,9 @@ test("a free-standing mark has no background; a logo on its own box does; four d
   assert.deepEqual(mark, { background: false, dark: false, light: false });
   const boxed = logoLook(image(24, 24, (x, y) => (inner(x, y) ? [255, 255, 255, 255] : [40, 50, 140, 255])), 24, 24);
   assert.equal(boxed.background, true);
+  // A shaded box (SpaceX: corners from rgb(26,30,33) to rgb(11,12,16)) is still a box.
+  const shaded = logoLook(image(24, 24, (x, y) => (inner(x, y) ? [230, 230, 230, 255] : x + y < 24 ? [26, 30, 33, 255] : [11, 12, 16, 255])), 24, 24);
+  assert.equal(shaded.background, true);
   const quads = logoLook(image(24, 24, (x, y) => (x < 12 ? (y < 12 ? [242, 80, 34, 255] : [0, 164, 239, 255]) : y < 12 ? [127, 186, 0, 255] : [255, 185, 0, 255])), 24, 24);
   assert.equal(quads.background, false);
 });

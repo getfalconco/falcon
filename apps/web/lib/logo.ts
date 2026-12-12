@@ -76,7 +76,9 @@ export function logoLook(rgba: ArrayLike<number>, width: number, height: number)
     return [rgba[i]!, rgba[i + 1]!, rgba[i + 2]!, rgba[i + 3]!] as const;
   };
   const corners = [px(0, 0), px(width - 1, 0), px(0, height - 1), px(width - 1, height - 1)].filter((c) => c[3] > 200);
-  const alike = corners.every((c) => Math.abs(c[0] - corners[0]![0]) + Math.abs(c[1] - corners[0]![1]) + Math.abs(c[2] - corners[0]![2]) < 48);
+  // Alike: each corner near the corners' average colour (a gently shaded box, such as SpaceX's dark gradient, still counts).
+  const mean = [0, 1, 2].map((k) => corners.reduce((s, c) => s + c[k]!, 0) / (corners.length || 1));
+  const alike = corners.every((c) => Math.abs(c[0] - mean[0]!) + Math.abs(c[1] - mean[1]!) + Math.abs(c[2] - mean[2]!) < 48);
   const background = corners.length >= 3 && alike;
   let sum = 0;
   let n = 0;
