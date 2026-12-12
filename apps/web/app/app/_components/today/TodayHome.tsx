@@ -210,15 +210,15 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
   return (
     <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
       <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[300px] xl:block" style={CLUSTER_MASK}>
-        <div className="absolute left-[44%] top-[34%] grid grid-cols-[repeat(4,46px)] gap-3" style={CLUSTER_PLANE}>
+        <div className="absolute left-[43%] top-[31%] grid grid-cols-[repeat(4,58px)] gap-[15px]" style={CLUSTER_PLANE}>
           {BROKER_GRID.map((t) => {
             const src = t.icon ?? (t.ticker ? `/api/logo/${t.ticker}?style=color` : null);
             return (
               // Flat app icons: no shadow, only a faint edge so white icons (Public, Webull) keep their shape.
-              <div key={t.name} className="flex h-[46px] w-[46px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]" style={t.bg ? { background: t.bg } : undefined}>
+              <div key={t.name} className="flex h-[58px] w-[58px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]" style={t.bg ? { background: t.bg } : undefined}>
                 {src ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here.
-                  <img src={src} alt="" width={46} height={46} decoding="async" className={t.icon && !t.inset ? "h-full w-full object-cover" : "h-7 w-7 object-contain"} style={t.zoom ? { transform: `scale(${t.zoom})` } : undefined} />
+                  <img src={src} alt="" width={58} height={58} decoding="async" className={t.icon && !t.inset ? "h-full w-full object-cover" : "h-9 w-9 object-contain"} style={t.zoom ? { transform: `scale(${t.zoom})` } : undefined} />
                 ) : null}
               </div>
             );
