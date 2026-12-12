@@ -17,6 +17,7 @@ import {
   ShoppingBasket01Icon,
   Wifi01Icon,
 } from "@hugeicons/core-free-icons";
+import { ORDER_EXECUTION_ENABLED } from "@/lib/features";
 import { companyNameFor } from "@/lib/workspace/feed";
 import { useSymbolName } from "@/lib/workspace/symbols";
 import { useCompanySector } from "@/lib/workspace/company-sector";
@@ -65,7 +66,8 @@ const SECTOR_ICON: Record<string, IconSvgElement> = {
  * each with its own header strip. The left frame (two thirds) carries the back
  * arrow and "Markets > Company", then this column; the right one holds the
  * earnings card and Linked companies (stock/StockSide.tsx). Trade in the
- * header opens the order ticket as a side sheet (stock/TradeSheet.tsx).
+ * header opens the order ticket as a side sheet (stock/TradeSheet.tsx); it is
+ * hidden while ORDER_EXECUTION_ENABLED (lib/features.ts) is false.
  */
 
 /** The left frame's body: the company header, the chart and the overview; scrolls on its own. */
@@ -111,7 +113,7 @@ function CompanyHeader({ ticker }: { ticker: string }) {
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-0.5 self-end">
-        <TradeButton ticker={ticker} />
+        {ORDER_EXECUTION_ENABLED ? <TradeButton ticker={ticker} /> : null}
         <WatchButton ticker={ticker} name={name && name !== ticker ? name : ""} />
         <button
           type="button"
