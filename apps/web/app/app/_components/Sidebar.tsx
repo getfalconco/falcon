@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
 import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, Waypoints, X, Zap } from "lucide-react";
-import { CircleGaugeIcon } from "@hugeicons/core-free-icons";
+import { DashboardSquare03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
 import type { TabKind } from "@/lib/workspace/layout";
@@ -34,7 +34,7 @@ import { useOptionalDragDock, type DragPayload } from "./split/dnd";
  * `pinned` holds the admin's rail open.
  *
  * Icons: lucide at ICON_STROKE (2), rounded caps and joins, one set across
- * the rail and the top bar (the Dashboard's is Hugeicons' CircleGauge).
+ * the rail and the top bar (the Dashboard's is Hugeicons' DashboardSquare03).
  */
 
 export type NavId = "dashboard" | "metrics" | "sightings" | "graph" | "calendar" | "strategy";
@@ -63,7 +63,7 @@ export const TAB_ICON: Record<TabKind, Icon> = {
 export type RailItem<T extends string = string> = { id: T; label: string; icon: Icon; sub?: readonly { id: T; label: string }[] };
 
 /**
- * The Dashboard's rail icon: Hugeicons' CircleGauge from the free
+ * The Dashboard's rail icon: Hugeicons' DashboardSquare03 from the free
  * stroke-rounded set (@hugeicons/core-free-icons, vector paths on a 24-unit
  * grid), drawn by @hugeicons/react at size 32 and fitted by CSS into the
  * rail's 16px slot like the lucide icons, in the current text color. The
@@ -72,7 +72,7 @@ export type RailItem<T extends string = string> = { id: T; label: string; icon: 
 export function DashboardIcon({ width = 16, className }: SVGProps<SVGSVGElement>) {
   return (
     <HugeiconsIcon
-      icon={CircleGaugeIcon}
+      icon={DashboardSquare03Icon}
       size={32}
       strokeWidth={ICON_STROKE}
       color="currentColor"
