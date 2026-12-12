@@ -135,33 +135,34 @@ function useConnectCard(): { show: boolean; dismiss: () => void } {
 }
 
 type BrokerTile = {
-  /** Listed brokers: the ticker for Falcon's logo route (lib/logo.ts). */
-  ticker: string;
-  /** A full app icon in public/brokers/, used instead of the logo route and filling the tile. */
+  name: string;
+  /** The broker's app icon in public/brokers/, filling the tile. */
   icon?: string;
-  /** The route's logo comes on its own background, so it fills the tile; else it sits inset on a white tile. */
-  boxed?: boolean;
+  /** Without an icon: a listed broker's ticker for Falcon's logo route (lib/logo.ts), inset on a white tile. */
+  ticker?: string;
 };
 
 /**
- * Brokerage icons for the connect card's cluster. Each broker uses its own
- * app icon from public/brokers/ when there is one, else its logo through
- * Falcon's logo route. Listed brokers only for the route: private ones
- * (Fidelity, Vanguard) have no ticker logo, so they need a local icon.
+ * The connect card's icon grid, three rows of four on the plane, row by row.
+ * Each broker uses its app icon from public/brokers/ (App Store artwork;
+ * Robinhood's supplied by the user), else its logo through the logo route.
+ * The best known sit in the middle, where the fade leaves them whole, and
+ * strong colours are spread apart.
  */
-const BROKER_TILES: BrokerTile[] = [
-  { ticker: "SCHW", boxed: true },
-  { ticker: "HOOD", icon: "/brokers/robinhood.png" },
-  { ticker: "FUTU", boxed: true },
-  { ticker: "IBKR" },
-  { ticker: "COIN" },
-  { ticker: "ETOR", boxed: true },
-  { ticker: "LPLA" },
-  { ticker: "BULL" },
-  { ticker: "TIGR" },
+const BROKER_GRID: BrokerTile[] = [
+  { name: "Vanguard", icon: "/brokers/vanguard.jpg" },
+  { name: "Webull", icon: "/brokers/webull.jpg" },
+  { name: "Fidelity", icon: "/brokers/fidelity.jpg" },
+  { name: "moomoo", icon: "/brokers/moomoo.jpg" },
+  { name: "E*TRADE", icon: "/brokers/etrade.jpg" },
+  { name: "Robinhood", icon: "/brokers/robinhood.png" },
+  { name: "Charles Schwab", icon: "/brokers/schwab.jpg" },
+  { name: "Interactive Brokers", icon: "/brokers/ibkr.jpg" },
+  { name: "Public", icon: "/brokers/public.jpg" },
+  { name: "Coinbase", icon: "/brokers/coinbase.jpg" },
+  { name: "SoFi", icon: "/brokers/sofi.jpg" },
+  { name: "eToro", icon: "/brokers/etoro.jpg" },
 ];
-/** Three rows of four on the plane: the nine logos, three of them again where they do not touch their twin. */
-const BROKER_GRID = [...BROKER_TILES, BROKER_TILES[1], BROKER_TILES[0], BROKER_TILES[4]];
 
 /** Fades the cluster out on all four sides, screen-aligned (on the flat container, not the tilted plane): only the
  * middle icons are fully visible. */
@@ -186,7 +187,7 @@ const CONNECT_SURFACE =
 
 /**
  * A wide card above the greeting for a member with no portfolio: what
- * connecting a brokerage gives them, a Connect button (not wired yet) and a
+ * connecting a brokerage gives them, a Get started button (not wired yet) and a
  * close button that hides it for good in this browser. On wide screens a
  * grid of brokerage app icons on one tilted plane fills its right side.
  */
@@ -197,12 +198,18 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
     <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
       <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[280px] xl:block" style={CLUSTER_MASK}>
         <div className="absolute left-[60%] top-1/2 grid grid-cols-[repeat(4,52px)] gap-3.5" style={CLUSTER_PLANE}>
-          {BROKER_GRID.map((t, i) => (
-            <div key={i} className="flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-[13px] border border-black/[0.08] bg-white shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:border-white/[0.1] dark:shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
-              {/* eslint-disable-next-line @next/next/no-img-element -- a small same-origin logo; next/image adds nothing here. */}
-              <img src={t.icon ?? `/api/logo/${t.ticker}?style=color`} alt="" width={52} height={52} decoding="async" className={t.icon || t.boxed ? "h-full w-full object-cover" : "h-8 w-8 object-contain"} />
-            </div>
-          ))}
+          {BROKER_GRID.map((t) => {
+            const src = t.icon ?? (t.ticker ? `/api/logo/${t.ticker}?style=color` : null);
+            return (
+              // Flat app icons: no shadow, only a faint edge so white icons (Public, Webull) keep their shape.
+              <div key={t.name} className="flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]">
+                {src ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here.
+                  <img src={src} alt="" width={52} height={52} decoding="async" className={t.icon ? "h-full w-full object-cover" : "h-8 w-8 object-contain"} />
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       </div>
       <button type="button" onClick={onDismiss} aria-label="Dismiss" className={`absolute right-3 top-3 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md border border-line/[0.1] bg-surface text-fore-4 transition-colors hover:text-fore dark:bg-raised ${FOCUS}`}>
@@ -215,8 +222,8 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
         <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
           Connect your brokerage and Falcon turns your portfolio into a daily briefing. See the news, earnings and supplier moves that touch your stocks, what each could mean for your account in dollars, and where your risk is concentrated.
         </p>
-        <button type="button" onClick={onConnect} className={`mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:hover:bg-surface-hover ${FOCUS}`}>
-          Connect
+        <button type="button" onClick={onConnect} className={`mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover ${FOCUS}`}>
+          Get started
         </button>
       </div>
     </section>
