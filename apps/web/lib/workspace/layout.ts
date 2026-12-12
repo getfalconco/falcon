@@ -8,12 +8,13 @@ import { TICKER_PATTERN } from "@/lib/onboarding";
  * the account later); in funnel test mode it lives only as long as the page.
  */
 
-/** "dashboard" is the Dashboard's Today page (the id predates Metrics); "metrics" is its Metrics page. */
-export type TabKind = "dashboard" | "metrics" | "graph" | "calendar" | "ticker" | "sighting" | "strategy";
+/** "dashboard" is the Dashboard's Today page (the id predates Metrics); "metrics" is its Metrics page; "markets" is the Markets page. */
+export type TabKind = "dashboard" | "metrics" | "markets" | "graph" | "calendar" | "ticker" | "sighting" | "strategy";
 
 export type Tab =
   | { id: string; kind: "dashboard" }
   | { id: string; kind: "metrics" }
+  | { id: string; kind: "markets" }
   | { id: string; kind: "graph" }
   | { id: string; kind: "calendar" }
   | { id: string; kind: "ticker"; ticker: string }
@@ -45,7 +46,7 @@ function parseSplit(raw: unknown, tabs: Tab[]): SplitState | null {
   if (!raw || typeof raw !== "object") return null;
   const s = raw as Record<string, unknown>;
   const other = typeof s.other === "string" ? s.other : "";
-  const known = (SPLIT_SECTIONS as readonly string[]).includes(other) || other === "dashboard" || other === "metrics" || other === "graph" || other === "calendar" || tabs.some((t) => t.id === other);
+  const known = (SPLIT_SECTIONS as readonly string[]).includes(other) || other === "dashboard" || other === "metrics" || other === "markets" || other === "graph" || other === "calendar" || tabs.some((t) => t.id === other);
   if (!known) return null;
   const ratio = typeof s.ratio === "number" && Number.isFinite(s.ratio) ? Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, s.ratio)) : 0.5;
   return { other, side: s.side === "left" ? "left" : "right", ratio };
@@ -80,6 +81,7 @@ function parseTab(raw: unknown): Tab | null {
   switch (t.kind) {
     case "dashboard":
     case "metrics":
+    case "markets":
     case "graph":
     case "calendar":
       return { id: t.kind, kind: t.kind };

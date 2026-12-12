@@ -292,7 +292,7 @@ const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings", "help"]);
 function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
   const found = tabs.find((t) => t.id === target);
   if (found) return found;
-  if (target === "dashboard" || target === "metrics" || target === "graph" || target === "calendar") return { id: target, kind: target };
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar") return { id: target, kind: target };
   if (target.startsWith("ticker:")) return { id: target, kind: "ticker", ticker: target.slice(7) };
   if (target.startsWith("sighting:")) return { id: target, kind: "sighting", cardId: target.slice(9) };
   if (target.startsWith("strategy:")) return { id: target, kind: "strategy", strategyId: target.slice(9) };
@@ -301,7 +301,7 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
 
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
-  if (target === "dashboard" || target === "metrics" || target === "graph" || target === "calendar" || target === "sightings") return target;
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar" || target === "sightings") return target;
   return tabFromTarget(target, tabs)?.kind === "strategy" ? "strategy" : null;
 }
 
@@ -537,6 +537,8 @@ function WorkspaceScoped({
           return "Today";
         case "metrics":
           return "Metrics";
+        case "markets":
+          return "Markets";
         case "graph":
           return "Graph";
         case "calendar":
@@ -574,6 +576,7 @@ function WorkspaceScoped({
       if (!tab) return "";
       if (tab.kind === "dashboard") return "Dashboard (Today)";
       if (tab.kind === "metrics") return "Dashboard (Metrics)";
+      if (tab.kind === "markets") return "Markets";
       if (tab.kind === "graph") return "Graph";
       if (tab.kind === "calendar") return "Calendar";
       if (tab.kind === "ticker") return `Ticker page for ${tab.ticker}`;
@@ -595,11 +598,11 @@ function WorkspaceScoped({
     };
   }, [viewer.client]);
 
-  // The old tabs, minus Dashboard (Today, Metrics), Graph and Calendar which are nav items of their own.
+  // The old tabs, minus Dashboard (Today, Metrics), Markets, Graph and Calendar which are nav items of their own.
   const openItems: OpenItem[] = useMemo(
     () =>
       layout.tabs
-        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "graph" && t.kind !== "calendar")
+        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "graph" && t.kind !== "calendar")
         .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? titleFor(t).split(" ")[0] : undefined })),
     [layout.tabs, titleFor],
   );
@@ -818,6 +821,8 @@ function WorkspaceScoped({
         return { icon: TAB_ICON.dashboard, name: "Today", detail: <TodayDate />, actions };
       case "metrics":
         return { icon: TAB_ICON.metrics, name: "Metrics", actions };
+      case "markets":
+        return { icon: TAB_ICON.markets, name: "Markets", actions };
       case "graph":
       case "calendar":
         return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
@@ -858,8 +863,8 @@ function WorkspaceScoped({
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return renderTarget(null, role);
     if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} />;
-    if (tab.kind === "dashboard" || tab.kind === "metrics") {
-      // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics is empty while it is rebuilt.
+    if (tab.kind === "dashboard" || tab.kind === "metrics" || tab.kind === "markets") {
+      // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics and Markets are empty for now.
       return (
         <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
           {tab.kind === "dashboard" ? <TodayHome signedIn={viewer.client !== null} /> : null}
@@ -1065,7 +1070,8 @@ function TabContent({ tab }: { tab: Tab }) {
   switch (tab.kind) {
     case "dashboard":
     case "metrics":
-      // Rendered in renderTarget as empty canvases.
+    case "markets":
+      // Rendered in renderTarget.
       return null;
     case "graph":
       return <GraphTab />;

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
 import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, Waypoints, X, Zap } from "lucide-react";
-import { DashboardSquare03Icon } from "@hugeicons/core-free-icons";
+import { ChartLineData02Icon, DashboardSquare03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
 import type { TabKind } from "@/lib/workspace/layout";
@@ -37,7 +37,7 @@ import { useOptionalDragDock, type DragPayload } from "./split/dnd";
  * the rail and the top bar (the Dashboard's is Hugeicons' DashboardSquare03).
  */
 
-export type NavId = "dashboard" | "metrics" | "sightings" | "graph" | "calendar" | "strategy";
+export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "graph" | "calendar" | "strategy";
 
 /** Stroke for the rail's and the top bar's icons: lucide's 2, rounded caps and joins. */
 export const ICON_STROKE = 2;
@@ -48,6 +48,7 @@ export const FIELD_SURFACE = "rounded-lg border border-line/[0.08] bg-surface sh
 export const TAB_ICON: Record<TabKind, Icon> = {
   dashboard: DashboardIcon,
   metrics: DashboardIcon,
+  markets: MarketsIcon,
   graph: Waypoints,
   calendar: CalendarDays,
   ticker: LineChart,
@@ -83,6 +84,21 @@ export function DashboardIcon({ width = 16, className }: SVGProps<SVGSVGElement>
   );
 }
 
+/** The Markets rail icon: Hugeicons' ChartLineData02 (free stroke-rounded set), drawn and fitted like DashboardIcon. */
+export function MarketsIcon({ width = 16, className }: SVGProps<SVGSVGElement>) {
+  return (
+    <HugeiconsIcon
+      icon={ChartLineData02Icon}
+      size={32}
+      strokeWidth={ICON_STROKE}
+      color="currentColor"
+      className={className}
+      style={{ width: Number(width), height: Number(width) }}
+      aria-hidden
+    />
+  );
+}
+
 export const NAV: RailItem<NavId>[] = [
   {
     id: "dashboard",
@@ -93,6 +109,7 @@ export const NAV: RailItem<NavId>[] = [
       { id: "metrics", label: "Metrics" },
     ],
   },
+  { id: "markets", label: "Markets", icon: MarketsIcon },
   { id: "sightings", label: "Sightings", icon: Zap },
   { id: "graph", label: "Graph", icon: Waypoints },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
