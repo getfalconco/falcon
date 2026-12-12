@@ -17,7 +17,24 @@ export const revalidate = 0;
  * the engine through /service/delete-user-data). If the tasks cannot be
  * recorded, the account is not deleted, so nothing is left behind without a
  * record.
+ *
+ * Rows keyed to the user WITHOUT an ON DELETE CASCADE to auth.users are
+ * removed here explicitly (checked against the live schema, 2026-12-12):
+ *   - public.desk_usage (Falcon AI daily spend and request counts), after the
+ *     auth user is gone, so a failed delete keeps the member's budget;
+ *   - admin_invites.claimed_email for invites this user claimed (claimed_by
+ *     is set null by its FK, the email would stay), before the auth user goes;
+ *   - the profile photo in the private `avatars` bucket (storage objects never
+ *     cascade), after the auth user is gone.
+ * The invite step failing stops the deletion (nothing deleted yet). The
+ * usage rows and the photo are best effort once the account is deleted: a
+ * failure is logged with the user id for a manual cleanup, never reported as
+ * a failed deletion. account_deletion_tasks keeps its rows on purpose (it is the record
+ * of cleanups still owed).
  */
+
+/** Profile photo paths a member can have (lib/account/avatar.ts, migrations/20261124_avatars_bucket.sql). */
+const AVATAR_PATHS = (userId: string) => ["png", "jpg", "webp"].map((ext) => `${userId}/avatar.${ext}`);
 
 type CleanupStatus = "done" | "none" | "queued" | "unavailable";
 
@@ -79,7 +96,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. The auth user, last. Its sessions and every row keyed to it
+    // 3. Invites this user claimed keep no email once the account is gone (claimed_by goes null by its FK).
+    const { error: inviteError } = await admin.from("admin_invites").update({ claimed_email: null }).eq("claimed_by", userId);
+    if (inviteError && !isMissingTable(inviteError)) {
+      console.error("[account/delete] admin_invites", inviteError.code ?? inviteError.message);
+      return NextResponse.json({ error: "Could not reach your account's data. Nothing was deleted. Try again later." }, { status: 503 });
+    }
+
+    // 4. The auth user, last. Its sessions and every row keyed to it
     // (on delete cascade, including the stored SnapTrade secret) go with it.
     await admin.auth.admin.signOut(token, "global").catch(() => undefined);
     const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
@@ -92,6 +116,16 @@ export async function POST(request: Request) {
         .eq("status", "pending")
         .then(undefined, () => undefined);
       throw deleteError;
+    }
+
+    // 5. What has no cascade to auth.users: Falcon AI usage rows and the profile photo. Best effort, logged for a manual cleanup.
+    const { error: usageError } = await admin.from("desk_usage").delete().eq("user_id", userId);
+    if (usageError && !isMissingTable(usageError)) {
+      console.error("[account/delete] desk_usage left for manual cleanup", userId, usageError.code ?? usageError.message);
+    }
+    const { error: avatarError } = await admin.storage.from("avatars").remove(AVATAR_PATHS(userId));
+    if (avatarError && !/not found|does not exist/i.test(avatarError.message)) {
+      console.error("[account/delete] avatar left for manual cleanup", userId, avatarError.message);
     }
 
     const cleanup: { snaptrade: CleanupStatus; engine: CleanupStatus } = {

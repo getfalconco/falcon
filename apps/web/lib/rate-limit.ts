@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 /**
  * Best-effort in-memory rate limiter for unauthenticated API routes.
  *
- * These routes (waitlist, ensure-email, falcon-error, admin session) take no auth
+ * These routes (waitlist, ensure-email, admin session) take no auth
  * and several page through every Supabase user on each call, so without a limit
  * a single client can hammer a sign-in or amplify a cheap request into an
  * expensive one. The state is per server instance — on a serverless

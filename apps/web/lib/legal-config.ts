@@ -51,10 +51,10 @@ export const LEGAL_CONFIG = {
 
   /**
    * How long applications from people who are not admitted, and careers
-   * applications with their CVs, are kept. The code has no automatic purge
-   * today, so this is a policy decision to make (and then implement).
+   * applications with their CVs, are kept (then deleted, or earlier on
+   * request). The code has no automatic purge today: deletion is manual.
    */
-  applicantRetention: "[TODO: retention period for applications not taken forward, e.g. 12 months]",
+  applicantRetention: "up to 12 months",
 
   /** Where SnapTrade processes data (check SnapTrade's own privacy policy). */
   snaptradeLocation: "[TODO: SnapTrade processing location, from SnapTrade's privacy policy]",

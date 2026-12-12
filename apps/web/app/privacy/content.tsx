@@ -518,19 +518,24 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
             [
               "Early-access applications",
               <>
-                Kept with your account. If you are not admitted, for <Fact k="applicantRetention" />, or earlier if you
-                ask us to delete it
+                Kept with your account. If you are not admitted, for <Fact k="applicantRetention" />, then deleted, or
+                earlier if you ask us at <Mail k="privacyEmail" />
               </>,
             ],
             [
               "Job and internship applications, including CVs",
               <>
-                <Fact k="applicantRetention" /> after the process ends, unless you agree to us keeping it longer for
-                future roles; if you join us, under our staff privacy notice
+                If you are not taken forward, kept for <Fact k="applicantRetention" /> after the process ends, then
+                deleted, or earlier if you ask us at <Mail k="privacyEmail" />, unless you agree to us keeping it longer
+                for future roles; if you join us, under our staff privacy notice
               </>,
             ],
             ["Feedback you send, in our team channel", "2 years"],
-            ["Server and error logs", "Up to 90 days"],
+            ["Our error log", "14 days, then deleted automatically"],
+            [
+              "Request and function logs kept by our hosting and database providers (Netlify, Supabase)",
+              "For the periods those services set; we do not extend them",
+            ],
             [
               "Data kept in your browser",
               "Until you clear it in the app (for example by deleting a Falcon AI conversation) or clear your browser's data for the site",
