@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   BankIcon,
@@ -23,8 +24,8 @@ import { useWorkspace } from "../context";
 import { ICON_BUTTON } from "../shell/ui";
 import { StockChart } from "../stock/StockChart";
 import { StockOverview } from "../stock/StockOverview";
-import { OrderPanel } from "../stock/OrderPanel";
-import { EarningsCard, useEarningsMove } from "./EarningsCard";
+import { StockSide } from "../stock/StockSide";
+import { TradeSheet } from "../stock/TradeSheet";
 import { PositionLogo } from "./PositionLogo";
 
 /**
@@ -62,23 +63,18 @@ const SECTOR_ICON: Record<string, IconSvgElement> = {
 /**
  * The stock page is a split screen (Workspace.tsx): two frames side by side,
  * each with its own header strip. The left frame (two thirds) carries the back
- * arrow and "Markets > Company", then this column; the right one (one third)
- * is kept for trading and is empty for now.
+ * arrow and "Markets > Company", then this column; the right one holds the
+ * earnings card and Linked companies (stock/StockSide.tsx). Trade in the
+ * header opens the order ticket as a side sheet (stock/TradeSheet.tsx).
  */
 
-/** The left frame's body: the company header, then the earnings card when a report is near; scrolls on its own. */
+/** The left frame's body: the company header, the chart and the overview; scrolls on its own. */
 export function StockMain({ ticker }: { ticker: string }) {
-  const earnings = useEarningsMove(ticker);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-ticker={ticker}>
       <CompanyHeader ticker={ticker} />
       <StockChart ticker={ticker} />
       <StockOverview ticker={ticker} />
-      {earnings ? (
-        <div className="flex justify-end px-7 pb-6">
-          <EarningsCard card={earnings} />
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -90,8 +86,8 @@ export function TickerTab({ ticker }: { ticker: string }) {
       <div className="flex min-h-0 flex-col">
         <StockMain ticker={ticker} />
       </div>
-      <div role="region" aria-label="Stock order" className="flex min-h-0 flex-col border-l border-line/[0.08]">
-        <OrderPanel ticker={ticker} />
+      <div className="min-h-0 overflow-y-auto border-l border-line/[0.08]">
+        <StockSide ticker={ticker} />
       </div>
     </div>
   );
@@ -115,6 +111,7 @@ function CompanyHeader({ ticker }: { ticker: string }) {
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-0.5 self-end">
+        <TradeButton ticker={ticker} />
         <WatchButton ticker={ticker} name={name && name !== ticker ? name : ""} />
         <button
           type="button"
@@ -127,6 +124,27 @@ function CompanyHeader({ ticker }: { ticker: string }) {
         </button>
       </div>
     </header>
+  );
+}
+
+/** Trade: opens the order ticket as a side sheet over the page; focus comes back here when it closes. */
+function TradeButton({ ticker }: { ticker: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="mr-1.5 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] outline-none transition-colors hover:bg-[#F7F7F6] focus-visible:ring-2 focus-visible:ring-line/20 dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover"
+      >
+        Trade
+      </button>
+      <TradeSheet ticker={ticker} open={open} onClose={() => setOpen(false)} returnFocus={ref} />
+    </>
   );
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { ArrowDataTransferVerticalIcon, MoreHorizontalIcon, Share08Icon } from "@hugeicons/core-free-icons";
+import { ArrowDataTransferVerticalIcon, Cancel01Icon, MoreHorizontalIcon, Share08Icon } from "@hugeicons/core-free-icons";
 import { resolveEdition } from "@/lib/today/market-session";
 import { useWorkspace } from "../context";
 import { ICON_BUTTON } from "../shell/ui";
@@ -57,17 +57,25 @@ function amountFor(shares: string, price: number | null): string {
 
 const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** The last price: a live quote from the holdings when there is one, else the latest stored close. Null while loading or unknown. */
-function useLastPrice(ticker: string): number | null {
+/** Latest stored closes already fetched this page visit (null: none). */
+const closes = new Map<string, number | null>();
+
+/** The last price: a live quote from the holdings when there is one, else the latest stored close. `undefined` while loading, null when unknown. */
+function useLastPrice(ticker: string): number | null | undefined {
   const { holdings } = useWorkspace();
   const live = holdings.data?.quotes[ticker]?.price ?? null;
-  const [close, setClose] = useState<{ ticker: string; value: number | null } | null>(null);
+  const [close, setClose] = useState<{ ticker: string; value: number | null } | null>(() => (closes.has(ticker) ? { ticker, value: closes.get(ticker)! } : null));
   useEffect(() => {
+    if (closes.has(ticker)) {
+      setClose({ ticker, value: closes.get(ticker)! });
+      return;
+    }
     const controller = new AbortController();
     fetch(`/api/prices?ticker=${encodeURIComponent(ticker)}&latest=1`, { signal: controller.signal })
       .then(async (res) => {
         const body = res.ok ? ((await res.json()) as { close?: unknown }) : null;
         const value = typeof body?.close === "number" && body.close > 0 ? body.close : null;
+        if (res.ok) closes.set(ticker, value);
         if (!controller.signal.aborted) setClose({ ticker, value });
       })
       .catch(() => {
@@ -76,7 +84,7 @@ function useLastPrice(ticker: string): number | null {
     return () => controller.abort();
   }, [ticker]);
   if (typeof live === "number" && live > 0) return live;
-  return close?.ticker === ticker ? close.value : null;
+  return close?.ticker === ticker ? close.value : undefined;
 }
 
 /** Regular New York hours right now; rechecked every minute. */
@@ -150,14 +158,16 @@ function OrderField({ lead, value, onChange, label, placeholder, decimals }: { l
   );
 }
 
-export function OrderPanel({ ticker }: { ticker: string }) {
+/** `onClose`: shown in a sheet (TradeSheet.tsx), the header gets a close button; `titleId` names the sheet. */
+export function OrderPanel({ ticker, onClose, titleId }: { ticker: string; onClose?: () => void; titleId?: string }) {
   const [side, setSide] = useState<Side>("buy");
   const [primary, setPrimary] = useState<Field>("usd");
   const [amount, setAmount] = useState("");
   const [shares, setShares] = useState("");
   const [edited, setEdited] = useState<Field>("usd");
   const [orders, setOrders] = useState<OrdersView>("active");
-  const price = useLastPrice(ticker);
+  const lastPrice = useLastPrice(ticker);
+  const price = lastPrice ?? null;
   const marketOpen = useMarketOpen();
 
   // A price that arrives (or changes) after typing recomputes the other field from the one typed in.
@@ -221,7 +231,9 @@ export function OrderPanel({ ticker }: { ticker: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-[54px] shrink-0 items-center gap-3 border-b border-line/[0.08] pl-4 pr-2">
-        <h2 className="min-w-0 flex-1 truncate text-fs-14 font-semibold leading-fs-20 text-fore">Stock Order</h2>
+        <h2 id={titleId} className="min-w-0 flex-1 truncate text-fs-14 font-semibold leading-fs-20 text-fore">
+          Stock Order
+        </h2>
         <div className="flex shrink-0 items-center gap-0.5">
           {/* TODO: share and the order menu; nothing yet. */}
           <button type="button" aria-label="Share" onClick={() => undefined} className={ICON_BUTTON}>
@@ -230,6 +242,11 @@ export function OrderPanel({ ticker }: { ticker: string }) {
           <button type="button" aria-label="More" onClick={() => undefined} className={ICON_BUTTON}>
             <Hi icon={MoreHorizontalIcon} px={18} />
           </button>
+          {onClose ? (
+            <button type="button" aria-label="Close" onClick={onClose} className={ICON_BUTTON}>
+              <Hi icon={Cancel01Icon} px={16} />
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -268,7 +285,7 @@ export function OrderPanel({ ticker }: { ticker: string }) {
         <dl className="mt-5 flex flex-col gap-2.5 text-fs-13.5 leading-fs-20">
           <div className="flex items-center justify-between gap-3">
             <dt className="min-w-0 truncate text-fore-3">Last Traded Price</dt>
-            <dd className="whitespace-nowrap tabular-nums text-fore">{price ? USD.format(price) : "Unavailable"}</dd>
+            <dd className="whitespace-nowrap tabular-nums text-fore">{lastPrice === undefined ? <span aria-label="Loading" className="inline-block h-3 w-14 animate-pulse rounded bg-line/[0.08] align-middle" /> : lastPrice ? USD.format(lastPrice) : "Unavailable"}</dd>
           </div>
           <div className="flex items-center justify-between gap-3">
             <dt className="min-w-0 truncate text-fore-3">Trading Fee</dt>
