@@ -68,11 +68,11 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
   // a delay changed under a running entrance would restart it.
   const [first] = useState(() => (connect.show ? 1 : 0));
   return (
-    // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 8% of the window
-    // down (56 to 112px), text up to 760px with a narrower composer; above any decoration on the page. The page is a
+    // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 3.5% of the window
+    // down (24 to 48px; the globe is placed from the frame, not from this padding), text up to 760px with a narrower composer; above any decoration on the page. The page is a
     // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
     // one after another and the globe fades in (.today-in / .today-page in globals.css).
-    <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(56px,8vh,112px)] dark:bg-surface-3">
+    <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)] dark:bg-surface-3">
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
         {connect.show ? (
@@ -134,54 +134,69 @@ function useConnectCard(): { show: boolean; dismiss: () => void } {
   return { show: portfolioLoaded && portfolio.length === 0 && dismissed !== key, dismiss };
 }
 
-/**
- * Brokerage logos for the connect card's cluster, through Falcon's own logo
- * route (lib/logo.ts). Listed brokers only: private ones (Fidelity, Vanguard)
- * have no ticker logo. `boxed`: the logo comes on its own background, so it
- * fills the tile; the others sit inset on a white tile.
- */
-const BROKER_TILES: { ticker: string; boxed: boolean }[] = [
-  { ticker: "SCHW", boxed: true },
-  { ticker: "HOOD", boxed: false },
-  { ticker: "FUTU", boxed: true },
-  { ticker: "IBKR", boxed: false },
-  { ticker: "COIN", boxed: false },
-  { ticker: "ETOR", boxed: true },
-  { ticker: "LPLA", boxed: false },
-  { ticker: "BULL", boxed: false },
-  { ticker: "TIGR", boxed: false },
-];
+type BrokerTile = {
+  /** Listed brokers: the ticker for Falcon's logo route (lib/logo.ts). */
+  ticker: string;
+  /** A full app icon in public/brokers/, used instead of the logo route and filling the tile. */
+  icon?: string;
+  /** The route's logo comes on its own background, so it fills the tile; else it sits inset on a white tile. */
+  boxed?: boolean;
+};
 
-/** Fades the cluster out on all four sides. */
+/**
+ * Brokerage icons for the connect card's cluster. Each broker uses its own
+ * app icon from public/brokers/ when there is one, else its logo through
+ * Falcon's logo route. Listed brokers only for the route: private ones
+ * (Fidelity, Vanguard) have no ticker logo, so they need a local icon.
+ */
+const BROKER_TILES: BrokerTile[] = [
+  { ticker: "SCHW", boxed: true },
+  { ticker: "HOOD", icon: "/brokers/robinhood.png" },
+  { ticker: "FUTU", boxed: true },
+  { ticker: "IBKR" },
+  { ticker: "COIN" },
+  { ticker: "ETOR", boxed: true },
+  { ticker: "LPLA" },
+  { ticker: "BULL" },
+  { ticker: "TIGR" },
+];
+/** Three rows of four on the plane: the nine logos, three of them again where they do not touch their twin. */
+const BROKER_GRID = [...BROKER_TILES, BROKER_TILES[1], BROKER_TILES[0], BROKER_TILES[4]];
+
+/** Fades the cluster out on all four sides, screen-aligned (on the flat container, not the tilted plane): only the
+ * middle icons are fully visible. */
+const CLUSTER_FADE = "linear-gradient(to right, transparent, #000 55%, #000 62%, transparent), linear-gradient(to bottom, transparent, #000 45%, #000 55%, transparent)";
 const CLUSTER_MASK: CSSProperties = {
-  maskImage: "linear-gradient(to right, transparent, #000 35%, #000 75%, transparent), linear-gradient(to bottom, transparent, #000 25%, #000 75%, transparent)",
+  maskImage: CLUSTER_FADE,
   maskComposite: "intersect",
-  WebkitMaskImage: "linear-gradient(to right, transparent, #000 35%, #000 75%, transparent), linear-gradient(to bottom, transparent, #000 25%, #000 75%, transparent)",
+  WebkitMaskImage: CLUSTER_FADE,
   WebkitMaskComposite: "source-in",
+  perspective: 1000,
+};
+/** One plane for every tile, laid back and turned to the same isometric-like angle. */
+const CLUSTER_PLANE: CSSProperties = {
+  transform: "translate(-50%, -50%) rotateX(50deg) rotateZ(-35deg)",
+  transformStyle: "flat",
+  backfaceVisibility: "hidden",
 };
 
 /**
  * A wide card above the greeting for a member with no portfolio: what
  * connecting a brokerage gives them, a Connect button (not wired yet) and a
  * close button that hides it for good in this browser. On wide screens a
- * tilted cluster of brokerage app icons fills its right side.
+ * grid of brokerage app icons on one tilted plane fills its right side.
  */
 function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
   // TODO: open the brokerage connection flow once it exists.
   const onConnect = () => {};
-  const columns = [BROKER_TILES.slice(0, 3), BROKER_TILES.slice(3, 6), BROKER_TILES.slice(6, 9)];
   return (
     <section aria-labelledby="today-connect-title" className={`${COMPOSER_SURFACE} relative overflow-hidden rounded-xl p-5`}>
-      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[260px] xl:block" style={CLUSTER_MASK}>
-        <div className="absolute left-[56%] top-1/2 flex -translate-x-1/2 -translate-y-1/2 rotate-[-14deg] gap-3">
-          {columns.map((col, c) => (
-            <div key={c} className={`flex flex-col gap-3 ${c === 1 ? "translate-y-8" : ""}`}>
-              {col.map((t) => (
-                <div key={t.ticker} className="flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-[13px] border border-black/[0.08] bg-white shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:border-white/[0.1] dark:shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- a small same-origin logo; next/image adds nothing here. */}
-                  <img src={`/api/logo/${t.ticker}?style=color`} alt="" width={52} height={52} decoding="async" className={t.boxed ? "h-full w-full object-cover" : "h-8 w-8 object-contain"} />
-                </div>
-              ))}
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[280px] xl:block" style={CLUSTER_MASK}>
+        <div className="absolute left-[60%] top-1/2 grid grid-cols-[repeat(4,52px)] gap-3.5" style={CLUSTER_PLANE}>
+          {BROKER_GRID.map((t, i) => (
+            <div key={i} className="flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-[13px] border border-black/[0.08] bg-white shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:border-white/[0.1] dark:shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a small same-origin logo; next/image adds nothing here. */}
+              <img src={t.icon ?? `/api/logo/${t.ticker}?style=color`} alt="" width={52} height={52} decoding="async" className={t.icon || t.boxed ? "h-full w-full object-cover" : "h-8 w-8 object-contain"} />
             </div>
           ))}
         </div>
@@ -189,12 +204,12 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
       <button type="button" onClick={onDismiss} aria-label="Dismiss" className={`absolute right-3 top-3 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md border border-line/[0.1] bg-surface text-fore-4 transition-colors hover:text-fore dark:bg-raised ${FOCUS}`}>
         <X width={14} height={14} strokeWidth={ICON_STROKE} aria-hidden />
       </button>
-      <div className="relative max-w-[520px] pr-8 xl:pr-0">
+      <div className="relative max-w-[520px] pr-8 xl:max-w-[460px] xl:pr-0">
         <h2 id="today-connect-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
           Connect your brokerage
         </h2>
         <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
-          Falcon turns your portfolio into a daily briefing. See which news, earnings and supplier moves actually touch your stocks, how much each one could swing your account in dollars, and where your risk is concentrated, all in one place across every account you hold.
+          Connect your brokerage and Falcon turns your portfolio into a daily briefing. See the news, earnings and supplier moves that touch your stocks, what each could mean for your account in dollars, and where your risk is concentrated.
         </p>
         <button type="button" onClick={onConnect} className={`mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-line/[0.03] px-3 text-fs-13 font-medium text-fore transition-colors hover:bg-line/[0.07] ${FOCUS}`}>
           Connect
