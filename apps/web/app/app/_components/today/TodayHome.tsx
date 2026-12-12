@@ -140,25 +140,25 @@ type BrokerTile = {
  * Robinhood's supplied by the user; Alpaca, Trading 212 and Tradier from the
  * older marquee files), else its logo through the logo route. The top row
  * runs past the card's top edge and fades out. The best known (Robinhood,
- * Schwab, Fidelity, Coinbase) sit where the fade leaves them whole, strong
- * colours apart; Public, the plainest, fills the sixteenth place twice. Two
- * more fill the lattice's bottom corners (the bottom-left place and one cell
- * of a fifth row), with brokers that connect through SnapTrade (the list in
+ * Schwab, Fidelity, Interactive Brokers) sit where the fade leaves them
+ * whole, strong colours apart. Places past the twelve icons, and the
+ * lattice's bottom corners (the bottom-left place and one cell of a fifth
+ * row), repeat brokers that connect through SnapTrade (the list in
  * app/components/BrokerMarquee.tsx), each well away from its twin.
  */
 const BROKER_GRID: BrokerTile[] = [
   { name: "Tradier", icon: "/brokers/tradier.png", bg: "#FFFFFF", inset: true },
   { name: "moomoo", icon: "/brokers/moomoo.jpg" },
-  { name: "Public 2", icon: "/brokers/public.jpg" },
+  { name: "Public", icon: "/brokers/public.jpg" },
   { name: "Alpaca", icon: "/brokers/alpaca.png", zoom: 1.5 },
   { name: "Vanguard", icon: "/brokers/vanguard.jpg" },
   { name: "Webull", icon: "/brokers/webull.jpg" },
   { name: "E*TRADE", icon: "/brokers/etrade.jpg" },
   { name: "Trading 212", icon: "/brokers/trading212.png", bg: "#000000" },
   { name: "SoFi", icon: "/brokers/sofi.jpg" },
-  { name: "Coinbase", icon: "/brokers/coinbase.jpg" },
-  { name: "Robinhood", icon: "/brokers/robinhood.png" },
   { name: "Interactive Brokers", icon: "/brokers/ibkr.jpg" },
+  { name: "Robinhood", icon: "/brokers/robinhood.png" },
+  { name: "Vanguard 2", icon: "/brokers/vanguard.jpg" },
   { name: "Alpaca 2", icon: "/brokers/alpaca.png", zoom: 1.5 },
   { name: "Fidelity", icon: "/brokers/fidelity.jpg" },
   { name: "Charles Schwab", icon: "/brokers/schwab.jpg" },
