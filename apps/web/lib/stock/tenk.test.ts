@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { businessDescription, clipAtSentence, MAX_WORDS } from "./tenk";
+import { businessDescription, clipAtSentence, isBoilerplateSentence, MAX_WORDS, sentences } from "./tenk";
 
 // Trimmed from the companies' latest annual reports on SEC EDGAR (public domain): part of the table of contents, then the start of the business section.
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -53,4 +53,29 @@ test("clip at a sentence end within the word limit", () => {
   assert.equal(out, "Alpha beta gamma delta. Alpha beta gamma delta.");
   assert.equal(clipAtSentence("one two three four five six", 3), null);
   assert.equal(clipAtSentence("Short and done.", 10), "Short and done.");
+});
+
+test("boilerplate opening (ABEO): the incorporation and defined-terms sentence is skipped, the next sentences say what the company does", () => {
+  const abeo = businessDescription(fixture("abeo-annual.htm"), "10-K")!;
+  assert.ok(abeo.startsWith("On April 28, 2025, the U.S. Food and Drug Administration (“FDA”) approved ZEVASKYN®"), abeo);
+  assert.doesNotMatch(abeo, /Delaware corporation|together with our subsidiaries/);
+  assert.match(abeo, /single surgical application\.$/);
+});
+
+test("segment opening (Sony 20-F): a business overview that only lists segments is hidden", () => {
+  assert.equal(businessDescription(fixture("sony-annual.htm"), "20-F"), null);
+});
+
+test("boilerplate sentences", () => {
+  assert.ok(isBoilerplateSentence("Abeona Therapeutics Inc., a Delaware corporation (together with our subsidiaries, “we,” “our,” “Abeona” or the “Company”), is a commercial-stage biopharmaceutical company."));
+  assert.ok(isBoilerplateSentence("Walmart Inc. (\"Walmart,\" the \"Company\" or \"we\") is a people-led, technology-powered omnichannel retailer."));
+  assert.ok(isBoilerplateSentence("The Boeing Company, together with its subsidiaries (herein referred to as “Boeing,” the “Company”), is one of the world’s major aerospace firms."));
+  assert.ok(isBoilerplateSentence("We maintain an internet website at www.att.com."));
+  // An abbreviation in brackets is not a defined term for the company.
+  assert.equal(isBoilerplateSentence("Microsoft is a technology company committed to making artificial intelligence (“AI”) available broadly."), false);
+  assert.equal(isBoilerplateSentence("Rivian is an American automotive technology company."), false);
+});
+
+test("sentences: abbreviations do not split, a trailing piece with no full stop is dropped", () => {
+  assert.deepEqual(sentences("Apple Inc. makes phones. It sells services in the U.S. and abroad. Granted by the FDA"), ["Apple Inc. makes phones.", "It sells services in the U.S. and abroad."]);
 });

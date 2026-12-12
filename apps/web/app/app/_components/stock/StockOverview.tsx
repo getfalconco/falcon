@@ -35,6 +35,8 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "filings", label: "Filings" },
 ];
 const PAGE = 4;
+/** Stories the default News view shows when none is high or mid impact. */
+const FALLBACK_COUNT = 3;
 /** Bumped when the profile shape changes, so a day-old browser copy without the new fields is not reused. */
 const PROFILE_VERSION = 2;
 
@@ -278,8 +280,9 @@ function StoryLabels({ n, ticker }: { n: NewsListItem; ticker: string }) {
 
 /**
  * Recent stories, high then mid impact first (the server's order). On All,
- * low impact and unclassified stories wait behind "Show all news"; High
- * impact and Filings show their whole list. Four per page.
+ * low impact and unclassified stories wait behind "Show all news" (with no
+ * high or mid story, the three newest show instead); High impact and Filings
+ * show their whole list. Four per page.
  */
 function News({ ticker }: { ticker: string }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -289,11 +292,14 @@ function News({ ticker }: { ticker: string }) {
   const data = useJson<{ items: NewsListItem[] }>(`/api/stock/${encodeURIComponent(ticker)}/news?filter=${filter}`);
   const all = data?.items ?? [];
   const gated = filter === "all";
-  const items = gated && !showAll ? all.filter(shownByDefault) : all;
+  const ranked = all.filter(shownByDefault);
+  // With no high or mid story, the default view shows the three newest anyway.
+  const fallback = ranked.length ? ranked : [...all].sort((a, b) => +new Date(b.at) - +new Date(a.at)).slice(0, FALLBACK_COUNT);
+  const items = gated && !showAll ? fallback : all;
   const pages = Math.max(1, Math.ceil(items.length / PAGE));
   const current = Math.min(page, pages - 1);
   const shown = items.slice(current * PAGE, current * PAGE + PAGE);
-  const hidden = all.length - all.filter(shownByDefault).length;
+  const hidden = all.length - fallback.length;
 
   useEffect(() => {
     setPage(0);
