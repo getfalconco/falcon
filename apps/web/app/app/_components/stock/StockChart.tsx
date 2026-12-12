@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { ChevronDown, Info } from "lucide-react";
 import {
   CHART_RANGES,
@@ -10,9 +10,10 @@ import {
   formatTick,
   niceTicks,
   rangeFrom,
+  roundedPath,
   sessionIndex,
+  stepRuns,
   type ActivityEvent,
-  type ChartNews,
   type ChartRange,
   type StockChartData,
 } from "@/lib/stock/chart";
@@ -25,22 +26,24 @@ import {
  *   top right   legend (Market Price, Company Activity), an info tip, range tabs
  *   plot        the orange daily close, grey Company Activity steps with short labels, right y-axis,
  *               month labels, a crosshair with a tooltip
- *   News        recent stories as round source badges, dotted lines to the last close
  */
 
 type Mode = "price" | "cap";
 
-// Geometry (px). The plot fills the width left of the axis gutter and the News column.
+// Geometry (px). The plot fills the width left of the axis gutter.
 const HEADER_H = 92;
+/** Below this width the legend and range tabs go under the value instead of beside it. */
+const COMPACT_W = 640;
+const HEADER_COMPACT_H = 150;
 const PLOT_H = 248;
 const XAXIS_H = 30;
-const TOTAL_H = HEADER_H + PLOT_H + XAXIS_H;
-const NEWS_W = 116;
+const headerHeight = (width: number) => (width > 0 && width < COMPACT_W ? HEADER_COMPACT_H : HEADER_H);
 const AXIS_W = 58;
-const BADGE = 28;
-const ROW_GAP = 46;
 
 /** Two series hues, validated (dataviz validate_palette.js): light on #fff, dark on #141414. */
+/** Corner radius of the Company Activity steps (clamped on short steps). */
+const STEP_RADIUS = 5;
+
 const THEME = "[--sc-price:217_102_31] dark:[--sc-price:232_125_52]";
 
 const cache = new Map<string, StockChartData>();
@@ -97,13 +100,6 @@ function useWidth<T extends HTMLElement>(): [RefObject<T>, number] {
 const dateOf = (d: string) => new Date(`${d}T12:00:00Z`);
 const longDate = (d: string) => dateOf(d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-function ago(iso: string): string {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
-  if (s < 86_400) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86_400)}d ago`;
-}
-
 export function StockChart({ ticker }: { ticker: string }) {
   const { data, failed } = useChartData(ticker);
   const [wrapRef, width] = useWidth<HTMLDivElement>();
@@ -116,7 +112,7 @@ export function StockChart({ ticker }: { ticker: string }) {
 
   return (
     <section aria-label={`${ticker} price chart`} className={`px-7 pb-7 ${THEME}`}>
-      <div ref={wrapRef} className="relative" style={{ height: TOTAL_H }}>
+      <div ref={wrapRef} className="relative" style={{ height: headerHeight(width) + PLOT_H + XAXIS_H }}>
         {data === undefined ? (
           <Skeleton />
         ) : !data || !data.points.length ? (
@@ -168,12 +164,14 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
   const visible = points.slice(start, end + 1);
   const steps = useMemo(() => activitySteps(points, data.activity, start, end), [points, data.activity, start, end]);
 
-  const newsLeft = width - NEWS_W;
   const plotL = 0;
-  const plotR = newsLeft - AXIS_W;
+  const plotR = width - AXIS_W;
   const plotW = Math.max(40, plotR - plotL);
-  const plotT = HEADER_H + 10;
-  const plotB = HEADER_H + PLOT_H - 6;
+  const compact = width < COMPACT_W;
+  const headerH = headerHeight(width);
+  const totalH = headerH + PLOT_H + XAXIS_H;
+  const plotT = headerH + 10;
+  const plotB = headerH + PLOT_H - 6;
 
   // The y scale covers the closes and the steps in view.
   let min = Infinity;
@@ -256,12 +254,12 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
   return (
     <>
       {/* Header: value and selector on the left, legend and ranges on the right. */}
-      <div className="absolute left-0 top-0 z-10 flex items-start justify-between gap-4" style={{ width: newsLeft - 16 }}>
+      <div className={`absolute left-0 top-0 z-10 flex gap-4 ${compact ? "flex-col items-start" : "items-start justify-between"}`} style={{ width: compact ? width : plotR }}>
         <div className="min-w-0">
           <p className="flex items-baseline gap-2.5">
             <span className="text-[32px] font-medium leading-[38px] tracking-[-0.01em] text-fore [font-variant-numeric:tabular-nums]">{fmt(last[1])}</span>
             {rangePct !== null && !single ? (
-              <span className="text-fs-13 leading-fs-20 [font-variant-numeric:tabular-nums]">
+              <span className="whitespace-nowrap text-fs-13 leading-fs-20 [font-variant-numeric:tabular-nums]">
                 <span className={rangePct > 0 ? "text-up" : rangePct < 0 ? "text-down" : "text-quiet"}>
                   {rangePct > 0 ? "+" : rangePct < 0 ? "-" : ""}
                   {Math.abs(rangePct).toFixed(2)}%
@@ -289,7 +287,7 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
             <p className="mt-1.5 text-fs-13 leading-fs-20 text-quiet">Price</p>
           )}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-3 pt-1.5">
+        <div className={`flex shrink-0 flex-col gap-3 ${compact ? "items-start" : "items-end pt-1.5"}`}>
           <Legend />
           <div role="tablist" aria-label="Range" className="flex items-center gap-0.5">
             {CHART_RANGES.map((r) => (
@@ -311,7 +309,7 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
       {/* The SVG spans the header too: only its hover layer takes the pointer, so the selector and range tabs stay clickable. */}
       <svg
         width={width}
-        height={TOTAL_H}
+        height={totalH}
         className="pointer-events-none absolute inset-0 overflow-visible"
         role="img"
         aria-label={summary(data, start, end, fmt)}
@@ -320,31 +318,25 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
         data-last={last[0]}
         data-count={visible.length}
       >
-        {/* News column hairline, full height. */}
-        <line x1={newsLeft + 0.5} x2={newsLeft + 0.5} y1={0} y2={TOTAL_H} className="stroke-line/[0.08]" />
-
         {/* Faint ticks only: no gridlines, a single baseline under the plot. */}
-        <line x1={plotL} x2={plotR} y1={HEADER_H + PLOT_H + 0.5} y2={HEADER_H + PLOT_H + 0.5} className="stroke-line/[0.07]" />
+        <line x1={plotL} x2={plotR} y1={headerH + PLOT_H + 0.5} y2={headerH + PLOT_H + 0.5} className="stroke-line/[0.07]" />
         {ticks.map((t) => {
           const ty = plotB - ((t - lo) / (hi - lo || 1)) * (plotB - plotT);
           if (ty < plotT - 14 || ty > plotB + 2) return null;
           return (
-            <text key={t} x={newsLeft - 12} y={ty} dy="0.32em" textAnchor="end" className="fill-faint text-[11px] [font-variant-numeric:tabular-nums]">
+            <text key={t} x={width} y={ty} dy="0.32em" textAnchor="end" className="fill-faint text-[11px] [font-variant-numeric:tabular-nums]">
               {formatTick(t, step, mode === "cap")}
             </text>
           );
         })}
         {xLabels.map((l) => (
-          <text key={l.i} x={x(l.i)} y={HEADER_H + PLOT_H + 20} textAnchor={l.i === start ? "start" : "middle"} className="fill-faint text-[11px]">
+          <text key={l.i} x={x(l.i)} y={headerH + PLOT_H + 20} textAnchor={l.i === start ? "start" : "middle"} className="fill-faint text-[11px]">
             {l.text}
           </text>
         ))}
 
         {/* Company Activity steps. */}
         <Steps steps={steps} x={x} y={y} plotT={plotT} plotB={plotB} priceHits={priceHits} />
-
-        {/* News connectors from the last close. */}
-        <NewsLines news={data.news} fromX={lastX} fromY={lastY} toX={newsLeft + 18} rows={newsRows(data.news.length, lastY, plotT, plotB)} />
 
         {/* Market price. */}
         {single ? (
@@ -357,7 +349,7 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
         {/* Crosshair. */}
         {hover !== null ? (
           <g pointerEvents="none">
-            <line x1={x(hover) + 0.5} x2={x(hover) + 0.5} y1={plotT - 6} y2={HEADER_H + PLOT_H} className="stroke-fore/[0.25]" />
+            <line x1={x(hover) + 0.5} x2={x(hover) + 0.5} y1={plotT - 6} y2={headerH + PLOT_H} className="stroke-fore/[0.25]" />
             <circle cx={x(hover)} cy={y(points[hover]![1])} r={4.5} fill="rgb(var(--sc-price))" className="stroke-surface" strokeWidth={2} />
           </g>
         ) : null}
@@ -366,7 +358,7 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
           x={plotL}
           y={plotT - 10}
           width={plotW}
-          height={HEADER_H + PLOT_H - plotT + 10}
+          height={headerH + PLOT_H - plotT + 10}
           fill="transparent"
           tabIndex={0}
           aria-label="Price history. Use the arrow keys to read the closes."
@@ -381,11 +373,6 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
 
       {hover !== null ? <HoverTip data={data} i={hover} x={x(hover)} plotW={plotW} top={plotT} fmt={fmt} mult={mult} events={hoverEvents} /> : null}
 
-      {/* News column. */}
-      <div className="absolute top-0" style={{ left: newsLeft + 16, width: NEWS_W - 16 }}>
-        <p className="pt-1.5 text-fs-13 leading-fs-20 text-quiet">News</p>
-      </div>
-      <NewsBadges news={data.news} week={data.newsWeek} left={newsLeft + 18} rows={newsRows(data.news.length, lastY, plotT, plotB)} />
     </>
   );
 }
@@ -454,22 +441,32 @@ type StepsProps = {
 };
 
 /**
- * The grey step outline and its labels. A label sits centred on its step,
+ * The grey step outline, corners rounded (STEP_RADIUS), over a grey fill
+ * that fades to nothing at the plot bottom, and its labels. A label sits centred on its step,
  * above the step line or below it, whichever crosses the price line less
  * (a surface halo keeps it legible where it does); a step too short for its
  * label leaves it to the tooltip.
  */
 function Steps({ steps, x, y, plotT, plotB, priceHits }: StepsProps) {
+  const gradient = `sc-steps-${useId().replace(/:/g, "")}`;
   if (!steps.length) return null;
-  let d = "";
-  steps.forEach((s, k) => {
-    const sy = y(s.level).toFixed(1);
-    const prev = steps[k - 1];
-    d += prev && prev.to === s.from ? `V${sy}H${x(s.to).toFixed(1)}` : `M${x(s.from).toFixed(1)},${sy}H${x(s.to).toFixed(1)}`;
-  });
+  const runs = stepRuns(steps, x, y);
+  const lines = runs.map((run) => roundedPath(run, STEP_RADIUS));
   return (
     <g pointerEvents="none">
-      <path d={d} fill="none" className="stroke-fore/[0.32] dark:stroke-fore/[0.30]" strokeWidth={1} />
+      <defs>
+        {/* From the step line's grey at the run's top to nothing at the plot bottom. */}
+        <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" className="[stop-color:rgb(var(--f-fore))] [stop-opacity:0.14] dark:[stop-opacity:0.12]" />
+          <stop offset="1" className="[stop-color:rgb(var(--f-fore))] [stop-opacity:0]" />
+        </linearGradient>
+      </defs>
+      {runs.map((run, k) => (
+        <path key={`a${k}`} d={`${lines[k]}L${run[run.length - 1]![0].toFixed(1)},${plotB}L${run[0]![0].toFixed(1)},${plotB}Z`} fill={`url(#${gradient})`} />
+      ))}
+      {lines.map((d, k) => (
+        <path key={`l${k}`} d={d} fill="none" className="stroke-fore/[0.32] dark:stroke-fore/[0.30]" strokeWidth={1} strokeLinejoin="round" />
+      ))}
       {steps.map((s) => {
         const w = x(s.to) - x(s.from);
         const textW = s.label.length * 6.4 + 14;
@@ -498,107 +495,6 @@ function Steps({ steps, x, y, plotT, plotB, priceHits }: StepsProps) {
         );
       })}
     </g>
-  );
-}
-
-/** Where the news badge rows sit: up to three, around the last close, inside the plot. */
-function newsRows(count: number, lastY: number, plotT: number, plotB: number): number[] {
-  const n = Math.min(3, count === 0 ? 0 : count <= 2 ? 1 : count <= 3 ? 2 : 3);
-  if (!n) return [];
-  const first = Math.min(plotB - BADGE / 2 - (n - 1) * ROW_GAP, Math.max(plotT + BADGE / 2, lastY - ((n - 1) * ROW_GAP) / 2));
-  return Array.from({ length: n }, (_, k) => first + k * ROW_GAP);
-}
-
-/** Row 1 holds two stories and the overflow count; rows 2 and 3 one story each. */
-function rowItems(news: ChartNews[], rows: number): ChartNews[][] {
-  const out: ChartNews[][] = [];
-  if (rows >= 1) out.push(news.slice(0, rows === 1 ? Math.min(2, news.length) : 2));
-  if (rows >= 2) out.push(news.slice(2, 3));
-  if (rows >= 3) out.push(news.slice(3, 4));
-  return out;
-}
-
-function NewsLines({ news, fromX, fromY, toX, rows }: { news: ChartNews[]; fromX: number; fromY: number; toX: number; rows: number[] }) {
-  if (!news.length) return null;
-  return (
-    <g pointerEvents="none">
-      {rows.map((ry, k) => (
-        <path key={k} d={`M${fromX},${fromY}L${toX - 2},${ry}`} fill="none" className="stroke-faint" strokeWidth={1} strokeDasharray="1.5 3" strokeLinecap="round" />
-      ))}
-    </g>
-  );
-}
-
-function NewsBadges({ news, week, left, rows }: { news: ChartNews[]; week: number; left: number; rows: number[] }) {
-  const [tip, setTip] = useState<{ item: ChartNews; y: number } | null>(null);
-  if (!news.length) {
-    return (
-      <p className="absolute text-fs-12 leading-fs-16 text-faint" style={{ left: left - 2, top: HEADER_H + PLOT_H / 2 - 8 }}>
-        No recent news
-      </p>
-    );
-  }
-  const items = rowItems(news, rows.length);
-  const shown = items.reduce((s, r) => s + r.length, 0);
-  const more = Math.max(0, Math.max(week, news.length) - shown);
-  return (
-    <>
-      {items.map((row, k) => (
-        <div key={k} className="absolute flex items-center" style={{ left, top: rows[k]! - BADGE / 2, height: BADGE }}>
-          {row.map((item, j) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-label={`${item.source}: ${item.headline}`}
-              // TODO: open the story in the right frame; nothing yet.
-              onClick={() => undefined}
-              onMouseEnter={() => setTip({ item, y: rows[k]! })}
-              onMouseLeave={() => setTip(null)}
-              onFocus={() => setTip({ item, y: rows[k]! })}
-              onBlur={() => setTip(null)}
-              // A white tile in both themes (icons are drawn for white), a hairline inside, a surface ring where badges overlap.
-              className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-white text-[10.5px] font-semibold tracking-[0.02em] text-[#3d3b3a] ring-2 ring-surface outline-none transition-transform hover:z-10 hover:-translate-y-px focus-visible:z-10 focus-visible:ring-line/30"
-              style={{ width: BADGE, height: BADGE, marginLeft: j ? -9 : 0, zIndex: row.length - j }}
-            >
-              <PublisherMark item={item} />
-              <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]" />
-            </button>
-          ))}
-          {k === 0 && more > 0 ? (
-            <span className="ml-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-line/[0.05] px-1.5 text-[10.5px] font-medium text-quiet [font-variant-numeric:tabular-nums]" title={`${more} more stories this week`}>
-              +{more}
-            </span>
-          ) : null}
-        </div>
-      ))}
-      {tip ? (
-        <div role="tooltip" className="pointer-events-none absolute z-30 w-[240px] rounded-lg border border-line/10 bg-raised px-3 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.10)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.5)]" style={{ right: `calc(100% - ${left - 10}px)`, top: tip.y - 18 }}>
-          <p className="line-clamp-3 text-fs-12.5 leading-fs-17 text-fore">{tip.item.headline}</p>
-          <p className="mt-1 text-fs-11 leading-fs-15 text-quiet">
-            {tip.item.source || "News"}, {ago(tip.item.at)}
-          </p>
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-/** The publisher's icon at 70% of the badge (GET /api/publisher-icon/[domain]); its initials when unknown or the icon fails. */
-function PublisherMark({ item }: { item: ChartNews }) {
-  const [failed, setFailed] = useState(false);
-  if (!item.domain || failed) return <>{item.initials}</>;
-  return (
-    // eslint-disable-next-line @next/next/no-img-element -- a same-origin icon proxy; next/image adds nothing here.
-    <img
-      src={`/api/publisher-icon/${encodeURIComponent(item.domain)}`}
-      alt=""
-      width={Math.round(BADGE * 0.7)}
-      height={Math.round(BADGE * 0.7)}
-      decoding="async"
-      onError={() => setFailed(true)}
-      className="object-contain"
-      style={{ width: "70%", height: "70%" }}
-    />
   );
 }
 

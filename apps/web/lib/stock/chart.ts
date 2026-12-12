@@ -9,7 +9,7 @@
  *             high impact classified news, one step each on the chart. A step
  *             holds the close of the first session that could react to the event
  *             until the next event.
- *   news      the newest stories about the ticker for the News column.
+ *   news      ChartNews: a story row for the Overview News list (lib/stock/news-server.ts).
  *
  * Type-only TypeScript syntax, so node --test can run it through tsx.
  */
@@ -30,6 +30,7 @@ export type ActivityEvent = {
   title: string;
 };
 
+/** A story as the stock page lists it (Overview > News). */
 export type ChartNews = {
   id: string;
   headline: string;
@@ -55,13 +56,10 @@ export type StockChartData = {
   shares: { count: number; asOf: string } | null;
   points: ChartPoint[];
   activity: ActivityEvent[];
-  news: ChartNews[];
-  /** Stories in the last 7 days (the News column's "+N" counts the ones not drawn). */
-  newsWeek: number;
 };
 
 export function emptyChartData(ticker: string): StockChartData {
-  return { ticker, asOf: null, adjusted: "splits", splits: [], source: "", shares: null, points: [], activity: [], news: [], newsWeek: 0 };
+  return { ticker, asOf: null, adjusted: "splits", splits: [], source: "", shares: null, points: [], activity: [] };
 }
 
 // ---------------------------------------------------------------- sessions
@@ -392,23 +390,57 @@ export function formatTick(v: number, step: number, cap: boolean): string {
   return `$${v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
 }
 
+// ---------------------------------------------------------------- step geometry
+
 /**
- * The stories the News column draws, `n` of them, newest first: the newest
- * story of each publisher first (so the badges show the spread of sources),
- * then the newest of the rest. `rows` newest first. Pure.
+ * An SVG path through a polyline with each corner rounded by a quadratic
+ * curve of radius `r`, clamped to half of either neighbouring segment so a
+ * short step never overshoots. Repeated and collinear points are dropped
+ * first. Pure.
  */
-export function pickNews<T extends { source: string; at: string }>(rows: readonly T[], n: number): T[] {
-  const picked = new Set<T>();
-  const sources = new Set<string>();
-  for (const r of rows) {
-    if (picked.size >= n) break;
-    if (sources.has(r.source)) continue;
-    sources.add(r.source);
-    picked.add(r);
+export function roundedPath(points: ReadonlyArray<readonly [number, number]>, r: number): string {
+  const pts: Array<[number, number]> = [];
+  for (const [x, y] of points) {
+    const last = pts[pts.length - 1];
+    if (last && Math.abs(last[0] - x) < 1e-6 && Math.abs(last[1] - y) < 1e-6) continue;
+    pts.push([x, y]);
   }
-  for (const r of rows) {
-    if (picked.size >= n) break;
-    picked.add(r);
+  // Drop a middle point on a straight run (a step at the same level as the one before).
+  for (let i = pts.length - 2; i >= 1; i--) {
+    const [ax, ay] = pts[i - 1]!;
+    const [bx, by] = pts[i]!;
+    const [cx, cy] = pts[i + 1]!;
+    if (Math.abs((bx - ax) * (cy - by) - (by - ay) * (cx - bx)) < 1e-6) pts.splice(i, 1);
   }
-  return [...picked].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  if (!pts.length) return "";
+  const f = (n: number) => Math.round(n * 10) / 10;
+  let d = `M${f(pts[0]![0])},${f(pts[0]![1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i - 1]!;
+    const [bx, by] = pts[i]!;
+    const [cx, cy] = pts[i + 1]!;
+    const lin = Math.hypot(bx - ax, by - ay);
+    const lout = Math.hypot(cx - bx, cy - by);
+    const k = Math.max(0, Math.min(r, lin / 2, lout / 2));
+    const p1x = bx - ((bx - ax) / lin) * k;
+    const p1y = by - ((by - ay) / lin) * k;
+    const p2x = bx + ((cx - bx) / lout) * k;
+    const p2y = by + ((cy - by) / lout) * k;
+    d += `L${f(p1x)},${f(p1y)}Q${f(bx)},${f(by)} ${f(p2x)},${f(p2y)}`;
+  }
+  if (pts.length > 1) d += `L${f(pts[pts.length - 1]![0])},${f(pts[pts.length - 1]![1])}`;
+  return d;
+}
+
+/** Steps as runs of joined corners: a step that starts where the last one ended continues its run. Pure. */
+export function stepRuns(steps: ReadonlyArray<{ from: number; to: number; level: number }>, x: (i: number) => number, y: (v: number) => number): Array<Array<[number, number]>> {
+  const runs: Array<Array<[number, number]>> = [];
+  let prev: { to: number } | null = null;
+  for (const s of steps) {
+    const sy = y(s.level);
+    if (prev && prev.to === s.from) runs[runs.length - 1]!.push([x(s.from), sy], [x(s.to), sy]);
+    else runs.push([[x(s.from), sy], [x(s.to), sy]]);
+    prev = s;
+  }
+  return runs;
 }

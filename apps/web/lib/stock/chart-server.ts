@@ -13,7 +13,6 @@ import {
   mergeActivity,
   nyDayHour,
   otherEvents,
-  pickNews,
   reactionDay,
   sharesToday,
   sourceInitials,
@@ -38,10 +37,12 @@ import {
  *              days, every filer), public.earnings_calendar dates already past,
  *              and high impact earnings_result stories.
  *   filings    public.news_filings: notable forms and 8-K items (lib/stock/chart.ts filingLabel).
- *   news       public.news_stories (built from news_items) with the newest
- *              classification in public.news_classifications, at the corrected
- *              times of public.news_story_times; recent articles not linked to
- *              a story yet come straight from public.news_items.
+ *   high news  public.news_stories with the newest classification in
+ *              public.news_classifications, at the corrected times of
+ *              public.news_story_times.
+ *   news list  readTickerNews (the Overview News list, lib/stock/news-server.ts):
+ *              the same stories, plus recent articles not linked to a story yet
+ *              straight from public.news_items.
  *
  * Every read but the prices is optional: a missing table or a failed query
  * leaves its part empty and the chart still draws.
@@ -196,15 +197,6 @@ export async function readTickerNews(p: pg.Pool, ticker: string, opts: { highImp
   return { rows, week };
 }
 
-/** The chart's News column: four recent stories, one per publisher of the last week first (pickNews), and the week's count. */
-async function readNews(p: pg.Pool, ticker: string): Promise<{ news: ChartNews[]; week: number }> {
-  const { rows, week } = await readTickerNews(p, ticker);
-  const weekAgo = Date.now() - 7 * 86_400_000;
-  const recent = rows.filter((r) => +new Date(r.at) > weekAgo);
-  const candidates = recent.length >= 4 ? recent : rows;
-  return { news: pickNews(candidates.map((r) => ({ ...r, at: iso(r.at) })), 4).map(toChartNews), week };
-}
-
 /** Everything the chart draws for one ticker; the empty shape when it has no prices. Throws only when the price read fails. */
 export async function getStockChart(ticker: string): Promise<StockChartData> {
   const history = await getHistory(ticker, "max");
@@ -223,13 +215,12 @@ export async function getStockChart(ticker: string): Promise<StockChartData> {
 
   const t = history.ticker;
   const from = history.from;
-  const [shares, historical, calendar, filings, stories, news] = await Promise.all([
+  const [shares, historical, calendar, filings, stories] = await Promise.all([
     settle(readShares(p, t), null, "shares"),
     settle(readHistoricalEarnings(p, t, from), [], "historical earnings"),
     settle(readCalendarEarnings(p, t, history.asOf), [], "earnings calendar"),
     settle(readFilings(p, t, from), [], "filings"),
     settle(readHighImpact(p, t, from), [], "high impact news"),
-    settle(readNews(p, t), { news: [], week: 0 }, "news"),
   ]);
 
   const sightings: EarningsSighting[] = [...historical, ...calendar];
@@ -259,7 +250,5 @@ export async function getStockChart(ticker: string): Promise<StockChartData> {
     ...base,
     shares: shares ? { count: sharesToday(shares.count, shares.asOf, history.splits), asOf: shares.asOf } : null,
     activity: mergeActivity(earningsEvents(dates, sightings), otherEvents(dates, raw)),
-    news: news.news,
-    newsWeek: news.week,
   };
 }

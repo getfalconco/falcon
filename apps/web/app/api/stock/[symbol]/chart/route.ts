@@ -13,8 +13,7 @@ export const revalidate = 0;
  *   GET /api/stock/NVDA/chart  ->  200 StockChartData (lib/stock/chart.ts):
  *     every stored daily close (split-adjusted, from 2024-07-01), shares
  *     outstanding for the market cap view, Company
- *     Activity events (earnings, notable SEC filings, high impact news) and
- *     the newest stories for the News column.
+ *     Activity events (earnings, notable SEC filings, high impact news).
  *   An unknown ticker answers the empty shape (asOf null); a malformed one 400.
  *
  * Reads only (lib/stock/chart-server.ts). Prices change once a trading day

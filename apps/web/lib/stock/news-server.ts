@@ -4,8 +4,8 @@ import type { ChartNews } from "./chart";
 
 /**
  * The stock page Overview's News list (GET /api/stock/[symbol]/news): the
- * same stories as the chart's News column (lib/stock/chart-server.ts
- * readTickerNews: corrected story times, no clickbait or repeats), up to
+ * recent stories of lib/stock/chart-server.ts readTickerNews (corrected
+ * story times, no clickbait or repeats), up to
  * NEWS_LIST_MAX, filtered:
  *
  *   all       every recent story (30 days; news_items keeps 14)

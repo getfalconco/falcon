@@ -14,12 +14,13 @@ import {
   mergeActivity,
   niceTicks,
   otherEvents,
-  pickNews,
   rangeFrom,
+  roundedPath,
   reactionDay,
   sessionIndex,
   sharesToday,
   sourceInitials,
+  stepRuns,
   type ActivityEvent,
   type ChartPoint,
 } from "./chart";
@@ -188,15 +189,25 @@ test("ranges, ticks and numbers", () => {
   assert.equal(formatTick(90e9, 5e9, true), "$90B");
 });
 
-test("news: one story per publisher first, then the newest, newest first", () => {
-  const rows = [
-    { source: "Yahoo", at: "2026-12-12T10:00:00Z" },
-    { source: "Yahoo", at: "2026-12-12T09:00:00Z" },
-    { source: "Benzinga", at: "2026-12-12T08:00:00Z" },
-    { source: "Yahoo", at: "2026-12-12T07:00:00Z" },
-    { source: "CNBC", at: "2026-12-11T07:00:00Z" },
-  ];
-  assert.deepEqual(pickNews(rows, 4).map((r) => `${r.source} ${r.at.slice(8, 13)}`), ["Yahoo 12T10", "Yahoo 12T09", "Benzinga 12T08", "CNBC 11T07"]);
-  assert.deepEqual(pickNews(rows, 2).map((r) => r.source), ["Yahoo", "Benzinga"]);
-  assert.deepEqual(pickNews([], 3), []);
+test("rounded steps: corners eased, clamped on short steps, straight runs kept straight", () => {
+  // One step up: corner at (10,0) and (10,-20), radius 5.
+  assert.equal(roundedPath([[0, 0], [10, 0], [10, -20], [30, -20]], 5), "M0,0L5,0Q10,0 10,-5L10,-15Q10,-20 15,-20L30,-20");
+  // A 4px rise: the radius is clamped to 2 so the corners meet, never overshoot.
+  assert.equal(roundedPath([[0, 0], [10, 0], [10, -4], [30, -4]], 5), "M0,0L8,0Q10,0 10,-2L10,-2Q10,-4 12,-4L30,-4");
+  // Same level twice: one straight line.
+  assert.equal(roundedPath([[0, 5], [10, 5], [10, 5], [20, 5]], 5), "M0,5L20,5");
+  assert.equal(roundedPath([], 5), "");
+  const runs = stepRuns(
+    [
+      { from: 0, to: 2, level: 1 },
+      { from: 2, to: 4, level: 2 },
+      { from: 6, to: 8, level: 3 },
+    ],
+    (i) => i * 10,
+    (v) => 100 - v * 10,
+  );
+  assert.deepEqual(runs, [
+    [[0, 90], [20, 90], [20, 80], [40, 80]],
+    [[60, 70], [80, 70]],
+  ]);
 });
