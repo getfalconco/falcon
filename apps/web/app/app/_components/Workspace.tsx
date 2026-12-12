@@ -935,6 +935,16 @@ function WorkspaceScoped({
   const primaryTab = !split && primary ? tabFromTarget(primary, layout.tabs) : null;
   const stockTicker = primaryTab?.kind === "ticker" ? primaryTab.ticker : null;
 
+  // What the feedback form says the person is looking at: "Today", "NVDA stock page", "Graph and Calendar".
+  const pageName = (target: string | null): string => {
+    if (!target) return "Workspace";
+    const tab = tabFromTarget(target, layout.tabs);
+    if (tab?.kind === "ticker") return `${tab.ticker} stock page`;
+    if (tab?.kind === "dashboard") return "Today";
+    return labelFor(target);
+  };
+  const feedbackPage = split ? `${pageName(primary)} and ${pageName(split.other)}` : pageName(primary);
+
   const pane = (target: string | null, role: PaneRole) => (
     <Pane
       key={role === "single" ? "single" : `${role}:${target}`}
@@ -972,7 +982,7 @@ function WorkspaceScoped({
       <DragDockProvider areaRef={areaRef} onDrop={onDrop}>
         {/* The dark banner on top; under it the app (sidebar and main frame) in a rounded card on the banner's dark backdrop. */}
         <div className={`hidden h-[100dvh] flex-col overflow-hidden lg:flex ${BANNER_BG}`} style={{ fontFamily: GEIST }}>
-          <AppBanner />
+          <AppBanner page={feedbackPage} />
           <div className={`flex min-h-0 flex-1 overflow-hidden bg-page text-fore ${APP_FRAME}`}>
             <Sidebar
               items={RAILS.portfolio}

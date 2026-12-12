@@ -3,6 +3,7 @@
 import { TestTube01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ListChecks } from "lucide-react";
+import { FeedbackButton } from "./FeedbackButton";
 
 /**
  * What the app's top banner says. Static for now; the setup part is where a
@@ -29,14 +30,16 @@ export const APP_FRAME = "mx-2 mb-2 rounded-xl outline outline-1 outline-offset-
 
 /**
  * The dark strip (40px) across the top of the desktop app: the notice on the
- * left, the setup step with a small progress bar on the right. Its color is
+ * left (with the Send Feedback button, FeedbackButton.tsx; `page` is what
+ * the person is looking at, sent with the feedback), the setup step with a
+ * small progress bar on the right. Its color is
  * also the backdrop the app frame (APP_FRAME) sits on.
  */
-export function AppBanner() {
+export function AppBanner({ page }: { page: string }) {
   const { notice, setup } = APP_BANNER;
   const share = setup ? Math.min(1, Math.max(0, setup.step / setup.total)) : 0;
   return (
-    <div role="status" className="flex h-10 shrink-0 items-center justify-between gap-4 px-4 text-fs-13 leading-fs-18 text-white/90">
+    <div className="flex h-10 shrink-0 items-center justify-between gap-4 px-4 text-fs-13 leading-fs-18 text-white/90">
       <div className="flex min-w-0 items-center gap-2">
         {/* Hugeicons' TestTube01 (free stroke-rounded set), drawn at size 32 and fitted to 16px, like the sidebar's Dashboard icon. */}
         <HugeiconsIcon
@@ -49,16 +52,10 @@ export function AppBanner() {
           aria-hidden
         />
         <span className="truncate">{notice}</span>
-        {/* Looks like a button but does nothing yet: a span, not focusable, hidden from screen readers, no hover change. */}
-        <span
-          aria-hidden
-          className="ml-1 inline-flex h-6 shrink-0 cursor-default select-none items-center rounded-full border border-white/[0.18] bg-white/[0.06] px-2.5 text-fs-12 font-medium text-white/80"
-        >
-          Send Feedback
-        </span>
+        <FeedbackButton page={page} />
       </div>
       {setup ? (
-        <div className="flex shrink-0 items-center gap-2">
+        <div role="status" className="flex shrink-0 items-center gap-2">
           <ListChecks width={16} height={16} strokeWidth={2} className="text-white/50" aria-hidden />
           <span className="text-white/55">Setup:</span>
           <span className="font-medium text-white">
