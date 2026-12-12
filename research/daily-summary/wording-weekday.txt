@@ -1,0 +1,19 @@
+Weekday summary, Thursday 2026-12-10 after the close (replayed as of 4:30 PM ET, code template)
+
+Daily summary  After the close  Updated 4:30 PM ET
+
+The S&P 500 fell 2.9% at the close, and the VIX rose 5.5 points to 26.23.
+Skydance (SKYD) signed a partnership with James Cameron and his production business Lightstorm. The stock outperformed its sector by 9.3%. Also affected: ORCL (supplier) and FOXA (peer).
+Ciena (CIEN) reported Q4 adjusted EPS of $1.89, and results matched expectations. The stock underperformed its sector by 7.5%. Also affected: LITE (peer) and FN (peer).
+Broadcom (AVGO) reported Q4 revenue of $35.4 billion, and results beat expectations. The stock outperformed its sector by 6.1%. Also affected: GFS (supplier) and NVDA (competitor).
+
+Tomorrow
+Nothing major is left on Falcon's calendar.
+
+Candidates 4 to 6 (shown when the reader holds them):
+Lockheed Martin (LMT) signed a contract with Peru. The stock outperformed its sector by 3.1%. Also affected: MRCY (supplier) and MOG.A (supplier).
+Humana (HUM) guided to 2027 adjusted EPS of at least $20. The stock outperformed its sector by 3.0%. Also affected: BTSG (supplier) and MOH (competitor).
+Goldman Sachs downgraded Target (TGT) to Sell from Neutral and cut its price target to $138. The stock underperformed its sector by 2.3%. Also affected: ELF (supplier) and CRI (supplier).
+
+Left out for lack of specifics (4): PFG (other), META (regulatory_or_legal), INTC (other), DLR (m_and_a)
+Macro: CPI inflation report is out but Falcon has no result for it; the market line leaves it out.

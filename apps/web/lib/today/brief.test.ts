@@ -9,6 +9,8 @@ import {
   compareRelease,
   fill,
   groupStories,
+  macroResultClause,
+  modelFacts,
   notableMover,
   buildMetrics,
   METRICS_MAX,
@@ -143,6 +145,7 @@ const story = (o: Partial<ProcessedStory> & { storyId: string }): ProcessedStory
   etf: "XLK",
   affected: [],
   impact: "high",
+  consensus: { epsActual: 1.2, epsEstimate: 1.1 },
   ...o,
 });
 
@@ -243,10 +246,10 @@ test("assembly: model text is used when valid and falls back per section when no
   assert.equal(f.stories.length, 2);
   // Mock writer output: story a valid, story b uses a digit, the market line valid.
   const output = {
-    market: "The {spx} {spx_move} and the {ndx} {ndx_move} {market_basis}, after {macro} came {macro_when}.",
+    market: "The {spx} {spx_move} {market_basis}, and the {other} {other_move}.",
     stories: [
-      { id: "a", text: "{a_company} (AAA) reported results that {a_vs}. The stock {a_reaction}." },
-      { id: "b", text: "{b_company} (BBB) sold 3 units." },
+      { id: "a", text: "{a_event}. The stock {a_reaction}." },
+      { id: "b", text: "{b_event} after selling 3 units." },
     ],
   };
   const b = assembleBrief(f, output, at("2026-12-10T16:30:00Z"));
@@ -254,7 +257,7 @@ test("assembly: model text is used when valid and falls back per section when no
   assert.equal(b.stories[0]!.source, "model");
   assert.equal(b.stories[1]!.source, "template");
   assert.ok(b.problems.some((p) => p.startsWith("story b")));
-  assert.match(partsText(b.stories[0]!.parts), /^Aaa \(AAA\) reported results that beat expectations\. The stock outperformed its sector by 3\.0%\.$/);
+  assert.match(partsText(b.stories[0]!.parts), /^Aaa \(AAA\) reported quarterly EPS of \$1\.20, above the \$1\.10 consensus\. The stock outperformed its sector by 3\.0%\.$/);
   assert.match(partsText(b.market!), /fell 1\.8%/);
   // No digit in any model-written text: every digit shown is in a bold (code-filled) part.
   for (const s of b.stories.filter((x) => x.source === "model")) for (const p of s.parts) if (!p.bold) assert.doesNotMatch(p.text, /\d/);
@@ -314,8 +317,8 @@ test("word range is hard: affected names go first, then second sentences", () =>
   ];
   const stories = ["AAA", "BBB", "CCC"].map((tk, i) => story({ storyId: `news:${i + 1}`, primary: tk, moves: { [tk]: 0.05 - i * 0.01 }, affected: aff }));
   const f = buildFacts(inputs(stories, { sharedUniverse: new Set(["AAA", "BBB", "CCC"]) }));
-  const long = "{x_company} (TKR) reported results that {x_vs} after a long and detailed quarter with many moving parts. The stock {x_reaction}, and {x_also} are also exposed.";
-  const output = { market: "The {spx} {spx_move} {market_basis}.", stories: ["a", "b", "c"].map((id) => ({ id, text: long.replaceAll("x_", `${id}_`).replace("TKR", f.stories.find((s) => s.id === id)!.ticker!) })) };
+  const long = "{x_event} after a long and detailed quarter with many moving parts and a busy call. The stock {x_reaction}, and {x_also} are also exposed.";
+  const output = { market: "The {spx} {spx_move} {market_basis}.", stories: ["a", "b", "c"].map((id) => ({ id, text: long.replaceAll("x_", `${id}_`) })) };
   const b = assembleBrief(f, output, at("2026-12-10T16:30:00Z"));
   assert.ok(b.words <= WORD_RANGE[1], `${b.words} words`);
   assert.ok(b.problems.some((p) => p.startsWith("trimmed")));
@@ -385,4 +388,284 @@ test("metrics: end-of-day numbers say so; a macro reading shows its consensus", 
   // The brief and its row carry no middle dot.
   const b = assembleBrief(f, null, pre);
   assert.doesNotMatch(JSON.stringify(b), /\u00b7/);
+});
+
+/* ------------------------------------------------------------ what happened (brief-events.ts) */
+
+type F = { kind?: "number" | "text"; label: string; value: string };
+const facts = (...xs: F[]) => xs.map((x) => ({ kind: x.kind ?? (/\d/.test(x.value) ? ("number" as const) : ("text" as const)), label: x.label, value: x.value }));
+
+/** One story through the whole brief: its text, or null when it is left out. */
+function storyText(o: Partial<ProcessedStory>, reaction = true): string | null {
+  const primary = o.primary === undefined ? "AAA" : o.primary;
+  const st = story({ storyId: "news:9", moves: primary && reaction ? { [primary]: 0.031 } : {}, consensus: null, verdict: "no_expectation", ...o, primary });
+  const f = buildFacts(inputs([st], { sharedUniverse: new Set(primary ? [primary] : []) }));
+  if (!f.stories.length) {
+    assert.equal(f.dropped.length, 1);
+    return null;
+  }
+  return partsText(assembleBrief(f, null, at("2026-12-10T16:30:00Z")).stories[0]!.parts);
+}
+
+/** Each event type: a stored story and the sentence it must give (null: left out for lack of specifics). */
+const CASES: { name: string; o: Partial<ProcessedStory>; want: string | null }[] = [
+  {
+    name: "downgrade",
+    o: { primary: "KBH", primaryName: "KB Home", eventType: "analyst_rating", headline: "Barclays cuts KB Home rating, cites waning catalysts", whatIsNew: "Barclays downgraded KB Home to Equal Weight and cut its price target to $43.00 from $49.00.", facts: facts({ label: "New rating", value: "Equal Weight from Overweight" }, { label: "New price target", value: "$43.00" }, { label: "Prior price target", value: "$49.00" }) },
+    want: "Barclays downgraded KB Home (KBH) to Equal Weight from Overweight and cut its price target to $43.00",
+  },
+  {
+    name: "upgrade",
+    o: { primary: "APP", primaryName: "AppLovin Corp", eventType: "analyst_rating", headline: "Jefferies Upgrades AppLovin to Buy", facts: facts({ label: "New rating", value: "Buy" }) },
+    want: "Jefferies upgraded AppLovin (APP) to Buy",
+  },
+  {
+    name: "initiation",
+    o: { primary: "FNB", primaryName: "F N B Corp", eventType: "analyst_rating", headline: "Barclays Initiates Coverage On F N B with Overweight Rating, Announces Price Target of $22", facts: facts({ label: "Barclays price target", value: "$22" }, { label: "Initiation rating", value: "Overweight" }) },
+    want: "Barclays started coverage of F N B (FNB) at Overweight with a price target of $22",
+  },
+  {
+    name: "price target only",
+    o: { primary: "DNTH", primaryName: "Dianthus Therapeutics", eventType: "analyst_rating", headline: "Baird Maintains Outperform on Dianthus Therapeutics, Raises Price Target to $156", facts: facts({ label: "Baird new price target", value: "$156" }, { label: "Baird prior price target", value: "$132" }, { label: "Baird rating", value: "Outperform" }) },
+    want: "Baird reiterated Outperform on Dianthus Therapeutics (DNTH) and raised its price target to $156",
+  },
+  { name: "rating story without an action", o: { primary: "APP", eventType: "analyst_rating", headline: "Stifel's $550 Target Says AppLovin's Selloff Went Too Far", facts: facts({ label: "Stifel price target", value: "$550" }) }, want: null },
+  { name: "earnings against the consensus", o: { primary: "AVGO", primaryName: "Broadcom Inc.", eventType: "earnings_result", verdict: "above", consensus: { epsActual: 3.91, epsEstimate: 3.828 } }, want: "Broadcom (AVGO) reported quarterly EPS of $3.91, above the $3.83 consensus" },
+  { name: "earnings loss", o: { primary: "AAA", eventType: "earnings_result", consensus: { epsActual: -0.5, epsEstimate: -0.62 } }, want: "Aaa (AAA) reported a quarterly loss of $0.50 per share against the $0.62 loss expected" },
+  {
+    name: "earnings with a verdict, no consensus",
+    o: { primary: "SNPS", primaryName: "Synopsys Inc", eventType: "earnings_result", verdict: "above", facts: facts({ label: "Q4 revenue", value: "$2.612 billion" }, { label: "Q1 FY2027 revenue outlook midpoint", value: "$2.850 billion" }) },
+    want: "Synopsys (SNPS) reported Q4 revenue of $2.612 billion, and results beat expectations",
+  },
+  { name: "earnings without a verdict or consensus", o: { primary: "FDX", eventType: "earnings_result", facts: facts({ label: "Adjusted operating income growth", value: "16%" }) }, want: null },
+  {
+    name: "guidance cut",
+    o: { primary: "LOVE", primaryName: "Lovesac Co", eventType: "guidance_change", verdict: "below", headline: "Lovesac cuts full-year sales outlook", facts: facts({ label: "New full-year sales outlook", value: "$625 million to $650 million" }, { label: "Prior full-year sales outlook", value: "$690 million to $710 million" }) },
+    want: "Lovesac (LOVE) cut its full-year sales outlook to a range of $625 million to $650 million, which missed expectations",
+  },
+  {
+    name: "guidance issued",
+    o: { primary: "HUM", primaryName: "Humana Inc", eventType: "guidance_change", headline: "Humana guides 2027 adjusted EPS", facts: facts({ label: "2027 adjusted EPS outlook", value: "At Least $20" }) },
+    want: "Humana (HUM) guided to 2027 adjusted EPS of at least $20",
+  },
+  { name: "guidance without the new figure", o: { primary: "BR", eventType: "guidance_change", headline: "Broadridge Raises Fiscal 2027 Revenue Guidance", facts: facts({ label: "FY27 adjusted operating income margin guidance", value: "approximately 21%" }) }, want: null },
+  {
+    name: "merger talks",
+    o: { primary: "LION", primaryName: "Lionsgate", eventType: "m_and_a", headline: "Lionsgate shares jump 4% on Mediawan merger talks", facts: facts({ label: "Merger counterparty", value: "Mediawan" }, { label: "Rival bidder", value: "Apollo-backed Legendary" }) },
+    want: "Lionsgate (LION) is in merger talks with Mediawan",
+  },
+  {
+    name: "licensing deal",
+    o: { primary: "ACIU", primaryName: "AC Immune SA", eventType: "m_and_a", headline: "AC Immune stock jumps on $818M Kiniksa licensing deal", facts: facts({ label: "Total deal value", value: "up to $818M" }, { label: "Licensee", value: "Kiniksa Pharmaceuticals" }) },
+    want: "AC Immune SA (ACIU) signed a licensing deal with Kiniksa Pharmaceuticals worth up to $818 million",
+  },
+  {
+    name: "asset purchase: the value of that seller only",
+    o: { primary: "VZ", primaryName: "Verizon Communications", eventType: "m_and_a", headline: "Verizon acquires Fidium and Array Digital Infrastructure spectrum", facts: facts({ label: "Fidium purchase price", value: "$6.5 billion" }, { label: "Array Digital spectrum price", value: "$1.5 billion" }, { label: "Spectrum seller", value: "Array Digital Infrastructure" }) },
+    want: "Verizon Communications (VZ) agreed to buy spectrum from Array Digital Infrastructure for $1.5 billion",
+  },
+  {
+    name: "talks called off, counterparty named in the text",
+    o: { primary: "TSLA", primaryName: "Tesla, Inc.", eventType: "m_and_a", headline: "Tesla, SpaceX call off merger discussions, regulatory filing says", affected: [{ ticker: "SPCX", name: "SPACE EXPLORATION TECHNOLOGIES CORP", link: "candidate", role: "partner", direction: "unclear", measured: false }] },
+    want: "Tesla (TSLA) called off merger talks with Space Exploration Technologies (SPCX)",
+  },
+  { name: "deal without a counterparty", o: { primary: "HCAC", eventType: "m_and_a", headline: "Shareholders approve business combination", facts: facts({ label: "REEcycle equity valuation", value: "$400 million" }) }, want: null },
+  {
+    name: "partnership",
+    o: { primary: "SKYD", primaryName: "Skydance Corp", eventType: "contract_win_loss", headline: "Skydance strikes exclusive partnership with James Cameron's Lightstorm", facts: facts({ label: "Partnership counterparty", value: "James Cameron and his production business Lightstorm" }) },
+    want: "Skydance (SKYD) signed a partnership with James Cameron and his production business Lightstorm",
+  },
+  {
+    name: "contract with a size",
+    o: { primary: "EFOR", primaryName: "Everforth", eventType: "contract_win_loss", headline: "Everforth wins SEC CyberWatch recompete", facts: facts({ label: "CyberWatch contract value", value: "more than US$11 million over five years" }, { label: "Contract counterparty", value: "SEC" }) },
+    want: "Everforth (EFOR) won a contract with SEC worth more than $11 million over five years",
+  },
+  {
+    name: "FDA approval",
+    o: { primary: "JNJ", primaryName: "Johnson & Johnson", eventType: "fda_or_clinical", headline: "Johnson & Johnson receives FDA approval for TALVEY (talquetamab-tgvs) plus DARZALEX FASPRO" },
+    want: "Johnson & Johnson (JNJ) won FDA approval for TALVEY",
+  },
+  {
+    name: "new CEO",
+    o: { primary: "THG", primaryName: "Hanover Insurance Group, Inc.", eventType: "executive_change", headline: "THG 8-K: Director or Officer Change", facts: facts({ label: "New CEO", value: "Richard W. Lavey" }, { label: "Departing CEO", value: "John C. Roche" }, { label: "Base salary", value: "$1.1 million" }) },
+    want: "Hanover Insurance Group (THG) named Richard W. Lavey CEO, succeeding John C. Roche",
+  },
+  {
+    name: "share offering",
+    o: { primary: "CLDX", primaryName: "Celldex Therapeutics", eventType: "equity_offering_dilution", headline: "Celldex Announces Pricing of $250 Million Underwritten Offering", facts: facts({ label: "Shares offered", value: "8,950,000 shares" }, { label: "Expected gross proceeds", value: "$250.6 million" }) },
+    want: "Celldex Therapeutics (CLDX) priced a share offering of $250.6 million",
+  },
+  {
+    name: "at-the-market offering in shares",
+    o: { primary: "GME", primaryName: "GameStop Corp.", eventType: "equity_offering_dilution", headline: "GameStop Files Prospectus Supplement for At-The-Market Offering of Up to 600,000,000 Shares", facts: facts({ label: "ATM program size", value: "600,000,000 shares" }, { label: "Shares already sold under agreement", value: "140,000,000 shares" }) },
+    want: "GameStop (GME) filed for an at-the-market offering of 600,000,000 shares",
+  },
+  { name: "notes offering", o: { primary: "AAA", eventType: "debt_financing", headline: "Aaa prices senior notes", facts: facts({ label: "Senior notes principal", value: "$1.5 billion" }) }, want: "Aaa (AAA) priced a notes offering of $1.5 billion" },
+  {
+    name: "dividend raise",
+    o: { primary: "EIX", primaryName: "EDISON INTERNATIONAL", eventType: "buyback_dividend", headline: "Edison International Raises Common Stock Dividend 6%", facts: facts({ label: "Quarterly dividend", value: "$0.93 per share" }, { label: "Prior annual dividend rate", value: "$3.51 per share" }) },
+    want: "Edison International (EIX) raised its quarterly dividend to $0.93 per share",
+  },
+  { name: "buyback", o: { primary: "AAA", eventType: "buyback_dividend", headline: "Aaa authorizes buyback", facts: facts({ label: "Share repurchase authorization", value: "$5 billion" }) }, want: "Aaa (AAA) authorized a share buyback of $5 billion" },
+  { name: "activist stake", o: { primary: "AAA", eventType: "activist_or_13d", headline: "Elliott takes stake in Aaa", facts: facts({ label: "Activist investor", value: "Elliott Management" }, { label: "Stake size", value: "5.1%" }) }, want: "Elliott Management disclosed a stake of 5.1% in Aaa (AAA)" },
+  { name: "index change", o: { primary: "AAA", eventType: "index_change", headline: "Aaa to Join the Russell Microcap(R) Index", facts: facts({ label: "Index joined", value: "Russell Microcap® Index" }) }, want: "Aaa (AAA) is set to join the Russell Microcap Index" },
+  { name: "bankruptcy", o: { primary: "LVWR", primaryName: "LiveWire Group, Inc.", eventType: "bankruptcy_or_going_concern", headline: "Electric motorcycle maker LiveWire files for bankruptcy", facts: facts({ label: "Bankruptcy filing", value: "Chapter 11" }) }, want: "LiveWire Group (LVWR) filed for Chapter 11 bankruptcy protection" },
+  { name: "product launch", o: { primary: "HOOD", primaryName: "Robinhood Markets", eventType: "product_launch", headline: "Robinhood brings crypto perpetual futures to US users", facts: facts({ label: "Product launched", value: "crypto perpetual futures" }) }, want: "Robinhood Markets (HOOD) launched crypto perpetual futures" },
+  { name: "settlement", o: { primary: "AAA", eventType: "regulatory_or_legal", headline: "Aaa settles", facts: facts({ label: "Settlement amount", value: "$1.2 billion" }) }, want: "Aaa (AAA) agreed to a settlement of $1.2 billion" },
+  { name: "Fed decision story", o: { primary: null, primaryName: null, eventType: "macro_policy", headline: "Fed holds rates steady", facts: facts({ label: "Federal funds target range", value: "3.50%-3.75%" }) }, want: "The Fed held rates at a range of 3.50% to 3.75%" },
+  { name: "other news", o: { primary: "AVGO", eventType: "other", headline: "Broadcom is propping up two AI startups" }, want: null },
+  { name: "geopolitical", o: { primary: "AAA", eventType: "geopolitical", headline: "Tariffs hit Aaa" }, want: null },
+];
+
+test("what happened: every event type names the change from stored facts, or the story is left out", () => {
+  for (const c of CASES) {
+    const text = storyText(c.o);
+    if (c.want === null) assert.equal(text, null, c.name);
+    else {
+      assert.ok(text, `${c.name}: left out`);
+      assert.equal(text!.split(/(?<=\.) (?=The stock|Also affected)/)[0], `${c.want}.`, c.name);
+    }
+  }
+});
+
+test("what happened: the model must write around the clause, never its parts", () => {
+  const st = story({ storyId: "news:1", primary: "KBH", primaryName: "KB Home", eventType: "analyst_rating", consensus: null, headline: "Barclays Downgrades KB Home to Equal Weight", facts: facts({ label: "New rating", value: "Equal Weight" }), moves: { KBH: -0.03 } });
+  const f = buildFacts(inputs([st], { sharedUniverse: new Set(["KBH"]) }));
+  const ok = assembleBrief(f, { market: "The {spx} {spx_move} {market_basis}.", stories: [{ id: "a", text: "{a_event}. The stock {a_reaction}." }] }, at("2026-12-10T16:30:00Z"));
+  assert.equal(ok.stories[0]!.source, "model");
+  assert.equal(partsText(ok.stories[0]!.parts), "Barclays downgraded KB Home (KBH) to Equal Weight. The stock underperformed its sector by 3.0%.");
+  // Only the clause's parts are bold, never its connecting words.
+  assert.deepEqual(ok.stories[0]!.parts.filter((p) => p.bold).map((p) => p.text).slice(0, 3), ["Barclays", "KB Home", "Equal Weight"]);
+  for (const text of ["{a_company} (KBH) was downgraded. The stock {a_reaction}.", "{a_firm} cut {a_company}. The stock {a_reaction}.", "The stock {a_reaction}."]) {
+    const b = assembleBrief(f, { market: "The {spx} {spx_move} {market_basis}.", stories: [{ id: "a", text }] }, at("2026-12-10T16:30:00Z"));
+    assert.equal(b.stories[0]!.source, "template", text);
+  }
+  // The model reads the clause with its numbers masked, and no company or rating placeholder of its own.
+  const story0 = (modelFacts(f).stories as { placeholders: Record<string, string> }[])[0]!;
+  assert.deepEqual(Object.keys(story0.placeholders).sort(), ["{a_event}", "{a_reaction}"]);
+  assert.equal(story0.placeholders["{a_event}"], "Barclays downgraded KB Home (KBH) to Equal Weight");
+});
+
+/* ------------------------------------------------------------ macro results */
+
+test("macro: a released report states its result; one without a result is left out; an upcoming one is scheduled", () => {
+  const fomc = (o: Partial<MacroRelease>) => release({ name: "FOMC rate decision, with projections", release: "fomc", date: "2026-12-09", timeLabel: "2:00 PM ET", ...o });
+  assert.equal(macroResultClause(fomc({ actual: 3.75, prior: 3.75 }), null), "the Fed held rates at 3.75%");
+  assert.equal(macroResultClause(fomc({ actual: 3.5, prior: 3.75 }), null, " on Wednesday"), "the Fed cut rates by 0.25 points to 3.50% on Wednesday");
+  const cpi = release({ actual: 0.3, consensus: 0.2 });
+  assert.equal(macroResultClause(cpi, compareRelease(cpi), " on Wednesday"), "the CPI inflation report came in at 0.3% on Wednesday, above the 0.2% consensus");
+  const jobs = release({ name: "Jobs report (Employment Situation)", release: "jobs", unit: "", actual: 150, consensus: 120, unemployment: 4.2 });
+  assert.equal(macroResultClause(jobs, compareRelease(jobs)), "the jobs report showed 150,000 jobs added against 120,000 added expected, with unemployment at 4.2%");
+  assert.equal(macroResultClause(release({}), null), null);
+
+  const line = (macro: MacroRelease[], nowIso = "2026-12-10T16:30:00Z") => {
+    const nowMs = at(nowIso);
+    const f = buildFacts(inputs([], { edition: resolveEdition(nowMs), nowMs, macro }));
+    return { text: partsText(assembleBrief(f, null, nowMs).market!), f };
+  };
+  // Out, no actual in Falcon's data: not mentioned at all.
+  const out = line([release({ atMs: at("2026-12-10T13:30:00Z") })]);
+  assert.doesNotMatch(out.text, /CPI|came out|out today/);
+  assert.equal(out.f.macro, null);
+  assert.ok(out.f.notes.some((n) => /no result/.test(n)));
+  // Out with a result: the result is the reason.
+  assert.match(line([release({ atMs: at("2026-12-10T13:30:00Z"), actual: 0.3, consensus: 0.2 })]).text, /, after the CPI inflation report came in at 0\.3%, above the 0\.2% consensus\.$/);
+  assert.match(line([fomc({ date: "2026-12-10", atMs: at("2026-12-10T19:00:00Z"), actual: 3.5, prior: 3.75 })], "2026-12-10T21:30:00Z").text, /, after the Fed cut rates by 0\.25 points to 3\.50%\.$/);
+  // Still ahead: described as scheduled.
+  assert.match(line([release({ atMs: at("2026-12-10T13:30:00Z") })], "2026-12-10T13:00:00Z").text, /, with the CPI inflation report due today at 8:30 AM ET\.$/);
+});
+
+/* ------------------------------------------------------------ grammar of every variant */
+
+/** Copy faults the brief must never show. */
+function grammarProblems(text: string): string[] {
+  const p: string[] = [];
+  if (/\bgo an\b/i.test(text)) p.push("go an");
+  const dbl = /\b([A-Za-z]+)\s+\1\b/i.exec(text);
+  if (dbl) p.push(`doubled word "${dbl[0]}"`);
+  if (/\ba\s+(?:[aeio]|u(?!ni|s[eu]|ti|r[aeiou]|biq))/i.test(text)) p.push("a before a vowel sound");
+  if (/\ba\s+[$€£]?\d/.test(text)) p.push("a before a number");
+  if (/\ban\s+(?:[bcdfgjklmnpqrstvwxz][a-z]|u(?:ni|s[eu]))/.test(text)) p.push("an before a consonant sound");
+  if (/[{}]/.test(text)) p.push("unfilled placeholder");
+  if (/\s{2,}|\s[,.;:]|\(\s*\)|\b(?:of|to|at|with|for|by|and|from)\s*[.,;]|,\s*,|\.\s*\./.test(text)) p.push("empty placeholder or stray spacing");
+  if (/\bundefined\b|\bnull\b|NaN/.test(text)) p.push("missing value");
+  if (/·/.test(text)) p.push("middle dot");
+  if (/[‒–—―]/.test(text)) p.push("em or en dash");
+  if (/(?:^|[.?]\s+)[a-z]/.test(text)) p.push("sentence starts lowercase");
+  return p;
+}
+
+test("grammar: the problems the check catches", () => {
+  assert.ok(grammarProblems("Aaa (AAA) go an analyst rating change.").includes("go an"));
+  assert.ok(grammarProblems("set its outlook at at least $20.").some((x) => x.startsWith("doubled")));
+  assert.ok(grammarProblems("Aaa signed a exclusive deal.").includes("a before a vowel sound"));
+  assert.ok(grammarProblems("Aaa signed a $818 million deal.").includes("a before a number"));
+  assert.ok(grammarProblems("Aaa reported  of.").includes("empty placeholder or stray spacing"));
+  assert.ok(grammarProblems("Aaa · Bbb.").includes("middle dot"));
+  assert.ok(grammarProblems("Aaa — Bbb.").includes("em or en dash"));
+  assert.deepEqual(grammarProblems("Johnson & Johnson (JNJ) won FDA approval for TALVEY. It received an FDA letter and a unit."), []);
+});
+
+test("grammar: every story, market and calendar variant reads cleanly", () => {
+  const texts: string[] = [];
+  // Every event clause, with and without the reaction and the affected companies.
+  const aff = [{ ticker: "PEER", role: "peer", direction: "positive", measured: true }];
+  for (const c of CASES) {
+    for (const reaction of [true, false]) {
+      for (const affected of [c.o.affected ?? [], [...(c.o.affected ?? []), ...aff]]) {
+        const x = storyText({ ...c.o, affected }, reaction);
+        if (x) texts.push(x);
+      }
+    }
+  }
+  // Every rating action word and every earnings verdict.
+  for (const verdict of ["above", "below", "in_line", "mixed"]) texts.push(storyText({ eventType: "earnings_result", verdict, facts: facts({ label: "Q3 net sales", value: "$131.5 million" }) })!);
+  for (const verdict of ["above", "below", "in_line", "mixed", "no_expectation"]) texts.push(storyText({ eventType: "guidance_change", verdict, headline: "Aaa raises outlook", facts: facts({ label: "New FY revenue outlook", value: "$1.2 billion" }) })!);
+  for (const [a, e] of [[1, 1], [1, 2], [-1, 2], [1, -2], [-1, -2]] as const) texts.push(storyText({ eventType: "earnings_result", consensus: { epsActual: a, epsEstimate: e } })!);
+  // Market lines: each basis, each mover, with and without a macro result or a scheduled report.
+  const bases = ["previous_close", "live", "close", "week"] as const;
+  for (const basis of bases) {
+    for (const spx of [true, false]) {
+      for (const macro of [[], [release({ atMs: at("2026-12-10T13:30:00Z"), actual: 0.3, consensus: 0.3 })], [release({ atMs: at("2026-12-10T23:30:00Z") })]]) {
+        const nowMs = basis === "week" ? at("2026-12-12T15:00:00Z") : at("2026-12-10T16:30:00Z");
+        const f = buildFacts(
+          inputs([], {
+            edition: resolveEdition(nowMs),
+            nowMs,
+            macro: basis === "week" ? macro.map((m) => ({ ...m, atMs: at("2026-12-10T13:30:00Z") })) : macro,
+            market: { basis, asOfMs: at("2026-12-09T21:00:00Z"), indexes: { ...(spx ? { spx: { level: 1, changePct: 0.04 } } : {}), rut: { level: 1, changePct: -2.1 } }, tenYear: { level: 4.18, changeBp: 1 }, vix: { level: 15.9, change: 1 }, source: "test" },
+          }),
+        );
+        const b = assembleBrief(f, null, nowMs);
+        if (b.market) texts.push(partsText(b.market));
+        texts.push(...b.next.map(partsText));
+        if (b.quiet) texts.push(b.quietText);
+      }
+    }
+  }
+  // The calendar: unknown times, no options data, several days, lock-ups and index changes.
+  const sat = at("2026-12-12T15:00:00Z");
+  const cal = buildFacts(
+    inputs([], {
+      edition: resolveEdition(sat),
+      nowMs: sat,
+      calendar: [
+        { type: "earnings", ticker: "ORCL", title: "", date: "2026-12-14", start: "2026-12-14", allDay: true, timeLabel: null, details: { time: "after_close", expectedMove: { expected: 0.082, optionsImplied: 0.128 } } },
+        { type: "earnings", ticker: "XYZ", title: "", date: "2026-12-15", start: "2026-12-15", allDay: true, timeLabel: null, details: {} },
+        { type: "macro", ticker: null, title: "CPI inflation report", date: "2026-12-16", start: "2026-12-16T13:30:00Z", allDay: false, timeLabel: "8:30 AM ET", details: { release: "cpi" } },
+        { type: "lockup", ticker: "ANT", title: "", date: "2026-12-15", start: "2026-12-15", allDay: true, timeLabel: null, details: {} },
+        { type: "index", ticker: "OGN", title: "OGN leaves S&P SmallCap 600", date: "2026-12-16", start: "2026-12-16", allDay: true, timeLabel: "Before the open", details: {} },
+      ],
+    }),
+  );
+  texts.push(...assembleBrief(cal, null, sat).next.map(partsText));
+  // The portfolio line.
+  for (const positions of [[], [{ ticker: "COST", kind: "stock", value: 10_000, currency: "USD" }]]) {
+    for (const tickerStories of [[], [{ ticker: "COST", storyId: "news:1", headline: "x" }, { ticker: "MSFT", storyId: "news:2", headline: "y" }]]) {
+      const line = portfolioLine({ today: "2026-12-10", tickers: ["COST", "MSFT"], positions, events: [{ type: "earnings", ticker: "COST", date: "2026-12-10", details: { time: "after_close", expectedMove: { expected: 0.024 } } }], tickerStories });
+      if (line) texts.push(partsText(line));
+    }
+  }
+  assert.ok(texts.length > 150, String(texts.length));
+  for (const x of texts) assert.deepEqual(grammarProblems(x), [], x);
 });

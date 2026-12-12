@@ -190,7 +190,12 @@ type StoryRow = {
   moves: { ticker?: string; etf?: string | null; abnormalReturn?: number | null; status?: string }[] | null;
   affected: { ticker?: string; name?: string | null; link?: string; role?: string; direction?: string; history?: { status?: string } | null; scored?: { status?: string } | null }[] | null;
   impact: string | null;
+  facts: { kind?: string; label?: string; value?: string; status?: string }[] | null;
+  consensus: { epsActual?: number | null; epsEstimate?: number | null } | null;
 };
+
+/** Facts the brief may state: verified by the citation check (the number or the quote is in the source). */
+const MAX_FACTS = 24;
 
 /** A news_processing row as the brief reads it. Pure. */
 export function storyOfRow(r: StoryRow): ProcessedStory | null {
@@ -219,8 +224,13 @@ export function storyOfRow(r: StoryRow): ProcessedStory | null {
     etf: (primary && (r.moves ?? []).find((m) => m.ticker === primary)?.etf) || null,
     affected: affected
       .filter((a) => a.link !== "primary" && a.ticker && a.ticker !== primary)
-      .map((a) => ({ ticker: a.ticker!, role: a.role ?? "other", direction: a.direction ?? "unclear", measured: a.history?.status === "measured" || a.scored?.status === "measured" })),
+      .map((a) => ({ ticker: a.ticker!, role: a.role ?? "other", direction: a.direction ?? "unclear", measured: a.history?.status === "measured" || a.scored?.status === "measured", name: a.name ?? null, link: a.link })),
     impact,
+    facts: (Array.isArray(r.facts) ? r.facts : [])
+      .filter((f) => f && f.status === "verified" && typeof f.label === "string" && typeof f.value === "string")
+      .slice(0, MAX_FACTS)
+      .map((f) => ({ kind: f.kind === "text" ? ("text" as const) : ("number" as const), label: f.label!, value: f.value! })),
+    consensus: r.consensus && typeof r.consensus === "object" ? { epsActual: fin(r.consensus.epsActual), epsEstimate: fin(r.consensus.epsEstimate) } : null,
   };
 }
 
@@ -233,7 +243,8 @@ export async function loadStories(pool: pg.Pool, fromMs: number, nowMs: number):
             case when jsonb_typeof(p.result->'followUp') = 'object' then p.result->'followUp' end as follow_up,
             p.result->'market'->>'measuredFrom' as measured_from,
             case when jsonb_typeof(p.result->'market'->'sessionsSinceNews') = 'number' then (p.result->'market'->>'sessionsSinceNews')::int end as sessions,
-            p.result->'market'->'moves' as moves, p.result->'affected' as affected, c.impact
+            p.result->'market'->'moves' as moves, p.result->'affected' as affected, c.impact,
+            p.result->'facts' as facts, p.result->'expectations'->'consensus' as consensus
        from public.news_processing p
        left join lateral (select impact from public.news_classifications c where c.story_id = p.story_id order by c.created_at desc limit 1) c on true
       where p.status = 'done' and p.finished_at >= $1 and p.finished_at <= $2`,
@@ -316,7 +327,12 @@ export async function measureReactions(stories: readonly ProcessedStory[], editi
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-/** A macro calendar event as a release; values only when the calendar carries them (it does not today). Pure. */
+/**
+ * A macro calendar event as a release; values only when the calendar carries
+ * them (details.actual, consensus, prior, unit and, for the jobs report,
+ * unemploymentRate; the calendar sync does not fill them today, so a past
+ * report is left out of the market line). Pure.
+ */
 export function releaseOf(e: CalendarEntry & { id?: string }): MacroRelease {
   const d = e.details;
   return {
@@ -330,6 +346,7 @@ export function releaseOf(e: CalendarEntry & { id?: string }): MacroRelease {
     consensus: num(d.consensus),
     prior: num(d.prior),
     unit: typeof d.unit === "string" ? d.unit : "",
+    unemployment: num(d.unemploymentRate),
   };
 }
 

@@ -5,12 +5,18 @@
  *   a. Market line    one sentence: the S&P 500, Nasdaq-100, Russell 2000, the
  *                     10-year yield and the VIX against the previous close (the
  *                     week on weekends), plus the day's most important macro
- *                     release when there is one.
+ *                     release when there is one: with its result once out (a
+ *                     report out without a result in Falcon's data is left out),
+ *                     as scheduled before.
  *   b. Top stories    up to 3, one or two sentences each, from the stored
  *                     Process analyses (news_processing): what happened, against
  *                     expectations, the market's reaction and who else is
  *                     affected. Up to CANDIDATES are written so the reader's own
  *                     holdings can be promoted (rule 1) without another model call.
+ *                     Each names the actual change from the analysis' verified
+ *                     facts (./brief-events.ts: who upgraded whom to what, who
+ *                     signed with whom and for how much); a story whose stored
+ *                     data does not say is left out, never written vaguely.
  *   c. Next           the calendar ahead: earnings with Falcon's expected move and
  *                     the options-implied move ("no options data" when missing),
  *                     macro releases, lock-ups and index changes. Code only.
@@ -32,9 +38,10 @@
  */
 
 import { copyProblems } from "../news/process/types.ts";
+import { storyEvent, type StoredConsensus, type StoredFact } from "./brief-events.ts";
 import { EDITION_LABEL, closeName, etClock, nyDateOf, tradedSince, weekday, type Edition, type EditionInfo } from "./market-session.ts";
 
-export const BRIEF_PROMPT_VERSION = "brief-v3";
+export const BRIEF_PROMPT_VERSION = "brief-v4";
 /** Stories written per brief (3 shown; the rest let the reader's holdings be promoted). */
 export const CANDIDATES = 6;
 export const SHOWN = 3;
@@ -48,7 +55,7 @@ const MAX_LOCKUPS = 3;
 export const WORD_RANGE = [80, 120] as const;
 /** A model section longer than this once filled is rejected (its template is shorter). */
 export const MAX_MARKET_WORDS = 35;
-export const MAX_STORY_WORDS = 35;
+export const MAX_STORY_WORDS = 45;
 
 /* ================================================================== types */
 
@@ -85,8 +92,10 @@ export type MacroRelease = {
   actual: number | null;
   consensus: number | null;
   prior: number | null;
-  /** "%" or "" (appended to values). */
+  /** "%" or "" (appended to values). The jobs report's actual, consensus and prior are payroll changes in thousands. */
   unit: string;
+  /** The jobs report's unemployment rate (percent), when the data has it. */
+  unemployment?: number | null;
 };
 
 /** One processed story (a news_processing result), the fields the brief reads. */
@@ -110,9 +119,13 @@ export type ProcessedStory = {
   moves: Record<string, number>;
   /** The primary's sector ETF (the analysis' benchmark), for measuring the reaction again later. */
   etf: string | null;
-  /** Non-primary affected companies, in the analysis' order. */
-  affected: { ticker: string; role: string; direction: string; measured: boolean }[];
+  /** Non-primary affected companies, in the analysis' order; link "candidate" when only the text names them. */
+  affected: { ticker: string; role: string; direction: string; measured: boolean; name?: string | null; link?: string }[];
   impact: "high" | "mid" | "low" | "none" | null;
+  /** The analysis' verified facts (label, value as the source writes it): what the brief says happened comes from these. */
+  facts?: StoredFact[];
+  /** Yahoo's EPS estimate and actual matched to an earnings report. */
+  consensus?: StoredConsensus | null;
 };
 
 /** A calendar event as the brief reads it (packages/engine calendar MarketEvent, trimmed). */
@@ -194,8 +207,10 @@ export type BriefFacts = {
   next: NextFacts;
   /** Every deduplicated processed story of the window by primary ticker (part d), newest first. */
   tickerStories: { ticker: string; storyId: string; headline: string }[];
-  /** Placeholder values, formatted by code. */
+  /** Placeholder values, formatted by code. A value with placeholders of its own ("{a_event}") is a clause, expanded when filled. */
   values: Record<string, string>;
+  /** Market-moving stories left out because the stored data does not say what happened (scanned while filling CANDIDATES). */
+  dropped: { storyId: string; ticker: string | null; eventType: string }[];
   notes: string[];
 };
 
@@ -257,12 +272,38 @@ export function releaseResult(r: MacroRelease, c: Comparison | null): string | n
   return `came in at ${v(r.actual)}, ${word} ${v(r.prior!)} in the prior reading`;
 }
 
-const VERDICT_TEXT: Record<string, string> = {
-  above: "beat expectations",
-  below: "missed expectations",
-  in_line: "matched expectations",
-  mixed: "were mixed against expectations",
-};
+/**
+ * A released report's result as a clause, with its day when given (" on
+ * Wednesday"): "the Fed held rates at 3.75%", "the Fed cut rates by 0.25
+ * points to 3.50%", "the CPI inflation report came in at 0.3% on Wednesday,
+ * above the 0.2% consensus", "the jobs report showed 150,000 jobs added, with
+ * unemployment at 4.2%". Null without an actual (a past report without one is
+ * left out of the brief, never described). Pure.
+ */
+export function macroResultClause(r: MacroRelease, c: Comparison | null, day = ""): string | null {
+  if (r.actual === null) return null;
+  const pct = (x: number) => `${fmtNum(x, Number.isInteger(x * 4) && !Number.isInteger(x) ? 2 : Number.isInteger(x) ? 0 : 2)}%`;
+  if (r.release === "fomc") {
+    const at = pct(r.actual);
+    if (r.prior === null) return `the Fed set rates at ${at}${day}`;
+    const d = Math.round((r.actual - r.prior) * 100) / 100;
+    if (d === 0) return `the Fed held rates at ${at}${day}`;
+    return `the Fed ${d < 0 ? "cut" : "raised"} rates by ${fmtNum(Math.abs(d), 2)} ${Math.abs(d) === 1 ? "point" : "points"} to ${at}${day}`;
+  }
+  if (r.release === "jobs") {
+    const jobs = (k: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.abs(k * 1000));
+    let s = `the jobs report showed ${jobs(r.actual)} jobs ${r.actual < 0 ? "lost" : "added"}${day}`;
+    if (r.consensus !== null) s += ` against ${jobs(r.consensus)} ${r.consensus < 0 ? "lost" : "added"} expected`;
+    if (typeof r.unemployment === "number" && Number.isFinite(r.unemployment)) s += `, with unemployment at ${fmtNum(r.unemployment, 1)}%`;
+    return s;
+  }
+  const res = releaseResult(r, c);
+  if (!res) return null;
+  // The day goes after the reading: "came in at 0.3% on Wednesday, above the 0.2% consensus".
+  const i = res.indexOf(", ");
+  const withDay = i < 0 ? `${res}${day}` : `${res.slice(0, i)}${day}${res.slice(i)}`;
+  return `the ${macroName(r.name)} ${withDay}`;
+}
 
 /** The reaction as a predicate ("The stock {a_reaction}") from the measured abnormal move. Pure. */
 export function reactionText(move: number | null, traded: boolean): string | null {
@@ -271,29 +312,6 @@ export function reactionText(move: number | null, traded: boolean): string | nul
   if (Math.abs(move) < 0.005) return "moved in line with its sector";
   return `${move > 0 ? "outperformed" : "underperformed"} its sector by ${pctText(move)}`;
 }
-
-const EVENT_PHRASE: Record<string, string> = {
-  earnings_result: "reported quarterly results",
-  guidance_change: "updated its outlook",
-  m_and_a: "announced a deal",
-  equity_offering_dilution: "announced a share offering",
-  debt_financing: "announced a debt financing",
-  buyback_dividend: "changed its buyback or dividend",
-  executive_change: "announced a leadership change",
-  activist_or_13d: "drew an activist stake",
-  insider_trade: "reported insider trades",
-  regulatory_or_legal: "had a regulatory or legal development",
-  fda_or_clinical: "had an FDA or clinical update",
-  product_launch: "launched a product",
-  contract_win_loss: "reported a contract change",
-  supply_chain_disruption: "reported a supply chain disruption",
-  analyst_rating: "got an analyst rating change",
-  macro_policy: "was moved by macro policy news",
-  geopolitical: "was moved by geopolitical news",
-  index_change: "had an index change",
-  bankruptcy_or_going_concern: "filed for bankruptcy protection or flagged going concern doubts",
-  other: "was in the news",
-};
 
 /** "Broadcom" from "Broadcom Inc.", "Adobe" from "ADOBE INC". Pure. */
 export function shortCompany(name: string | null, ticker: string | null): string {
@@ -565,7 +583,9 @@ export function renderNext(n: NextFacts): Part[][] {
     lines.push([t("Macro: "), ...andJoin(n.macro.map((m) => [t(macroName(m.name)), ...day(m.date), ...(m.timeLabel ? [t(" at "), b(m.timeLabel)] : [])])), t(".")]);
   }
   const indexItem = (x: NextFacts["index"][number]): Part[] => {
-    const head = x.ticker && x.title.startsWith(x.ticker) ? [b(x.ticker), t(x.title.slice(x.ticker.length))] : [t(x.title)];
+    // "OGN leaves S&P SmallCap 600" reads "leaves the S&P SmallCap 600".
+    const title = x.title.replace(/\b(joins|leaves|enters|exits) (?!the )/, "$1 the ");
+    const head = x.ticker && title.startsWith(x.ticker) ? [b(x.ticker), t(title.slice(x.ticker.length))] : [t(title)];
     return [...head, ...day(x.date), ...(x.timeLabel ? [t(` ${x.timeLabel.toLowerCase()}`)] : [])];
   };
   const other: Part[][] = [...n.lockups.map((l) => [b(l.ticker), t(" lock-up expires"), ...day(l.date)]), ...n.index.map(indexItem)];
@@ -621,28 +641,47 @@ export function buildFacts(input: BriefInputs): BriefFacts {
   if (release) {
     const released = release.atMs !== null ? release.atMs <= nowMs : release.date < edition.today;
     const comparison = compareRelease(release);
-    macro = { ...release, released, comparison };
-    values.macro = `the ${macroName(release.name)}`;
-    const day = edition.edition === "weekend" || edition.edition === "holiday" ? ` on ${weekday(release.date)}` : "";
-    values.macro_when = `${released ? "out" : "due"}${day}${release.timeLabel ? ` at ${release.timeLabel}` : day ? "" : " today"}`;
-    const result = releaseResult(release, comparison);
-    if (result) values.macro_result = result;
+    const day = edition.edition === "weekend" || edition.edition === "holiday" || release.date !== edition.today ? ` on ${weekday(release.date)}` : "";
+    if (released) {
+      // A released report is named only with its result; without one in Falcon's data it is left out.
+      const result = macroResultClause(release, comparison, day);
+      if (result) {
+        macro = { ...release, released, comparison };
+        values.macro_result = result;
+      } else notes.push(`${macroName(release.name)} is out but Falcon has no result for it; the market line leaves it out.`);
+    } else {
+      macro = { ...release, released, comparison };
+      values.macro = `the ${macroName(release.name)}`;
+      values.macro_when = `due${day || " today"}${release.timeLabel ? ` at ${release.timeLabel}` : ""}`;
+    }
   }
 
   // b. Stories.
   const ranked = rankStories(input.stories, { fromMs: edition.storiesFromMs, nowMs, eligible: sharedEligible(input.sharedUniverse), reactions: input.reactions });
-  const stories: StoryFact[] = ranked.slice(0, CANDIDATES).map((r, i) => ({ ...r, id: STORY_IDS[i]! }));
+  // Each story says what happened (brief-events.ts) or is left out: never a vague line.
   const byId = new Map(input.stories.map((s) => [s.storyId, s]));
-  for (const s of stories) {
-    const src = byId.get(s.storyId)!;
-    values[`${s.id}_company`] = s.company;
-    if (VERDICT_TEXT[s.verdict]) values[`${s.id}_vs`] = VERDICT_TEXT[s.verdict]!;
-    const reaction = reactionText(s.move, s.traded);
-    if (reaction) values[`${s.id}_reaction`] = reaction;
+  const stories: StoryFact[] = [];
+  const dropped: BriefFacts["dropped"] = [];
+  for (const r of ranked) {
+    if (stories.length >= CANDIDATES) break;
+    const id = STORY_IDS[stories.length]!;
+    const src = byId.get(r.storyId)!;
+    const event = storyEvent({ id, eventType: r.eventType, ticker: r.ticker, company: r.company, headline: r.headline, whatIsNew: r.whatIsNew, verdict: r.verdict, facts: src.facts ?? [], consensus: src.consensus ?? null, affected: src.affected });
+    if (!event) {
+      dropped.push({ storyId: r.storyId, ticker: r.ticker, eventType: r.eventType });
+      continue;
+    }
+    stories.push({ ...r, id });
+    values[`${id}_company`] = r.company;
+    if (r.ticker && /\d/.test(r.ticker)) values[`${id}_ticker`] = r.ticker;
+    Object.assign(values, event.values);
+    values[`${id}_event`] = event.template;
+    const reaction = reactionText(r.move, r.traded);
+    if (reaction && r.ticker) values[`${id}_reaction`] = reaction;
     const also = alsoAffected(src);
-    if (also) values[`${s.id}_also`] = also;
-    if (s.ticker && /\d/.test(s.ticker)) values[`${s.id}_ticker`] = s.ticker;
+    if (also) values[`${id}_also`] = also;
   }
+  if (dropped.length) notes.push(`Left out for lack of specifics: ${dropped.map((d) => `${d.ticker ?? d.storyId} (${d.eventType})`).join(", ")}.`);
 
   // Every story of the window by primary ticker, for part d.
   const groups = groupStories(input.stories, { fromMs: edition.storiesFromMs, nowMs });
@@ -665,6 +704,7 @@ export function buildFacts(input: BriefInputs): BriefFacts {
     next: nextFacts(input.calendar, edition, nowMs),
     tickerStories,
     values,
+    dropped,
     notes,
   };
 }
@@ -683,11 +723,14 @@ export function briefSignature(f: Pick<BriefFacts, "key" | "stories">): string {
 /** The market line's placeholders: the S&P 500, one other mover and the release (the rest stay in the facts). */
 const MARKET_KEYS = new Set(["market_basis", "spx", "spx_move", "other", "other_move", "macro", "macro_when", "macro_result"]);
 
+/** A story's placeholders the model may use: the clause saying what happened, the reaction and who else is affected (the clause's own parts stay inside it). */
+const STORY_KEYS = ["event", "reaction", "also"];
+
 /** Placeholders a section may use. Pure. */
 export function allowedPlaceholders(values: Record<string, string>, section: "market" | string): Set<string> {
   const keys = Object.keys(values);
   if (section === "market") return new Set(keys.filter((k) => MARKET_KEYS.has(k)));
-  return new Set(keys.filter((k) => k.startsWith(`${section}_`)));
+  return new Set(STORY_KEYS.map((k) => `${section}_${k}`).filter((k) => values[k] !== undefined));
 }
 
 const ph = (name: string, values: Record<string, string>) => (values[name] !== undefined ? `{${name}}` : null);
@@ -695,7 +738,7 @@ const ph = (name: string, values: Record<string, string>) => (values[name] !== u
 /** Each placeholder and the text it becomes, numbers masked: the model writes around it. Pure. */
 export function readsAs(values: Record<string, string>, keys: Iterable<string>): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of keys) if (values[k] !== undefined) out[`{${k}}`] = maskNumbers(values[k]!);
+  for (const k of keys) if (values[k] !== undefined) out[`{${k}}`] = maskNumbers(partsText(fill(`{${k}}`, values)));
   return out;
 }
 
@@ -712,19 +755,13 @@ export function modelFacts(f: BriefFacts): Record<string, unknown> {
           other_mover: v.other ? { name: "{other}", move: "{other_move}" } : null,
         }
       : null,
-    macro_release: f.macro
-      ? { name: "{macro}", when: "{macro_when}", status: f.macro.released ? "released" : "scheduled", result: ph("macro_result", v), compared_with: f.macro.comparison?.basis ?? null }
-      : null,
+    macro_release: f.macro ? (f.macro.released ? { status: "released", result: ph("macro_result", v) } : { status: "scheduled", name: "{macro}", when: "{macro_when}" }) : null,
     market_placeholders: readsAs(v, allowedPlaceholders(v, "market")),
     quiet_day: f.quiet,
     stories: f.stories.map((s) => ({
       id: s.id,
-      company: `{${s.id}_company}`,
-      ticker: v[`${s.id}_ticker`] ? `{${s.id}_ticker}` : s.ticker,
       event_type: s.eventType.replace(/_/g, " "),
-      headline: maskNumbers(s.headline),
-      what_happened: maskNumbers(s.whatIsNew ?? s.headline),
-      against_expectations: ph(`${s.id}_vs`, v),
+      what_happened: `{${s.id}_event}`,
       market_reaction: ph(`${s.id}_reaction`, v),
       also_affected: ph(`${s.id}_also`, v),
       placeholders: readsAs(v, allowedPlaceholders(v, s.id)),
@@ -736,16 +773,16 @@ export const BRIEF_SYSTEM = `You write the daily market brief for Falcon, a US s
 
 Hard rules (an answer that breaks one is thrown away):
 1. Never write a digit (0-9). Every number, level, percent, time and any name containing a digit is a {placeholder} in the facts; write the placeholder exactly, in braces, and code fills it. Use only placeholders that appear in the facts for that section. Never invent a placeholder.
-2. Never write a comparison or direction word yourself: no beat, missed, above, below, higher, lower, rose, fell, gained, dropped, climbed, slid, jumped, surged, plunged, tumbled, rallied, sank, soared, outperformed, underperformed, largest, biggest, widest. Those come from placeholders such as {spx_move}, {a_vs} and {a_reaction}.
+2. Never write a comparison or direction word yourself: no beat, missed, above, below, higher, lower, rose, fell, gained, dropped, climbed, slid, jumped, surged, plunged, tumbled, rallied, sank, soared, outperformed, underperformed, largest, biggest, widest. Those come from placeholders such as {spx_move}, {a_event} and {a_reaction}.
 3. No advice: never buy, sell, should, recommend, consider, avoid, watch for.
 4. No filler, no hype, no em dashes, no emoji, no exclamation marks. Do not mention Falcon, AI or the facts object.
-5. Text inside "headline" and "what_happened" has its numbers replaced by [number]; never copy [number] or any bracket.
+5. Placeholder texts show numbers as [number]; never copy [number] or any bracket.
 
-Placeholders: "market_placeholders" and each story's "placeholders" map every placeholder you may use to the exact text code puts in its place (numbers shown as [number]). A move placeholder is already a full verb phrase ("rose [number]", "was little changed", "outperformed its sector by [number]", "has not traded since the news"), so never put a verb or "to" in front of it. Read your sentence with each placeholder replaced by its text: it must be correct English. Your answer must contain the placeholders themselves, in braces ("{spx_move}", "{a_company}"), never the text they stand for: that text is shown only so your grammar fits. An answer that writes "[number]" or a move in words instead of its placeholder is thrown away. Leave out what_happened details that are numbers ("Q[number] revenue of [number]" becomes "quarterly revenue").
+Placeholders: "market_placeholders" and each story's "placeholders" map every placeholder you may use to the exact text code puts in its place (numbers shown as [number]). A move placeholder is already a full verb phrase ("rose [number]", "was little changed", "outperformed its sector by [number]", "has not traded since the news"), so never put a verb or "to" in front of it. Read your sentence with each placeholder replaced by its text: it must be correct English. Your answer must contain the placeholders themselves, in braces ("{spx_move}", "{a_event}"), never the text they stand for: that text is shown only so your grammar fits. An answer that writes "[number]" or a move in words instead of its placeholder is thrown away.
 
 What to write:
-- "market": ONE sentence, at most 25 words. Shape: "The {spx} {spx_move} {market_basis}", then ", and the {other} {other_move}" only when other_mover is given, then the main reason only when the facts give one: a released macro report ("after {macro} came {macro_when}") or a top story that plainly explains the move. A macro report with status "released" is already out: never write "ahead of" or "awaiting" it. Name no other index, yield or volatility gauge.
-- "stories": for EVERY story in the facts, keyed by its id, at most TWO sentences and 25 words. Sentence one: what happened, in your words from what_happened and event_type, with the expectations placeholder when given. Sentence two: "The stock {x_reaction}" when a reaction placeholder is given, then who else is affected with the also_affected placeholder when given (it names one or two companies; name no others). Name the company with its company placeholder and its ticker in parentheses. Example: "{a_company} (ADBE) reported results that {a_vs} and gave a softer subscription outlook. The stock {a_reaction}, and {a_also} are also exposed." For analyst ratings write "upgraded" or "downgraded" without naming the rating.`;
+- "market": ONE sentence, at most 25 words. Shape: "The {spx} {spx_move} {market_basis}", then ", and the {other} {other_move}" only when other_mover is given, then the main reason only when the facts give one: a released macro report with its result (", after {macro_result}"), a scheduled one (", with {macro} {macro_when}") or a top story that plainly explains the move. Never write "ahead of" or "awaiting" a released report. Name no other index, yield or volatility gauge.
+- "stories": for EVERY story in the facts, keyed by its id, at most TWO sentences and 45 words in all. Sentence one is the what_happened placeholder ({x_event}) exactly once: it is already a full clause naming the company, its ticker and what changed (who, what, with the figures), so add nothing before it and no other company name, rating or figure. Sentence two: "The stock {x_reaction}" when a reaction placeholder is given, then who else is affected with the also_affected placeholder when given (it names one or two companies; name no others). Example: "{a_event}. The stock {a_reaction}, and {a_also} are also exposed." A story whose text lacks its {x_event} is thrown away.`;
 
 /** The JSON schema of the model's answer. */
 export const BRIEF_SCHEMA = {
@@ -792,8 +829,13 @@ export function templateProblems(text: unknown, allowed: ReadonlySet<string>, ma
 
 /* ================================================================== filling */
 
-/** The text with placeholders filled (values bold); a value that starts a sentence is capitalized. Pure. */
+/**
+ * The text with placeholders filled (values bold); a value that starts a
+ * sentence is capitalized. A value with placeholders of its own (a story's
+ * clause) is expanded first, so only its parts are bold. Pure.
+ */
 export function fill(template: string, values: Record<string, string>): Part[] {
+  for (let depth = 0; depth < 3; depth++) template = template.replace(PLACEHOLDER, (m, k: string) => (values[k]?.includes("{") ? values[k]! : m));
   const out: Part[] = [];
   let last = 0;
   for (const m of template.matchAll(PLACEHOLDER)) {
@@ -823,19 +865,16 @@ export function marketTemplate(f: BriefFacts): string | null {
   if (!v.spx && !v.other) return null;
   let s = v.spx ? `the {spx} {spx_move} {market_basis}` : `{market_basis}, the {other} {other_move}`;
   if (v.spx && v.other) s += `, and the {other} {other_move}`;
-  if (v.macro) s += f.macro?.released ? `, after {macro} came {macro_when}` : `, with {macro} {macro_when}`;
-  if (v.macro_result) s += `; it {macro_result}`;
+  if (v.macro_result) s += `, after {macro_result}`;
+  else if (v.macro) s += `, with {macro} {macro_when}`;
   return `${s}.`;
 }
 
-/** One story's template. Pure. */
+/** One story's template: what happened, the stock's reaction, who else is affected. Pure. */
 export function storyTemplate(s: StoryFact, values: Record<string, string>): string {
   const id = s.id;
-  const ticker = values[`${id}_ticker`] ? `{${id}_ticker}` : s.ticker;
-  let x = `{${id}_company}${ticker ? ` (${ticker})` : ""} ${EVENT_PHRASE[s.eventType] ?? EVENT_PHRASE.other}`;
-  if (values[`${id}_vs`]) x += s.eventType === "earnings_result" || s.eventType === "guidance_change" ? ` that {${id}_vs}` : `; results {${id}_vs}`;
-  if (values[`${id}_reaction`]) x += `; the stock {${id}_reaction}`;
-  x += ".";
+  let x = `{${id}_event}.`;
+  if (values[`${id}_reaction`]) x += ` The stock {${id}_reaction}.`;
   if (values[`${id}_also`]) x += ` Also affected: {${id}_also}.`;
   return x;
 }
@@ -906,6 +945,7 @@ export function assembleBrief(f: BriefFacts, output: ModelOutput | null, generat
   const base = f.stories.map((s) => {
     const own = output?.stories.find((x) => x.id === s.id)?.text;
     const pr = output ? templateProblems(own, allowedPlaceholders(v, s.id), 2) : [];
+    if (output && !pr.length && (own!.match(new RegExp(`\\{${s.id}_event\\}`, "g")) ?? []).length !== 1) pr.push(`must use {${s.id}_event} once`);
     if (output && !pr.length && wordCount(fill(own!, v)) > MAX_STORY_WORDS) pr.push(`more than ${MAX_STORY_WORDS} words`);
     if (output && !pr.length) {
       used++;
