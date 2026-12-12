@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useGraphNeighborhood } from "@/lib/workspace/graph-api";
 import { useWorkspace } from "../context";
 import { EarningsCard, useEarningsMove } from "../tabs/EarningsCard";
 import { PositionLogo } from "../tabs/PositionLogo";
@@ -13,19 +12,54 @@ import { PositionLogo } from "../tabs/PositionLogo";
  *
  * Linked companies: the ticker's suppliers, customers and competitors in
  * Falcon's filing graph (GET /api/graph, depth 1, strongest links first;
- * partners left out), each with how often this stock moved the same way as
+ * every link of a pair, so a company can be "Supplier and customer";
+ * partners and a few doubtful links left out), each with how often this stock moved the same way as
  * the linked one when that was measured over at least 10 events
  * (GET /api/stock/[symbol]/link-stats: stored news processing results).
  * At most 6 rows, measured links first; a row opens that stock's page.
  */
 
-type Role = "Supplier" | "Customer" | "Competitor";
-type LinkRow = { ticker: string; role: Role; stat: { n: number; same: number } | null };
+type Role = "Competitor" | "Supplier" | "Customer";
+type LinkRow = { ticker: string; roles: Role[]; stat: { n: number; same: number } | null };
+type Link = { source: string; target: string; relation: string | null };
+type PairEdge = { source: string; target: string; relation: string | null; links?: Link[] };
 
 const MAX_ROWS = 6;
 const ROLE: Record<string, Role> = { supplier: "Supplier", customer: "Customer", competitor: "Competitor" };
 const INVERSE: Record<string, string> = { supplier: "customer", customer: "supplier", competitor: "competitor" };
+/** Roles joined in this order: "Competitor and supplier", "Supplier and customer". */
+const ROLE_ORDER: Role[] = ["Competitor", "Supplier", "Customer"];
 const dotted = (t: string) => t.toUpperCase().replace(/-/g, ".");
+
+/**
+ * Edges left out of Linked companies (source>target:relation, as the filing
+ * graph states them): their quotes do not clearly support the stored role.
+ * Reviewed in research/graph/reversed-edges.md (proposed change 2); the
+ * graph data itself is unchanged.
+ */
+const EXCLUDED_LINKS = new Set(["PENG>INTC:customer", "PENG>AMD:customer", "PENG>SMCI:customer", "DUOL>AAPL:customer", "DUOL>GOOGL:customer"]);
+
+/** "Supplier and customer", "Competitor, supplier and customer". */
+function rolesLabel(roles: readonly Role[]): string {
+  const words = roles.map((r, i) => (i === 0 ? r : r.toLowerCase()));
+  return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** The ticker's depth-1 links with every link of each pair (GET /api/graph?links=1); null while loading or on any error. */
+function usePairEdges(ticker: string): PairEdge[] | null {
+  const [state, setState] = useState<{ ticker: string; edges: PairEdge[] | null } | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch(`/api/graph?tickers=${encodeURIComponent(ticker)}&depth=1&links=1`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<{ edges?: PairEdge[] }>) : { edges: undefined }))
+      .then((j) => setState({ ticker, edges: Array.isArray(j.edges) ? j.edges : null }))
+      .catch(() => {
+        if (!ctrl.signal.aborted) setState({ ticker, edges: null });
+      });
+    return () => ctrl.abort();
+  }, [ticker]);
+  return state?.ticker === ticker ? state.edges : null;
+}
 
 /** Measured co-movement per linked ticker (dotted); {} while loading or on any error. */
 function useLinkStats(ticker: string): Record<string, { n: number; same: number }> {
@@ -44,19 +78,26 @@ function useLinkStats(ticker: string): Record<string, { n: number; same: number 
 }
 
 function useLinkedCompanies(ticker: string): LinkRow[] {
-  const graph = useGraphNeighborhood([ticker], 1);
+  const edges = usePairEdges(ticker);
   const stats = useLinkStats(ticker);
-  if (!graph) return [];
+  if (!edges) return [];
   const seen = new Set<string>([ticker]);
   const rows: LinkRow[] = [];
-  for (const e of graph.edges) {
-    // `relation` is what target is to source; seen from this ticker it is the inverse when the ticker is the target.
+  for (const e of edges) {
     const other = e.source === ticker ? e.target : e.target === ticker ? e.source : null;
-    const relation = e.relation ? (e.source === ticker ? e.relation : INVERSE[e.relation]) : undefined;
-    const role = relation ? ROLE[relation] : undefined;
-    if (!other || !role || seen.has(other)) continue;
+    if (!other || seen.has(other)) continue;
+    // Every link of the pair, seen from this ticker: `relation` is what target is to source, so it is inverted when
+    // this ticker is the target. Partners and excluded links give no role.
+    const roles = new Set<Role>();
+    for (const l of e.links ?? [{ source: e.source, target: e.target, relation: e.relation }]) {
+      if (!l.relation || EXCLUDED_LINKS.has(`${l.source}>${l.target}:${l.relation}`)) continue;
+      const seenAs = l.source === ticker ? l.relation : INVERSE[l.relation];
+      const role = seenAs ? ROLE[seenAs] : undefined;
+      if (role) roles.add(role);
+    }
+    if (!roles.size) continue;
     seen.add(other);
-    rows.push({ ticker: other, role, stat: stats[dotted(other)] ?? null });
+    rows.push({ ticker: other, roles: ROLE_ORDER.filter((r) => roles.has(r)), stat: stats[dotted(other)] ?? null });
   }
   // Measured links first; otherwise the graph's order (critical, important, marginal) holds.
   return rows
@@ -95,14 +136,14 @@ function LinkedCompanies({ rows }: { rows: LinkRow[] }) {
             <button
               type="button"
               onClick={() => openTicker(r.ticker)}
-              aria-label={`Open ${r.ticker}, ${r.role.toLowerCase()}${r.stat ? `, moved same way ${r.stat.same} of ${r.stat.n} times` : ""}`}
+              aria-label={`Open ${r.ticker}, ${rolesLabel(r.roles).toLowerCase()}${r.stat ? `, moved same way ${r.stat.same} of ${r.stat.n} times` : ""}`}
               className="flex w-full items-center gap-3 rounded-lg px-1 py-2 text-left outline-none transition-colors hover:bg-line/[0.04] focus-visible:ring-2 focus-visible:ring-line/20"
             >
               <PositionLogo row={{ kind: "stock", ticker: r.ticker, symbol: r.ticker, label: r.ticker }} size={24} />
               <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-2">
-                  <span className="text-fs-14 font-medium leading-fs-20 text-fore">{r.ticker}</span>
-                  <span className="text-fs-13 leading-fs-20 text-quiet">{r.role}</span>
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="shrink-0 text-fs-14 font-medium leading-fs-20 text-fore">{r.ticker}</span>
+                  <span className="truncate text-fs-13 leading-fs-20 text-quiet">{rolesLabel(r.roles)}</span>
                 </span>
                 {r.stat ? <span className="block truncate text-fs-12 leading-fs-18 text-fore-3">{`moved same way ${r.stat.same} of ${r.stat.n} times`}</span> : null}
               </span>

@@ -39,6 +39,8 @@ export type GraphNeighborhood = {
     target: string;
     relation: Relation | null;
     evidence?: LinkEvidence[];
+    /** Only with ?links=1: every link of the pair (one per stated relation, either direction), strongest first; `relation` is the first one's. */
+    links?: { source: string; target: string; relation: Relation | null }[];
     /** Only with ?asOf= (lib/workspace/graph-pit.ts): first and last annual report naming the link, and when a later one stopped. */
     firstSeen?: string;
     lastSeen?: string;

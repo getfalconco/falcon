@@ -19,6 +19,10 @@ export const runtime = "nodejs";
  *   GET /api/graph?all=1                      ->  200 GraphAll (whole graph, no quotes)
  *   GET /api/graph?tickers=NVDA&asOf=2018-06-30[&ended=1]
  *   GET /api/graph?all=1&asOf=2018-06-30[&ended=1]
+ *   GET /api/graph?tickers=NVDA&depth=1&links=1
+ *        each edge also lists every link of its pair in `links` (a pair can
+ *        be supplier and customer at once, or a competitor that also
+ *        supplies); the stock page's Linked companies reads them.
  *        point in time: only links whose first annual report was filed on or
  *        before asOf (data/graph/_pit/, lib/workspace/graph-pit.ts), with the
  *        first report's quote as evidence and `firstSeen` / `endedAt` on each
@@ -224,6 +228,7 @@ export async function GET(request: Request) {
     ),
   ).slice(0, MAX_TICKERS);
   const depth = params.get("depth") === "1" ? 1 : 2;
+  const withLinks = params.get("links") === "1";
 
   const seen = new Set<string>(seeds);
   const edges = new Map<string, GraphNeighborhood["edges"][number]>();
@@ -250,6 +255,10 @@ export async function GET(request: Request) {
       const key = pairKey(e.from, e.to);
       const evidence: LinkEvidence = { quote: e.quote, form: e.form, filedAt: e.filedAt, url: e.url };
       const existing = edges.get(key);
+      const link = { source: e.from, target: e.to, relation: RELATION[e.category] ?? null };
+      if (existing && withLinks && !existing.links?.some((l) => l.source === link.source && l.target === link.target && l.relation === link.relation)) {
+        existing.links = [...(existing.links ?? []), link];
+      }
       if (existing) {
         if (existing.evidence && existing.evidence.length < MAX_QUOTES && !existing.evidence.some((x) => x.quote === e.quote)) {
           existing.evidence.push(evidence);
@@ -261,6 +270,7 @@ export async function GET(request: Request) {
         target: e.to,
         relation: RELATION[e.category] ?? null,
         evidence: [evidence],
+        ...(withLinks ? { links: [link] } : {}),
         ...(asOf && e.firstSeen ? { firstSeen: e.firstSeen, lastSeen: e.lastSeen, endedAt: e.endedAt ?? null } : {}),
       });
     }
