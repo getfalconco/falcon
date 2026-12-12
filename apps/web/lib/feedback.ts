@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkFiles, type CheckedFile } from "./feedback-files";
 import { APP_VERSION, FEEDBACK_CATEGORIES, FEEDBACK_UNAVAILABLE, MESSAGE_MAX, MESSAGE_MIN, type FeedbackCategory } from "./feedback-copy";
 
 /**
@@ -13,13 +14,18 @@ import { APP_VERSION, FEEDBACK_CATEGORIES, FEEDBACK_UNAVAILABLE, MESSAGE_MAX, ME
  *
  * Body: { category: "bug" | "idea" | "other", message: 5-2000 characters,
  *         contact?: boolean, context?: { page?, theme?, appVersion? } }
+ * as JSON, or as multipart with that JSON in `payload` and up to 4 images or
+ * videos in `files` (4.5 MB together; lib/feedback-files.ts checks them).
  * Unknown keys are dropped. The member's email is read from the verified
  * session (never the body) and only sent when `contact` is true.
  *
  * Discord payload: one embed, title and colour by category, the message
  * (markdown escaped, mentions broken) as its description, fields for page,
- * user, email (only with consent), theme, app version and time, and
+ * user, email (only with consent), theme, app version and attachments, the
+ * time as the embed's timestamp (shown in its footer), and
  * `allowed_mentions: { parse: [] }` so nothing in it can ping anyone.
+ * Attachments go along as `files[n]` with `payload_json`; the first image is
+ * the embed's image (attachment://), the rest show under it.
  */
 
 export { APP_VERSION, FEEDBACK_CATEGORIES, FEEDBACK_UNAVAILABLE, MESSAGE_MAX, MESSAGE_MIN, type FeedbackCategory };
@@ -83,10 +89,12 @@ export type DiscordPayload = {
     fields: { name: string; value: string; inline: boolean }[];
     timestamp: string;
     footer: { text: string };
+    image?: { url: string };
   }[];
+  attachments?: { id: number; filename: string }[];
 };
 
-export function buildDiscordPayload(input: FeedbackInput, sender: FeedbackSender, now: Date = new Date()): DiscordPayload {
+export function buildDiscordPayload(input: FeedbackInput, sender: FeedbackSender, now: Date = new Date(), files: readonly Pick<CheckedFile, "type" | "filename">[] = []): DiscordPayload {
   const field = (name: string, value: string, inline = true) => ({ name, value: value.slice(0, 1024) || "-", inline });
   const fields = [
     field("Page", escapeDiscord(input.context.page || "Unknown")),
@@ -96,8 +104,9 @@ export function buildDiscordPayload(input: FeedbackInput, sender: FeedbackSender
   fields.push(
     field("Theme", input.context.theme ?? "Unknown"),
     field("App version", escapeDiscord(input.context.appVersion || "Unknown")),
-    field("Time", `<t:${Math.floor(now.getTime() / 1000)}:f>`),
   );
+  if (files.length) fields.push(field("Attachments", escapeDiscord(files.map((f) => f.filename).join(", ")), false));
+  const image = files.find((f) => f.type.startsWith("image/"));
   return {
     username: "Falcon feedback",
     allowed_mentions: { parse: [] },
@@ -109,8 +118,10 @@ export function buildDiscordPayload(input: FeedbackInput, sender: FeedbackSender
         fields,
         timestamp: now.toISOString(),
         footer: { text: sender.preview ? "preview" : input.contact ? "member, can be contacted" : "member" },
+        ...(image ? { image: { url: `attachment://${image.filename}` } } : {}),
       },
     ],
+    ...(files.length ? { attachments: files.map((f, id) => ({ id, filename: f.filename })) } : {}),
   };
 }
 
@@ -126,24 +137,30 @@ const MAX_RETRY_WAIT_MS = 5_000;
 export async function postToDiscord(
   url: string,
   payload: DiscordPayload,
-  { fetchImpl = fetch, sleep = wait, timeoutMs = 8_000 }: { fetchImpl?: Fetch; sleep?: (ms: number) => Promise<void>; timeoutMs?: number } = {},
+  { fetchImpl = fetch, sleep = wait, timeoutMs = 8_000, files = [] }: { fetchImpl?: Fetch; sleep?: (ms: number) => Promise<void>; timeoutMs?: number; files?: readonly CheckedFile[] } = {},
 ): Promise<{ ok: true } | { ok: false; status: number | null }> {
+  // Built for each attempt: a FormData body is read once.
+  const request = (): { body: BodyInit; headers?: Record<string, string> } => {
+    if (!files.length) return { body: JSON.stringify(payload), headers: { "Content-Type": "application/json" } };
+    const form = new FormData();
+    form.append("payload_json", JSON.stringify(payload));
+    files.forEach((f, i) => {
+      const bytes = f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength) as ArrayBuffer;
+      form.append(`files[${i}]`, new Blob([bytes], { type: f.type }), f.filename);
+    });
+    return { body: form };
+  };
   for (let attempt = 0; attempt < 2; attempt++) {
     let res: Response;
     try {
-      res = await fetchImpl(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      res = await fetchImpl(url, { method: "POST", ...request(), signal: AbortSignal.timeout(timeoutMs) });
     } catch {
       return { ok: false, status: null };
     }
     if (res.ok) return { ok: true };
     if (res.status !== 429 || attempt > 0) return { ok: false, status: res.status };
-    const body = (await res.json().catch(() => null)) as { retry_after?: unknown } | null;
-    const seconds = typeof body?.retry_after === "number" ? body.retry_after : Number(res.headers.get("retry-after"));
+    const reply = (await res.json().catch(() => null)) as { retry_after?: unknown } | null;
+    const seconds = typeof reply?.retry_after === "number" ? reply.retry_after : Number(res.headers.get("retry-after"));
     const ms = Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1000) : 1_000;
     if (ms > MAX_RETRY_WAIT_MS) return { ok: false, status: 429 };
     await sleep(ms);
@@ -153,17 +170,24 @@ export async function postToDiscord(
 
 export type FeedbackResult =
   | { status: 200; body: { ok: true } }
-  | { status: 400 | 502 | 503; body: { ok: false; code: "invalid" | "delivery_failed" | "feedback_unavailable"; error: string } };
+  | { status: 400 | 413 | 502 | 503; body: { ok: false; code: "invalid" | "invalid_file" | "too_large" | "delivery_failed" | "feedback_unavailable"; error: string } };
 
 
 /**
  * Everything after the route's origin, sign-in and rate-limit checks:
- * validate, build, post. Logs never carry the message or the email.
+ * validate, check the files, build, post. Logs never carry the message,
+ * the email or any file's contents.
  */
 export async function handleFeedback(
   raw: unknown,
   sender: FeedbackSender,
-  { env = process.env, fetchImpl, sleep, now }: { env?: Record<string, string | undefined>; fetchImpl?: Fetch; sleep?: (ms: number) => Promise<void>; now?: Date } = {},
+  {
+    env = process.env,
+    fetchImpl,
+    sleep,
+    now,
+    files: rawFiles = [],
+  }: { env?: Record<string, string | undefined>; fetchImpl?: Fetch; sleep?: (ms: number) => Promise<void>; now?: Date; files?: readonly Uint8Array[] } = {},
 ): Promise<FeedbackResult> {
   const parsed = feedbackSchema.safeParse(raw);
   if (!parsed.success) {
@@ -171,14 +195,17 @@ export async function handleFeedback(
     const error = issue?.path[0] === "message" ? issue.message : "Check the form and try again.";
     return { status: 400, body: { ok: false, code: "invalid", error } };
   }
+  const checked = checkFiles(rawFiles);
+  if (!checked.ok) return { status: checked.status, body: { ok: false, code: checked.code, error: checked.error } };
   const url = env[FEEDBACK_WEBHOOK_ENV]?.trim() ?? "";
   if (!/^https:\/\//.test(url)) {
     console.warn(`[feedback] ${FEEDBACK_WEBHOOK_ENV} is ${url ? "not an https URL" : "not set"}; feedback is off`);
     return { status: 503, body: { ok: false, code: "feedback_unavailable", error: FEEDBACK_UNAVAILABLE } };
   }
-  const sent = await postToDiscord(url, buildDiscordPayload(parsed.data, sender, now), { fetchImpl, sleep });
+  const files = checked.files;
+  const sent = await postToDiscord(url, buildDiscordPayload(parsed.data, sender, now, files), { fetchImpl, sleep, files, timeoutMs: files.length ? 20_000 : 8_000 });
   if (!sent.ok) {
-    console.error(`[feedback] Discord webhook failed (${sent.status ?? "network or timeout"}), category ${parsed.data.category}`);
+    console.error(`[feedback] Discord webhook failed (${sent.status ?? "network or timeout"}), category ${parsed.data.category}, ${files.length} file(s)`);
     return { status: 502, body: { ok: false, code: "delivery_failed", error: "Your feedback could not be sent. Try again in a minute." } };
   }
   return { status: 200, body: { ok: true } };
