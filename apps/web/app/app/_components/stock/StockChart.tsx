@@ -24,7 +24,7 @@ import {
  *
  *   top left    the latest close (or market cap), and the Price / Market cap selector
  *   top right   legend (Market Price, Company Activity), an info tip, range tabs
- *   plot        the orange daily close, grey Company Activity steps with short labels, right y-axis,
+ *   plot        the iris (--f-iris) daily close, grey Company Activity steps with short labels, right y-axis,
  *               month labels, a crosshair with a tooltip
  */
 
@@ -44,7 +44,6 @@ const AXIS_W = 58;
 /** Corner radius of the Company Activity steps (clamped on short steps). */
 const STEP_RADIUS = 5;
 
-const THEME = "[--sc-price:217_102_31] dark:[--sc-price:232_125_52]";
 
 const cache = new Map<string, StockChartData>();
 
@@ -111,7 +110,7 @@ export function StockChart({ ticker }: { ticker: string }) {
   const activeMode: Mode = canCap ? mode : "price";
 
   return (
-    <section aria-label={`${ticker} price chart`} className={`px-7 pb-7 ${THEME}`}>
+    <section aria-label={`${ticker} price chart`} className="px-7 pb-7">
       <div ref={wrapRef} className="relative" style={{ height: headerHeight(width) + PLOT_H + XAXIS_H }}>
         {data === undefined ? (
           <Skeleton />
@@ -340,17 +339,17 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
 
         {/* Market price. */}
         {single ? (
-          <circle cx={lastX} cy={lastY} r={4} fill="rgb(var(--sc-price))" />
+          <circle cx={lastX} cy={lastY} r={4} fill="rgb(var(--f-iris))" />
         ) : (
-          <path d={line} fill="none" stroke="rgb(var(--sc-price))" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" />
+          <path d={line} fill="none" stroke="rgb(var(--f-iris))" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" />
         )}
-        <circle cx={lastX} cy={lastY} r={3} fill="rgb(var(--sc-price))" className="stroke-surface" strokeWidth={2} />
+        <circle cx={lastX} cy={lastY} r={3} fill="rgb(var(--f-iris))" className="stroke-surface" strokeWidth={2} />
 
         {/* Crosshair. */}
         {hover !== null ? (
           <g pointerEvents="none">
             <line x1={x(hover) + 0.5} x2={x(hover) + 0.5} y1={plotT - 6} y2={headerH + PLOT_H} className="stroke-fore/[0.25]" />
-            <circle cx={x(hover)} cy={y(points[hover]![1])} r={4.5} fill="rgb(var(--sc-price))" className="stroke-surface" strokeWidth={2} />
+            <circle cx={x(hover)} cy={y(points[hover]![1])} r={4.5} fill="rgb(var(--f-iris))" className="stroke-surface" strokeWidth={2} />
           </g>
         ) : null}
 
@@ -396,7 +395,7 @@ function Legend() {
   return (
     <div className="flex items-center gap-4 text-fs-12 leading-fs-16 text-quiet">
       <span className="flex items-center gap-1.5">
-        <span aria-hidden className="h-2 w-2 rounded-full bg-[rgb(var(--sc-price))]" />
+        <span aria-hidden className="h-2 w-2 rounded-full bg-[rgb(var(--f-iris))]" />
         Market Price
       </span>
       <span className="flex items-center gap-1.5">
@@ -514,7 +513,7 @@ function HoverTip({ data, i, x, plotW, top, fmt, mult, events }: { data: StockCh
     >
       <p className="text-fs-11.5 leading-fs-16 text-quiet">{longDate(p[0])}</p>
       <p className="mt-0.5 flex items-center gap-2 text-fs-15 font-medium leading-fs-20 text-fore [font-variant-numeric:tabular-nums]">
-        <span aria-hidden className="h-0.5 w-3 rounded-full bg-[rgb(var(--sc-price))]" />
+        <span aria-hidden className="h-0.5 w-3 rounded-full bg-[rgb(var(--f-iris))]" />
         {fmt(p[1])}
       </p>
       {change !== null && pct !== null ? (

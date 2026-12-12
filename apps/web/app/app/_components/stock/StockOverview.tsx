@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, FilterHorizontalIcon, Linkedin01Icon, NewTwitterIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import type { ChartNews } from "@/lib/stock/chart";
@@ -12,9 +12,11 @@ import { PublisherBadge } from "./PublisherBadge";
  * a tab bar (Overview, Metrics, AI Research Assistant; Notes on the right),
  * and on Overview two columns:
  *
- *   Info   website and X / LinkedIn links (GET /api/stock/[symbol]/profile,
- *          Wikidata for the companies Falcon tracks), and the description
- *          when a stored source has one (none is wired yet, so it is hidden)
+ *   Info   website and X / LinkedIn links and a facts list (sector,
+ *          industry, exchange, headquarters, fiscal year end, website) from
+ *          GET /api/stock/[symbol]/profile (Wikidata and SEC EDGAR), and the
+ *          description when a stored source has one (none is wired yet, so
+ *          it is hidden)
  *   News   recent stories for the ticker (GET /api/stock/[symbol]/news, the
  *          chart's shaping: corrected times, no clickbait or repeats) with a
  *          filter (All, High impact, Filings) and paging
@@ -32,10 +34,11 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "filings", label: "Filings" },
 ];
 const PAGE = 4;
+/** Bumped when the profile shape changes, so a day-old browser copy without the new fields is not reused. */
+const PROFILE_VERSION = 2;
 
-/** The accent the chart uses for the price line: orange, a step lighter in dark mode. */
-const THEME = "[--so-accent:217_102_31] dark:[--so-accent:232_125_52]";
-const ACCENT_TEXT = "text-[rgb(var(--so-accent))]";
+/** The accent the chart uses for the price line: the workspace iris (--f-iris, the banner's progress bar). */
+const ACCENT_TEXT = "text-iris";
 const ICON_BTN =
   "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors outline-none hover:bg-line/[0.05] focus-visible:ring-2 focus-visible:ring-line/20 disabled:pointer-events-none disabled:opacity-35";
 
@@ -71,9 +74,9 @@ function useJson<T>(url: string): T | null | undefined {
 export function StockOverview({ ticker }: { ticker: string }) {
   const [tab, setTab] = useState<Tab>("Overview");
   return (
-    <section aria-label={`${ticker} details`} className={`px-7 pb-8 ${THEME}`}>
-      <div className="flex items-end justify-between border-b border-line/[0.08]">
-        <div role="tablist" aria-label="Sections" className="flex items-end gap-6">
+    <section aria-label={`${ticker} details`} className="px-7 pb-8">
+      <div className="flex items-end justify-between gap-4 border-b border-line/[0.08]">
+        <div role="tablist" aria-label="Sections" className="flex min-w-0 items-end gap-6 overflow-x-auto [scrollbar-width:none]">
           {TABS.map((t) => (
             <button
               key={t}
@@ -81,10 +84,10 @@ export function StockOverview({ ticker }: { ticker: string }) {
               role="tab"
               aria-selected={t === tab}
               onClick={() => setTab(t)}
-              className={`relative -mb-px pb-3 text-fs-14 leading-fs-20 outline-none transition-colors focus-visible:text-fore ${t === tab ? "text-fore" : "text-quiet hover:text-fore"}`}
+              className={`relative shrink-0 whitespace-nowrap pb-3 text-fs-14 leading-fs-20 outline-none transition-colors focus-visible:text-fore ${t === tab ? "text-fore" : "text-quiet hover:text-fore"}`}
             >
               {t}
-              {t === tab ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[rgb(var(--so-accent))]" /> : null}
+              {t === tab ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-iris" /> : null}
             </button>
           ))}
         </div>
@@ -92,9 +95,9 @@ export function StockOverview({ ticker }: { ticker: string }) {
           type="button"
           // TODO: the member's notes on this company; nothing yet.
           onClick={() => undefined}
-          className="mb-2.5 flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-fs-14 leading-fs-20 text-quiet outline-none transition-colors hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
+          className="mb-2.5 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-fs-14 leading-fs-20 text-quiet outline-none transition-colors hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
         >
-          <span aria-hidden className="h-2 w-2 rounded-full bg-[rgb(var(--so-accent))]" />
+          <span aria-hidden className="h-2 w-2 rounded-full bg-iris" />
           Notes
         </button>
       </div>
@@ -111,7 +114,7 @@ export function StockOverview({ ticker }: { ticker: string }) {
 }
 
 function Info({ ticker }: { ticker: string }) {
-  const profile = useJson<CompanyProfile>(`/api/stock/${encodeURIComponent(ticker)}/profile`);
+  const profile = useJson<CompanyProfile>(`/api/stock/${encodeURIComponent(ticker)}/profile?v=${PROFILE_VERSION}`);
   const p = profile ?? null;
   return (
     <div className="min-w-0">
@@ -142,7 +145,38 @@ function Info({ ticker }: { ticker: string }) {
         </div>
       </div>
       {p?.description ? <Description text={p.description} /> : null}
+      <Facts profile={p} loading={profile === undefined} />
     </div>
+  );
+}
+
+/** Stored facts only (SEC EDGAR, Wikidata): label and value rows, the ones known. */
+function Facts({ profile, loading }: { profile: CompanyProfile | null; loading: boolean }) {
+  const f = profile?.facts;
+  const rows: Array<[string, ReactNode]> = [];
+  if (f?.sector) rows.push(["Sector", f.sector]);
+  if (f?.industry) rows.push(["Industry", f.industry]);
+  if (f?.exchange) rows.push(["Exchange", f.exchange]);
+  if (f?.headquarters) rows.push(["Headquarters", f.headquarters]);
+  if (f?.fiscalYearEnd) rows.push(["Fiscal year end", f.fiscalYearEnd]);
+  if (profile?.website && profile.domain)
+    rows.push([
+      "Website",
+      <a key="w" href={profile.website} target="_blank" rel="noopener noreferrer" className={`rounded outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line/20 ${ACCENT_TEXT}`}>
+        {profile.domain}
+      </a>,
+    ]);
+  if (loading) return <div aria-busy className="mt-3 h-[176px]" />;
+  if (!rows.length) return <p className="mt-3 text-fs-14 leading-fs-20 text-faint">No company details on file.</p>;
+  return (
+    <dl className="mt-3">
+      {rows.map(([label, value]) => (
+        <div key={label} className="grid grid-cols-[128px_minmax(0,1fr)] gap-3 border-b border-line/[0.06] py-2 last:border-b-0">
+          <dt className="text-fs-14 leading-fs-20 text-faint">{label}</dt>
+          <dd className="min-w-0 break-words text-fs-14 leading-fs-20 text-fore-3">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

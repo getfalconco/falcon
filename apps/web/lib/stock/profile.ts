@@ -3,10 +3,13 @@
  * fed by GET /api/stock/[symbol]/profile (lib/stock/profile-server.ts).
  *
  * Website and social accounts come from Wikidata (CC0) for the companies
- * whose Wikidata item Falcon already stores (public.attention_subjects):
- * official website (P856), X username (P2002), LinkedIn company id (P4264).
- * No description source is wired yet, so `description` is null and the
- * paragraph stays hidden.
+ * whose Wikidata item Falcon already stores (public.attention_subjects, and
+ * the private companies there that have since listed, by their Wikidata
+ * ticker): official website (P856), X username (P2002), LinkedIn company id
+ * (P4264). The facts (sector, industry, exchange, headquarters, fiscal year
+ * end, and the website when Wikidata has none) come from the company's SEC
+ * EDGAR submissions record (public domain). No description source is wired
+ * yet, so `description` is null and the paragraph stays hidden.
  *
  * Pure; type-only TypeScript syntax, so node --test can run it through tsx.
  */
@@ -23,12 +26,29 @@ export type CompanyProfile = {
   linkedin: string | null;
   /** A plain description from a stored source; null while none is wired. */
   description: string | null;
-  /** Where the fields came from ("wikidata:Q182477"), null when nothing was found. */
+  facts: CompanyFacts;
+  /** Where the fields came from ("wikidata:Q182477 sec:0001045810"), null when nothing was found. */
   source: string | null;
 };
 
+/** The Info block's facts list, each null when unknown. */
+export type CompanyFacts = {
+  /** One of 11 GICS-like sectors from the SEC SIC code (scripts/sic-sectors.mjs). */
+  sector: string | null;
+  /** The SEC's SIC description ("Semiconductors & Related Devices"). */
+  industry: string | null;
+  /** "Nasdaq", "NYSE". */
+  exchange: string | null;
+  /** Business address city and state, or city and country abroad ("Santa Clara, CA"). */
+  headquarters: string | null;
+  /** "January 31". */
+  fiscalYearEnd: string | null;
+};
+
+export const emptyFacts = (): CompanyFacts => ({ sector: null, industry: null, exchange: null, headquarters: null, fiscalYearEnd: null });
+
 export function emptyProfile(ticker: string): CompanyProfile {
-  return { ticker, website: null, domain: null, x: null, linkedin: null, description: null, source: null };
+  return { ticker, website: null, domain: null, x: null, linkedin: null, description: null, facts: emptyFacts(), source: null };
 }
 
 /** A Wikidata statement as wbgetentities returns it (the parts read here). */
@@ -112,5 +132,95 @@ export function profileFromWikidata(ticker: string, qid: string, claims: Record<
   const website = pickWebsite(claims.P856);
   const x = pickX(claims.P2002);
   const linkedin = pickLinkedIn(claims.P4264);
-  return { ticker, website, domain: websiteDomain(website), x, linkedin, description: null, source: website || x || linkedin ? `wikidata:${qid}` : null };
+  return { ticker, website, domain: websiteDomain(website), x, linkedin, description: null, facts: emptyFacts(), source: website || x || linkedin ? `wikidata:${qid}` : null };
+}
+
+/** Tickers an item lists on an exchange (P414 statements' P249 qualifiers), live statements only. Pure. */
+export function wikidataTickers(claims: readonly WikidataClaim[] | undefined): string[] {
+  const out = new Set<string>();
+  for (const c of liveClaims(claims)) {
+    for (const q of c.qualifiers?.P249 ?? []) {
+      const v = typeof q.datavalue?.value === "string" ? q.datavalue.value.trim().toUpperCase() : "";
+      if (/^[A-Z][A-Z0-9.\-]{0,9}$/.test(v)) out.add(v);
+    }
+  }
+  return [...out];
+}
+
+// ---------------------------------------------------------------- SEC facts
+
+/** The parts of data.sec.gov/submissions/CIK##########.json read here. */
+export type SecSubmissions = {
+  cik?: string;
+  sic?: string;
+  sicDescription?: string;
+  exchanges?: Array<string | null>;
+  fiscalYearEnd?: string | null;
+  website?: string | null;
+  addresses?: {
+    business?: SecAddress | null;
+  };
+};
+export type SecAddress = {
+  city?: string | null;
+  stateOrCountry?: string | null;
+  stateOrCountryDescription?: string | null;
+  isForeignLocation?: number | null;
+};
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "January 31" from SEC's "0131"; null for anything else. Pure. */
+export function fiscalYearEndLabel(mmdd: string | null | undefined): string | null {
+  const m = /^(\d{2})(\d{2})$/.exec(mmdd ?? "");
+  if (!m) return null;
+  const month = Number(m[1]);
+  const day = Number(m[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${MONTHS[month - 1]} ${day}`;
+}
+
+/** "Santa Clara" from "SANTA CLARA"; mixed case is kept. Pure. */
+export function titleCase(text: string): string {
+  const t = text.trim().replace(/\s+/g, " ");
+  if (t !== t.toUpperCase()) return t;
+  return t.toLowerCase().replace(/(^|[\s\-/(&.'])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+}
+
+/** "Santa Clara, CA", or "Tokyo, Japan" abroad (SEC names the country). Pure. */
+export function headquartersLabel(a: SecAddress | null | undefined): string | null {
+  const city = a?.city?.trim() ? titleCase(a.city) : null;
+  const code = a?.stateOrCountry?.trim() || null;
+  const desc = a?.stateOrCountryDescription?.trim() || null;
+  const usState = code && /^[A-Z]{2}$/.test(code) && !a?.isForeignLocation;
+  const region = usState ? code : desc ? titleCase(desc) : null;
+  if (city && region) return `${city}, ${region}`;
+  return city ?? region;
+}
+
+/** The facts and SEC's own website field (often empty) from a submissions record. Pure. */
+export function factsFromSec(sub: SecSubmissions, sectorOf: (sic: number) => string | null): { facts: CompanyFacts; website: string | null } {
+  const sic = Number(sub.sic);
+  const industry = sub.sicDescription?.trim() ? titleCase(sub.sicDescription) : null;
+  const exchange = (sub.exchanges ?? []).map((e) => (e ?? "").trim()).find(Boolean) ?? null;
+  let website: string | null = null;
+  const raw = sub.website?.trim();
+  if (raw) {
+    try {
+      const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+      if (u.hostname.includes(".")) website = u.toString();
+    } catch {
+      website = null;
+    }
+  }
+  return {
+    facts: {
+      sector: Number.isFinite(sic) && sic > 0 ? sectorOf(sic) : null,
+      industry,
+      exchange,
+      headquarters: headquartersLabel(sub.addresses?.business),
+      fiscalYearEnd: fiscalYearEndLabel(sub.fiscalYearEnd),
+    },
+    website,
+  };
 }

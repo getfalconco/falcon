@@ -177,3 +177,15 @@ export async function recentFilings(input: string[]): Promise<RecentFiling[]> {
   if (entries.length > 0 && failures === entries.length) throw new Error("SEC unreachable");
   return out.sort((a, b) => b.filedAt.localeCompare(a.filedAt));
 }
+
+/**
+ * A company's SEC submissions record (data.sec.gov, public domain) by
+ * ticker, for the stock page's Info facts (lib/stock/profile-server.ts);
+ * null when SEC doesn't list the ticker. Throws when SEC can't be reached.
+ */
+export async function submissionsForTicker<T>(ticker: string): Promise<T | null> {
+  const { byTicker } = await loadTickers();
+  const entry = byTicker.get(ticker.trim().toUpperCase());
+  if (!entry) return null;
+  return secJson<T>(`https://data.sec.gov/submissions/CIK${entry.cik}.json`);
+}

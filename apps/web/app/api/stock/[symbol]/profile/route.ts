@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 /**
- * The stock page's Info block: website and social links (lib/stock/profile.ts).
+ * The stock page's Info block: website, social links and facts (lib/stock/profile.ts).
  *
  *   GET /api/stock/NVDA/profile  ->  200 CompanyProfile (fields null when unknown)
  *
@@ -21,6 +21,10 @@ export async function GET(request: Request, { params }: { params: { symbol: stri
   if (!ticker) return NextResponse.json({ error: "Bad symbol" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   const profile = await getCompanyProfile(ticker);
   return NextResponse.json(profile, {
-    headers: { "Cache-Control": profile.source ? "public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800" : "public, max-age=600, s-maxage=600" },
+    headers: {
+      "Cache-Control": profile.source ? "public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800" : "public, max-age=600, s-maxage=600",
+      // The client adds ?v= when the shape changes; the CDN keys on it.
+      "Netlify-Vary": "query=v",
+    },
   });
 }
