@@ -570,28 +570,52 @@ function briefUrl(): string {
   return at ? `/api/today/brief?at=${encodeURIComponent(at)}` : "/api/today/brief";
 }
 
-/** The brief, and whether it came from this tab's cache on mount (then there is no skeleton). */
-function useBrief(): { brief: Brief | null | "error"; cached: boolean } {
+/** How long one request for the brief may take, and the waits before trying again after a failure (the last repeats). */
+const BRIEF_TIMEOUT_MS = 30_000;
+const BRIEF_RETRY_MS = [3_000, 10_000, 30_000, 60_000];
+
+/**
+ * The brief, and whether it came from this tab's cache on mount (then there
+ * is no skeleton). Null until it arrives. A failed or timed-out request never
+ * clears what is shown (a cached brief, or the skeleton): it is tried again
+ * quietly, sooner first, then once a minute while the page is open. A request
+ * cancelled because the component went away (or React's development double
+ * mount) is not a failure and changes nothing.
+ */
+function useBrief(): { brief: Brief | null; cached: boolean } {
   const [state] = useState(() => {
     const hit = typeof window === "undefined" ? undefined : briefCache.get(briefUrl());
     return { initial: hit ?? null, cached: !!hit };
   });
-  const [brief, setBrief] = useState<Brief | null | "error">(state.initial);
+  const [brief, setBrief] = useState<Brief | null>(state.initial);
   useEffect(() => {
     const url = briefUrl();
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 60_000);
-    getJson<{ brief?: Brief }>(url, ctl.signal)
-      .then((r) => {
-        if (r.brief) briefCache.set(url, r.brief);
-        // A cached brief stays up if the refresh fails.
-        setBrief((prev) => r.brief ?? (prev && prev !== "error" ? prev : "error"));
-      })
-      .catch(() => setBrief((prev) => (prev && prev !== "error" ? prev : "error")))
-      .finally(() => clearTimeout(timer));
+    let live = true;
+    let ctl: AbortController | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const load = () => {
+      const c = new AbortController();
+      ctl = c;
+      const timer = setTimeout(() => c.abort(), BRIEF_TIMEOUT_MS);
+      getJson<{ brief?: Brief }>(url, c.signal)
+        .then((r) => {
+          if (!r.brief) throw new Error("no brief in the answer");
+          if (!live) return;
+          briefCache.set(url, r.brief);
+          setBrief(r.brief);
+        })
+        .catch(() => {
+          if (!live) return;
+          retry = setTimeout(load, BRIEF_RETRY_MS[Math.min(attempt++, BRIEF_RETRY_MS.length - 1)]);
+        })
+        .finally(() => clearTimeout(timer));
+    };
+    load();
     return () => {
-      clearTimeout(timer);
-      ctl.abort();
+      live = false;
+      clearTimeout(retry);
+      ctl?.abort();
     };
   }, []);
   return { brief, cached: state.cached };
@@ -648,7 +672,7 @@ const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-for
 function Summary({ data, slotDelay }: { data: TodayData | null; slotDelay: number }) {
   const { brief, cached } = useBrief();
   const analysisLink = useAnalysisLink();
-  const ready = !!brief && brief !== "error";
+  const ready = !!brief;
   // The skeleton fades out as the first piece comes in, then goes.
   const [skeleton, setSkeleton] = useState(!cached);
   const [leaving, setLeaving] = useState(false);
@@ -664,9 +688,9 @@ function Summary({ data, slotDelay }: { data: TodayData | null; slotDelay: numbe
   const { holdings } = useWorkspace();
   const headingId = useId();
   const mine = useMemo(() => new Set(data?.portfolio ?? []), [data]);
-  const stories = useMemo(() => (brief && brief !== "error" ? storiesFor(brief.stories, mine) : []), [brief, mine]);
+  const stories = useMemo(() => (brief ? storiesFor(brief.stories, mine) : []), [brief, mine]);
   const portfolio = useMemo(() => {
-    if (!data || !brief || brief === "error" || !data.portfolio.length) return null;
+    if (!data || !brief || !data.portfolio.length) return null;
     return portfolioLine({
       today: data.today,
       tickers: data.portfolio,
@@ -675,7 +699,6 @@ function Summary({ data, slotDelay }: { data: TodayData | null; slotDelay: numbe
       tickerStories: brief.tickerStories,
     });
   }, [data, brief, holdings.data]);
-  if (brief === "error" && !skeleton) return null;
   return (
     <div className={`${SECTION_GAP} grid [&>*]:[grid-area:1/1]`}>
       {skeleton ? <SummarySkeleton hidden={leaving} /> : null}

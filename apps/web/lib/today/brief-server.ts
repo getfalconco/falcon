@@ -547,10 +547,6 @@ let templateCache: { brief: Brief; at: number } | null = null;
 let templateLoading: Promise<Brief> | null = null;
 
 /**
- * GET /api/today/brief: the latest stored brief while it is fresh, else the
- * code template built now (no model call), held for TEMPLATE_TTL_MS.
- */
-/**
  * Development only: the code template as it would have read at a past instant
  * (replayed against the database, read-only; nothing stored, no model), for
  * checking the page's states. The route serves it under `next dev` only.
@@ -560,11 +556,21 @@ export async function replayedBrief(pool: pg.Pool | null, atMs: number): Promise
   return assembleBrief(buildFacts(inputs), null, atMs);
 }
 
+/**
+ * GET /api/today/brief: the latest stored brief while it is fresh, else the
+ * code template built now (no model call), held for TEMPLATE_TTL_MS. When the
+ * template cannot be built (a source or the database failing), the last one
+ * built here or the latest stored brief, however old, is served rather than
+ * nothing; its Updated time says how old it is. Throws only when there is
+ * neither.
+ */
 export async function servedBrief(pool: pg.Pool | null, nowMs: number): Promise<{ brief: Brief; stored: boolean }> {
+  let stale: Brief | null = null;
   if (pool) {
     try {
       const latest = await latestBrief(pool);
       if (latest && nowMs - Date.parse(latest.generatedAt) < STORED_MAX_AGE_MS) return { brief: latest.brief, stored: true };
+      stale = latest?.brief ?? null;
     } catch (err) {
       console.warn("[today-brief] stored brief", msg(err));
     }
@@ -577,7 +583,14 @@ export async function servedBrief(pool: pg.Pool | null, nowMs: number): Promise<
   })().finally(() => {
     templateLoading = null;
   });
-  const brief = await templateLoading;
-  templateCache = { brief, at: nowMs };
-  return { brief, stored: false };
+  try {
+    const brief = await templateLoading;
+    templateCache = { brief, at: nowMs };
+    return { brief, stored: false };
+  } catch (err) {
+    const fallback = templateCache?.brief ?? stale;
+    if (!fallback) throw err;
+    console.warn("[today-brief] template failed, serving an older brief", msg(err));
+    return { brief: fallback, stored: fallback === stale };
+  }
 }
