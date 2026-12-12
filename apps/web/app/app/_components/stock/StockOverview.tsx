@@ -1,0 +1,288 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, FilterHorizontalIcon, Linkedin01Icon, NewTwitterIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import type { ChartNews } from "@/lib/stock/chart";
+import type { CompanyProfile } from "@/lib/stock/profile";
+import { PublisherBadge } from "./PublisherBadge";
+
+/**
+ * The stock page section under the price chart (TickerTab.tsx StockMain):
+ * a tab bar (Overview, Metrics, AI Research Assistant; Notes on the right),
+ * and on Overview two columns:
+ *
+ *   Info   website and X / LinkedIn links (GET /api/stock/[symbol]/profile,
+ *          Wikidata for the companies Falcon tracks), and the description
+ *          when a stored source has one (none is wired yet, so it is hidden)
+ *   News   recent stories for the ticker (GET /api/stock/[symbol]/news, the
+ *          chart's shaping: corrected times, no clickbait or repeats) with a
+ *          filter (All, High impact, Filings) and paging
+ *
+ * Metrics and AI Research Assistant have no body yet.
+ */
+
+const TABS = ["Overview", "Metrics", "AI Research Assistant"] as const;
+type Tab = (typeof TABS)[number];
+
+type Filter = "all" | "high" | "filings";
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "high", label: "High impact" },
+  { id: "filings", label: "Filings" },
+];
+const PAGE = 4;
+
+/** The accent the chart uses for the price line: orange, a step lighter in dark mode. */
+const THEME = "[--so-accent:217_102_31] dark:[--so-accent:232_125_52]";
+const ACCENT_TEXT = "text-[rgb(var(--so-accent))]";
+const ICON_BTN =
+  "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors outline-none hover:bg-line/[0.05] focus-visible:ring-2 focus-visible:ring-line/20 disabled:pointer-events-none disabled:opacity-35";
+
+function Hi({ icon, px, className }: { icon: IconSvgElement; px: number; className?: string }) {
+  return <HugeiconsIcon icon={icon} size={32} strokeWidth={2} color="currentColor" className={className} style={{ width: px, height: px }} aria-hidden />;
+}
+
+/** One cached GET per URL for this page visit; undefined while loading, null on failure. */
+const cache = new Map<string, unknown>();
+function useJson<T>(url: string): T | null | undefined {
+  const [data, setData] = useState<T | null | undefined>(() => cache.get(url) as T | undefined);
+  useEffect(() => {
+    if (cache.has(url)) {
+      setData(cache.get(url) as T);
+      return;
+    }
+    setData(undefined);
+    const controller = new AbortController();
+    fetch(url, { signal: controller.signal })
+      .then(async (res) => {
+        const body = res.ok ? ((await res.json()) as T) : null;
+        if (body) cache.set(url, body);
+        if (!controller.signal.aborted) setData(body);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setData(null);
+      });
+    return () => controller.abort();
+  }, [url]);
+  return data;
+}
+
+export function StockOverview({ ticker }: { ticker: string }) {
+  const [tab, setTab] = useState<Tab>("Overview");
+  return (
+    <section aria-label={`${ticker} details`} className={`px-7 pb-8 ${THEME}`}>
+      <div className="flex items-end justify-between border-b border-line/[0.08]">
+        <div role="tablist" aria-label="Sections" className="flex items-end gap-6">
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={t === tab}
+              onClick={() => setTab(t)}
+              className={`relative -mb-px pb-3 text-fs-14 leading-fs-20 outline-none transition-colors focus-visible:text-fore ${t === tab ? "text-fore" : "text-quiet hover:text-fore"}`}
+            >
+              {t}
+              {t === tab ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[rgb(var(--so-accent))]" /> : null}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          // TODO: the member's notes on this company; nothing yet.
+          onClick={() => undefined}
+          className="mb-2.5 flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-fs-14 leading-fs-20 text-quiet outline-none transition-colors hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
+        >
+          <span aria-hidden className="h-2 w-2 rounded-full bg-[rgb(var(--so-accent))]" />
+          Notes
+        </button>
+      </div>
+      {tab === "Overview" ? (
+        <div role="tabpanel" aria-label="Overview" className="grid grid-cols-1 gap-x-10 gap-y-8 pt-5 xl:grid-cols-2">
+          <Info ticker={ticker} />
+          <News ticker={ticker} />
+        </div>
+      ) : (
+        <div role="tabpanel" aria-label={tab} className="min-h-[120px]" />
+      )}
+    </section>
+  );
+}
+
+function Info({ ticker }: { ticker: string }) {
+  const profile = useJson<CompanyProfile>(`/api/stock/${encodeURIComponent(ticker)}/profile`);
+  const p = profile ?? null;
+  return (
+    <div className="min-w-0">
+      <div className="flex h-8 items-center justify-between gap-3">
+        <h3 className="text-fs-18 font-medium leading-fs-24 text-fore">Info</h3>
+        <div className="flex min-w-0 items-center gap-1">
+          {p?.x ? (
+            <a href={p.x} target="_blank" rel="noopener noreferrer" aria-label={`${ticker} on X`} title="X" className={`${ICON_BTN} ${ACCENT_TEXT}`}>
+              <Hi icon={NewTwitterIcon} px={16} />
+            </a>
+          ) : null}
+          {p?.linkedin ? (
+            <a href={p.linkedin} target="_blank" rel="noopener noreferrer" aria-label={`${ticker} on LinkedIn`} title="LinkedIn" className={`${ICON_BTN} ${ACCENT_TEXT}`}>
+              <Hi icon={Linkedin01Icon} px={16} />
+            </a>
+          ) : null}
+          {p?.website && p.domain ? (
+            <a
+              href={p.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`ml-3 flex min-w-0 items-center gap-1 rounded text-fs-14 leading-fs-20 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line/20 ${ACCENT_TEXT}`}
+            >
+              <span className="truncate">{p.domain}</span>
+              <Hi icon={ArrowUpRight01Icon} px={15} className="shrink-0" />
+            </a>
+          ) : null}
+        </div>
+      </div>
+      {p?.description ? <Description text={p.description} /> : null}
+    </div>
+  );
+}
+
+/** The description clamped to four lines with a fade; the paragraph or More expands it. */
+function Description({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) setOverflows(el.scrollHeight > el.clientHeight + 2);
+  }, [text]);
+  const fade = !open && overflows ? { WebkitMaskImage: "linear-gradient(to bottom, #000 45%, transparent)", maskImage: "linear-gradient(to bottom, #000 45%, transparent)" } : undefined;
+  return (
+    <div className="mt-3">
+      <p
+        ref={ref}
+        onClick={() => overflows && setOpen((o) => !o)}
+        className={`text-fs-14 leading-fs-22 text-quiet ${open ? "" : "line-clamp-4"} ${overflows ? "cursor-pointer" : ""}`}
+        style={fade}
+      >
+        {text}
+      </p>
+      {overflows ? (
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mt-1 text-fs-13 leading-fs-20 text-fore-3 outline-none hover:text-fore focus-visible:underline">
+          {open ? "Less" : "More"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function ago(iso: string): string {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
+  if (s < 86_400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86_400)}d ago`;
+}
+
+function News({ ticker }: { ticker: string }) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [page, setPage] = useState(0);
+  const data = useJson<{ items: ChartNews[] }>(`/api/stock/${encodeURIComponent(ticker)}/news?filter=${filter}`);
+  const items = data?.items ?? [];
+  const pages = Math.max(1, Math.ceil(items.length / PAGE));
+  const current = Math.min(page, pages - 1);
+  const shown = items.slice(current * PAGE, current * PAGE + PAGE);
+
+  useEffect(() => setPage(0), [filter, ticker]);
+
+  return (
+    <div className="min-w-0">
+      <div className="flex h-8 items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-fs-18 font-medium leading-fs-24 text-fore">News</h3>
+          <FilterMenu value={filter} onChange={setFilter} />
+        </div>
+        <div className="flex items-center gap-0.5 text-quiet">
+          <button type="button" aria-label="Newer stories" disabled={current === 0} onClick={() => setPage(current - 1)} className={`${ICON_BTN} hover:text-fore`}>
+            <Hi icon={ArrowLeft01Icon} px={16} />
+          </button>
+          <button type="button" aria-label="Older stories" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} className={`${ICON_BTN} hover:text-fore`}>
+            <Hi icon={ArrowRight01Icon} px={16} />
+          </button>
+        </div>
+      </div>
+      <ul className={`mt-2 min-h-[176px] transition-opacity ${data === undefined ? "opacity-50" : ""}`} aria-busy={data === undefined}>
+        {shown.map((n) => (
+          <li key={n.id}>
+            <a
+              href={n.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="-mx-2 flex items-start gap-3 rounded-lg px-2 py-2 outline-none transition-colors hover:bg-line/[0.04] focus-visible:ring-2 focus-visible:ring-line/20"
+            >
+              <PublisherBadge item={n} size={22} className="mt-px" />
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 text-fs-14 leading-fs-20 text-fore-3">{n.headline}</span>
+                <span className="mt-0.5 block text-fs-12 leading-fs-16 text-faint">
+                  {n.source || "News"}, {ago(n.at)}
+                </span>
+              </span>
+            </a>
+          </li>
+        ))}
+        {data !== undefined && !items.length ? <li className="py-2 text-fs-14 leading-fs-20 text-faint">{filter === "filings" ? "No recent filings." : "No recent news."}</li> : null}
+      </ul>
+    </div>
+  );
+}
+
+function FilterMenu({ value, onChange }: { value: Filter; onChange: (f: Filter) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const active = value !== "all";
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-label="Filter news"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`${ICON_BTN} ${active ? ACCENT_TEXT : "text-quiet hover:text-fore"}`}
+      >
+        <Hi icon={FilterHorizontalIcon} px={16} />
+      </button>
+      {open ? (
+        <div role="menu" className="absolute left-0 top-8 z-30 w-[160px] rounded-lg border border-line/10 bg-raised p-1 shadow-[0_8px_24px_rgba(0,0,0,0.10)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={f.id === value}
+              onClick={() => {
+                onChange(f.id);
+                setOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-fs-13 leading-fs-18 text-fore-3 outline-none hover:bg-line/[0.05] focus-visible:bg-line/[0.05]"
+            >
+              {f.label}
+              {f.id === value ? <Hi icon={Tick02Icon} px={15} className="text-fore" /> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

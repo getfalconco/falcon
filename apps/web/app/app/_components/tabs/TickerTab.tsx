@@ -22,6 +22,7 @@ import { useCompanySector } from "@/lib/workspace/company-sector";
 import { useWorkspace } from "../context";
 import { ICON_BUTTON } from "../shell/ui";
 import { StockChart } from "../stock/StockChart";
+import { StockOverview } from "../stock/StockOverview";
 import { EarningsCard, useEarningsMove } from "./EarningsCard";
 import { PositionLogo } from "./PositionLogo";
 
@@ -71,6 +72,7 @@ export function StockMain({ ticker }: { ticker: string }) {
     <div className="min-h-0 flex-1 overflow-y-auto" data-ticker={ticker}>
       <CompanyHeader ticker={ticker} />
       <StockChart ticker={ticker} />
+      <StockOverview ticker={ticker} />
       {earnings ? (
         <div className="flex justify-end px-7 pb-6">
           <EarningsCard card={earnings} />

@@ -48,7 +48,7 @@ import {
  */
 
 let pool: pg.Pool | null = null;
-function db(): pg.Pool | null {
+export function db(): pg.Pool | null {
   const url = process.env.DATABASE_URL;
   if (!url) return null;
   pool ??= createNewsPool(url, 3);
@@ -137,35 +137,49 @@ async function readHighImpact(p: pg.Pool, ticker: string, from: string): Promise
   return rows;
 }
 
-type NewsRow = { id: string; headline: string; source: string; url: string; at: Date };
+type NewsRow = { id: string; headline: string; source: string; url: string; at: Date | string };
+
+/** A story row as the stock page draws it: badge letters, publisher domain for the icon, ISO time. */
+export function toChartNews(r: NewsRow): ChartNews {
+  return { id: r.id, headline: r.headline, source: r.source, initials: sourceInitials(r.source || "?"), domain: publisherDomain(r.source), url: r.url, at: iso(r.at) };
+}
 
 /**
- * Four recent stories about the ticker (mainly about it: primary_ticker),
- * newest first at corrected times, one per publisher first (pickNews), plus articles of the last day not linked
- * to a story yet (the classify job runs behind the sweep) when they name at
- * most two tickers. And the count of the last 7 days.
+ * Recent stories mainly about the ticker (primary_ticker), newest first at
+ * corrected times (news_story_times), plus articles of the last day not
+ * linked to a story yet (the classify job runs behind the sweep) when they
+ * name at most two tickers; clickbait and repeat headlines hidden, as
+ * readers do (lib/news/store.ts cleanNewsRows). `highImpact` keeps only
+ * stories whose newest classification is high impact (unlinked articles
+ * have none, so they drop out). And the count of the last 7 days.
  */
-async function readNews(p: pg.Pool, ticker: string): Promise<{ news: ChartNews[]; week: number }> {
+export async function readTickerNews(p: pg.Pool, ticker: string, opts: { highImpact?: boolean; days?: number } = {}): Promise<{ rows: NewsRow[]; week: number }> {
   const times = await storyTimes(p);
+  const days = Math.max(1, Math.min(30, opts.days ?? 30));
+  const impact = opts.highImpact
+    ? `and (select c.impact from public.news_classifications c where c.story_id = s.id and c.status in ('ok', 'prefiltered') and c.impact is not null
+             order by c.created_at desc, c.id desc limit 1) = 'high'`
+    : "";
   const [stories, loose] = await Promise.all([
     p.query<NewsRow & { week: string }>(
       `select s.id, s.headline, s.source, s.url, t.published_at as at,
               count(*) filter (where t.published_at > now() - interval '7 days') over () as week
          from public.news_stories s join ${times} t on t.story_id = s.id
         where s.kind = 'news' and s.symbols @> array[$1]::text[] and s.primary_ticker = $1
-          and s.published_at > now() - interval '30 days'
+          and s.published_at > now() - make_interval(days => $2) ${impact}
         order by t.published_at desc limit 200`,
-      [ticker],
+      [ticker, days],
     ),
-    p.query<NewsRow>(
-      `select 'news:' || i.id as id, i.headline, i.source, i.url, i.published_at as at from public.news_items i
-        where i.symbols @> array[$1]::text[] and cardinality(i.symbols) <= 2 and i.published_at > now() - interval '1 day'
-          and not exists (select 1 from public.news_story_sources l where l.source_table = 'news_items' and l.source_id = i.id)
-        order by i.published_at desc limit 20`,
-      [ticker],
-    ),
+    opts.highImpact
+      ? Promise.resolve({ rows: [] as NewsRow[] })
+      : p.query<NewsRow>(
+          `select 'news:' || i.id as id, i.headline, i.source, i.url, i.published_at as at from public.news_items i
+            where i.symbols @> array[$1]::text[] and cardinality(i.symbols) <= 2 and i.published_at > now() - interval '1 day'
+              and not exists (select 1 from public.news_story_sources l where l.source_table = 'news_items' and l.source_id = i.id)
+            order by i.published_at desc limit 20`,
+          [ticker],
+        ),
   ]);
-  // Readers hide clickbait and repeat headlines (lib/news/store.ts cleanNewsRows does the same for the feed).
   const seen = new Set<string>();
   const rows = [...loose.rows, ...stories.rows]
     .filter((r) => !isClickbait(r.headline))
@@ -178,14 +192,17 @@ async function readNews(p: pg.Pool, ticker: string): Promise<{ news: ChartNews[]
     })
     .sort((a, b) => +new Date(b.at) - +new Date(a.at));
   const weekAgo = Date.now() - 7 * 86_400_000;
-  const week = Number(stories.rows[0]?.week ?? 0) + loose.rows.filter((r) => +new Date(r.at) > weekAgo).length;
+  const week = Number((stories.rows[0] as { week?: string } | undefined)?.week ?? 0) + loose.rows.filter((r) => +new Date(r.at) > weekAgo).length;
+  return { rows, week };
+}
+
+/** The chart's News column: four recent stories, one per publisher of the last week first (pickNews), and the week's count. */
+async function readNews(p: pg.Pool, ticker: string): Promise<{ news: ChartNews[]; week: number }> {
+  const { rows, week } = await readTickerNews(p, ticker);
+  const weekAgo = Date.now() - 7 * 86_400_000;
   const recent = rows.filter((r) => +new Date(r.at) > weekAgo);
   const candidates = recent.length >= 4 ? recent : rows;
-  return {
-    // The column draws four badges: one per publisher of the last week first, so the sources show.
-    news: pickNews(candidates.map((r) => ({ ...r, at: iso(r.at) })), 4).map((r) => ({ id: r.id, headline: r.headline, source: r.source, initials: sourceInitials(r.source || "?"), domain: publisherDomain(r.source), url: r.url, at: iso(r.at) })),
-    week,
-  };
+  return { news: pickNews(candidates.map((r) => ({ ...r, at: iso(r.at) })), 4).map(toChartNews), week };
 }
 
 /** Everything the chart draws for one ticker; the empty shape when it has no prices. Throws only when the price read fails. */
