@@ -47,7 +47,7 @@ import { DragDockProvider, useDragDock, type DropResult, type Side } from "./spl
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { AccountRow } from "./AccountRow";
-import { TopSearch, type TopSearchHandle } from "./TopSearch";
+import { StockSearch } from "./StockSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { CalendarView } from "./tabs/CalendarView";
 import { GraphTab } from "./tabs/GraphTab";
@@ -613,7 +613,6 @@ function WorkspaceScoped({
       return !c;
     });
   }, [viewer.userId]);
-  const searchRef = useRef<TopSearchHandle>(null);
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
   /** Lab (empty while it is rebuilt): an open Lab tab, else the stable "lab" one. */
@@ -913,7 +912,6 @@ function WorkspaceScoped({
 
       <DragDockProvider areaRef={areaRef} onDrop={onDrop}>
         <div className="hidden h-[100dvh] overflow-hidden bg-page text-fore lg:flex" style={{ fontFamily: GEIST }}>
-          <TopSearch ref={searchRef} onNav={nav} />
           <Sidebar
             items={RAILS.portfolio}
             current={current}
@@ -930,8 +928,7 @@ function WorkspaceScoped({
             app={{
               collapsed: sidebarCollapsed,
               onToggleCollapsed: toggleSidebar,
-              onSearch: () => searchRef.current?.open(),
-              searchHint: mac ? "⌘K" : "Ctrl K",
+              search: ({ expanded, tip }) => <StockSearch expanded={expanded} hint={mac ? "⌘K" : "Ctrl K"} tip={tip} />,
               // The selector is off for now (the app stays on the current workspace); flip SHOW_WORKSPACE_SWITCHER to bring it back.
               account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} />,
               workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,

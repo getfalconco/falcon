@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
-import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, Search, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, Waypoints, X, Zap } from "lucide-react";
 import { CircleGaugeIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
@@ -15,8 +15,8 @@ import { useOptionalDragDock, type DragPayload } from "./split/dnd";
  *
  * - With `app` (the member app): a full-height sidebar, expanded with labels
  *   unless the member collapses it to icons (56px) with the button in its
- *   header. Top to bottom: the Falcon mark and wordmark with that button, a
- *   Search box that opens the stock search, the workspace selector (off for
+ *   header. Top to bottom: the Falcon mark and wordmark with that button, the
+ *   inline stock search (it widens a collapsed sidebar while it has focus), the workspace selector (off for
  *   now), the views, then Help and the account row (its menu holds Settings
  *   and Sign out).
  * - Without (the admin): icons only (56px); hovering or tabbing into it
@@ -181,16 +181,15 @@ const APP_ROW = "flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left 
 export type AppSidebar = {
   collapsed: boolean;
   onToggleCollapsed: () => void;
-  onSearch: () => void;
-  /** The search shortcut on the Search box, e.g. "⌘K" or "Ctrl K". */
-  searchHint: string;
+  /** The Search field (StockSearch.tsx), with the rail's tooltip while collapsed; focus inside it widens a collapsed sidebar. */
+  search: (state: { expanded: boolean; tip: TipHandlers }) => ReactNode;
   /** The workspace selector, absent to leave it out; `tip` gives it the rail's tooltip while collapsed. */
   workspace?: (state: { expanded: boolean; tip: TipHandlers }) => ReactNode;
   /** The account row at the bottom (it takes the Sign out row's place), with the rail's tooltip while collapsed. */
   account?: (state: { expanded: boolean; tip: TipHandlers }) => ReactNode;
 };
 
-type TipHandlers = {
+export type TipHandlers = {
   onMouseEnter: (e: React.MouseEvent<HTMLElement>) => void;
   onMouseLeave: () => void;
   onFocus: (e: React.FocusEvent<HTMLElement>) => void;
@@ -263,7 +262,9 @@ export function Sidebar<T extends string>({
   }, []);
   const { tip, show, hide } = useTip();
   const drag = useOptionalDragDock();
-  const expanded = app ? !app.collapsed : pinned || ((hover || focusIn) && !suppressed);
+  // The app's Search field has focus: a collapsed sidebar opens while it does.
+  const [searchFocus, setSearchFocus] = useState(false);
+  const expanded = app ? !app.collapsed || searchFocus : pinned || ((hover || focusIn) && !suppressed);
   // App groups (Dashboard) the member closed with their chevron; open by default.
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const row = app ? APP_ROW : ROW;
@@ -438,23 +439,16 @@ export function Sidebar<T extends string>({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={app.onSearch}
-              aria-label={`Search stocks (${app.searchHint})`}
-              aria-keyshortcuts="Control+K Meta+K"
-              {...nameTip("Search")}
-              className={`flex h-8 w-full shrink-0 items-center gap-2.5 ${FIELD_SURFACE} px-[11px] text-left text-fs-14 text-faint outline-none transition-colors hover:border-line/[0.14] focus-visible:ring-2 focus-visible:ring-line/20`}
+            {/* Focus inside widens a collapsed sidebar while it lasts, so the input has room. */}
+            <div
+              className="shrink-0"
+              onFocus={() => setSearchFocus(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSearchFocus(false);
+              }}
             >
-              <Search width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0 text-quiet" aria-hidden />
-              <span className={`${LABEL} ${wide} flex-1`}>Search</span>
-              <kbd
-                className={`${LABEL_FADE} ${wide} shrink-0 rounded bg-line/[0.06] px-1 py-px font-sans text-fs-11 leading-fs-15 text-quiet-2`}
-                aria-hidden
-              >
-                {app.searchHint}
-              </kbd>
-            </button>
+              {app.search({ expanded, tip: nameTip("Search") })}
+            </div>
 
             {app.workspace ? <div className="mt-2 shrink-0">{app.workspace({ expanded, tip: nameTip("Switch workspace") })}</div> : null}
           </>
