@@ -57,7 +57,7 @@ import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
 import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
-import { StockSide } from "./stock/StockSide";
+import { COLLAPSE_MS, StockSide, useSideFrame } from "./stock/StockSide";
 import { TodayHome } from "./today/TodayHome";
 
 const IS_DEV = process.env.NODE_ENV === "development";
@@ -1015,21 +1015,8 @@ function WorkspaceScoped({
             {stockTicker ? (
               // A stock page on its own is a split screen: two of the main frame side by side (the right one 352px wide), each with its
               // own header strip; the left carries the back arrow and "Markets > Company", the right holds the earnings card and Linked companies (stock/StockSide.tsx).
-              <div ref={areaRef} className="my-3 mr-3 grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_352px] gap-2.5">
-                <section aria-label={labelFor(primary ?? "")} className={MAIN_FRAME}>
-                  {(() => {
-                    const strip = stripFor(primary, "single");
-                    return strip ? <PageStrip {...strip} /> : null;
-                  })()}
-                  <StockMain key={stockTicker} ticker={stockTicker} />
-                </section>
-                <section aria-label={`${stockTicker} earnings and linked companies`} className={MAIN_FRAME}>
-                  <div className="h-[54px] shrink-0 border-b border-line/[0.08]" />
-                  <div className="min-h-0 flex-1 overflow-y-auto">
-                    <StockSide key={stockTicker} ticker={stockTicker} />
-                  </div>
-                </section>
-              </div>
+              // With nothing for the right frame (no earnings card, no links) it folds away and the left one takes the width (StockScreen).
+              <StockScreen key={stockTicker} ticker={stockTicker} areaRef={areaRef} label={labelFor(primary ?? "")} strip={stripFor(primary, "single")} />
             ) : (
               // One white frame beside the sidebar, from the top of the app frame down; the panes fill it.
               <div className={`my-3 mr-3 flex-1 ${MAIN_FRAME}`}>
@@ -1059,6 +1046,42 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 
 /** The white frame beside the sidebar (the stock page shows two of them side by side). */
 const MAIN_FRAME = "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]";
+
+/**
+ * A stock page on its own: two main frames side by side, the right one 352px
+ * (earnings card and Linked companies, stock/StockSide.tsx). The right frame
+ * stays while its data loads; when both answers are empty its column eases to
+ * zero (COLLAPSE_MS) and then goes, so the left frame has the full width.
+ */
+function StockScreen({ ticker, areaRef, label, strip }: { ticker: string; areaRef: React.RefObject<HTMLDivElement>; label: string; strip: PageStripProps | null }) {
+  const side = useSideFrame(ticker);
+  const cols = side.gone ? "grid-cols-[minmax(0,1fr)]" : side.collapsing ? "grid-cols-[minmax(0,1fr)_0px] gap-x-0" : "grid-cols-[minmax(0,1fr)_352px] gap-x-2.5";
+  return (
+    <div
+      ref={areaRef}
+      className={`my-3 mr-3 grid min-w-0 flex-1 transition-[grid-template-columns,column-gap] ease-out motion-reduce:transition-none ${cols}`}
+      style={{ transitionDuration: `${COLLAPSE_MS}ms` }}
+    >
+      <section aria-label={label} className={MAIN_FRAME}>
+        {strip ? <PageStrip {...strip} /> : null}
+        <StockMain ticker={ticker} />
+      </section>
+      {side.gone ? null : (
+        <section
+          aria-label={`${ticker} earnings and linked companies`}
+          aria-hidden={side.collapsing || undefined}
+          className={`${MAIN_FRAME} transition-opacity ease-out motion-reduce:transition-none ${side.collapsing ? "opacity-0" : ""}`}
+          style={{ transitionDuration: `${COLLAPSE_MS}ms` }}
+        >
+          <div className="h-[54px] shrink-0 border-b border-line/[0.08]" />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <StockSide data={side.data} />
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
 
 type PageStripProps = {
   icon: Icon;

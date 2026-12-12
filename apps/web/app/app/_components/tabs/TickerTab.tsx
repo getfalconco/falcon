@@ -25,7 +25,7 @@ import { useWorkspace } from "../context";
 import { ICON_BUTTON } from "../shell/ui";
 import { StockChart } from "../stock/StockChart";
 import { StockOverview } from "../stock/StockOverview";
-import { StockSide } from "../stock/StockSide";
+import { COLLAPSE_MS, StockSide, useSideFrame } from "../stock/StockSide";
 import { TradeSheet } from "../stock/TradeSheet";
 import { PositionLogo } from "./PositionLogo";
 
@@ -81,16 +81,23 @@ export function StockMain({ ticker }: { ticker: string }) {
   );
 }
 
-/** The stock page inside one pane of a workspace split: the same two columns, a hairline between them. */
+/**
+ * The stock page inside one pane of a workspace split: the same two columns, a hairline between them. Like the
+ * page on its own (Workspace.tsx StockScreen), an empty right column folds away once its data has answered.
+ */
 export function TickerTab({ ticker }: { ticker: string }) {
+  const side = useSideFrame(ticker);
+  const cols = side.gone ? "grid-cols-[minmax(0,1fr)]" : side.collapsing ? "grid-cols-[minmax(0,2fr)_minmax(0,0fr)]" : "grid-cols-[minmax(0,2fr)_minmax(0,1fr)]";
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <div className={`grid min-h-0 flex-1 transition-[grid-template-columns] ease-out motion-reduce:transition-none ${cols}`} style={{ transitionDuration: `${COLLAPSE_MS}ms` }}>
       <div className="flex min-h-0 flex-col">
         <StockMain ticker={ticker} />
       </div>
-      <div className="min-h-0 overflow-y-auto border-l border-line/[0.08]">
-        <StockSide ticker={ticker} />
-      </div>
+      {side.gone ? null : (
+        <div aria-hidden={side.collapsing || undefined} className="min-h-0 overflow-y-auto border-l border-line/[0.08]">
+          <StockSide data={side.data} />
+        </div>
+      )}
     </div>
   );
 }

@@ -17,6 +17,11 @@ import type { EarningsMoveCard } from "@/lib/earnings-move";
 
 /** The card for a ticker, null until loaded and when there is none. */
 export function useEarningsMove(ticker: string): EarningsMoveCard | null {
+  return useEarningsMoveState(ticker) ?? null;
+}
+
+/** As useEarningsMove, but undefined until the request has answered (null: no card). */
+export function useEarningsMoveState(ticker: string): EarningsMoveCard | null | undefined {
   const [state, setState] = useState<{ ticker: string; card: EarningsMoveCard | null } | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -28,7 +33,7 @@ export function useEarningsMove(ticker: string): EarningsMoveCard | null {
       });
     return () => ctrl.abort();
   }, [ticker]);
-  return state?.ticker === ticker ? state.card : null;
+  return state?.ticker === ticker ? state.card : undefined;
 }
 
 const NOTE = "A statistical estimate of the move's size, not its direction. Not investment advice.";

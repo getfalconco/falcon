@@ -2,13 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { useWorkspace } from "../context";
-import { EarningsCard, useEarningsMove } from "../tabs/EarningsCard";
+import { EarningsCard, useEarningsMoveState } from "../tabs/EarningsCard";
+import type { EarningsMoveCard } from "@/lib/earnings-move";
 import { PositionLogo } from "../tabs/PositionLogo";
 
 /**
  * The stock page's right column: the earnings card when a report is within
  * two weeks (tabs/EarningsCard.tsx, GET /api/earnings-move, as before), then
- * Linked companies. With neither, the column stays empty.
+ * Linked companies. With neither, the frame goes away: useSideFrame keeps it
+ * while the two requests are out (most stocks have something, so their page
+ * does not move), then folds an empty one away in COLLAPSE_MS and the left
+ * frame takes the full width.
  *
  * Linked companies: the ticker's suppliers, customers and competitors in
  * Falcon's filing graph (GET /api/graph, depth 1, strongest links first;
@@ -45,8 +49,8 @@ function rolesLabel(roles: readonly Role[]): string {
   return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
 
-/** The ticker's depth-1 links with every link of each pair (GET /api/graph?links=1); null while loading or on any error. */
-function usePairEdges(ticker: string): PairEdge[] | null {
+/** The ticker's depth-1 links with every link of each pair (GET /api/graph?links=1); undefined while loading, null on any error. */
+function usePairEdges(ticker: string): PairEdge[] | null | undefined {
   const [state, setState] = useState<{ ticker: string; edges: PairEdge[] | null } | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -58,7 +62,7 @@ function usePairEdges(ticker: string): PairEdge[] | null {
       });
     return () => ctrl.abort();
   }, [ticker]);
-  return state?.ticker === ticker ? state.edges : null;
+  return state?.ticker === ticker ? state.edges : undefined;
 }
 
 /** Measured co-movement per linked ticker (dotted); {} while loading or on any error. */
@@ -77,10 +81,10 @@ function useLinkStats(ticker: string): Record<string, { n: number; same: number 
   return state?.ticker === ticker ? state.stats : {};
 }
 
-function useLinkedCompanies(ticker: string): LinkRow[] {
+function useLinkedCompanies(ticker: string): { rows: LinkRow[]; loaded: boolean } {
   const edges = usePairEdges(ticker);
   const stats = useLinkStats(ticker);
-  if (!edges) return [];
+  if (!edges) return { rows: [], loaded: edges === null };
   const seen = new Set<string>([ticker]);
   const rows: LinkRow[] = [];
   for (const e of edges) {
@@ -100,16 +104,43 @@ function useLinkedCompanies(ticker: string): LinkRow[] {
     rows.push({ ticker: other, roles: ROLE_ORDER.filter((r) => roles.has(r)), stat: stats[dotted(other)] ?? null });
   }
   // Measured links first; otherwise the graph's order (critical, important, marginal) holds.
-  return rows
+  const sorted = rows
     .map((r, i) => ({ r, i }))
     .sort((a, b) => Number(b.r.stat !== null) - Number(a.r.stat !== null) || a.i - b.i)
     .slice(0, MAX_ROWS)
     .map(({ r }) => r);
+  return { rows: sorted, loaded: true };
 }
 
-export function StockSide({ ticker }: { ticker: string }) {
-  const earnings = useEarningsMove(ticker);
-  const links = useLinkedCompanies(ticker);
+export type StockSideData = { earnings: EarningsMoveCard | null; links: LinkRow[]; resolved: boolean };
+
+/** How long an empty right frame takes to fold away. */
+export const COLLAPSE_MS = 280;
+
+/**
+ * The right frame's content and what the frame should do: `collapsing` once
+ * both requests have answered with nothing (animate the column to zero),
+ * `gone` COLLAPSE_MS later (drop it). While loading it stays.
+ */
+export function useSideFrame(ticker: string): { data: StockSideData; collapsing: boolean; gone: boolean } {
+  const earningsState = useEarningsMoveState(ticker);
+  const linked = useLinkedCompanies(ticker);
+  const data: StockSideData = { earnings: earningsState ?? null, links: linked.rows, resolved: earningsState !== undefined && linked.loaded };
+  const collapsing = data.resolved && !data.earnings && !data.links.length;
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!collapsing) {
+      setGone(false);
+      return;
+    }
+    const t = setTimeout(() => setGone(true), COLLAPSE_MS);
+    return () => clearTimeout(t);
+  }, [collapsing]);
+  return { data, collapsing, gone: collapsing && gone };
+}
+
+export function StockSide({ data }: { data: StockSideData }) {
+  const { earnings, links } = data;
   if (!earnings && !links.length) return null;
   return (
     <div className="flex flex-col gap-6 px-4 pb-6 pt-4">
