@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { getHistory } from "@/lib/prices-api";
 import { createNewsPool } from "@/lib/news/store";
+import { publisherDomain } from "@/lib/news/publishers";
 import { headlineKey, isClickbait } from "@/lib/news/relevance";
 import {
   NEWS_EVENT_LABELS,
@@ -12,6 +13,7 @@ import {
   mergeActivity,
   nyDayHour,
   otherEvents,
+  pickNews,
   reactionDay,
   sharesToday,
   sourceInitials,
@@ -138,8 +140,8 @@ async function readHighImpact(p: pg.Pool, ticker: string, from: string): Promise
 type NewsRow = { id: string; headline: string; source: string; url: string; at: Date };
 
 /**
- * The newest stories about the ticker (mainly about it: primary_ticker),
- * newest first at corrected times, plus articles of the last day not linked
+ * Four recent stories about the ticker (mainly about it: primary_ticker),
+ * newest first at corrected times, one per publisher first (pickNews), plus articles of the last day not linked
  * to a story yet (the classify job runs behind the sweep) when they name at
  * most two tickers. And the count of the last 7 days.
  */
@@ -177,8 +179,11 @@ async function readNews(p: pg.Pool, ticker: string): Promise<{ news: ChartNews[]
     .sort((a, b) => +new Date(b.at) - +new Date(a.at));
   const weekAgo = Date.now() - 7 * 86_400_000;
   const week = Number(stories.rows[0]?.week ?? 0) + loose.rows.filter((r) => +new Date(r.at) > weekAgo).length;
+  const recent = rows.filter((r) => +new Date(r.at) > weekAgo);
+  const candidates = recent.length >= 4 ? recent : rows;
   return {
-    news: rows.slice(0, 8).map((r) => ({ id: r.id, headline: r.headline, source: r.source, initials: sourceInitials(r.source || "?"), url: r.url, at: iso(r.at) })),
+    // The column draws four badges: one per publisher of the last week first, so the sources show.
+    news: pickNews(candidates.map((r) => ({ ...r, at: iso(r.at) })), 4).map((r) => ({ id: r.id, headline: r.headline, source: r.source, initials: sourceInitials(r.source || "?"), domain: publisherDomain(r.source), url: r.url, at: iso(r.at) })),
     week,
   };
 }

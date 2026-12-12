@@ -271,17 +271,19 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
             ) : null}
           </p>
           {canCap ? (
-            <label className="relative mt-1.5 inline-flex items-center gap-1 text-fs-13 leading-fs-20 text-quiet hover:text-fore">
-              <span className="sr-only">Chart value</span>
+            // The visible label hugs the chosen option; a transparent native select over it does the choosing.
+            <label className="relative mt-1.5 inline-flex items-center gap-1 rounded text-fs-13 leading-fs-20 text-quiet hover:text-fore has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-line/20">
+              <span aria-hidden>{mode === "cap" ? "Market cap" : "Price"}</span>
+              <ChevronDown aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
               <select
+                aria-label="Chart value"
                 value={mode}
                 onChange={(e) => setMode(e.target.value as Mode)}
-                className="cursor-pointer appearance-none bg-transparent pr-4 outline-none focus-visible:underline"
+                className="absolute inset-0 cursor-pointer appearance-none opacity-0"
               >
                 <option value="price">Price</option>
                 <option value="cap">Market cap</option>
               </select>
-              <ChevronDown aria-hidden className="pointer-events-none absolute right-0 h-3.5 w-3.5" strokeWidth={2} />
             </label>
           ) : (
             <p className="mt-1.5 text-fs-13 leading-fs-20 text-quiet">Price</p>
@@ -554,10 +556,12 @@ function NewsBadges({ news, week, left, rows }: { news: ChartNews[]; week: numbe
               onMouseLeave={() => setTip(null)}
               onFocus={() => setTip({ item, y: rows[k]! })}
               onBlur={() => setTip(null)}
-              className="relative flex shrink-0 items-center justify-center rounded-full bg-surface-2 text-[10.5px] font-semibold tracking-[0.02em] text-fore-3 ring-2 ring-surface outline-none transition-transform hover:z-10 hover:-translate-y-px focus-visible:z-10 focus-visible:ring-line/30"
-              style={{ width: BADGE, height: BADGE, marginLeft: j ? -9 : 0, zIndex: row.length - j, boxShadow: "inset 0 0 0 1px rgb(var(--f-line) / 0.12)" }}
+              // A white tile in both themes (icons are drawn for white), a hairline inside, a surface ring where badges overlap.
+              className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-white text-[10.5px] font-semibold tracking-[0.02em] text-[#3d3b3a] ring-2 ring-surface outline-none transition-transform hover:z-10 hover:-translate-y-px focus-visible:z-10 focus-visible:ring-line/30"
+              style={{ width: BADGE, height: BADGE, marginLeft: j ? -9 : 0, zIndex: row.length - j }}
             >
-              {item.initials}
+              <PublisherMark item={item} />
+              <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]" />
             </button>
           ))}
           {k === 0 && more > 0 ? (
@@ -576,6 +580,25 @@ function NewsBadges({ news, week, left, rows }: { news: ChartNews[]; week: numbe
         </div>
       ) : null}
     </>
+  );
+}
+
+/** The publisher's icon at 70% of the badge (GET /api/publisher-icon/[domain]); its initials when unknown or the icon fails. */
+function PublisherMark({ item }: { item: ChartNews }) {
+  const [failed, setFailed] = useState(false);
+  if (!item.domain || failed) return <>{item.initials}</>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- a same-origin icon proxy; next/image adds nothing here.
+    <img
+      src={`/api/publisher-icon/${encodeURIComponent(item.domain)}`}
+      alt=""
+      width={Math.round(BADGE * 0.7)}
+      height={Math.round(BADGE * 0.7)}
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="object-contain"
+      style={{ width: "70%", height: "70%" }}
+    />
   );
 }
 

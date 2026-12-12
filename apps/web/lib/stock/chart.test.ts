@@ -14,6 +14,7 @@ import {
   mergeActivity,
   niceTicks,
   otherEvents,
+  pickNews,
   rangeFrom,
   reactionDay,
   sessionIndex,
@@ -185,4 +186,17 @@ test("ranges, ticks and numbers", () => {
   assert.equal(formatTick(0.25, 0.05, false), "$0.25");
   assert.equal(formatTick(3e12, 5e11, true), "$3.0T");
   assert.equal(formatTick(90e9, 5e9, true), "$90B");
+});
+
+test("news: one story per publisher first, then the newest, newest first", () => {
+  const rows = [
+    { source: "Yahoo", at: "2026-12-12T10:00:00Z" },
+    { source: "Yahoo", at: "2026-12-12T09:00:00Z" },
+    { source: "Benzinga", at: "2026-12-12T08:00:00Z" },
+    { source: "Yahoo", at: "2026-12-12T07:00:00Z" },
+    { source: "CNBC", at: "2026-12-11T07:00:00Z" },
+  ];
+  assert.deepEqual(pickNews(rows, 4).map((r) => `${r.source} ${r.at.slice(8, 13)}`), ["Yahoo 12T10", "Yahoo 12T09", "Benzinga 12T08", "CNBC 11T07"]);
+  assert.deepEqual(pickNews(rows, 2).map((r) => r.source), ["Yahoo", "Benzinga"]);
+  assert.deepEqual(pickNews([], 3), []);
 });

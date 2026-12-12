@@ -34,8 +34,10 @@ export type ChartNews = {
   id: string;
   headline: string;
   source: string;
-  /** One or two letters for the round source badge. */
+  /** One or two letters for the round source badge, shown when there is no icon. */
   initials: string;
+  /** The publisher's home domain (lib/news/publishers.ts), for GET /api/publisher-icon/[domain]; null when unknown. */
+  domain: string | null;
   url: string;
   /** ISO time, corrected (public.news_story_times). */
   at: string;
@@ -388,4 +390,25 @@ export function formatTick(v: number, step: number, cap: boolean): string {
   }
   const decimals = stepDecimals(step);
   return `$${v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+}
+
+/**
+ * The stories the News column draws, `n` of them, newest first: the newest
+ * story of each publisher first (so the badges show the spread of sources),
+ * then the newest of the rest. `rows` newest first. Pure.
+ */
+export function pickNews<T extends { source: string; at: string }>(rows: readonly T[], n: number): T[] {
+  const picked = new Set<T>();
+  const sources = new Set<string>();
+  for (const r of rows) {
+    if (picked.size >= n) break;
+    if (sources.has(r.source)) continue;
+    sources.add(r.source);
+    picked.add(r);
+  }
+  for (const r of rows) {
+    if (picked.size >= n) break;
+    picked.add(r);
+  }
+  return [...picked].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
