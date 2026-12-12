@@ -63,10 +63,10 @@ const entranceDelay = (step: number) => ({ "--today-delay": `${step * ENTRANCE_S
 
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
-  const connect = useConnectCard();
+  const showConnect = useConnectCard();
   // The connect card, when shown on arrival, is the first step and the rest come one step later. Fixed at mount:
   // a delay changed under a running entrance would restart it.
-  const [first] = useState(() => (connect.show ? 1 : 0));
+  const [first] = useState(() => (showConnect ? 1 : 0));
   return (
     // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 3.5% of the window
     // down (24 to 48px; the globe is placed from the frame, not from this padding), text up to 760px with a narrower composer; above any decoration on the page. The page is a
@@ -75,9 +75,9 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
     <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)] dark:bg-surface-3">
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
-        {connect.show ? (
+        {showConnect ? (
           <div className="today-in mb-8">
-            <ConnectBrokerageCard onDismiss={connect.dismiss} />
+            <ConnectBrokerageCard />
           </div>
         ) : null}
         <div className="today-in" style={entranceDelay(first)}>
@@ -105,33 +105,17 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
 
 /* ------------------------------------------------------- connect card */
 
-const CONNECT_DISMISSED_KEY = "falcon.today.connect-dismissed.v1";
-
 /**
  * Whether to show the connect card: the member's portfolio (the list the
- * summary's portfolio line is built from) has loaded and is empty, and they
- * have not closed the card in this browser (per member, like the other
- * workspace prefs). The preview starts with no portfolio, so it shows there.
+ * summary's portfolio line is built from) has loaded and is empty. It cannot
+ * be closed; it goes once a portfolio is connected. The preview starts with
+ * no portfolio, so it shows there. (An earlier version could be dismissed and
+ * kept falcon.today.connect-dismissed.v1:<userId> in localStorage; that key is
+ * no longer read.)
  */
-function useConnectCard(): { show: boolean; dismiss: () => void } {
-  const { userId, portfolio, portfolioLoaded } = useWorkspace();
-  const key = `${CONNECT_DISMISSED_KEY}:${userId}`;
-  const [dismissed, setDismissed] = useState<string | null>(() => {
-    try {
-      return typeof window !== "undefined" && localStorage.getItem(key) ? key : null;
-    } catch {
-      return null;
-    }
-  });
-  const dismiss = () => {
-    setDismissed(key);
-    try {
-      localStorage.setItem(key, "1");
-    } catch {
-      // Storage blocked: the card comes back next visit.
-    }
-  };
-  return { show: portfolioLoaded && portfolio.length === 0 && dismissed !== key, dismiss };
+function useConnectCard(): boolean {
+  const { portfolio, portfolioLoaded } = useWorkspace();
+  return portfolioLoaded && portfolio.length === 0;
 }
 
 type BrokerTile = {
@@ -200,11 +184,12 @@ const CONNECT_SURFACE =
 
 /**
  * A wide card above the greeting for a member with no portfolio: what
- * connecting a brokerage gives them, a Get started button (not wired yet) and a
- * close button that hides it for good in this browser. On wide screens a
- * grid of brokerage app icons on one tilted plane fills its right side.
+ * connecting a brokerage gives them and a Get started button (not wired
+ * yet). No close button: it stays until a portfolio is connected. On wide
+ * screens a grid of brokerage app icons on one tilted plane fills its right
+ * side.
  */
-function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
+function ConnectBrokerageCard() {
   // TODO: open the brokerage connection flow once it exists.
   const onConnect = () => {};
   return (
@@ -225,10 +210,7 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
           })}
         </div>
       </div>
-      <button type="button" onClick={onDismiss} aria-label="Dismiss" className={`absolute right-3 top-3 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md border border-line/[0.1] bg-surface text-fore-4 transition-colors hover:text-fore dark:bg-raised ${FOCUS}`}>
-        <X width={14} height={14} strokeWidth={ICON_STROKE} aria-hidden />
-      </button>
-      <div className="relative max-w-[520px] pr-8 xl:max-w-[460px] xl:pr-0">
+      <div className="relative max-w-[520px] xl:max-w-[460px]">
         <h2 id="today-connect-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
           Connect your brokerage
         </h2>
