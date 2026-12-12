@@ -46,7 +46,7 @@ import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpC
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
-import { AppBanner, BANNER_BG, FRAME_EDGE } from "./shell/AppBanner";
+import { AppBanner, APP_FRAME, BANNER_BG } from "./shell/AppBanner";
 import { AccountRow } from "./AccountRow";
 import { StockSearch } from "./StockSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
@@ -912,10 +912,10 @@ function WorkspaceScoped({
       </div>
 
       <DragDockProvider areaRef={areaRef} onDrop={onDrop}>
-        {/* The dark banner on top; under it the app (sidebar and main frame) in a frame with rounded top corners, the banner's color behind them. */}
+        {/* The dark banner on top; under it the app (sidebar and main frame) in a rounded card on the banner's dark backdrop. */}
         <div className={`hidden h-[100dvh] flex-col overflow-hidden lg:flex ${BANNER_BG}`} style={{ fontFamily: GEIST }}>
           <AppBanner />
-          <div className={`flex min-h-0 flex-1 overflow-hidden rounded-t-xl bg-page text-fore ${FRAME_EDGE}`}>
+          <div className={`flex min-h-0 flex-1 overflow-hidden bg-page text-fore ${APP_FRAME}`}>
             <Sidebar
               items={RAILS.portfolio}
               current={current}

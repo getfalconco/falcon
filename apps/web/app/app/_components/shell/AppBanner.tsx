@@ -20,17 +20,17 @@ export const APP_BANNER: {
 export const BANNER_BG = "bg-[#1f1f21] dark:bg-[#2b2b2e]";
 
 /**
- * The app frame's hairline: a 1px outline just outside its edge, so it lies on
- * the banner, follows the rounded top corners and takes no layout space (the
- * sides and bottom fall outside the window). A light edge reads on the dark
- * banner in both themes, a touch brighter in dark.
+ * The app frame: a card on the banner's dark backdrop, 8px in from the
+ * window's sides and bottom, 12px corners, with a 1px outline just outside
+ * its edge (on the backdrop, so it takes no layout space and never meets the
+ * main panel's own border): white at 22%, 16% in dark.
  */
-export const FRAME_EDGE = "outline outline-1 outline-offset-0 outline-white/[0.1] dark:outline-white/[0.14]";
+export const APP_FRAME = "mx-2 mb-2 rounded-xl outline outline-1 outline-offset-0 outline-white/[0.22] dark:outline-white/[0.16]";
 
 /**
  * The dark strip (40px) across the top of the desktop app: the notice on the
- * left, the setup step with a small progress bar on the right. The app frame
- * below it has rounded top corners with this color behind them.
+ * left, the setup step with a small progress bar on the right. Its color is
+ * also the backdrop the app frame (APP_FRAME) sits on.
  */
 export function AppBanner() {
   const { notice, setup } = APP_BANNER;
