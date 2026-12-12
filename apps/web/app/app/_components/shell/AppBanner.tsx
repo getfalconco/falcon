@@ -12,7 +12,7 @@ export const APP_BANNER: {
   notice: string;
   setup: { step: number; total: number; label: string } | null;
 } = {
-  notice: "Early Access",
+  notice: "Early Access Mode",
   setup: { step: 1, total: 3, label: "Importing portfolio" },
 };
 
