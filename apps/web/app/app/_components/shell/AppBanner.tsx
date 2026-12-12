@@ -1,6 +1,8 @@
 "use client";
 
-import { Construction, ListChecks } from "lucide-react";
+import { ConstructionIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ListChecks } from "lucide-react";
 
 /**
  * What the app's top banner says. Static for now; the setup part is where a
@@ -28,7 +30,16 @@ export function AppBanner() {
   return (
     <div role="status" className="flex h-8 shrink-0 items-center justify-between gap-4 px-4 text-fs-12 leading-fs-16 text-white/90">
       <div className="flex min-w-0 items-center gap-2">
-        <Construction width={14} height={14} strokeWidth={2} className="shrink-0 text-white/60" aria-hidden />
+        {/* Hugeicons' Construction (free stroke-rounded set), drawn at size 32 and fitted to 14px, like the sidebar's Dashboard icon. */}
+        <HugeiconsIcon
+          icon={ConstructionIcon}
+          size={32}
+          strokeWidth={2}
+          color="currentColor"
+          className="shrink-0 text-white/75"
+          style={{ width: 14, height: 14 }}
+          aria-hidden
+        />
         <span className="truncate">{notice}</span>
       </div>
       {setup ? (
