@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon, FilterHorizontalIcon, Linkedin01Icon, NewTwitterIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import type { ChartNews } from "@/lib/stock/chart";
+import type { StockDescription } from "@/lib/stock/description-server";
 import type { CompanyProfile } from "@/lib/stock/profile";
 import { PublisherBadge } from "./PublisherBadge";
 
@@ -13,10 +14,10 @@ import { PublisherBadge } from "./PublisherBadge";
  * and on Overview two columns:
  *
  *   Info   website and X / LinkedIn links and a facts list (sector,
- *          industry, exchange, headquarters, fiscal year end, website) from
+ *          industry, exchange, headquarters, fiscal year end) from
  *          GET /api/stock/[symbol]/profile (Wikidata and SEC EDGAR), and the
- *          description when a stored source has one (none is wired yet, so
- *          it is hidden)
+ *          opening of the latest 10-K or 20-F business section, verbatim,
+ *          from GET /api/stock/[symbol]/description (hidden when there is none)
  *   News   recent stories for the ticker (GET /api/stock/[symbol]/news, the
  *          chart's shaping: corrected times, no clickbait or repeats) with a
  *          filter (All, High impact, Filings) and paging
@@ -116,6 +117,7 @@ export function StockOverview({ ticker }: { ticker: string }) {
 function Info({ ticker }: { ticker: string }) {
   const profile = useJson<CompanyProfile>(`/api/stock/${encodeURIComponent(ticker)}/profile?v=${PROFILE_VERSION}`);
   const p = profile ?? null;
+  const description = useJson<StockDescription>(`/api/stock/${encodeURIComponent(ticker)}/description`);
   return (
     <div className="min-w-0">
       <div className="flex h-8 items-center justify-between gap-3">
@@ -144,13 +146,13 @@ function Info({ ticker }: { ticker: string }) {
           ) : null}
         </div>
       </div>
-      {p?.description ? <Description text={p.description} /> : null}
+      {description?.text ? <Description d={description} /> : null}
       <Facts profile={p} loading={profile === undefined} />
     </div>
   );
 }
 
-/** Stored facts only (SEC EDGAR, Wikidata): label and value rows, the ones known. */
+/** Stored facts only (SEC EDGAR): label and value rows, the ones known. The website is the link on the heading row. */
 function Facts({ profile, loading }: { profile: CompanyProfile | null; loading: boolean }) {
   const f = profile?.facts;
   const rows: Array<[string, ReactNode]> = [];
@@ -159,13 +161,6 @@ function Facts({ profile, loading }: { profile: CompanyProfile | null; loading: 
   if (f?.exchange) rows.push(["Exchange", f.exchange]);
   if (f?.headquarters) rows.push(["Headquarters", f.headquarters]);
   if (f?.fiscalYearEnd) rows.push(["Fiscal year end", f.fiscalYearEnd]);
-  if (profile?.website && profile.domain)
-    rows.push([
-      "Website",
-      <a key="w" href={profile.website} target="_blank" rel="noopener noreferrer" className={`rounded outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line/20 ${ACCENT_TEXT}`}>
-        {profile.domain}
-      </a>,
-    ]);
   if (loading) return <div aria-busy className="mt-3 h-[176px]" />;
   if (!rows.length) return <p className="mt-3 text-fs-14 leading-fs-20 text-faint">No company details on file.</p>;
   return (
@@ -180,8 +175,20 @@ function Facts({ profile, loading }: { profile: CompanyProfile | null; loading: 
   );
 }
 
-/** The description clamped to four lines with a fade; the paragraph or More expands it. */
-function Description({ text }: { text: string }) {
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Feb 2026" from "2026-02-25". */
+function monthYear(date: string | null): string | null {
+  const m = /^(\d{4})-(\d{2})/.exec(date ?? "");
+  return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : null;
+}
+
+/**
+ * The 10-K's own words clamped to four lines with a fade (the paragraph or
+ * More expands it), and a source line linking to the filing.
+ */
+function Description({ d }: { d: StockDescription }) {
+  const text = d.text ?? "";
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
@@ -190,6 +197,7 @@ function Description({ text }: { text: string }) {
     if (el) setOverflows(el.scrollHeight > el.clientHeight + 2);
   }, [text]);
   const fade = !open && overflows ? { WebkitMaskImage: "linear-gradient(to bottom, #000 45%, transparent)", maskImage: "linear-gradient(to bottom, #000 45%, transparent)" } : undefined;
+  const filed = monthYear(d.filedAt);
   return (
     <div className="mt-3">
       <p
@@ -200,11 +208,19 @@ function Description({ text }: { text: string }) {
       >
         {text}
       </p>
-      {overflows ? (
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mt-1 text-fs-13 leading-fs-20 text-fore-3 outline-none hover:text-fore focus-visible:underline">
-          {open ? "Less" : "More"}
-        </button>
-      ) : null}
+      <div className="mt-1 flex items-baseline gap-3">
+        {overflows ? (
+          <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="text-fs-13 leading-fs-20 text-fore-3 outline-none hover:text-fore focus-visible:underline">
+            {open ? "Less" : "More"}
+          </button>
+        ) : null}
+        {d.url && d.form ? (
+          <a href={d.url} target="_blank" rel="noopener noreferrer" className="truncate rounded text-fs-12 leading-fs-16 text-faint outline-none hover:text-quiet hover:underline focus-visible:ring-2 focus-visible:ring-line/20">
+            From the company&apos;s {d.form}
+            {filed ? `, filed ${filed}` : ""}
+          </a>
+        ) : null}
+      </div>
     </div>
   );
 }

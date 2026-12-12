@@ -8,8 +8,8 @@
  * ticker): official website (P856), X username (P2002), LinkedIn company id
  * (P4264). The facts (sector, industry, exchange, headquarters, fiscal year
  * end, and the website when Wikidata has none) come from the company's SEC
- * EDGAR submissions record (public domain). No description source is wired
- * yet, so `description` is null and the paragraph stays hidden.
+ * EDGAR submissions record (public domain). The description paragraph has
+ * its own route (lib/stock/description-server.ts), so `description` is null.
  *
  * Pure; type-only TypeScript syntax, so node --test can run it through tsx.
  */
@@ -24,7 +24,7 @@ export type CompanyProfile = {
   x: string | null;
   /** https://www.linkedin.com/company/<id>, null when unknown. */
   linkedin: string | null;
-  /** A plain description from a stored source; null while none is wired. */
+  /** Unused: the description comes from GET /api/stock/[symbol]/description (lib/stock/description-server.ts). */
   description: string | null;
   facts: CompanyFacts;
   /** Where the fields came from ("wikidata:Q182477 sec:0001045810"), null when nothing was found. */

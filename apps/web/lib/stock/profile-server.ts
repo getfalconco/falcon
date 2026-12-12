@@ -1,6 +1,6 @@
-import { submissionsForTicker } from "@/lib/sec";
 import { sectorFor } from "../../scripts/sic-sectors.mjs";
 import { db } from "./chart-server";
+import { submissions } from "./edgar-server";
 import { emptyProfile, factsFromSec, profileFromWikidata, websiteDomain, wikidataTickers, type CompanyProfile, type SecSubmissions, type WikidataClaim } from "./profile";
 
 /**
@@ -12,7 +12,7 @@ import { emptyProfile, factsFromSec, profileFromWikidata, websiteDomain, wikidat
  *             is matched by the ticker its Wikidata item lists (P414 / P249)
  *   claims    Wikidata's public API (wbgetentities, CC0, no key): official
  *             website, X username, LinkedIn company id
- *   facts     the SEC submissions record (data.sec.gov, public domain, lib/sec.ts):
+ *   facts     the SEC submissions record (data.sec.gov, public domain, ./edgar-server.ts):
  *             SIC code and description, exchange, business address, fiscal
  *             year end, and its website field (a fallback; usually empty)
  *
@@ -97,9 +97,9 @@ async function wikidataProfile(ticker: string): Promise<CompanyProfile | null> {
 
 async function secFacts(ticker: string) {
   try {
-    const sub = await submissionsForTicker<SecSubmissions>(ticker);
+    const sub = await submissions(ticker);
     if (!sub) return null;
-    return { ...factsFromSec(sub, (sic) => (sectorFor(ticker, sic) as string | null) ?? null), cik: sub.cik ?? null };
+    return { ...factsFromSec(sub.data as SecSubmissions, (sic) => (sectorFor(ticker, sic) as string | null) ?? null), cik: sub.cik };
   } catch {
     return null;
   }
