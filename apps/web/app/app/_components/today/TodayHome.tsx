@@ -140,33 +140,46 @@ type BrokerTile = {
   icon?: string;
   /** Without an icon: a listed broker's ticker for Falcon's logo route (lib/logo.ts), inset on a white tile. */
   ticker?: string;
+  /** The tile's own colour behind an icon with transparent or white edges, so it reads as an app icon. */
+  bg?: string;
+  /** A bare mark rather than a full icon: drawn smaller, centred on the tile. */
+  inset?: boolean;
+  /** Enlarges an icon whose mark sits on a square of another colour, so the mark's colour fills the tile. */
+  zoom?: number;
 };
 
 /**
- * The connect card's icon grid, three rows of four on the plane, row by row.
+ * The connect card's icon grid, four rows of four on the plane, row by row.
  * Each broker uses its app icon from public/brokers/ (App Store artwork;
- * Robinhood's supplied by the user), else its logo through the logo route.
- * The best known sit in the middle, where the fade leaves them whole, and
- * strong colours are spread apart.
+ * Robinhood's supplied by the user; Alpaca, Trading 212 and Tradier from the
+ * older marquee files), else its logo through the logo route. The top row
+ * runs past the card's top edge and fades out. The best known (Robinhood,
+ * Schwab, Fidelity, Coinbase) sit where the fade leaves them whole, strong
+ * colours apart; Public, the plainest, fills the sixteenth place twice.
  */
 const BROKER_GRID: BrokerTile[] = [
+  { name: "Tradier", icon: "/brokers/tradier.png", bg: "#FFFFFF", inset: true },
+  { name: "moomoo", icon: "/brokers/moomoo.jpg" },
+  { name: "Public 2", icon: "/brokers/public.jpg" },
+  { name: "Alpaca", icon: "/brokers/alpaca.png", zoom: 1.5 },
   { name: "Vanguard", icon: "/brokers/vanguard.jpg" },
   { name: "Webull", icon: "/brokers/webull.jpg" },
-  { name: "Fidelity", icon: "/brokers/fidelity.jpg" },
-  { name: "moomoo", icon: "/brokers/moomoo.jpg" },
   { name: "E*TRADE", icon: "/brokers/etrade.jpg" },
+  { name: "Trading 212", icon: "/brokers/trading212.png", bg: "#000000" },
+  { name: "SoFi", icon: "/brokers/sofi.jpg" },
+  { name: "Coinbase", icon: "/brokers/coinbase.jpg" },
   { name: "Robinhood", icon: "/brokers/robinhood.png" },
-  { name: "Charles Schwab", icon: "/brokers/schwab.jpg" },
   { name: "Interactive Brokers", icon: "/brokers/ibkr.jpg" },
   { name: "Public", icon: "/brokers/public.jpg" },
-  { name: "Coinbase", icon: "/brokers/coinbase.jpg" },
-  { name: "SoFi", icon: "/brokers/sofi.jpg" },
+  { name: "Fidelity", icon: "/brokers/fidelity.jpg" },
+  { name: "Charles Schwab", icon: "/brokers/schwab.jpg" },
   { name: "eToro", icon: "/brokers/etoro.jpg" },
 ];
 
 /** Fades the cluster out on all four sides, screen-aligned (on the flat container, not the tilted plane): only the
  * middle icons are fully visible. */
-const CLUSTER_FADE = "linear-gradient(to right, transparent, #000 55%, #000 62%, transparent), linear-gradient(to bottom, transparent, #000 45%, #000 55%, transparent)";
+const CLUSTER_FADE =
+  "linear-gradient(to right, transparent, #000 55%, #000 62%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,0.3) 25%, #000 55%, #000 60%, transparent)";
 const CLUSTER_MASK: CSSProperties = {
   maskImage: CLUSTER_FADE,
   maskComposite: "intersect",
@@ -174,9 +187,9 @@ const CLUSTER_MASK: CSSProperties = {
   WebkitMaskComposite: "source-in",
   perspective: 1000,
 };
-/** One plane for every tile, laid back and turned to the same isometric-like angle. */
+/** One plane for every tile, laid back and turned so every tile shares the same angle. */
 const CLUSTER_PLANE: CSSProperties = {
-  transform: "translate(-50%, -50%) rotateX(50deg) rotateZ(-35deg)",
+  transform: "translate(-50%, -50%) rotateX(35deg) rotateZ(-40deg)",
   transformStyle: "flat",
   backfaceVisibility: "hidden",
 };
@@ -196,16 +209,16 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
   const onConnect = () => {};
   return (
     <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
-      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[280px] xl:block" style={CLUSTER_MASK}>
-        <div className="absolute left-[60%] top-1/2 grid grid-cols-[repeat(4,52px)] gap-3.5" style={CLUSTER_PLANE}>
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[300px] xl:block" style={CLUSTER_MASK}>
+        <div className="absolute left-[44%] top-[34%] grid grid-cols-[repeat(4,46px)] gap-3" style={CLUSTER_PLANE}>
           {BROKER_GRID.map((t) => {
             const src = t.icon ?? (t.ticker ? `/api/logo/${t.ticker}?style=color` : null);
             return (
               // Flat app icons: no shadow, only a faint edge so white icons (Public, Webull) keep their shape.
-              <div key={t.name} className="flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]">
+              <div key={t.name} className="flex h-[46px] w-[46px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]" style={t.bg ? { background: t.bg } : undefined}>
                 {src ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here.
-                  <img src={src} alt="" width={52} height={52} decoding="async" className={t.icon ? "h-full w-full object-cover" : "h-8 w-8 object-contain"} />
+                  <img src={src} alt="" width={46} height={46} decoding="async" className={t.icon && !t.inset ? "h-full w-full object-cover" : "h-7 w-7 object-contain"} style={t.zoom ? { transform: `scale(${t.zoom})` } : undefined} />
                 ) : null}
               </div>
             );
@@ -220,7 +233,7 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
           Connect your brokerage
         </h2>
         <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
-          Connect your brokerage and Falcon turns your portfolio into a daily briefing. See the news, earnings and supplier moves that touch your stocks, what each could mean for your account in dollars, and where your risk is concentrated.
+          Falcon turns your portfolio into a daily briefing: the news, earnings and supplier moves that touch your stocks, what each could mean in dollars, and where your risk is concentrated.
         </p>
         <button type="button" onClick={onConnect} className={`mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover ${FOCUS}`}>
           Get started
