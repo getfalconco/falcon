@@ -215,7 +215,7 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
         <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
           Connect your brokerage and Falcon turns your portfolio into a daily briefing. See the news, earnings and supplier moves that touch your stocks, what each could mean for your account in dollars, and where your risk is concentrated.
         </p>
-        <button type="button" onClick={onConnect} className={`mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-line/[0.03] px-3 text-fs-13 font-medium text-fore transition-colors hover:bg-line/[0.07] ${FOCUS}`}>
+        <button type="button" onClick={onConnect} className={`mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:hover:bg-surface-hover ${FOCUS}`}>
           Connect
         </button>
       </div>
