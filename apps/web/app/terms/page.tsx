@@ -5,7 +5,7 @@ import { TERMS_INTRO, TERMS_SECTIONS } from "./content";
 export const metadata: Metadata = {
   title: "Terms of Service",
   description:
-    "The terms that govern Falcon's desktop application, website and early-access programme, including its usage policy.",
+    "The terms that govern Falcon's web app, website and early-access programme, including its usage policy.",
 };
 
 export default function TermsPage() {

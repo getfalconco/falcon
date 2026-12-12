@@ -37,9 +37,9 @@ export const LEGAL_CONFIG = {
   venue: "[TODO: courts or arbitral seat for disputes]",
 
   /** General and legal contact. */
-  contactEmail: "[TODO: legal contact email, e.g. legal@getfalcon.co]",
+  contactEmail: "hello@getfalcon.co",
   /** Privacy requests (access, deletion, objections). */
-  privacyEmail: "[TODO: privacy contact email, e.g. privacy@getfalcon.co]",
+  privacyEmail: "hello@getfalcon.co",
   /** Data protection officer, if one is appointed; "none appointed" otherwise. */
   dpo: "[TODO: data protection officer contact, or state that none is appointed]",
   /** Representative in the EU (GDPR Art. 27), needed if the entity is outside the EU and serves EU users. */
@@ -56,27 +56,13 @@ export const LEGAL_CONFIG = {
    */
   applicantRetention: "[TODO: retention period for applications not taken forward, e.g. 12 months]",
 
-  /** How long error reports posted to the team's Discord channel are kept. Nothing deletes them today. */
-  errorReportRetention: "[TODO: retention period for error reports in the team Discord channel, e.g. 90 days]",
-
-  /**
-   * The research worker forwards model requests to its own ANTHROPIC_BASE_URL,
-   * which the repo does not pin (commit 051c1c5 mentions a gateway, "Moodly").
-   * Name the gateway, or say requests go straight to Anthropic.
-   */
-  modelGateway: "[TODO: name the model gateway the research worker forwards to, or state that requests go directly to Anthropic]",
-  modelGatewayLocation: "[TODO: model gateway location]",
-
-  /** Region of the Railway services (engine.getfalcon.co, worker.getfalcon.co). */
-  railwayRegion: "[TODO: Railway region for the engine and research worker]",
-
   /** Where SnapTrade processes data (check SnapTrade's own privacy policy). */
   snaptradeLocation: "[TODO: SnapTrade processing location, from SnapTrade's privacy policy]",
 
   /** The date each document takes effect, written out, e.g. "1 November 2026". */
   effectiveDate: "[TODO: effective date]",
   /** The date the text was last changed. Kept apart from the effective date on purpose. */
-  lastUpdated: "15 October 2026",
+  lastUpdated: "December 12, 2026",
 
   /**
    * Flip to true only once qualified counsel has reviewed both documents and

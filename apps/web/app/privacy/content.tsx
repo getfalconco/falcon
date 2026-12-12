@@ -2,10 +2,9 @@ import { A, Fact, H3, LI, Mail, P, Table, Term, UL, type LegalSectionDef } from 
 
 /**
  * The Privacy Policy. Every practice described here was checked against the
- * code that carries it out (apps/web, apps/desktop, apps/research-worker,
- * apps/falcon-engine) and against the desktop app's Settings, Privacy pane,
- * which lists the same recipients from the same code. When one changes, change
- * the other.
+ * code that carries it out in apps/web (the website, the web app at
+ * app.getfalcon.co, its API routes, Netlify functions and Supabase
+ * migrations). When the code changes, change this text with it.
  *
  * Section ids are anchors linked from elsewhere (#categories, #retention,
  * #applicants, #cookies); never rename one.
@@ -15,14 +14,14 @@ export const PRIVACY_INTRO = (
   <>
     <P>
       This Privacy Policy explains how <Fact k="entityName" /> (&quot;Falcon&quot;, &quot;we&quot;, &quot;us&quot;)
-      collects, uses, shares and protects personal data when you use the Falcon desktop application, the website at
-      getfalcon.co, our waitlist and early-access programme, and the services that power them (together, the
-      &quot;Service&quot;). It also covers people who apply to work with us.
+      collects, uses, shares and protects personal data when you use the Falcon web app at app.getfalcon.co, the
+      website at getfalcon.co, our waitlist and early-access programme, and the services that power them (together,
+      the &quot;Service&quot;). It also covers people who apply to work with us.
     </P>
     <P>
-      In short: we collect what we need to run your account and the features you use; most working data stays on your
-      own computer; we do not sell your personal data or use it for advertising; and the AI features send the minimum
-      needed to the model provider, without your name or email.
+      In short: we collect what we need to run your account and the features you use, and store it with your account
+      on our servers; we do not sell your personal data or use it for advertising; and the AI features send what they
+      need to our model provider, without your name or email address.
     </P>
   </>
 );
@@ -64,8 +63,9 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          What we hold depends on how you use Falcon. Much of the desktop app&apos;s working data is kept only on your
-          computer and never reaches us; where that is the case we say so.
+          What we hold depends on how you use Falcon. Most of what you do in the web app is stored with your account on
+          our servers. Some settings are kept only in your browser and never reach us; where that is the case we say
+          so.
         </P>
 
         <H3>Account and sign-in</H3>
@@ -78,6 +78,11 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
           </LI>
           <LI>
             <Term>One-time codes:</Term> sign-up confirmation and password reset use codes emailed to you.
+          </LI>
+          <LI>
+            <Term>Signed-in sessions:</Term> our authentication provider keeps a record of each session (when it
+            started and was last used, the device and browser it came from, and the IP address it reports), so Settings
+            can show where you are logged in and log you out of all devices.
           </LI>
         </UL>
 
@@ -98,61 +103,52 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
         <H3>Profile and onboarding</H3>
         <UL>
           <LI>
-            Your name, what Falcon should call you, and any instructions you write in your profile. Profile
-            instructions are stored with your account and are not currently used by any feature.
+            Your full name, what Falcon should call you, and what best describes your work, which you can edit in
+            Settings, Account.
           </LI>
           <LI>
-            Your onboarding answers: how long you have been investing, the sectors you follow, your typical holding
-            period, how you want positions handled, the panels you want on your desk, your preferred signal format,
-            and how you heard about Falcon. We also record a country code taken from your computer&apos;s language and
-            region settings.
+            Your profile photo, if you add one. It is kept in private storage that only your own sign-in can read, and
+            shown to you through a short-lived link.
           </LI>
           <LI>
-            Your profile photo, if you add one. It is stored only on your computer.
+            Your answers to the welcome questions after you first sign in: how long you have been investing, your main
+            goal, the approximate band your portfolio falls in, the sectors you follow, what you find hardest about
+            research, how often you miss big moves, how much time you spend on research, how you heard about Falcon
+            (with your own words if you chose &quot;other&quot;), whether you allowed browser notifications, whether
+            you chose to check Falcon each morning, and when you finished. Answers you gave in our earlier desktop
+            app&apos;s onboarding, if any, also stay stored with your account.
           </LI>
         </UL>
 
-        <H3>What you do in the app</H3>
+        <H3>What you do in the web app</H3>
         <UL>
           <LI>
-            <Term>Stored with your account:</Term> your paper (simulated) portfolio (cash, and for each position the
-            ticker, number of shares and cost) and its value history, which our engine records at most once a minute
-            while the US market is open and less often outside market hours, and only when the value has changed (or
-            once an hour to show it has not); the
-            company research you start, with its results; and a summary of any brokerage you link (see below).
+            <Term>Stored with your account:</Term> your portfolio list (the tickers of your holdings and the companies
+            you add, kept with your onboarding answers); the holdings you import and your paper portfolio (see below);
+            the history of your holdings, recorded each time they change so the Dashboard can draw your equity chart
+            (for each account its cash, and for each position its symbol, quantity and currency, with no account
+            names, institutions, account numbers or costs); your Falcon AI conversations (see Section 4); and a daily
+            count of your Falcon AI requests and their model cost, used for the daily usage limit.
           </LI>
           <LI>
-            <Term>Stored only on your computer:</Term> your watchlist, layout and preferences, recent searches, a copy
-            of your paper account, saved briefings, the list of holdings Falcon has researched or queued, your research
-            agents (their briefs, instructions, reports and the messages you exchange with them), calendar events you
-            add, notification settings, the state and settings of the app&apos;s market engines (including the tickers
-            they follow), and caches of public data such as SEC filings, relationship graphs and news.
+            <Term>Notifications:</Term> Falcon does not send notifications at the moment. The only notification data we
+            store is your answer when the welcome flow asks whether to allow browser notifications.
           </LI>
           <LI>
-            <Term>Sent to our engine service:</Term> when the app uses Falcon&apos;s hosted engine, it sends your paper
-            account (cash and positions with their market value) so risk readings can be calculated, and the tickers
-            you hold and watch so the engines follow them. Your paper account copy, risk readings and watchlist are
-            filed under your account identifier and are only returned to you. Followed tickers are kept in a shared list that is not
-            linked to your account.
+            <Term>Kept only in your browser:</Term> your workspaces (their names, open tabs, split view and panel
+            layout), appearance settings, saved strategies, calendar and graph filters, position cap, and other display
+            choices; the portfolios of workspaces other than Main; a copy of your portfolio list and of your Falcon AI
+            conversations, so they open quickly; the short notes you have asked Falcon AI to remember (sent with each
+            Falcon AI request, see Section 4); and a draft of feedback you have not sent yet (until you close the tab).
+          </LI>
+          <LI>
+            <Term>Used without your identity:</Term> to decide which companies&apos; news to fetch first, our news
+            service reads the tickers in all members&apos; portfolio lists as one combined list, not linked to any
+            account.
           </LI>
         </UL>
 
-        <H3>Brokerage connection (optional)</H3>
-        <P>
-          If you choose to link a brokerage, the connection is made through SnapTrade. You sign in to your brokerage on
-          SnapTrade&apos;s and your brokerage&apos;s pages; we never receive your brokerage username or password. We
-          request read-only access. We identify you to SnapTrade only by a Falcon account identifier, never by name
-          or email. In the desktop app, we receive and store a summary of each linked account (its name or number,
-          the institution and its balance) so it can be shown in the app; the desktop app does not retrieve
-          individual positions or transactions. To keep the link working, SnapTrade issues a user secret for your connection. It is stored
-          encrypted, with a key only our servers hold, in a restricted table in our database that only our servers can
-          read. In some configurations of the app it is also kept in a file in the app&apos;s data folder on your
-          computer, one per account, encrypted with your operating system&apos;s protection for your user account; where
-          the system offers no such protection, it is kept in memory only and never written to disk. It is never
-          included in data exports.
-        </P>
-
-        <H3>Holdings you import in the web and iPhone apps (optional)</H3>
+        <H3>Holdings you import (optional)</H3>
         <P>
           In the Falcon web app and iPhone app you can bring in your holdings with Bring your portfolio: a one-time,
           read-only broker connection through SnapTrade (we read your accounts once and then revoke the access, so
@@ -166,9 +162,28 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
           market value and unrealised gain as imported, its currency, and the date. Your tickers are also kept as
           your portfolio list. Only you can read these rows with your own sign-in; our servers write them, and our
           admin tools do not read them. Prices shown with them are fetched live and are not stored with your
-          holdings. Clear portfolio in Settings deletes all of it, Clear paper portfolio deletes the paper account,
-          and deleting your account deletes everything. Amounts are kept in memory in the app, not in your
-          browser&apos;s storage.
+          holdings. Clear portfolio in Settings, Portfolio deletes your imported accounts and positions, your paper
+          account and your portfolio list; the history of your holdings described above is kept until you delete your
+          account. Amounts are kept in memory in the app, not in your browser&apos;s storage.
+        </P>
+        <P>
+          You sign in to your brokerage on SnapTrade&apos;s and your brokerage&apos;s pages; we never receive your
+          brokerage username or password. We request read-only access, and we do not give SnapTrade your name or email
+          address. If you linked a brokerage in our earlier desktop app, the encrypted connection secret from that link
+          is kept in a restricted table that only our servers can read, until you delete your account.
+        </P>
+
+        <H3>Feedback you send</H3>
+        <P>
+          The Send Feedback button in the web app sends us: the kind of feedback (bug, idea or other), your message,
+          and any images or videos you attach (up to 4 files, 4.5 MB together); the page you were on, your theme
+          (light or dark) and the app version; and your account identifier. Your email address is included only if you
+          tick &quot;You can contact me about this&quot;. Attachments are renamed before sending, so their original
+          file names are not passed on. JPEG and PNG images have their metadata (such as camera details and GPS
+          location) removed on our server; every JPEG and any photo over 1 MB or 2000 pixels is also redrawn in your
+          browser before sending, which drops it too. Metadata in other files, such as WebP or GIF images and videos, is passed on as it is. We do not
+          send your browser or device details with feedback. Feedback is posted to a private channel on Discord that
+          our team reads.
         </P>
 
         <H3>Content you send to AI features</H3>
@@ -185,20 +200,14 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
             memory, to limit abusive request rates; it does not store them for that purpose.
           </LI>
           <LI>
-            <Term>Error reports:</Term> when a Falcon app reports an error to our website, or a request to
-            Falcon&apos;s research worker fails, the report sent to our team includes the ticker involved, a description
-            of the error and, so reports from the same account can be told apart, a pseudonymous code derived from your
-            account (or, where that is not available, your email address with everything before the @ hidden except the
-            first character). It does not include your name, your full email address, sign-in tokens, keys or IP
-            addresses. See Section 6.
+            <Term>Logs:</Term> our hosting provider and servers keep technical logs of requests and errors. Our own
+            error log records which service failed and the error message, without your name, email address or IP
+            address. For Falcon AI, our logs record the model used, the number of tokens and the cost of each reply,
+            never the content of your messages.
           </LI>
           <LI>
-            <Term>Update checks:</Term> the desktop app asks GitHub, where our releases are published, whether a newer
-            version exists.
-          </LI>
-          <LI>
-            <Term>No analytics:</Term> neither the website nor the app uses analytics, advertising, usage tracking or
-            crash-reporting tools.
+            <Term>No analytics:</Term> neither the website nor the web app uses analytics, advertising, usage tracking
+            or crash-reporting tools.
           </LI>
         </UL>
 
@@ -225,13 +234,13 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <UL>
-          <LI>From you, when you apply, sign up, set up your profile, or use the app.</LI>
+          <LI>From you, when you apply, sign up, set up your profile, use the app, or send us feedback.</LI>
           <LI>
-            From your brokerage, through SnapTrade, if you choose to link an account.
+            From your brokerage, through SnapTrade, if you choose to import holdings from it.
           </LI>
           <LI>
             Automatically, from your device, when the app or website communicates with our servers (for example your IP
-            address and error reports).
+            address and request logs).
           </LI>
           <LI>From people who refer you, if you apply for a role and name a referrer, or are named as one.</LI>
         </UL>
@@ -248,47 +257,49 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          Falcon uses large language models provided by Anthropic (the Claude API). In the released desktop app,
-          requests are relayed through Falcon&apos;s research worker, which checks your session, removes your sign-in
-          token and IP address, and then forwards them. The model provider receives:
+          Falcon uses large language models provided by Anthropic (Claude models, through the Claude API). Our servers
+          send requests to Anthropic directly, with no gateway service in between. Anthropic acts as our processor
+          (service provider). The model provider receives:
         </P>
         <UL>
-          <LI>tickers, public SEC filing text and news headlines, to build relationship graphs, signals and reads;</LI>
           <LI>
-            for <Term>Falcon&apos;s read on news</Term>, the text of a news story you open that has no ready-made read;
-            you can switch this off in Settings, Privacy;
+            for <Term>Falcon AI</Term>, the chat in the web app: the latest messages of the conversation (up to 20),
+            any images you attach, the short notes you have asked it to remember, a short description of what you have
+            open in the app (such as the page or ticker), the tickers in your portfolio and, when your holdings are
+            stored, each holding&apos;s weight and gain against cost as whole percentages, read by our server, and
+            whether you have a paper portfolio; never dollar amounts, share or contract counts, cash or account
+            values. Falcon AI can also look up public market data, filings and news while it answers;
           </LI>
           <LI>
-            for <Term>your briefing</Term>, the tickers you hold the most of, sized only as large, medium or small,
-            and their percentage moves; never dollar amounts, share counts or cash balances;
+            to give a <Term>Falcon AI conversation its title</Term>, your first question and the first answer;
           </LI>
           <LI>
-            for <Term>Falcon AI</Term> in the web app, the tickers in your portfolio and, when your holdings are
-            stored, each holding&apos;s weight and gain against cost as whole percentages, read by our server; never
-            dollar amounts, share or contract counts, cash or account values; and whether you have a paper portfolio;
+            for the <Term>help chat</Term>, your questions (the latest 12 messages) and the page of the app you are
+            on;
+          </LI>
+          <LI>
+            for <Term>Strategy Lab</Term>, the strategy you describe, your answers to its follow-up questions and the
+            tickers in your portfolio list;
           </LI>
           <LI>
             for a <Term>portfolio screenshot</Term> you upload, the image, to read the positions and account figures
             shown on it; the image is not stored;
           </LI>
           <LI>
-            the <Term>questions you type into Insight chat</Term>, with the facts of the event you are asking about;
-            we do not store these conversations;
+            for features that are the same for everyone (such as news labels and the Today brief), tickers, public
+            filing text and news; none of this is about you.
           </LI>
-          <LI>
-            for <Term>research agents</Term>, each agent&apos;s brief and instructions and the messages you exchange
-            with it, together with the public market data it gathers;
-          </LI>
-          <LI>text you select in the app to have explained, with the surrounding context.</LI>
         </UL>
         <P>
-          Model requests may pass through a model gateway service before reaching the model:{" "}
-          <Fact k="modelGateway" />.
+          <Term>Falcon AI conversations are stored.</Term> Each conversation (its title, your messages, Falcon
+          AI&apos;s answers, the results of the tools it used, and small previews of images you attached) is saved
+          with your account, so you can return to it on any device, and a copy is kept in your browser. A conversation
+          stays until you delete it in Falcon AI or delete your account. The help chat and Strategy Lab conversations
+          are not stored on our servers.
         </P>
         <P>
-          We do not send your name, email address or profile instructions to the model provider. To give Falcon&apos;s
-          read on a story, the app itself downloads the article from the publisher&apos;s website. Please do not type
-          personal information about yourself or others into chat or agent prompts.
+          We do not send your name or email address to the model provider. Please do not type personal information
+          about yourself or others into chat prompts, notes or attachments.
         </P>
         <P>
           Anthropic processes this content to provide the service to us. Under Anthropic&apos;s commercial terms for
@@ -318,7 +329,7 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
           rows={[
             [
               "Create and run your account, sign you in, keep you signed in, and provide the features you use",
-              "Account, profile, onboarding, in-app data, brokerage account summary",
+              "Account, profile, onboarding, in-app data, imported holdings, Falcon AI conversations and usage counts",
               "Performance of a contract (Art. 6(1)(b))",
             ],
             [
@@ -327,23 +338,23 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
               "Steps at your request before entering a contract (Art. 6(1)(b)); legitimate interests in selecting early users (Art. 6(1)(f))",
             ],
             [
-              "Generate AI outputs you ask for (reads, briefings, chat answers, agent reports)",
+              "Generate AI outputs you ask for (Falcon AI answers and titles, help chat, Strategy Lab, reading a portfolio screenshot)",
               "Content listed in Section 4",
               "Performance of a contract (Art. 6(1)(b))",
             ],
             [
-              "Falcon's read on news for stories without a ready-made read",
-              "Text of the story you open",
-              "Performance of a contract; you can switch it off at any time",
-            ],
-            [
-              "Link and show your brokerage holdings",
-              "Brokerage account summary, SnapTrade user secret",
+              "Import and show your holdings",
+              "Imported accounts, positions and their history",
               "Performance of a contract, at your request (Art. 6(1)(b))",
             ],
             [
+              "Read and act on feedback you send, and reply to it when you allow us to contact you",
+              "Feedback content and attachments, page, theme, app version, account identifier; email address only if you allow contact",
+              "Legitimate interests in improving the Service (Art. 6(1)(f)); for contacting you, your consent, given by ticking the box (Art. 6(1)(a))",
+            ],
+            [
               "Diagnose and fix errors, keep the Service secure, prevent abuse and enforce our Terms",
-              "Error reports, IP addresses, account details",
+              "Logs, IP addresses, account details",
               "Legitimate interests in a working, secure service (Art. 6(1)(f))",
             ],
             [
@@ -386,7 +397,7 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
             [
               "Supabase",
               "Authentication, database and file storage for accounts, applications and careers CVs",
-              "Account, application, profile, onboarding and in-app data stored with your account; brokerage account summary and SnapTrade user secret; job applications and CVs",
+              "Account, application, profile and profile photo, onboarding answers and portfolio list, imported holdings and their history, paper portfolio, Falcon AI conversations and usage counts, signed-in sessions; brokerage connection secrets from our earlier desktop app; job applications and CVs",
               "European Union (AWS eu-west-1, Ireland); Supabase, Inc. is based in the United States",
             ],
             [
@@ -396,18 +407,11 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
               "United States",
             ],
             [
-              <Fact key="gw" k="modelGateway" />,
-              "Model gateway that forwards AI requests to the model, if one is used",
-              "The content described in Section 4",
-              <Fact key="gwl" k="modelGatewayLocation" />,
+              "Netlify",
+              "Hosting for the website, the web app and its server functions",
+              "IP address and request data, and everything you send to or receive from the website and web app passes through it",
+              "United States and global edge network",
             ],
-            [
-              "Railway",
-              "Hosting for Falcon's engine service and research worker",
-              "Requests relayed through them, including your session token, paper account, the tickers you hold and watch, and AI request content; IP address",
-              <Fact key="rw" k="railwayRegion" />,
-            ],
-            ["Netlify", "Website hosting", "IP address and request data; data you submit through website forms passes through it", "United States and global edge network"],
             [
               "Resend",
               "Sending emails about careers and internship applications",
@@ -416,34 +420,45 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
             ],
             [
               "SnapTrade",
-              "Brokerage connection, only if you link one",
-              "A Falcon account identifier and the connection's user secret; account names, balances and institution flow from your brokerage through SnapTrade",
+              "One-time, read-only brokerage import, only if you use it",
+              "Account names, numbers, balances, positions and institution flow from your brokerage through SnapTrade to us. We do not give SnapTrade your name or email address",
               <Fact key="st" k="snaptradeLocation" />,
             ],
             [
               "Discord",
-              "Delivers error reports to a private channel our team reads",
-              "Ticker and error details with a pseudonymous account code or partly hidden email address (website and research worker reports)",
-              "United States",
-            ],
-            ["GitHub", "Hosts desktop app releases and answers update checks", "IP address and app version", "United States"],
-            [
-              "Market data providers (Finnhub, Yahoo Finance, Nasdaq, SEC EDGAR)",
-              "News, quotes, symbols and filings",
-              "Ticker symbols and company identifiers; your IP address when the app contacts them directly (Yahoo Finance may also set its own cookies inside the app). Nothing else about you",
+              "Delivers the feedback you send to a private channel our team reads",
+              "The feedback described in Section 2: your message and attachments, page, theme, app version and account identifier, and your email address only if you allow us to contact you",
               "United States",
             ],
             [
-              "News publishers",
-              "The app downloads a story you open from the publisher's website to give Falcon's read on it",
-              "Your IP address and a standard browser identifier",
-              "Varies by publisher",
+              "GitHub",
+              "Hosts the desktop app files linked from our download page",
+              "IP address and browser details, when you download a file",
+              "United States",
+            ],
+            [
+              "OpenFreeMap",
+              "Base map tiles for maps shown in Falcon AI answers",
+              "IP address and browser details, when your browser loads a map",
+              "Varies",
             ],
             [
               "Image hosts used by the website (flagcdn.com, cdn.jim-nielsen.com)",
               "Country flags in the phone field and app icons on the download page",
               "IP address and browser details, when your browser loads those images",
               "Global",
+            ],
+            [
+              "Market and reference data providers: Finnhub, Databento, Yahoo Finance, Nasdaq, SEC EDGAR, Financial Modeling Prep (company logos), Wikidata, Wikimedia, IMF PortWatch and Open Waters AIS",
+              "Quotes, prices, options data, news, filings, calendars, company details and logos, shipping data",
+              "None. Our servers request this data by ticker, company, date or search term; your identity and IP address are not passed on",
+              "Mostly United States",
+            ],
+            [
+              "News publishers and DuckDuckGo's icon service",
+              "Our servers fetch news stories and publishers' site icons",
+              "None. Requests come from our servers, not your browser",
+              "Varies",
             ],
           ]}
         />
@@ -491,12 +506,14 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
           head={["Data", "How long"]}
           rows={[
             [
-              "Account, profile, onboarding, paper portfolio and its value history, research you started, brokerage account summary, and holdings you imported (accounts, balances and positions) with your paper portfolio in the web app",
-              "Until you delete your account; imported holdings until you clear them in Settings (resetting your paper account also clears its value history). Older value history is kept at reduced detail: one point per minute after a day, one per hour after 7 days, and one per day after 90 days",
+              "Account, profile and profile photo, onboarding answers and portfolio list, holdings you imported (accounts, balances and positions), your paper portfolio, and the history of your holdings",
+              "Until you delete your account. Clear portfolio in Settings removes imported holdings, the paper portfolio and the portfolio list sooner; the history of your holdings stays until you delete your account",
             ],
+            ["Falcon AI conversations", "Until you delete the conversation in Falcon AI, or delete your account"],
+            ["Falcon AI daily usage counts", "Until you delete your account"],
             [
-              "SnapTrade user secret, and your user at SnapTrade",
-              "Both are deleted with your account: we ask SnapTrade to delete your user there, with every brokerage connection under it, before your account is removed. If SnapTrade cannot be reached at that moment, we keep only your SnapTrade user identifier (not the secret) and retry automatically; if the retries run out, our team removes it by hand",
+              "Deleted accounts",
+              "When you ask us to delete your account, we remove it and everything stored with it within 30 days. If you linked a brokerage in our earlier desktop app, we also delete its stored connection secret and ask SnapTrade to delete your user there",
             ],
             [
               "Early-access applications",
@@ -512,19 +529,12 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
                 future roles; if you join us, under our staff privacy notice
               </>,
             ],
-            ["Saved briefings on your computer", "14 days, then deleted automatically"],
-            ["Research agents on your computer", "Until you delete them; each agent keeps its latest 100 reports and 200 messages"],
-            ["Insight chat conversations", "Not stored; they last only while the panel is open"],
-            ["Cached news reads on your computer", "Up to 7 days"],
+            ["Feedback you send, in our team channel", "2 years"],
+            ["Server and error logs", "Up to 90 days"],
             [
-              "Paper account, watchlist and risk readings on our engine",
-              "The engine keeps the most recent paper account and watchlist it received from you, filed under your account identifier (not your name), until you send newer ones, and your risk readings for 180 days. All are deleted when you delete your account; if our engine cannot be reached at that moment, the deletion is retried automatically",
+              "Data kept in your browser",
+              "Until you clear it in the app (for example by deleting a Falcon AI conversation) or clear your browser's data for the site",
             ],
-            [
-              "Other data on your computer",
-              "Until you delete it, clear it in Settings, Privacy, or uninstall the app and remove its data folder",
-            ],
-            ["Error reports in our team channel", <Fact key="er" k="errorReportRetention" />],
             ["Rate-limiting data on the website", "In memory only, for at most one hour"],
             [
               "Data we must keep by law, or to establish or defend legal claims",
@@ -545,22 +555,19 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <UL>
-          <LI>Data is encrypted in transit between the app, the website and our servers (HTTPS).</LI>
-          <LI>
-            Keys for our AI and data providers are kept on our servers or in the app&apos;s background process, never
-            in the part of the app that displays web content.
-          </LI>
+          <LI>Data is encrypted in transit between your browser, the web app, the website and our servers (HTTPS).</LI>
+          <LI>Keys for our AI and data providers are kept on our servers and are never sent to your browser.</LI>
           <LI>
             Database tables holding personal data are protected by row-level security, so each account can reach only
-            its own rows; the most sensitive tables (such as SnapTrade user secrets and job applications) can be read
-            only by our servers.
+            its own rows; the most sensitive tables (such as brokerage connection secrets, Falcon AI usage counts and job
+            applications) can be read only by our servers.
           </LI>
           <LI>Access to the admin tools is limited to authorised team members.</LI>
           <LI>Passwords are stored by our authentication provider as one-way hashes.</LI>
         </UL>
         <P>
-          No system is perfectly secure. Data kept on your computer is protected by your computer&apos;s own security, so
-          please keep your device and operating system account secure. If we become aware of a breach that affects your
+          No system is perfectly secure. Data kept in your browser is protected by your device&apos;s own security, so
+          please keep your device and browser secure. If we become aware of a breach that affects your
           personal data, we will notify you and the authorities where the law requires.
         </P>
       </>
@@ -585,24 +592,24 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
         <H3>How to use them</H3>
         <UL>
           <LI>
-            <Term>Export:</Term> in the desktop app, Settings, Privacy, Export data saves one JSON file with your
-            account record, the data stored with your account, your saved briefings, portfolio files, agents (with
-            their reports, activity and chats) and calendar events on that computer, your profile photo and the app&apos;s stored preferences. Only the signed-in account&apos;s files
-            are included. Your sign-in session and SnapTrade user secret are left out.
+            <Term>Export:</Term> the web app has no export button yet. Email <Mail k="privacyEmail" /> and we will send
+            you a copy of the data stored with your account in a machine-readable format.
           </LI>
           <LI>
-            <Term>Delete:</Term> in the desktop app, Settings, Account, delete your account. This deletes your sign-in
-            account and the data stored with it, your user at SnapTrade with its brokerage connections, your paper
-            account copy, watchlist and risk readings on our engine, and, on the computer you delete from, that account&apos;s
-            agents, calendar events, saved briefings, profile photo, brokerage link key and the app&apos;s stored data
-            for it; then it signs you out on every device. If a step cannot be finished at that moment (for example,
-            SnapTrade cannot be reached), the app tells you which one, and Falcon retries it automatically. It does not
-            remove error reports already sent to our team, shared caches of public data and device settings on your
-            computer, or Falcon files on other computers you used (remove the app&apos;s data folder there). Saved
-            briefings and recent searches can also be cleared in Settings, Privacy.
+            <Term>Delete:</Term> the web app has no delete-account button yet. Email <Mail k="privacyEmail" /> from the
+            address on your account and we will delete your account and everything stored with it within 30 days, and
+            sign you out on every device. Copies kept in your browser go when you clear your browser&apos;s data for
+            the site. Feedback already sent to our team channel is kept as described in Section 8 unless you ask us to
+            remove it.
           </LI>
           <LI>
-            <Term>Correct:</Term> edit your name, profile and instructions in Settings.
+            <Term>Delete parts yourself:</Term> Clear portfolio in Settings, Portfolio removes your imported holdings,
+            paper portfolio and portfolio list; you can delete any Falcon AI conversation; and Log out of all devices
+            in Settings, Account ends every signed-in session.
+          </LI>
+          <LI>
+            <Term>Correct:</Term> edit your name, what Falcon should call you, your work and your profile photo in
+            Settings, Account.
           </LI>
           <LI>
             <Term>Anything else</Term>, or if you cannot use the app (for example, you applied but were not admitted):
@@ -638,19 +645,22 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
         <UL>
           <LI>Identifiers (name, email address, phone number, account identifier, IP address);</LI>
           <LI>
-            Customer records and financial information (trading capital band from applications; brokerage account
-            names and balances if you link a brokerage; your paper portfolio);
+            Customer records and financial information (trading capital band from applications and portfolio size band
+            from onboarding; brokerage accounts, balances and positions if you import holdings; your paper portfolio);
           </LI>
-          <LI>Internet or network activity (requests to our servers, error reports);</LI>
+          <LI>Internet or network activity (requests to our servers, logs, signed-in sessions);</LI>
           <LI>Professional or employment information (for job applicants);</LI>
-          <LI>Approximate location (a country code from your computer&apos;s settings).</LI>
+          <LI>
+            Approximate location (the country code of your phone number, and a country code from your computer&apos;s
+            settings if you used our earlier desktop app).
+          </LI>
         </UL>
         <P>We do not draw inferences from your personal information to create a profile about you.</P>
         <P>
           <Term>We do not sell or share personal information</Term>, as those terms are defined in the CCPA, and have not
           done so in the past 12 months. We do not knowingly sell or share the personal information of consumers under
-          16. Some information we hold may be sensitive personal information (account log-in details, and the SnapTrade
-          user secret that keeps a brokerage link working); we use it only to provide the Service and as otherwise
+          16. Some information we hold may be sensitive personal information (account log-in details, and brokerage
+          connection secrets from our earlier desktop app); we use it only to provide the Service and as otherwise
           permitted by the CCPA, so a right to limit its use does not apply. You have the rights to know, delete,
           correct and not be discriminated against, which you can exercise as described in Section 10.
         </P>
@@ -702,7 +712,8 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
         </P>
         <UL>
           <LI>
-            when you sign in on the website, your browser&apos;s local storage keeps your session so you stay signed in;
+            when you sign in on the website or the web app, your browser&apos;s local storage keeps your session so you
+            stay signed in;
           </LI>
           <LI>
             after you join the waitlist, local storage remembers that you did, the email address you used and your
@@ -711,12 +722,17 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
             you sign out;
           </LI>
           <LI>session storage remembers a plan you picked on the membership pages until you close the tab;</LI>
+          <LI>
+            during a brokerage import, a secure cookie on app.getfalcon.co holds the one-time import ticket for up to 15
+            minutes;
+          </LI>
           <LI>members of our team who use the admin tools receive a secure, short-lived session cookie.</LI>
         </UL>
         <P>
-          The desktop app stores your preferences, layout, watchlist, paper account and recent searches in its own
-          storage on your computer. You can see what it holds, and turn off remembering recent searches, in Settings,
-          Privacy.
+          The web app also keeps your workspaces, layout, appearance and the other settings listed in Section 2 in
+          your browser&apos;s local storage, with copies of your portfolio list and Falcon AI conversations, and keeps
+          an unsent feedback draft in session storage until you close the tab. You can remove them by clearing your
+          browser&apos;s data for the site.
         </P>
       </>
     ),

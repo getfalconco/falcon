@@ -1,8 +1,8 @@
 import { A, Conspicuous, Fact, H3, LI, Mail, P, Term, UL, type LegalSectionDef } from "../components/legal/primitives";
 
 /**
- * The Terms of Service. Section ids are anchors other surfaces link to (the
- * desktop app's "Usage policy" row opens #acceptable-use); never rename one.
+ * The Terms of Service. Section ids are anchors other surfaces link to (for
+ * example #acceptable-use, the usage policy); never rename one.
  *
  * Facts about the operator (name, address, governing law, contacts) come from
  * lib/legal-config and show as highlighted placeholders until filled in.
@@ -12,9 +12,9 @@ export const TERMS_INTRO = (
   <>
     <P>
       These Terms of Service (the &quot;Terms&quot;) are an agreement between you and <Fact k="entityName" />{" "}
-      (&quot;Falcon&quot;, &quot;we&quot;, &quot;us&quot; or &quot;our&quot;). They govern your use of the Falcon desktop
-      application, the website at getfalcon.co, our waitlist and early-access programme, and the related services we
-      run to power them (together, the &quot;Service&quot;).
+      (&quot;Falcon&quot;, &quot;we&quot;, &quot;us&quot; or &quot;our&quot;). They govern your use of the Falcon web app at
+      app.getfalcon.co, the website at getfalcon.co, our waitlist and early-access programme, and the related services
+      we run to power them (together, the &quot;Service&quot;).
     </P>
     <P>
       Please read Sections 5 to 9 with care. Falcon is a research tool. It does not give investment advice, it is not a
@@ -31,8 +31,8 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          By creating an account, joining the waitlist, applying for early access, downloading or using the desktop
-          application, or otherwise using the Service, you agree to these Terms and to our{" "}
+          By creating an account, joining the waitlist, applying for early access, using the web app, or otherwise using
+          the Service, you agree to these Terms and to our{" "}
           <A href="/privacy">Privacy Policy</A>, which explains how we handle personal data. If you do not agree, do
           not use the Service.
         </P>
@@ -86,9 +86,11 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
         <P>
           Falcon is a research and information tool for people who do their own work on publicly traded companies.
           Among other things, it reads public SEC filings to map relationships between companies, follows market
-          news, traces how a news event may relate to other companies through those relationships, produces written
-          summaries and briefings, lets you set up automated research agents, and offers a simulated (paper)
-          portfolio and an optional read-only view of a linked brokerage account.
+          news, traces how a news event may relate to other companies through those relationships, shows earnings
+          dates and estimates of earnings moves, produces written summaries and briefings, and offers Falcon AI, a
+          research chat that can look up market data and test strategies. It also offers a simulated (paper)
+          portfolio, a one-time, read-only import of your brokerage holdings, and an order ticket on stock pages that
+          cannot place orders (see Section 10).
         </P>
         <P>
           Features change often during early access. We may add, change or remove any part of the Service, and some
@@ -171,7 +173,7 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
       <>
         <P>
           The Service shows or relies on information and services from third parties, including market data and news
-          providers (such as Finnhub, Yahoo Finance and Nasdaq), the U.S. Securities and Exchange Commission&apos;s
+          providers (such as Finnhub, Databento, Yahoo Finance and Nasdaq), the U.S. Securities and Exchange Commission&apos;s
           EDGAR system, AI model providers, and the brokerage-connection provider described in Section 10. Third-party
           content belongs to its owners and is provided to you for your personal, non-commercial use within the
           Service only.
@@ -193,8 +195,8 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
         <P>
           Many parts of the Service are produced automatically, including by large language models provided by
           Anthropic (Claude). This includes, for example, relationship extraction from filings, the short read Falcon
-          gives on a news story, signal explanations, briefings, Insight chat answers, and the reports written by
-          research agents you set up.
+          gives on a news story, signal explanations, the Today brief, Falcon AI answers, help chat answers and
+          Strategy Lab results.
         </P>
         <UL>
           <LI>
@@ -208,6 +210,10 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
           </LI>
           <LI>
             Similar inputs can produce different outputs, and other users may receive similar or identical outputs.
+          </LI>
+          <LI>
+            Earnings move forecasts are statistical estimates of how large a stock&apos;s move may be around an
+            earnings report, not of its direction, and they can be wrong.
           </LI>
           <LI>
             You are responsible for how you use automated content, including verifying it independently, and you must
@@ -238,17 +244,26 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          You can choose to link a brokerage account through SnapTrade, a third-party connection provider. The link
-          is set up in your browser on SnapTrade&apos;s and your brokerage&apos;s own pages; Falcon never sees or
-          stores your brokerage username or password. Falcon requests a <Term>read-only</Term> connection, used to
-          show your linked accounts and their balances in the app. Falcon does not place, change or cancel orders, or
-          move money or securities, through a linked account.
+          You can choose to import your holdings from a brokerage account through SnapTrade, a third-party connection
+          provider. The connection is set up in your browser on SnapTrade&apos;s and your brokerage&apos;s own pages;
+          Falcon never sees or stores your brokerage username or password. Falcon requests a{" "}
+          <Term>read-only</Term> connection, reads your accounts, balances and positions once, and then revokes its
+          access, so nothing stays linked. Falcon does not place, change or cancel orders, or move money or
+          securities, through a brokerage connection.
+        </P>
+        <P>
+          Brokerage connections are currently read-only. If we add trading features, additional terms will apply.
+        </P>
+        <P>
+          Stock pages show an order ticket (the Trade button) so you can see how an order would be set up. It cannot
+          place orders: its Place Order button is disabled, nothing you enter is sent to a broker, and Falcon executes
+          no trades.
         </P>
         <P>
           Your use of SnapTrade is subject to SnapTrade&apos;s own terms and privacy policy, and your relationship
           with your brokerage is governed by your agreement with it. Holdings data may be delayed or incomplete, and a
-          connection may stop working if SnapTrade or your brokerage changes or ends access. You can remove a
-          connection at any time in the app or with your brokerage. The way brokerage data is handled is described in
+          connection may stop working if SnapTrade or your brokerage changes or ends access. You can remove imported
+          holdings at any time with Clear portfolio in Settings. The way brokerage data is handled is described in
           our <A href="/privacy#categories">Privacy Policy</A>.
         </P>
       </>
@@ -260,9 +275,9 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          &quot;Your Content&quot; means what you put into the Service: for example your profile details and
-          instructions, watchlists, paper portfolio entries, research requests, agent configurations, calendar
-          events, questions you ask in Insight chat, and messages to agents. You keep any rights you have in Your
+          &quot;Your Content&quot; means what you put into the Service: for example your profile details, your
+          portfolio list and the holdings you import, your paper portfolio, your Falcon AI conversations, attachments
+          and the notes you ask it to remember, the strategies you describe, and feedback you send. You keep any rights you have in Your
           Content.
         </P>
         <P>
@@ -278,7 +293,7 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
           people&apos;s personal data into the Service.
         </P>
         <P>
-          Outputs generated for you (such as briefings and agent reports) are provided for your own use under these
+          Outputs generated for you (such as Falcon AI answers and strategy results) are provided for your own use under these
           Terms. To the extent we have rights in them, you may use them for your own personal research, subject to
           Section 12 and to the rights of third-party data providers in any data they contain.
         </P>
@@ -292,7 +307,7 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
       <>
         <P>
           This section is Falcon&apos;s usage policy. It applies to everything you do with the Service, including the
-          desktop application, its automated agents, and its AI features. You agree not to, and not to help anyone
+          web app, Falcon AI and its tools, and the other AI features. You agree not to, and not to help anyone
           else to:
         </P>
         <H3>Markets and the law</H3>
@@ -328,16 +343,16 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
         <H3>Security and integrity</H3>
         <UL>
           <LI>
-            copy, modify, decompile, disassemble or reverse engineer the application or our services, except to the
+            copy, modify, decompile, disassemble or reverse engineer the web app or our services, except to the
             extent the law expressly allows despite this restriction;
           </LI>
           <LI>
             bypass or attempt to bypass authentication, access controls, usage limits, rate limits or plan
-            restrictions, or attempt to extract service keys or credentials from the application or our servers;
+            restrictions, or attempt to extract service keys or credentials from the web app or our servers;
           </LI>
           <LI>
-            call our engine, research worker or other back-end services other than through the official application,
-            or send them traffic designed to overload or disrupt them;
+            call our APIs or other back-end services other than through the official web app or apps, or send them
+            traffic designed to overload or disrupt them;
           </LI>
           <LI>
             probe, scan or test the vulnerability of the Service without our written permission (if you believe you
@@ -387,18 +402,19 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
   },
   {
     id: "software-licence",
-    title: "Desktop application licence and updates",
+    title: "Web app licence and updates",
     body: (
       <>
         <P>
           Subject to these Terms, we grant you a personal, limited, non-exclusive, non-transferable, revocable licence
-          to install and use the Falcon desktop application on devices you own or control, solely to access the
-          Service for your own use.
+          to access and use the Falcon web app through a supported web browser, solely to use the Service for your own
+          use.
         </P>
         <P>
-          The application checks for updates and may download and install them. Some updates may be required to keep
-          using the Service. The application includes open-source components that are licensed under their own
-          terms, which govern those components.
+          The web app runs on our servers and is updated there, so you always use the current version; you do not
+          need to install updates. We may change it at any time, and some features may need a current browser. The
+          web app includes open-source components that are licensed under their own terms, which govern those
+          components.
         </P>
       </>
     ),
@@ -423,8 +439,8 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          Plans, tiers and any prices we describe are set out on getfalcon.co and may change. At present, no payments
-          are taken inside the desktop application.
+          Falcon is free during early access. Plans, tiers and any prices we describe are set out on getfalcon.co and
+          may change. At present, no payments are taken anywhere in the Service.
         </P>
         <P>
           If we offer paid plans, the price, billing period, renewal, cancellation and refund terms, and any taxes
@@ -442,8 +458,8 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          You can stop using the Service at any time, and you can delete your account from the desktop application
-          (Settings, Account). Deleting your account removes the data described in our{" "}
+          You can stop using the Service at any time, and you can ask us to delete your account by emailing{" "}
+          <Mail k="contactEmail" />. Deleting your account removes the data described in our{" "}
           <A href="/privacy#retention">Privacy Policy</A>.
         </P>
         <P>
