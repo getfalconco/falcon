@@ -106,7 +106,9 @@ export function PositionLogo({ row, size = 18 }: { row: { kind: string; ticker: 
           style={{ width: size, height: size }}
         />
       ) : (
-        <span className="text-[9.5px] font-semibold tracking-[0.02em] text-faint">{monogram(row.label)}</span>
+        <span className="text-[9.5px] font-semibold tracking-[0.02em] text-faint" style={size > 32 ? { fontSize: Math.round(size * 0.34) } : undefined}>
+          {monogram(row.label)}
+        </span>
       )}
     </span>
   );

@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, CircleHelp, Loader2, PictureInPicture2, X } from "lucide-react";
+import { BookOpen, ChevronRight, CircleHelp, Loader2, PictureInPicture2, X } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ArrowLeft02Icon } from "@hugeicons/core-free-icons";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isApproved } from "@/lib/auth";
 import { needsWelcome } from "@/lib/onboarding";
@@ -54,7 +56,7 @@ import { CalendarView } from "./tabs/CalendarView";
 import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
-import { TickerTab, useCompanyName } from "./tabs/TickerTab";
+import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
 import { TodayHome } from "./today/TodayHome";
 
 const IS_DEV = process.env.NODE_ENV === "development";
@@ -302,7 +304,9 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
   if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar" || target === "sightings") return target;
-  return tabFromTarget(target, tabs)?.kind === "strategy" ? "strategy" : null;
+  const kind = tabFromTarget(target, tabs)?.kind;
+  // A stock page sits under Markets ("Markets > Company" in its header).
+  return kind === "strategy" ? "strategy" : kind === "ticker" ? "markets" : null;
 }
 
 /** Picks the active workspace and mounts it under its own key, so switching reloads every piece of state. */
@@ -430,6 +434,32 @@ function WorkspaceScoped({
         return { ...base, split: { other: target, side: side ?? l.split?.side ?? "right", ratio: l.split?.ratio ?? 0.5 } };
       }),
     [setLayout],
+  );
+
+  // The main pane's earlier pages, newest last, for a stock page's back arrow (this page visit only; views have no URL).
+  const backRef = useRef<string[]>([]);
+  const lastPrimaryRef = useRef(primary);
+  const goingBackRef = useRef(false);
+  useEffect(() => {
+    const prev = lastPrimaryRef.current;
+    lastPrimaryRef.current = primary;
+    if (goingBackRef.current) {
+      goingBackRef.current = false;
+      return;
+    }
+    if (prev && prev !== primary) backRef.current = [...backRef.current.filter((t) => t !== prev), prev].slice(-30);
+  }, [primary]);
+
+  /** The back arrow: the main pane's previous page (Markets when there is none); a split's other pane goes to Markets. */
+  const goBack = useCallback(
+    (role: PaneRole) => {
+      if (role === "other") return setOther("markets");
+      let prev: string | undefined;
+      while ((prev = backRef.current.pop()) !== undefined && prev === primaryRef.current);
+      goingBackRef.current = true;
+      goPrimary(prev ?? "markets");
+    },
+    [goPrimary, setOther],
   );
 
   /** Shows `target` in the focused pane, or focuses the pane that already shows it. */
@@ -829,7 +859,17 @@ function WorkspaceScoped({
       case "strategy":
         return { icon: TAB_ICON.strategy, name: ASSISTANT_NAME, detail: <ChatTitle tabId={tab.id} />, actions };
       case "ticker":
-        return { icon: TAB_ICON.ticker, name: tab.ticker, detail: <CompanyName ticker={tab.ticker} />, actions };
+        return {
+          icon: TAB_ICON.ticker,
+          name: tab.ticker,
+          trail: {
+            onBack: () => goBack(role),
+            parent: "Markets",
+            onParent: () => (role === "other" ? setOther("markets") : goPrimary("markets")),
+            current: <CompanyCrumb ticker={tab.ticker} />,
+          },
+          actions,
+        };
       case "sighting":
         return {
           icon: TAB_ICON.sighting,
@@ -863,6 +903,14 @@ function WorkspaceScoped({
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return renderTarget(null, role);
     if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} />;
+    if (tab.kind === "ticker") {
+      // The stock page lays out its own two panels, each scrolling on its own.
+      return (
+        <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
+          <TickerTab ticker={tab.ticker} />
+        </div>
+      );
+    }
     if (tab.kind === "dashboard" || tab.kind === "metrics" || tab.kind === "markets") {
       // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics and Markets are empty for now.
       return (
@@ -881,6 +929,10 @@ function WorkspaceScoped({
       </div>
     );
   };
+
+  // A stock page alone in the main frame (not in a split) gets the split-screen layout below.
+  const primaryTab = !split && primary ? tabFromTarget(primary, layout.tabs) : null;
+  const stockTicker = primaryTab?.kind === "ticker" ? primaryTab.ticker : null;
 
   const pane = (target: string | null, role: PaneRole) => (
     <Pane
@@ -949,21 +1001,39 @@ function WorkspaceScoped({
                 </>
               }
             />
-            {/* One white frame beside the sidebar, from the top of the app frame down; the panes fill it. */}
-            <div className="my-3 mr-3 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <div ref={areaRef} className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
-                {split ? (
-                  <SplitArea
-                    ratio={split.ratio}
-                    onRatio={(ratio) => setLayout((l) => (l.split ? { ...l, split: { ...l.split, ratio } } : l))}
-                    left={split.side === "left" ? pane(split.other, "other") : pane(primary, "primary")}
-                    right={split.side === "left" ? pane(primary, "primary") : pane(split.other, "other")}
-                  />
-                ) : (
-                  pane(primary, "single")
-                )}
+            {stockTicker ? (
+              // A stock page on its own is a split screen: two of the main frame side by side (2 : 1), each with its
+              // own header strip; the left carries the back arrow and "Markets > Company", the right is kept for trading.
+              <div ref={areaRef} className="my-3 mr-3 grid min-w-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2.5">
+                <section aria-label={labelFor(primary ?? "")} className={MAIN_FRAME}>
+                  {(() => {
+                    const strip = stripFor(primary, "single");
+                    return strip ? <PageStrip {...strip} /> : null;
+                  })()}
+                  <StockMain key={stockTicker} ticker={stockTicker} />
+                </section>
+                <section aria-label="Trading" className={MAIN_FRAME}>
+                  <div data-pane-header className="h-[54px] shrink-0 border-b border-line/[0.08]" />
+                  <div className="min-h-0 flex-1 overflow-y-auto" />
+                </section>
               </div>
-            </div>
+            ) : (
+              // One white frame beside the sidebar, from the top of the app frame down; the panes fill it.
+              <div className={`my-3 mr-3 flex-1 ${MAIN_FRAME}`}>
+                <div ref={areaRef} className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
+                  {split ? (
+                    <SplitArea
+                      ratio={split.ratio}
+                      onRatio={(ratio) => setLayout((l) => (l.split ? { ...l, split: { ...l.split, ratio } } : l))}
+                      left={split.side === "left" ? pane(split.other, "other") : pane(primary, "primary")}
+                      right={split.side === "left" ? pane(primary, "primary") : pane(split.other, "other")}
+                    />
+                  ) : (
+                    pane(primary, "single")
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
         {help.floating && !helpOnScreen ? <FloatingHelp userId={viewer.userId} view={helpView} onClose={() => setHelpFloating(false)} onDock={() => dockHelp("right")} /> : null}
@@ -974,7 +1044,17 @@ function WorkspaceScoped({
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
-type PageStripProps = { icon: Icon; name: string; detail?: React.ReactNode; actions?: React.ReactNode };
+/** The white frame beside the sidebar (the stock page shows two of them side by side). */
+const MAIN_FRAME = "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]";
+
+type PageStripProps = {
+  icon: Icon;
+  name: string;
+  detail?: React.ReactNode;
+  actions?: React.ReactNode;
+  /** A page under another (a stock page under Markets): a back arrow and "Parent > current" in place of the icon and name. */
+  trail?: { onBack: () => void; parent: string; onParent: () => void; current: React.ReactNode };
+};
 
 /**
  * A pane's page header: a 54px strip with the page's sidebar icon, its name in
@@ -982,7 +1062,44 @@ type PageStripProps = { icon: Icon; name: string; detail?: React.ReactNode; acti
  * 2026"), the pane's buttons at the right, and a hairline under it. It is the
  * pane's drag handle in split view (`data-pane-header`).
  */
-function PageStrip({ icon: I, name, detail, actions }: PageStripProps) {
+function PageStrip({ icon: I, name, detail, actions, trail }: PageStripProps) {
+  if (trail) {
+    return (
+      <div data-pane-header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-line/[0.08] pl-3 pr-2">
+        <button
+          type="button"
+          onClick={trail.onBack}
+          aria-label="Back"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-line/[0.05] text-fore-2 outline-none transition-colors hover:bg-line/[0.09] hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
+        >
+          <HugeiconsIcon icon={ArrowLeft02Icon} size={32} strokeWidth={ICON_STROKE} color="currentColor" style={{ width: 16, height: 16 }} aria-hidden />
+        </button>
+        <span aria-hidden className="h-5 w-px shrink-0 bg-line/[0.1]" />
+        <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center">
+          <ol className="flex min-w-0 items-center gap-1.5 text-fs-14 leading-fs-20">
+            <li className="shrink-0">
+              <button
+                type="button"
+                onClick={trail.onParent}
+                className="rounded text-fore-3 outline-none transition-colors hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
+              >
+                {trail.parent}
+              </button>
+            </li>
+            <li aria-hidden className="shrink-0 text-faint">
+              <ChevronRight width={14} height={14} strokeWidth={ICON_STROKE} />
+            </li>
+            <li className="min-w-0">
+              <h1 aria-current="page" className="truncate font-medium text-fore">
+                {trail.current}
+              </h1>
+            </li>
+          </ol>
+        </nav>
+        {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+      </div>
+    );
+  }
   return (
     <div data-pane-header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-line/[0.08] pl-4 pr-2">
       <h1 className="flex min-w-0 flex-1 items-center gap-2 text-fs-14 leading-fs-20 text-fore">
@@ -1013,10 +1130,9 @@ function TodayDate() {
   return <StripDetail text={date} />;
 }
 
-/** A ticker page's company name once it loads (nothing when only the ticker is known). */
-function CompanyName({ ticker }: { ticker: string }) {
-  const name = useCompanyName(ticker);
-  return <StripDetail text={name && name !== ticker ? name : null} />;
+/** A stock page's company name in its header trail; the ticker until the name loads. */
+function CompanyCrumb({ ticker }: { ticker: string }) {
+  return <>{useCompanyName(ticker) ?? ticker}</>;
 }
 
 /** The open Falcon AI chat's title, when it is short and on one line; the chat list shows just "Falcon AI". */
