@@ -49,8 +49,10 @@ export const SHOWN = 3;
 export const MIN_MOVE = 0.01;
 /** Earnings listed in the next section (more: "among others"). */
 export const MAX_EARNINGS = 4;
-export const MAX_EARNINGS_WEEK = 5;
-const MAX_LOCKUPS = 3;
+export const MAX_EARNINGS_WEEK = 3;
+/** Lock-ups kept in the facts; a reader sees at most MAX_HELD_LOCKUPS, and only of stocks they hold. */
+const MAX_LOCKUPS = 10;
+export const MAX_HELD_LOCKUPS = 2;
 /** Words of a + the shown b + c: the upper bound is hard (code trims to it); the lower one is noted. */
 export const WORD_RANGE = [80, 120] as const;
 /** A model section longer than this once filled is rejected (its template is shorter). */
@@ -565,8 +567,11 @@ function andJoin(items: Part[][], last = " and "): Part[] {
   return out;
 }
 
-/** The calendar section as lines (code only). Pure. */
-export function renderNext(n: NextFacts): Part[][] {
+/** The calendar section's pieces: the earnings and macro lines, index changes (shown to everyone) and lock-ups (shown to holders). */
+export type NextParts = { lines: Part[][]; index: Part[][]; lockups: { ticker: string; parts: Part[] }[]; empty: string };
+
+/** The calendar section's pieces (code only). Pure. */
+export function nextParts(n: NextFacts): NextParts {
   const lines: Part[][] = [];
   const day = (d: string) => (n.multiDay ? [t(" "), b(shortDay(d))] : []);
   if (n.earnings.length) {
@@ -586,12 +591,32 @@ export function renderNext(n: NextFacts): Part[][] {
     // "OGN leaves S&P SmallCap 600" reads "leaves the S&P SmallCap 600".
     const title = x.title.replace(/\b(joins|leaves|enters|exits) (?!the )/, "$1 the ");
     const head = x.ticker && title.startsWith(x.ticker) ? [b(x.ticker), t(title.slice(x.ticker.length))] : [t(title)];
-    return [...head, ...day(x.date), ...(x.timeLabel ? [t(` ${x.timeLabel.toLowerCase()}`)] : [])];
+    // Over several days the day is enough (index changes take effect at the open).
+    return [...head, ...day(x.date), ...(x.timeLabel && !n.multiDay ? [t(` ${x.timeLabel.toLowerCase()}`)] : [])];
   };
-  const other: Part[][] = [...n.lockups.map((l) => [b(l.ticker), t(" lock-up expires"), ...day(l.date)]), ...n.index.map(indexItem)];
-  if (other.length) lines.push([t("Also: "), ...andJoin(other), t(".")]);
-  if (!lines.length) lines.push([t(n.multiDay ? "Nothing major is on Falcon's calendar." : "Nothing major is left on Falcon's calendar.")]);
-  return lines;
+  return {
+    lines,
+    index: n.index.map(indexItem),
+    lockups: n.lockups.map((l) => ({ ticker: l.ticker, parts: [b(l.ticker), t(" lock-up expires"), ...day(l.date)] })),
+    empty: n.multiDay ? "Nothing major is on Falcon's calendar." : "Nothing major is left on Falcon's calendar.",
+  };
+}
+
+/** The calendar section for one reader: lock-ups only of stocks they hold (at most MAX_HELD_LOCKUPS), index changes for everyone. Pure. */
+export function composeNext(p: NextParts, tickers: ReadonlySet<string> = new Set()): Part[][] {
+  const held = p.lockups.filter((l) => tickers.has(l.ticker)).slice(0, MAX_HELD_LOCKUPS);
+  const also = [...held.map((l) => l.parts), ...p.index];
+  const lines = [...p.lines];
+  if (also.length) lines.push([t("Also: "), ...andJoin(also), t(".")]);
+  return lines.length ? lines : [[t(p.empty)]];
+}
+
+/** The shared calendar section (no lock-ups). Pure. */
+export const renderNext = (n: NextFacts): Part[][] => composeNext(nextParts(n));
+
+/** The brief's calendar section for a reader; a brief stored before the pieces existed keeps its own lines. Pure. */
+export function nextFor(brief: Pick<Brief, "next" | "nextParts">, tickers: ReadonlySet<string>): Part[][] {
+  return brief.nextParts ? composeNext(brief.nextParts, tickers) : brief.next;
 }
 
 /* ================================================================== facts */
@@ -900,7 +925,9 @@ export type Brief = {
   /** "No major market-moving news today." on a quiet day. */
   quietText: string;
   nextHeading: string;
+  /** The shared calendar section (index changes, no lock-ups); nextFor adds a reader's held lock-ups from nextParts. */
   next: Part[][];
+  nextParts?: NextParts;
   tickerStories: BriefFacts["tickerStories"];
   /** model: every section the model wrote passed; mixed: some fell back; template: no model text. */
   source: "model" | "mixed" | "template";
@@ -960,7 +987,8 @@ export function assembleBrief(f: BriefFacts, output: ModelOutput | null, generat
 
   // The word range is hard: past its top, trim every story alike (the reader may see promoted ones) until it fits:
   // 1. one affected company, 2. none, 3. the first sentence only.
-  const next = renderNext(f.next);
+  const parts = nextParts(f.next);
+  const next = composeNext(parts);
   const fixed = (market ? wordCount(market) : 0) + (f.quiet ? wordCount([t(QUIET_TEXT)]) : 0) + next.reduce((n, l) => n + wordCount(l), 0);
   let stories: BriefStory[] = [];
   let words = 0;
@@ -991,6 +1019,7 @@ export function assembleBrief(f: BriefFacts, output: ModelOutput | null, generat
     quietText: QUIET_TEXT,
     nextHeading: f.next.heading,
     next,
+    nextParts: parts,
     tickerStories: f.tickerStories,
     source: !output ? "template" : fellBack ? (used ? "mixed" : "template") : "model",
     problems,

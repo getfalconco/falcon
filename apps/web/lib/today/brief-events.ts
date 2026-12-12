@@ -295,6 +295,29 @@ function analystRating(c: Ctx): string | null {
 const PLURAL_VS: Record<string, string> = { above: "beat expectations", below: "missed expectations", in_line: "matched expectations", mixed: "were mixed against expectations" };
 const SINGULAR_VS: Record<string, string> = { above: "beat expectations", below: "missed expectations", in_line: "matched expectations", mixed: "was mixed against expectations" };
 
+const BEAT_WORDS = /\b(?:beat|beats|beating|tops|topped|exceed(?:s|ed)?|surpass(?:es|ed)?|above (?:the )?(?:estimates?|consensus|expectations)|ahead of (?:the )?(?:estimates?|consensus|expectations))\b/i;
+const MISS_WORDS = /\b(?:miss|misses|missed|missing|falls? short|fell short|below (?:the )?(?:estimates?|consensus|expectations)|short of (?:the )?(?:estimates?|consensus|expectations)|lag(?:s|ged)? (?:the )?(?:estimates?|consensus|expectations))\b/i;
+
+/**
+ * The verdict the brief may state: the stored one, unless the headline, the
+ * card line or a verified fact says otherwise (a beat when it says missed, a
+ * miss when it says beat, either when it says in line). Then "mixed" only
+ * when verified facts show both a beat and a miss, else none (the figure
+ * alone). Pure.
+ */
+export function statedVerdict(c: Pick<EventInput, "verdict" | "headline" | "whatIsNew" | "facts">): string | null {
+  const text = `${c.headline} ${c.whatIsNew ?? ""}`;
+  const facts = c.facts.map((f) => `${f.label} ${f.value}`).join(" | ");
+  const factBeat = BEAT_WORDS.test(facts);
+  const factMiss = MISS_WORDS.test(facts);
+  const beat = BEAT_WORDS.test(text) || factBeat;
+  const miss = MISS_WORDS.test(text) || factMiss;
+  const v = c.verdict;
+  const conflict = (v === "above" && miss) || (v === "below" && beat) || (v === "in_line" && (beat || miss));
+  if (!conflict) return v;
+  return factBeat && factMiss ? "mixed" : null;
+}
+
 function earnings(c: Ctx): string | null {
   const a = c.consensus?.epsActual;
   const e = c.consensus?.epsEstimate;
@@ -309,8 +332,9 @@ function earnings(c: Ctx): string | null {
     const cmp = ra > re ? "above" : ra < re ? "below" : "in line with";
     return `${c.co} reported quarterly EPS of ${eps}, ${cmp} the ${est} consensus`;
   }
-  const vs = PLURAL_VS[c.verdict];
-  if (!vs) return null;
+  if (!PLURAL_VS[c.verdict]) return null;
+  const stated = statedVerdict(c);
+  const vs = stated ? PLURAL_VS[stated] : null;
   const m = fact(
     c,
     /\b(?:revenues?|net sales|sales|EPS|earnings per share|net income)\b/i,
@@ -318,7 +342,8 @@ function earnings(c: Ctx): string | null {
     /outlook|guidance|forecast|growth|comparable|\bcomps?\b|margin|prior|expected|estimate|consensus|per (?:active|client|member)|impact|benefit|target|share of|segment|backlog|from/i,
   );
   if (!m) return null;
-  return `${c.co} reported ${put(c, "metric", metricName(m.label))} of ${put(c, "metric_value", m.value)}, and results ${put(c, "vs", vs)}`;
+  const figure = `${c.co} reported ${put(c, "metric", metricName(m.label))} of ${put(c, "metric_value", m.value)}`;
+  return vs ? `${figure}, and results ${put(c, "vs", vs)}` : figure;
 }
 
 const GUIDANCE_LABEL = /\b(?:outlook|guidance|forecast)\b/i;
@@ -356,7 +381,8 @@ function guidance(c: Ctx): string | null {
   const metric = put(c, "metric", metricName(pick.f.label));
   const val = put(c, "metric_value", pick.value);
   // The verdict reads on the outlook only when it is one way; "mixed" belongs to a whole report.
-  const vs = c.verdict === "above" || c.verdict === "below" ? `, which ${put(c, "vs", SINGULAR_VS[c.verdict]!)}` : "";
+  const stated = statedVerdict(c);
+  const vs = stated === "above" || stated === "below" ? `, which ${put(c, "vs", SINGULAR_VS[stated]!)}` : "";
   const range = isRange(pick.value) ? "a range of " : "";
   if (dir === "raised" || dir === "cut") return `${c.co} ${dir} its ${metric} to ${range}${val}${vs}`;
   if (dir === "reaffirmed") return `${c.co} reaffirmed its ${metric} of ${val}${vs}`;

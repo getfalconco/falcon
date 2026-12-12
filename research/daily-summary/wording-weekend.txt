@@ -1,22 +1,22 @@
 Weekend summary, Saturday 2026-12-12 (live, code template)
 
-Daily summary  Weekend  Updated 11:34 AM ET
+Daily summary  Weekend  Updated 11:44 AM ET  (118 words; trimmed to fit 120 words (step 2))
 
 The S&P 500 fell 3.2% for the week, and the Russell 2000 fell 4.6%.
-Tesla (TSLA) called off merger talks with Space Exploration Technologies (SPCX).
-Skydance (SKYD) signed a partnership with James Cameron and his production business Lightstorm.
-Robinhood Markets (HOOD) launched crypto perpetual futures.
+Tesla (TSLA) called off merger talks with Space Exploration Technologies (SPCX). The stock underperformed its sector by 11.1%.
+Skydance (SKYD) signed a partnership with James Cameron and his production business Lightstorm. The stock outperformed its sector by 9.8%.
+Robinhood Markets (HOOD) launched crypto perpetual futures. The stock outperformed its sector by 6.0%.
 
 Next week
-Earnings: ORCL Mon after the close (Falcon expects 8.2%, options imply 12.8%), NDSN Tue after the close (Falcon expects 3.2%, options imply 4.9%), JBL Wed before the open (Falcon expects 5.0%, options imply 8.4%), LEN Wed after the close (Falcon expects 4.0%, options imply 6.2%), ACN Thu before the open (Falcon expects 5.6%, options imply 7.5%), among others.
-Also: ANT lock-up expires Tue, FCBM lock-up expires Mon, KARD lock-up expires Mon, OGN leaves the S&P SmallCap 600 Wed before the open and PRM joins the S&P SmallCap 600 Wed before the open.
+Earnings: ORCL Mon after the close (Falcon expects 8.2%, options imply 12.8%), NDSN Tue after the close (Falcon expects 3.2%, options imply 4.9%), JBL Wed before the open (Falcon expects 5.0%, options imply 8.4%), among others.
+Also: OGN leaves the S&P SmallCap 600 Wed and PRM joins the S&P SmallCap 600 Wed.
 
 Candidates 4 to 6 (shown when the reader holds them):
-Synopsys (SNPS) reported Q4 revenue of $2.612 billion, and results beat expectations.
-Caseys General Stores (CASY) raised its FY2027 EBITDA growth outlook to a range of 10% to 12%.
-Ciena (CIEN) reported Q4 adjusted EPS of $1.89, and results matched expectations.
+Synopsys (SNPS) reported Q4 revenue of $2.612 billion, and results beat expectations. The stock outperformed its sector by 5.8%.
+Caseys General Stores (CASY) raised its FY2027 EBITDA growth outlook to a range of 10% to 12%. The stock outperformed its sector by 5.2%.
+Ciena (CIEN) reported Q4 adjusted EPS of $1.89. The stock underperformed its sector by 5.1%.
 
 Left out for lack of specifics (5): AVGO (other), APP (analyst_rating), BR (guidance_change), PFG (other), CMCSA (guidance_change)
 Macro: FOMC rate decision is out but Falcon has no result for it; the market line leaves it out.
 
-On the Today page (wording-weekend.png) the preview reader's holdings are promoted first (rule 1), so it shows SKYD, SNPS and CIEN.
+On the Today page (wording-weekend.png) the preview reader's holdings are promoted first (rule 1).

@@ -6,7 +6,7 @@ import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
 import { dayPart, greetingName } from "@/lib/workspace/greeting";
-import { storiesFor, type Brief, type Part } from "@/lib/today/brief";
+import { nextFor, storiesFor, type Brief, type Part } from "@/lib/today/brief";
 import { portfolioLine } from "@/lib/today/brief-portfolio";
 import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
 import { useWorkspace } from "../context";
@@ -702,7 +702,7 @@ function Summary({ data, slotDelay }: { data: TodayData | null; slotDelay: numbe
   return (
     <div className={`${SECTION_GAP} grid [&>*]:[grid-area:1/1]`}>
       {skeleton ? <SummarySkeleton hidden={leaving} /> : null}
-      {ready ? <SummaryBody brief={brief} stories={stories} portfolio={portfolio} headingId={headingId} baseDelay={cached ? slotDelay : 0} analysisLink={analysisLink} /> : null}
+      {ready ? <SummaryBody brief={brief} stories={stories} next={nextFor(brief, mine)} portfolio={portfolio} headingId={headingId} baseDelay={cached ? slotDelay : 0} analysisLink={analysisLink} /> : null}
     </div>
   );
 }
@@ -758,9 +758,12 @@ function SummaryBody({
   headingId,
   baseDelay,
   analysisLink,
+  next,
 }: {
   brief: Brief;
   stories: ReturnType<typeof storiesFor>;
+  /** The calendar section with the reader's held lock-ups. */
+  next: Part[][];
   portfolio: Part[] | null;
   headingId: string;
   baseDelay: number;
@@ -809,7 +812,7 @@ function SummaryBody({
       <div style={piece()} className="today-piece mt-3">
         <h4 className={BRIEF_SUB}>{brief.nextHeading}</h4>
         <div className="mt-1.5 space-y-1">
-          {brief.next.map((line, i) => (
+          {next.map((line, i) => (
             <p key={i} className={BRIEF_TEXT}>
               {renderParts(line)}
             </p>

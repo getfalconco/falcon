@@ -1,6 +1,7 @@
 // Run: cd packages/engine && node --import tsx --test ../../apps/web/lib/today/brief.test.ts
 // No network, no database, no model: the writer is a mock.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   assembleBrief,
@@ -8,8 +9,10 @@ import {
   buildFacts,
   compareRelease,
   fill,
+  SHOWN,
   groupStories,
   macroResultClause,
+  nextFor,
   modelFacts,
   notableMover,
   buildMetrics,
@@ -25,6 +28,7 @@ import {
   type MacroRelease,
   type ProcessedStory,
 } from "./brief.ts";
+import { statedVerdict } from "./brief-events.ts";
 import { portfolioLine, weekWindow } from "./brief-portfolio.ts";
 import { resolveEdition, tradedSince } from "./market-session.ts";
 
@@ -668,4 +672,55 @@ test("grammar: every story, market and calendar variant reads cleanly", () => {
   }
   assert.ok(texts.length > 150, String(texts.length));
   for (const x of texts) assert.deepEqual(grammarProblems(x), [], x);
+});
+
+/* ------------------------------------------------------------ length on real data */
+
+/** Real inputs read from the database (lib/today/fixtures: the ranked stories' groups, the calendar, the quotes). */
+function fixture(name: string): BriefInputs {
+  const j = JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8")) as Omit<BriefInputs, "edition" | "sharedUniverse"> & { sharedUniverse: string[] };
+  return { ...j, edition: resolveEdition(j.nowMs), sharedUniverse: new Set(j.sharedUniverse) };
+}
+
+test("length: the real weekend and weekday briefs fit 80 to 120 words, reactions kept", () => {
+  for (const name of ["weekend-2026-12-12", "afterclose-2026-12-10"]) {
+    const inp = fixture(name);
+    const b = assembleBrief(buildFacts(inp), null, inp.nowMs);
+    assert.ok(b.words >= WORD_RANGE[0] && b.words <= WORD_RANGE[1], `${name}: ${b.words} words`);
+    // The calendar is shortened before the stories, and the stories lose affected names before their reaction.
+    assert.ok(!b.problems.some((p) => /step 3/.test(p)), `${name}: ${b.problems.join("; ")}`);
+    for (const s of b.stories.slice(0, SHOWN)) if (s.ticker) assert.match(partsText(s.parts), /The stock /, `${name}: ${partsText(s.parts)}`);
+    for (const x of [b.market, ...b.stories.map((s) => s.parts), ...b.next]) if (x) assert.deepEqual(grammarProblems(partsText(x)), [], partsText(x));
+  }
+});
+
+test("calendar: at most three earnings over a week; lock-ups only for holders, at most two; index changes for everyone", () => {
+  const inp = fixture("weekend-2026-12-12");
+  const b = assembleBrief(buildFacts(inp), null, inp.nowMs);
+  const shared = b.next.map(partsText).join("\n");
+  assert.equal((shared.match(/\(Falcon expects|\(no options data\)/g) ?? []).length, 3);
+  assert.match(shared, /among others\./);
+  assert.doesNotMatch(shared, /lock-up/);
+  assert.match(shared, /OGN leaves the S&P SmallCap 600 Wed/);
+  const held = nextFor(b, new Set(["ANT", "FCBM", "KARD"])).map(partsText).join("\n");
+  assert.equal((held.match(/lock-up expires/g) ?? []).length, 2);
+  assert.match(held, /^Also: \S+ lock-up expires \w+, \S+ lock-up expires \w+, OGN leaves/m);
+  // A brief stored before the pieces existed keeps its own lines.
+  assert.deepEqual(nextFor({ next: b.next }, new Set(["ANT"])), b.next);
+});
+
+/* ------------------------------------------------------------ verdict conflicts */
+
+test("verdict: a stored verdict the story contradicts is not stated", () => {
+  const ciena = { primary: "CIEN", primaryName: "Ciena Corp", eventType: "earnings_result", verdict: "in_line", headline: "Ciena Q4 Adj. EPS $1.89 Misses $2.09 Estimate, Sales $1.798B Beat $1.759B Estimate", facts: facts({ label: "Q4 adjusted EPS", value: "$1.89" }, { label: "Q4 sales", value: "$1.798B" }) };
+  assert.equal(storyText(ciena, false), "Ciena (CIEN) reported Q4 adjusted EPS of $1.89.");
+  // Both a beat and a miss verified in the facts: "mixed".
+  const both = { ...ciena, facts: facts({ label: "Q4 adjusted EPS", value: "$1.89" }, { label: "EPS versus estimate", value: "missed by $0.20" }, { label: "Sales versus estimate", value: "beat by $39 million" }) };
+  assert.equal(storyText(both, false), "Ciena (CIEN) reported Q4 adjusted EPS of $1.89, and results were mixed against expectations.");
+  assert.equal(statedVerdict({ verdict: "above", headline: "Aaa misses estimates", whatIsNew: null, facts: [] }), null);
+  assert.equal(statedVerdict({ verdict: "below", headline: "Aaa tops estimates", whatIsNew: null, facts: [] }), null);
+  assert.equal(statedVerdict({ verdict: "above", headline: "Aaa tops estimates", whatIsNew: null, facts: [] }), "above");
+  assert.equal(statedVerdict({ verdict: "above", headline: "Aaa posts results", whatIsNew: null, facts: [] }), "above");
+  // Guidance: a contradicted verdict is left off too.
+  assert.equal(storyText({ eventType: "guidance_change", verdict: "above", headline: "Aaa raises outlook but misses estimates", facts: facts({ label: "New FY revenue outlook", value: "$1.2 billion" }) }, false), "Aaa (AAA) raised its FY revenue outlook to $1.2 billion.");
 });
