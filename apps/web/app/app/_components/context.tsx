@@ -54,6 +54,8 @@ export type WorkspaceApi = {
   clearPaper: () => Promise<void>;
   /** Opens Settings, on a section when given ("portfolio": the full positions list). */
   openSettings: (section?: "portfolio") => void;
+  /** Opens Integrations; `collapseRail` folds the sidebar to its icons first (Today's Get started). */
+  openIntegrations: (opts?: { collapseRail?: boolean }) => void;
 };
 
 export const WorkspaceContext = createContext<WorkspaceApi | null>(null);

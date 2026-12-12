@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
 import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, Waypoints, X, Zap } from "lucide-react";
-import { ChartLineData02Icon, DashboardSquare03Icon } from "@hugeicons/core-free-icons";
+import { ChartLineData02Icon, DashboardSquare03Icon, PlugIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
 import type { TabKind } from "@/lib/workspace/layout";
@@ -37,7 +37,7 @@ import { useOptionalDragDock, type DragPayload } from "./split/dnd";
  * the rail and the top bar (the Dashboard's is Hugeicons' DashboardSquare03).
  */
 
-export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "graph" | "calendar" | "strategy";
+export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "graph" | "calendar" | "strategy" | "integrations";
 
 /** Stroke for the rail's and the top bar's icons: lucide's 2, rounded caps and joins. */
 export const ICON_STROKE = 2;
@@ -51,6 +51,7 @@ export const TAB_ICON: Record<TabKind, Icon> = {
   markets: MarketsIcon,
   graph: Waypoints,
   calendar: CalendarDays,
+  integrations: IntegrationsIcon,
   ticker: LineChart,
   sighting: Zap,
   strategy: MessageSquareText,
@@ -99,6 +100,21 @@ export function MarketsIcon({ width = 16, className }: SVGProps<SVGSVGElement>) 
   );
 }
 
+/** The Integrations rail icon: Hugeicons' Plug (free stroke-rounded set), drawn and fitted like DashboardIcon. */
+export function IntegrationsIcon({ width = 16, className }: SVGProps<SVGSVGElement>) {
+  return (
+    <HugeiconsIcon
+      icon={PlugIcon}
+      size={32}
+      strokeWidth={ICON_STROKE}
+      color="currentColor"
+      className={className}
+      style={{ width: Number(width), height: Number(width) }}
+      aria-hidden
+    />
+  );
+}
+
 export const NAV: RailItem<NavId>[] = [
   {
     id: "dashboard",
@@ -114,6 +130,7 @@ export const NAV: RailItem<NavId>[] = [
   { id: "graph", label: "Graph", icon: Waypoints },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "strategy", label: "Falcon AI", icon: MessageSquareText },
+  { id: "integrations", label: "Integrations", icon: IntegrationsIcon },
 ];
 
 /** The workspace rail: NAV without Sightings, which opens from See all on the Dashboard. */

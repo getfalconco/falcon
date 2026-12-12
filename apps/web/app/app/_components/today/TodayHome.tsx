@@ -183,14 +183,14 @@ const CONNECT_SURFACE =
 
 /**
  * A wide card above the greeting for a member with no portfolio: what
- * connecting a brokerage gives them and a Get started button (not wired
- * yet). No close button: it stays until a portfolio is connected. On wide
+ * connecting a brokerage gives them and a Get started button, which folds
+ * the sidebar to its icons and opens Integrations. No close button: it stays until a portfolio is connected. On wide
  * screens a grid of brokerage app icons on one tilted plane fills its right
  * side.
  */
 function ConnectBrokerageCard() {
-  // TODO: open the brokerage connection flow once it exists.
-  const onConnect = () => {};
+  const { openIntegrations } = useWorkspace();
+  const onConnect = () => openIntegrations({ collapseRail: true });
   return (
     <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
       <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[300px] xl:block" style={CLUSTER_MASK}>

@@ -53,6 +53,7 @@ import { AccountRow } from "./AccountRow";
 import { StockSearch } from "./StockSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { CalendarView } from "./tabs/CalendarView";
+import { IntegrationsView } from "./integrations/IntegrationsView";
 import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
@@ -295,7 +296,7 @@ const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings", "help"]);
 function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
   const found = tabs.find((t) => t.id === target);
   if (found) return found;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar") return { id: target, kind: target };
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar" || target === "integrations") return { id: target, kind: target };
   if (target.startsWith("ticker:")) return { id: target, kind: "ticker", ticker: target.slice(7) };
   if (target.startsWith("sighting:")) return { id: target, kind: "sighting", cardId: target.slice(9) };
   if (target.startsWith("strategy:")) return { id: target, kind: "strategy", strategyId: target.slice(9) };
@@ -304,7 +305,7 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
 
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar" || target === "sightings") return target;
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar" || target === "integrations" || target === "sightings") return target;
   const kind = tabFromTarget(target, tabs)?.kind;
   // A stock page sits under Markets ("Markets > Company" in its header).
   return kind === "strategy" ? "strategy" : kind === "ticker" ? "markets" : null;
@@ -510,6 +511,25 @@ function WorkspaceScoped({
     [setLayout],
   );
 
+  // The sidebar collapsed to its icons, per user (lib/workspace/layout.ts); expanded by default.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed(viewer.userId));
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((c) => {
+      writeSidebarCollapsed(viewer.userId, !c);
+      return !c;
+    });
+  }, [viewer.userId]);
+  const openIntegrations = useCallback(
+    ({ collapseRail = false }: { collapseRail?: boolean } = {}) => {
+      if (collapseRail) {
+        setSidebarCollapsed(true);
+        writeSidebarCollapsed(viewer.userId, true);
+      }
+      navigate("integrations");
+    },
+    [navigate, viewer.userId],
+  );
+
   const api: WorkspaceApi = useMemo(
     () => ({
       feed: sightings.feed,
@@ -548,10 +568,11 @@ function WorkspaceScoped({
       createPaper: holdingsApi.createPaper,
       clearPaper: holdingsApi.clearPaper,
       openSettings,
+      openIntegrations,
     }),
     // `sightings.refresh` is rebuilt every render; the rest decides.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [close, portfolio, portfolioLoaded, portfolioSet, getToken, holdingsApi.holdings, holdingsApi.saveImport, holdingsApi.clearHoldings, holdingsApi.refreshHoldings, holdingsApi.createPaper, holdingsApi.clearPaper, openSettings, navigate, open, openStrategy, scope, setPortfolio, setLayout, sightings.feed, sightings.loadedAt, sightings.sample, sightings.status, strategies],
+    [close, portfolio, portfolioLoaded, portfolioSet, getToken, holdingsApi.holdings, holdingsApi.saveImport, holdingsApi.clearHoldings, holdingsApi.refreshHoldings, holdingsApi.createPaper, holdingsApi.clearPaper, openSettings, openIntegrations, navigate, open, openStrategy, scope, setPortfolio, setLayout, sightings.feed, sightings.loadedAt, sightings.sample, sightings.status, strategies],
   );
 
   // `/app?ticker=AAPL` (the admin's ticker links, lib/workspace/ticker-link.ts) opens that ticker page once.
@@ -574,6 +595,8 @@ function WorkspaceScoped({
           return "Graph";
         case "calendar":
           return "Calendar";
+        case "integrations":
+          return "Integrations";
         case "strategy":
           return "Falcon AI";
         case "ticker":
@@ -610,6 +633,7 @@ function WorkspaceScoped({
       if (tab.kind === "markets") return "Markets";
       if (tab.kind === "graph") return "Graph";
       if (tab.kind === "calendar") return "Calendar";
+      if (tab.kind === "integrations") return "Integrations (connect a brokerage)";
       if (tab.kind === "ticker") return `Ticker page for ${tab.ticker}`;
       if (tab.kind === "sighting") {
         const card = sightings.feed?.cards.find((c) => c.id === tab.cardId);
@@ -633,21 +657,13 @@ function WorkspaceScoped({
   const openItems: OpenItem[] = useMemo(
     () =>
       layout.tabs
-        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "graph" && t.kind !== "calendar")
+        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "graph" && t.kind !== "calendar" && t.kind !== "integrations")
         .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? titleFor(t).split(" ")[0] : undefined })),
     [layout.tabs, titleFor],
   );
 
   const current = navOf(focusedTarget, layout.tabs);
 
-  // The sidebar collapsed to its icons, per user (lib/workspace/layout.ts); expanded by default.
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed(viewer.userId));
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((c) => {
-      writeSidebarCollapsed(viewer.userId, !c);
-      return !c;
-    });
-  }, [viewer.userId]);
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
   /** Lab (empty while it is rebuilt): an open Lab tab, else the stable "lab" one. */
@@ -856,6 +872,7 @@ function WorkspaceScoped({
         return { icon: TAB_ICON.markets, name: "Markets", actions };
       case "graph":
       case "calendar":
+      case "integrations":
         return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
       case "strategy":
         return { icon: TAB_ICON.strategy, name: ASSISTANT_NAME, detail: <ChatTitle tabId={tab.id} />, actions };
@@ -909,6 +926,13 @@ function WorkspaceScoped({
       return (
         <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
           <TickerTab ticker={tab.ticker} />
+        </div>
+      );
+    }
+    if (tab.kind === "integrations") {
+      return (
+        <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
+          <IntegrationsView />
         </div>
       );
     }
@@ -1223,6 +1247,7 @@ function TabContent({ tab }: { tab: Tab }) {
     case "dashboard":
     case "metrics":
     case "markets":
+    case "integrations":
       // Rendered in renderTarget.
       return null;
     case "graph":
