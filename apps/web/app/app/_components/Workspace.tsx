@@ -46,6 +46,7 @@ import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpC
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
+import { AppBanner, BANNER_BG } from "./shell/AppBanner";
 import { AccountRow } from "./AccountRow";
 import { StockSearch } from "./StockSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
@@ -911,48 +912,52 @@ function WorkspaceScoped({
       </div>
 
       <DragDockProvider areaRef={areaRef} onDrop={onDrop}>
-        <div className="hidden h-[100dvh] overflow-hidden bg-page text-fore lg:flex" style={{ fontFamily: GEIST }}>
-          <Sidebar
-            items={RAILS.portfolio}
-            current={current}
-            onNav={nav}
-            split={{
-              marked: split && primary ? new Set([primary, split.other]) : EMPTY_SET,
-              primaryTarget: primary,
-              targetOf: navTarget,
-              onSplit: (id) => splitWith(id === "strategy" ? labTarget() : id),
-              onCloseSplit: closePane,
-            }}
-            onHelp={openHelp}
-            onSignOut={signOut}
-            app={{
-              collapsed: sidebarCollapsed,
-              onToggleCollapsed: toggleSidebar,
-              search: ({ expanded, tip }) => <StockSearch expanded={expanded} hint={mac ? "⌘K" : "Ctrl K"} tip={tip} />,
-              // The selector is off for now (the app stays on the current workspace); flip SHOW_WORKSPACE_SWITCHER to bring it back.
-              account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} />,
-              workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,
-            }}
-            status={
-              <>
-                {status}
-                {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
-              </>
-            }
-          />
-          {/* One white frame from the top of the window down, beside the sidebar; the panes fill it. */}
-          <div className="my-3 mr-3 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-            <div ref={areaRef} className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
-              {split ? (
-                <SplitArea
-                  ratio={split.ratio}
-                  onRatio={(ratio) => setLayout((l) => (l.split ? { ...l, split: { ...l.split, ratio } } : l))}
-                  left={split.side === "left" ? pane(split.other, "other") : pane(primary, "primary")}
-                  right={split.side === "left" ? pane(primary, "primary") : pane(split.other, "other")}
-                />
-              ) : (
-                pane(primary, "single")
-              )}
+        {/* The dark banner on top; under it the app (sidebar and main frame) in a frame with rounded top corners, the banner's color behind them. */}
+        <div className={`hidden h-[100dvh] flex-col overflow-hidden lg:flex ${BANNER_BG}`} style={{ fontFamily: GEIST }}>
+          <AppBanner />
+          <div className="flex min-h-0 flex-1 overflow-hidden rounded-t-xl bg-page text-fore">
+            <Sidebar
+              items={RAILS.portfolio}
+              current={current}
+              onNav={nav}
+              split={{
+                marked: split && primary ? new Set([primary, split.other]) : EMPTY_SET,
+                primaryTarget: primary,
+                targetOf: navTarget,
+                onSplit: (id) => splitWith(id === "strategy" ? labTarget() : id),
+                onCloseSplit: closePane,
+              }}
+              onHelp={openHelp}
+              onSignOut={signOut}
+              app={{
+                collapsed: sidebarCollapsed,
+                onToggleCollapsed: toggleSidebar,
+                search: ({ expanded, tip }) => <StockSearch expanded={expanded} hint={mac ? "⌘K" : "Ctrl K"} tip={tip} />,
+                // The selector is off for now (the app stays on the current workspace); flip SHOW_WORKSPACE_SWITCHER to bring it back.
+                account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} />,
+                workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,
+              }}
+              status={
+                <>
+                  {status}
+                  {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
+                </>
+              }
+            />
+            {/* One white frame beside the sidebar, from the top of the app frame down; the panes fill it. */}
+            <div className="my-3 mr-3 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <div ref={areaRef} className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
+                {split ? (
+                  <SplitArea
+                    ratio={split.ratio}
+                    onRatio={(ratio) => setLayout((l) => (l.split ? { ...l, split: { ...l.split, ratio } } : l))}
+                    left={split.side === "left" ? pane(split.other, "other") : pane(primary, "primary")}
+                    right={split.side === "left" ? pane(primary, "primary") : pane(split.other, "other")}
+                  />
+                ) : (
+                  pane(primary, "single")
+                )}
+              </div>
             </div>
           </div>
         </div>
