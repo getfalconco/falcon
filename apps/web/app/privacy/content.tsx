@@ -15,7 +15,7 @@ export const PRIVACY_INTRO = (
     <P>
       This Privacy Policy explains how <Fact k="entityName" /> (&quot;Falcon&quot;, &quot;we&quot;, &quot;us&quot;)
       collects, uses, shares and protects personal data when you use the Falcon web app at app.getfalcon.co, the
-      website at getfalcon.co, our waitlist and early-access programme, and the services that power them (together,
+      website at getfalcon.co, our early-access programme, and the services that power them (together,
       the &quot;Service&quot;). It also covers people who apply to work with us.
     </P>
     <P>
@@ -73,8 +73,8 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
           <LI>
             <Term>Account details:</Term> your email address, a password (stored by our authentication provider as a
             one-way hash; we never see it in readable form), the name you give us, your account identifier, and
-            account status such as whether you have been admitted from the waitlist, your membership tier and the
-            dates your account was created and last signed in.
+            account status such as whether your email is confirmed and the dates your account was created and last
+            signed in.
           </LI>
           <LI>
             <Term>One-time codes:</Term> sign-up confirmation and password reset use codes emailed to you.
@@ -83,20 +83,6 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
             <Term>Signed-in sessions:</Term> our authentication provider keeps a record of each session (when it
             started and was last used, the device and browser it came from, and the IP address it reports), so Settings
             can show where you are logged in and log you out of all devices.
-          </LI>
-        </UL>
-
-        <H3>Early-access application</H3>
-        <UL>
-          <LI>
-            Your full name, email address and phone number (with country code), and a password for the account the
-            application creates.
-          </LI>
-          <LI>
-            Your answers to the application questions: what best describes you (for example founder, finance
-            professional or trader), the approximate band of capital you trade with, how you make trading decisions,
-            and your free-text answers about what you find hardest and what you hope Falcon will do for you, and
-            whether you accepted the programme&apos;s terms.
           </LI>
         </UL>
 
@@ -308,8 +294,7 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
         </P>
         <P>
           Outputs are generated automatically and are not decisions about you. We do not use AI or other automated
-          processing to make decisions that have legal or similarly significant effects on you. Early-access
-          applications are reviewed by our team.
+          processing to make decisions that have legal or similarly significant effects on you.
         </P>
       </>
     ),
@@ -333,11 +318,6 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
               "Performance of a contract (Art. 6(1)(b))",
             ],
             [
-              "Assess early-access applications and decide who to admit, and contact applicants about the programme",
-              "Application data",
-              "Steps at your request before entering a contract (Art. 6(1)(b)); legitimate interests in selecting early users (Art. 6(1)(f))",
-            ],
-            [
               "Generate AI outputs you ask for (Falcon AI answers and titles, help chat, Strategy Lab, reading a portfolio screenshot)",
               "Content listed in Section 4",
               "Performance of a contract (Art. 6(1)(b))",
@@ -358,7 +338,7 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
               "Legitimate interests in a working, secure service (Art. 6(1)(f))",
             ],
             [
-              "Send service emails (codes, account and application notices)",
+              "Send service emails (codes and account notices)",
               "Email address, name",
               "Performance of a contract (Art. 6(1)(b))",
             ],
@@ -396,8 +376,8 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
           rows={[
             [
               "Supabase",
-              "Authentication, database and file storage for accounts, applications and careers CVs",
-              "Account, application, profile and profile photo, onboarding answers and portfolio list, imported holdings and their history, paper portfolio, Falcon AI conversations and usage counts, signed-in sessions; brokerage connection secrets from our earlier desktop app; job applications and CVs",
+              "Authentication, database and file storage for accounts and careers CVs",
+              "Account, profile and profile photo, onboarding answers and portfolio list, imported holdings and their history, paper portfolio, Falcon AI conversations and usage counts, signed-in sessions; brokerage connection secrets from our earlier desktop app; job applications and CVs",
               "European Union (AWS eu-west-1, Ireland); Supabase, Inc. is based in the United States",
             ],
             [
@@ -516,13 +496,6 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
               "When you ask us to delete your account, we remove it and everything stored with it within 30 days. If you linked a brokerage in our earlier desktop app, we also delete its stored connection secret and ask SnapTrade to delete your user there",
             ],
             [
-              "Early-access applications",
-              <>
-                Kept with your account. If you are not admitted, for <Fact k="applicantRetention" />, then deleted, or
-                earlier if you ask us at <Mail k="privacyEmail" />
-              </>,
-            ],
-            [
               "Job and internship applications, including CVs",
               <>
                 If you are not taken forward, kept for <Fact k="applicantRetention" /> after the process ends, then
@@ -617,7 +590,7 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
             Settings, Account.
           </LI>
           <LI>
-            <Term>Anything else</Term>, or if you cannot use the app (for example, you applied but were not admitted):
+            <Term>Anything else</Term>, or if you cannot use the app:
             email <Mail k="privacyEmail" />.
           </LI>
         </UL>
@@ -650,14 +623,13 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
         <UL>
           <LI>Identifiers (name, email address, phone number, account identifier, IP address);</LI>
           <LI>
-            Customer records and financial information (trading capital band from applications and portfolio size band
-            from onboarding; brokerage accounts, balances and positions if you import holdings; your paper portfolio);
+            Customer records and financial information (portfolio size band from onboarding; brokerage accounts, balances and positions if you import holdings; your paper portfolio);
           </LI>
           <LI>Internet or network activity (requests to our servers, logs, signed-in sessions);</LI>
           <LI>Professional or employment information (for job applicants);</LI>
           <LI>
-            Approximate location (the country code of your phone number, and a country code from your computer&apos;s
-            settings if you used our earlier desktop app).
+            Approximate location (a country code from your computer&apos;s settings if you used our earlier desktop
+            app).
           </LI>
         </UL>
         <P>We do not draw inferences from your personal information to create a profile about you.</P>
@@ -720,13 +692,6 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
             when you sign in on the website or the web app, your browser&apos;s local storage keeps your session so you
             stay signed in;
           </LI>
-          <LI>
-            after you join the waitlist, local storage remembers that you did, the email address you used and your
-            ticket (your name, member number and join date), so the site can show your status. The ticket is read once
-            with your own sign-in; the site never looks up anyone&apos;s status by email address. It is all cleared when
-            you sign out;
-          </LI>
-          <LI>session storage remembers a plan you picked on the membership pages until you close the tab;</LI>
           <LI>
             during a brokerage import, a secure cookie on app.getfalcon.co holds the one-time import ticket for up to 15
             minutes;

@@ -50,9 +50,8 @@ export const LEGAL_CONFIG = {
   kvkkRegistration: "[TODO: VERBIS registration and KVKK data controller representative, if applicable]",
 
   /**
-   * How long applications from people who are not admitted, and careers
-   * applications with their CVs, are kept (then deleted, or earlier on
-   * request). The code has no automatic purge today: deletion is manual.
+   * How long careers applications with their CVs are kept (then deleted,
+   * or earlier on request). The code has no automatic purge today: deletion is manual.
    */
   applicantRetention: "up to 12 months",
 
@@ -62,7 +61,7 @@ export const LEGAL_CONFIG = {
   /** The date each document takes effect, written out, e.g. "1 November 2026". */
   effectiveDate: "[TODO: effective date]",
   /** The date the text was last changed. Kept apart from the effective date on purpose. */
-  lastUpdated: "December 12, 2026",
+  lastUpdated: "December 13, 2026",
 
   /**
    * Flip to true only once qualified counsel has reviewed both documents and

@@ -13,7 +13,7 @@ export const TERMS_INTRO = (
     <P>
       These Terms of Service (the &quot;Terms&quot;) are an agreement between you and <Fact k="entityName" />{" "}
       (&quot;Falcon&quot;, &quot;we&quot;, &quot;us&quot; or &quot;our&quot;). They govern your use of the Falcon web app at
-      app.getfalcon.co, the website at getfalcon.co, our waitlist and early-access programme, and the related services
+      app.getfalcon.co, the website at getfalcon.co, our early-access programme, and the related services
       we run to power them (together, the &quot;Service&quot;).
     </P>
     <P>
@@ -31,8 +31,7 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          By creating an account, joining the waitlist, applying for early access, using the web app, or otherwise using
-          the Service, you agree to these Terms and to our{" "}
+          By creating an account, using the web app, or otherwise using the Service, you agree to these Terms and to our{" "}
           <A href="/privacy">Privacy Policy</A>, which explains how we handle personal data. If you do not agree, do
           not use the Service.
         </P>
@@ -66,11 +65,11 @@ export const TERMS_SECTIONS: readonly LegalSectionDef[] = [
     body: (
       <>
         <P>
-          Falcon is currently offered through a waitlist and early-access programme. We decide, at our discretion,
-          who is admitted and when, and we may limit the number of accounts.
+          Falcon is currently in early access. Anyone can create an account. We may limit, suspend or close accounts
+          as these Terms allow.
         </P>
         <P>
-          You agree to give accurate information when you apply or register and to keep it up to date. Your account
+          You agree to give accurate information when you register and to keep it up to date. Your account
           is for you alone: do not share your sign-in details or let anyone else use your account. You are responsible
           for keeping your password and devices secure and for all activity under your account. Tell us promptly at{" "}
           <Mail k="contactEmail" /> if you believe your account has been compromised.
