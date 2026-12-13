@@ -6,7 +6,8 @@ import { Search } from "lucide-react";
 import { rememberName, searchStocks, type SymbolResult } from "@/lib/workspace/symbols";
 import { useWorkspace } from "./context";
 import { GEIST } from "./parts";
-import { FIELD_SURFACE, ICON_STROKE, type TipHandlers } from "./Sidebar";
+import type { TipHandlers } from "./Sidebar";
+import { ICON_STROKE, SEARCH_FIELD, SEARCH_FIELD_ICON, SEARCH_FIELD_INPUT } from "@/components/ui/field-styles";
 import { PositionLogo } from "./tabs/PositionLogo";
 
 /**
@@ -191,9 +192,9 @@ export function StockSearch({ expanded, hint, tip }: { expanded: boolean; hint: 
             inputRef.current?.focus();
           }
         }}
-        className={`flex h-8 w-full shrink-0 cursor-text items-center gap-2.5 ${FIELD_SURFACE} px-[11px] text-fs-14 transition-colors hover:border-line/[0.14] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-line/20`}
+        className={SEARCH_FIELD}
       >
-        <Search width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0 text-quiet" aria-hidden />
+        <Search width={16} height={16} strokeWidth={ICON_STROKE} className={SEARCH_FIELD_ICON} aria-hidden />
         <input
           ref={inputRef}
           type="text"
@@ -216,7 +217,7 @@ export function StockSearch({ expanded, hint, tip }: { expanded: boolean; hint: 
             setQ("");
             pendingEnter.current = false;
           }}
-          className={`${fade} ${wide} h-full min-w-0 flex-1 bg-transparent text-fore outline-none placeholder:text-faint`}
+          className={`${fade} ${wide} ${SEARCH_FIELD_INPUT}`}
         />
         {q ? null : (
           <kbd className={`${fade} ${wide} shrink-0 rounded bg-line/[0.06] px-1 py-px font-sans text-fs-11 leading-fs-15 text-quiet-2`} aria-hidden>

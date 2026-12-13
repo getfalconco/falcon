@@ -9,6 +9,7 @@ import BrandMark from "../../components/BrandMark";
 import type { TabKind } from "@/lib/workspace/layout";
 import type { Icon } from "./shell/ui";
 import { useOptionalDragDock, type DragPayload } from "./split/dnd";
+import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
 
 /**
  * Desktop left rail on the gray page. Two modes:
@@ -39,11 +40,12 @@ import { useOptionalDragDock, type DragPayload } from "./split/dnd";
 
 export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "graph" | "calendar" | "strategy" | "integrations";
 
-/** Stroke for the rail's and the top bar's icons: lucide's 2, rounded caps and joins. */
-export const ICON_STROKE = 2;
-
-/** The surface of the sidebar's Search field, shared with the Today composer so they stay identical: radius, hairline border, background, soft shadow. */
-export const FIELD_SURFACE = "rounded-lg border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]";
+/**
+ * ICON_STROKE: stroke for the rail's and the top bar's icons (lucide's 2, rounded caps and joins).
+ * FIELD_SURFACE: the surface of the sidebar's Search field, shared with the Today composer so they stay identical.
+ * Both live in components/ui/field-styles.ts, which the login email field shares.
+ */
+export { FIELD_SURFACE, ICON_STROKE };
 
 export const TAB_ICON: Record<TabKind, Icon> = {
   dashboard: DashboardIcon,

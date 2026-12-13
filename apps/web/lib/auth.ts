@@ -3,6 +3,8 @@ import type { EmailOtpType, Session, SupabaseClient, User } from "@supabase/supa
 type ContinueParams = {
   email: string;
   password: string;
+  /** "First Last" from the new-account layout; saved as user_metadata.full_name. */
+  fullName?: string;
 };
 
 export type ContinueResult =
@@ -383,20 +385,45 @@ async function resolveSessionUser(
  * Used when Supabase's mail provider can't deliver the signup email — the
  * visitor still gets an account with the password they just chose.
  */
-async function joinWaitlistServerSide(email: string, password: string): Promise<boolean> {
+async function joinWaitlistServerSide(
+  email: string,
+  password: string,
+  name?: string,
+): Promise<boolean> {
   try {
-    return (await postWaitlist({ email, password })).ok;
+    return (await postWaitlist({ email, password, ...(name ? { name } : {}) })).ok;
   } catch {
     return false;
+  }
+}
+
+/**
+ * The login screen's email-first step: true when the email has an account,
+ * false when it is new, null when the check failed (the form then falls back
+ * to the plain password field, which still signs a new email up).
+ */
+export async function lookupEmailExists(email: string): Promise<boolean | null> {
+  try {
+    const res = await fetch("/api/auth/email-status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email.trim() }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { exists?: unknown };
+    return typeof data.exists === "boolean" ? data.exists : null;
+  } catch {
+    return null;
   }
 }
 
 /** Existing account → sign in. First-time email → sign up; may require OTP confirm. */
 export async function continueWithEmailPassword(
   client: SupabaseClient,
-  { email, password }: ContinueParams,
+  { email, password, fullName }: ContinueParams,
 ): Promise<ContinueResult> {
   const trimmedEmail = email.trim();
+  const name = fullName?.trim() || undefined;
 
   const { data: signInData, error: signInError } = await client.auth.signInWithPassword({
     email: trimmedEmail,
@@ -419,7 +446,7 @@ export async function continueWithEmailPassword(
     email: trimmedEmail,
     password,
     options: {
-      data: { waitlist: true },
+      data: { waitlist: true, ...(name ? { full_name: name } : {}) },
     },
   });
 
@@ -438,7 +465,7 @@ export async function continueWithEmailPassword(
     // rate-limited) and rolls the signup back. This flow is a waitlist join,
     // so fall back to creating the entry server-side instead of dead-ending.
     if (message.includes("sending") && message.includes("email")) {
-      if (await joinWaitlistServerSide(trimmedEmail, password)) {
+      if (await joinWaitlistServerSide(trimmedEmail, password, name)) {
         // Sign in with the new credentials: the name step that follows saves
         // the name with this session (the server only updates an existing
         // account for its own token). The new account's email is unconfirmed,

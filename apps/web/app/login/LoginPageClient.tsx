@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
@@ -38,6 +39,36 @@ const inputClass =
 async function needsNameStep(email: string): Promise<boolean> {
   if (hasSavedName(email) || !isSupabaseConfigured) return false;
   return (await ownSessionFor(requireSupabase(), email)) !== null;
+}
+
+/**
+ * The site header's mark, in the form column's top left corner. Absolutely
+ * placed (same spot as the header logo) so it never moves the centred form.
+ */
+function LoginLogo() {
+  return (
+    <Link
+      href="/"
+      aria-label="Falcon home"
+      className="absolute left-5 top-2 z-10 rounded sm:left-8 sm:top-3"
+    >
+      <span
+        aria-hidden
+        className="block h-8 w-8"
+        style={{
+          backgroundColor: "rgb(29, 27, 27)",
+          WebkitMaskImage: "url(/brand/falcon-icon-on-light.png)",
+          maskImage: "url(/brand/falcon-icon-on-light.png)",
+          WebkitMaskSize: "contain",
+          maskSize: "contain",
+          WebkitMaskRepeat: "no-repeat",
+          maskRepeat: "no-repeat",
+          WebkitMaskPosition: "center",
+          maskPosition: "center",
+        }}
+      />
+    </Link>
+  );
 }
 
 /** Asked once right after account creation, before the waitlist screen. */
@@ -189,7 +220,7 @@ function LoginPageContent() {
     setStep("login");
   }
 
-  if (resuming) return <AuthSplitShell>{null}</AuthSplitShell>;
+  if (resuming) return <AuthSplitShell><LoginLogo /></AuthSplitShell>;
 
   // The waitlist screen owns the whole viewport: it plays the choreographed
   // reveal (panel expand → headline → ticket → navbar) over the shader panel.
@@ -203,6 +234,7 @@ function LoginPageContent() {
           double-mounts in dev, leaving the login form stuck on screen. Enter
           fades are enough. */}
       <>
+        <LoginLogo />
         {step === "name" && waitlistEmail ? (
           <motion.div
             key="name"
@@ -244,7 +276,7 @@ function LoginPageContent() {
 
 export default function LoginPageClient() {
   return (
-    <Suspense fallback={<AuthSplitShell>{null}</AuthSplitShell>}>
+    <Suspense fallback={<AuthSplitShell><LoginLogo /></AuthSplitShell>}>
       <LoginPageContent />
     </Suspense>
   );
