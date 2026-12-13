@@ -11,7 +11,7 @@ import { useWorkspace } from "../context";
 /**
  * Integrations: the brokerages Falcon imports from (lib/integrations.ts), as
  * cards in a grid under one category, Brokers. Browse lists them all;
- * Installed lists connected ones (none: the import is one-time and keeps no
+ * Connected lists connected ones (none: the import is one-time and keeps no
  * link, so it stays empty). Search filters by name as you type; Filters
  * narrows by region.
  *
@@ -33,7 +33,7 @@ const enter = (step: number) => ({ "--today-delay": `${step * STEP_MS}ms` }) as 
 const SECONDARY =
   "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover";
 
-type Tab = "browse" | "installed";
+type Tab = "browse" | "connected";
 type Note = { tone: "ok" | "error"; text: string };
 
 function Hi({ icon, px, className }: { icon: IconSvgElement; px: number; className?: string }) {
@@ -146,11 +146,11 @@ export function IntegrationsView() {
   );
 }
 
-/** Browse / Installed, in the app's segmented style; arrow keys move the choice. */
+/** Browse / Connected, in the app's segmented style; arrow keys move the choice. */
 function Tabs({ value, onChange }: { value: Tab; onChange: (t: Tab) => void }) {
   const items: { value: Tab; label: string; icon: IconSvgElement }[] = [
     { value: "browse", label: "Browse", icon: Compass01Icon },
-    { value: "installed", label: "Installed", icon: CheckmarkCircle02Icon },
+    { value: "connected", label: "Connected", icon: CheckmarkCircle02Icon },
   ];
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const onKey = (e: ReactKeyboardEvent, i: number) => {
