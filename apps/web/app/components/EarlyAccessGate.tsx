@@ -150,7 +150,7 @@ export default function EarlyAccessGate(props: {
             className="absolute bottom-8 left-1/2 -translate-x-1/2 text-xs uppercase tracking-[0.18em] text-[#9a9a9a] transition-colors hover:text-[#1d1b1b]"
             style={{ fontFamily: "var(--font-geist-mono), monospace" }}
           >
-            Log out
+            Sign out
           </button>
         </>,
       );

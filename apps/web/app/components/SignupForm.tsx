@@ -185,7 +185,7 @@ export default function SignupForm({ onSuccess, onWaitlist }: Props) {
           <p role="status" className="mt-3 text-center text-xs text-[#8a8a8a]">
             If you already have an account,{" "}
             <Link href={loginHref} className={AUTH_TEXT_LINK}>
-              log in instead
+              sign in instead
             </Link>
             .
           </p>
@@ -198,7 +198,7 @@ export default function SignupForm({ onSuccess, onWaitlist }: Props) {
         </AuthSubmitButton>
       </form>
 
-      <AuthSwitchLink prompt="Already have an account?" label="Log in" to="/sign-in" />
+      <AuthSwitchLink prompt="Already have an account?" label="Sign in" to="/sign-in" />
     </AuthFormFrame>
   );
 }

@@ -85,7 +85,7 @@ export function useAuthHref(path: "/sign-in" | "/sign-up"): string {
   return query ? `${path}?${query}` : path;
 }
 
-/** "Already have an account? Log in" and its /sign-up twin, under the form. */
+/** "Already have an account? Sign in" and its /sign-up twin, under the form. */
 export function AuthSwitchLink({ prompt, label, to }: { prompt: string; label: string; to: "/sign-in" | "/sign-up" }) {
   const href = useAuthHref(to);
   return (
