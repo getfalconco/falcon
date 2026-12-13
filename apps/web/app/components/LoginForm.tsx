@@ -11,7 +11,6 @@ import {
   type VerifyOtpResult,
 } from "@/lib/auth";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
-import { AUTH } from "@/lib/marketing-copy";
 import { PASSWORD_MAX, SIGNUP_PASSWORD_RULES, meetsSignupPasswordRules } from "@/lib/password-rules";
 import { PasswordChecklist, PasswordField, SearchStyleField } from "./AuthFields";
 import GetStartedButton from "./GetStartedButton";
@@ -260,7 +259,7 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
     );
   }
 
-  const subtitle = creating ? "New to Falcon? Choose a password to create your account." : AUTH.loginSubtitle;
+  const subtitle = creating ? "New to Falcon? Choose a password to create your account." : null;
   const tooLong = creating && password.length > PASSWORD_MAX;
   const reveal = {
     initial: { height: 0, opacity: 0 },
@@ -279,7 +278,7 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
             <h1 className="whitespace-nowrap font-baskerville text-[2rem] font-medium leading-[1.25] tracking-[0.01em] text-[#1d1b1b]">
               Create Account
             </h1>
-            <p className="mt-3 text-sm text-[#767676]">{subtitle}</p>
+            {subtitle ? <p className="mt-3 text-sm text-[#767676]">{subtitle}</p> : null}
           </header>
 
           <form
