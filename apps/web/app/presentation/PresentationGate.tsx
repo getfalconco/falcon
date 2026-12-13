@@ -7,7 +7,8 @@ import { EASE } from "@meridian/ui";
 import { cn } from "@/lib/utils";
 import { TurkeyFlag, UkFlag } from "./flags";
 
-type Stage = "password" | "language";
+/** "done": the language screen has closed and the page sits dark and empty. */
+type Stage = "password" | "language" | "done";
 type Language = "en" | "tr";
 
 /** Where the chosen language waits for the next steps of the presentation. */
@@ -182,8 +183,18 @@ export default function PresentationGate() {
               </button>
             </motion.div>
           </motion.form>
-        ) : (
-          <motion.section key="language" className="flex flex-col items-center" aria-labelledby="presentation-language">
+        ) : stage === "language" ? (
+          <motion.section
+            key="language"
+            className="flex flex-col items-center"
+            aria-labelledby="presentation-language"
+            exit={{
+              opacity: 0,
+              y: reduce ? 0 : -14,
+              filter: reduce ? "none" : "blur(4px)",
+              transition: { duration: reduce ? 0.3 : 0.7, ease: EASE },
+            }}
+          >
             <motion.h1
               id="presentation-language"
               className="text-center text-[28px] font-semibold tracking-tight sm:text-[32px]"
@@ -203,7 +214,6 @@ export default function PresentationGate() {
                       role="radio"
                       aria-checked={selected}
                       aria-label={label}
-                      disabled={dark}
                       onClick={() => setLanguage(id)}
                       className={cn(
                         "relative h-[88px] w-[88px] rounded-full outline-none",
@@ -232,11 +242,14 @@ export default function PresentationGate() {
 
             <div className="mt-12 flex h-11 items-center justify-center">
               <AnimatePresence>
-                {language && !dark && (
+                {language && (
                   <motion.button
                     key="continue"
                     type="button"
-                    onClick={() => setDark(true)}
+                    onClick={() => {
+                      setDark(true);
+                      setStage("done");
+                    }}
                     className={cn(
                       "h-11 min-w-[140px] rounded-full bg-solid px-7 text-[15px] font-medium text-solid-ink",
                       "transition-colors duration-200 hover:bg-solid-hover",
@@ -253,7 +266,7 @@ export default function PresentationGate() {
               </AnimatePresence>
             </div>
           </motion.section>
-        )}
+        ) : null}
       </AnimatePresence>
     </main>
   );
