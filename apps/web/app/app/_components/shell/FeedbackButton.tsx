@@ -27,7 +27,7 @@ import { SESSION_ENDED, authHeaders } from "@/lib/workspace/api-auth";
  * The banner's "Send Feedback" pill and its form: a small panel under the
  * pill (category, message, optional contact consent, Send / Cancel) posted to
  * POST /api/feedback, which forwards it to Discord. The page, theme and app
- * version go along and are shown in a muted line. Escape or a click outside
+ * version go along unseen (Discord fields only). Escape or a click outside
  * closes it, Tab stays inside, and the draft is kept in sessionStorage until
  * it is sent (attachments in memory, for the rest of the page's life).
  *
@@ -548,10 +548,6 @@ function FeedbackPanel({ anchor, page, onClose }: { anchor: React.RefObject<HTML
             />
             You can contact me about this
           </label>
-          <p className="-mt-1 text-fs-12 leading-fs-16 text-quiet">
-            <span className="sr-only">Sent with this: </span>
-            {page} · {theme === "dark" ? "Dark" : "Light"} theme · {APP_VERSION}
-          </p>
           {phase.kind === "error" ? (
             <p id={errorId} role="alert" className="rounded-lg bg-line/[0.05] px-3 py-2 text-fs-13 leading-fs-18 text-fore-2">
               {phase.message}
