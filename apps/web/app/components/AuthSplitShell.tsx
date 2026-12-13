@@ -12,8 +12,9 @@ const ShaderBackground = dynamic(
 
 /**
  * The welcome played once an account is created: the shader panel grows over
- * the form while it turns light, the greeting shows and blurs away, the
- * panel fades, then `onDone` (the caller navigates).
+ * the form while it turns light, "Hello <Name>" shows alone and blurs away,
+ * "Welcome to Falcon" takes its place and blurs away, the panel fades, then
+ * `onDone` (the caller shows the onboarding steps).
  */
 export type AuthCelebration = {
   firstName: string | null;
@@ -34,17 +35,42 @@ function subscribeDesktop(onChange: () => void) {
   return () => mq.removeEventListener("change", onChange);
 }
 
-type Phase = "idle" | "expand" | "text" | "textOut" | "exit" | "done";
+type Phase = "idle" | "expand" | "hello" | "welcome" | "textOut" | "exit" | "done";
 
-/** When each phase starts, in ms from the celebration's start. */
-type Timeline = Record<Exclude<Phase, "idle" | "expand">, number>;
+/**
+ * The pacing of one variant, in ms: when the first line comes in, how long
+ * each line stays (its fade in plus the hold), how long "Welcome" waits for
+ * "Hello" to blur away before it comes in, then the exit.
+ */
+type Beats = { start: number; line: number; swap: number; exitAfter: number; doneAfter: number };
 
-// Desktop: panel grows (1.15s) while tinting, greeting, blur out, panel fades.
-const FULL_TIMELINE: Timeline = { text: 1250, textOut: 3400, exit: 4000, done: 4950 };
-// Below lg there is no panel: the form fades and the greeting plays alone.
-const NO_PANEL_TIMELINE: Timeline = { text: 450, textOut: 2600, exit: 3200, done: 3200 };
+// Desktop: the panel grows (1.15s) while tinting, then the lines, then the panel fades.
+const FULL_BEATS: Beats = { start: 1250, line: 2050, swap: 350, exitAfter: 600, doneAfter: 950 };
+// Below lg there is no panel: the form fades and the lines play alone.
+const NO_PANEL_BEATS: Beats = { start: 450, line: 2050, swap: 350, exitAfter: 600, doneAfter: 0 };
 // prefers-reduced-motion: opacity only, kept short.
-const REDUCED_TIMELINE: Timeline = { text: 300, textOut: 1700, exit: 2050, done: 2050 };
+const REDUCED_BEATS: Beats = { start: 300, line: 1300, swap: 250, exitAfter: 350, doneAfter: 0 };
+
+/** When each phase starts, in ms from the celebration's start. Without a name there is no "Hello". */
+function buildTimeline(b: Beats, withHello: boolean): [Phase, number][] {
+  const steps: [Phase, number][] = [];
+  let t = b.start;
+  if (withHello) {
+    steps.push(["hello", t]);
+    t += b.line;
+  }
+  steps.push(["welcome", t]);
+  t += b.line + (withHello ? b.swap : 0);
+  steps.push(["textOut", t]);
+  t += b.exitAfter;
+  steps.push(["exit", t]);
+  t += b.doneAfter;
+  steps.push(["done", t]);
+  return steps;
+}
+
+const PHASE_ORDER: Phase[] = ["idle", "expand", "hello", "welcome", "textOut", "exit", "done"];
+const reached = (phase: Phase, step: Phase) => PHASE_ORDER.indexOf(phase) >= PHASE_ORDER.indexOf(step);
 
 /** Panel growth: a slow-in, slow-out curve so the slab settles into the gap. */
 const EXPAND_MS = 1150;
@@ -69,18 +95,19 @@ export default function AuthSplitShell({ children, celebration = null }: Props) 
   const celebrating = celebration !== null;
   const onDoneRef = useRef(celebration?.onDone);
   onDoneRef.current = celebration?.onDone;
+  const firstName = celebration?.firstName?.trim() || null;
 
   useEffect(() => {
     if (!celebrating) return;
-    const timeline = reducedMotion ? REDUCED_TIMELINE : isDesktop ? FULL_TIMELINE : NO_PANEL_TIMELINE;
+    const beats = reducedMotion ? REDUCED_BEATS : isDesktop ? FULL_BEATS : NO_PANEL_BEATS;
     setPhase("expand");
     const tintAnimation =
       isDesktop && !reducedMotion ? animate(tint, 1, { duration: 1.4, ease: [0.65, 0, 0.35, 1] }) : null;
-    const timers = (Object.keys(timeline) as (keyof Timeline)[]).map((next) =>
+    const timers = buildTimeline(beats, firstName !== null).map(([next, at]) =>
       window.setTimeout(() => {
         setPhase(next);
         if (next === "done") onDoneRef.current?.();
-      }, timeline[next]),
+      }, at),
     );
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
@@ -98,10 +125,19 @@ export default function AuthSplitShell({ children, celebration = null }: Props) 
   }, [active]);
 
   const animatedPanel = active && !reducedMotion;
-  const textVisible = phase === "text";
-  const textGone = phase === "textOut" || phase === "exit" || phase === "done";
-  const panelGone = reducedMotion ? active : phase === "exit" || phase === "done";
-  const firstName = celebration?.firstName?.trim() || null;
+  const panelGone = reducedMotion ? active : reached(phase, "exit");
+  // Each line mounts when its phase comes and blurs away when the next one does;
+  // both sit in the same grid cell, so "Welcome" takes the place of "Hello".
+  const lines = [
+    firstName ? { key: "hello", text: `Hello ${firstName}`, from: "hello" as Phase, until: "welcome" as Phase, delay: 0 } : null,
+    {
+      key: "welcome",
+      text: "Welcome to Falcon",
+      from: "welcome" as Phase,
+      until: "textOut" as Phase,
+      delay: firstName ? (reducedMotion ? REDUCED_BEATS : FULL_BEATS).swap / 1000 : 0,
+    },
+  ].filter((line): line is NonNullable<typeof line> => line !== null && reached(phase, line.from));
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-background font-sans">
@@ -148,35 +184,37 @@ export default function AuthSplitShell({ children, celebration = null }: Props) 
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center px-8 text-center font-baskerville text-[2rem] font-medium leading-[1.25] tracking-[0.01em] text-[#1d1b1b]"
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-8 text-center font-baskerville text-[2rem] font-medium leading-[1.25] tracking-[0.01em] text-[#1d1b1b]"
         >
-          {[firstName ? `Hello ${firstName}` : null, "Welcome to Falcon"]
-            .filter((line): line is string => line !== null)
-            .map((line, i) => (
-              <motion.span
-                key={line}
-                className="block max-w-full truncate"
-                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 14, filter: "blur(10px)" }}
-                animate={
-                  textGone
-                    ? reducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, y: -6, filter: "blur(12px)" }
-                    : textVisible
+          <div className="grid max-w-full place-items-center">
+            {lines.map((line) => {
+              const gone = reached(phase, line.until);
+              return (
+                <motion.span
+                  key={line.key}
+                  aria-hidden={gone || undefined}
+                  className="block max-w-full truncate [grid-area:1/1]"
+                  initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 14, filter: "blur(10px)" }}
+                  animate={
+                    gone
                       ? reducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, y: -6, filter: "blur(12px)" }
+                      : reducedMotion
                         ? { opacity: 1 }
                         : { opacity: 1, y: 0, filter: "blur(0px)" }
-                      : undefined
-                }
-                transition={
-                  textGone
-                    ? { duration: reducedMotion ? 0.3 : 0.6, ease: [0.4, 0, 1, 1], delay: reducedMotion ? 0 : i * 0.06 }
-                    : { duration: reducedMotion ? 0.3 : 0.8, ease: EASE, delay: reducedMotion ? 0 : i * 0.16 }
-                }
-              >
-                {line}
-              </motion.span>
-            ))}
+                  }
+                  transition={
+                    gone
+                      ? { duration: reducedMotion ? 0.3 : 0.6, ease: [0.4, 0, 1, 1] }
+                      : { duration: reducedMotion ? 0.3 : 0.8, ease: EASE, delay: line.delay }
+                  }
+                >
+                  {line.text}
+                </motion.span>
+              );
+            })}
+          </div>
         </div>
       ) : null}
     </div>

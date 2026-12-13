@@ -296,17 +296,22 @@ const UNIFORMS = {
 }
 
 // The "tinted" recipe that `tint` blends towards: almost all page background
-// (the light auth theme, hsl(60 25% 98%)) with soft orange streaks where the
-// palette passes its middle stops. Lower contrast and grain keep it from
-// reading as grey dust on a light field.
+// (the light auth theme, hsl(60 25% 98%)) with soft burnt orange (caramel)
+// streaks where the palette passes its middle stops, and a deeper umber in
+// the folds beside them so the streaks read in two tones. It uses one more
+// stop than the Silk recipe (blended in with `tint`, so the pattern never
+// jumps) to fit the umber in without widening the streaks. Lower contrast and
+// grain keep it from reading as grey dust on a light field.
 const TINT_BG: [number, number, number] = [0.985, 0.985, 0.975]
-const TINT_ORANGE: [number, number, number] = [0.976, 0.733, 0.478]
+const TINT_ORANGE: [number, number, number] = [0.86, 0.56, 0.31]
+const TINT_UMBER: [number, number, number] = [0.6, 0.35, 0.19]
 const TINT_COLORS: [number, number, number][] = [
-  TINT_BG, TINT_BG, TINT_ORANGE, TINT_BG, TINT_BG, TINT_BG, TINT_BG, TINT_BG,
+  TINT_BG, TINT_BG, TINT_UMBER, TINT_ORANGE, TINT_BG, TINT_BG, TINT_BG, TINT_BG,
 ]
-// The dark stop passes through a warm orange on its way to the background,
-// so the dark areas glow and then fade out instead of turning grey midway.
-const TINT_DARK_VIA: [number, number, number] = [0.95, 0.56, 0.3]
+const TINT_COLOR_COUNT = 5
+// The dark stop passes through a deeper burnt orange on its way to the
+// background, so the dark areas glow and then fade out instead of turning grey midway.
+const TINT_DARK_VIA: [number, number, number] = [0.8, 0.45, 0.22]
 const TINT_CONTRAST = 1.0
 const TINT_GRAIN = 0.03
 
@@ -565,7 +570,8 @@ export function ShaderBackground({
         resY = pin.h * k
         offsetX -= ((bounds.width - pin.w) * UNIFORMS.scale) / Math.min(pin.w, pin.h)
       }
-      gl.uniform4f(uni.scene, resX, resY, ((now - start) / 1000) * timeScale, UNIFORMS.colorCount)
+      const colorCount = UNIFORMS.colorCount + (TINT_COLOR_COUNT - UNIFORMS.colorCount) * t
+      gl.uniform4f(uni.scene, resX, resY, ((now - start) / 1000) * timeScale, colorCount)
       gl.uniform4f(uni.space, offsetX, UNIFORMS.offsetY, mouseX, mouseY)
       gl.uniform4f(uni.cursor, UNIFORMS.cursorEnabled ? cursorPresence : 0, UNIFORMS.cursorEffect, UNIFORMS.cursorStrength, UNIFORMS.cursorRadius)
       gl.drawArrays(gl.TRIANGLES, 0, 3)

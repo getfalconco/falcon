@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { EASE } from "@meridian/ui";
@@ -12,6 +13,9 @@ import { isVerified } from "@/lib/auth";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { FUNNEL_TEST_MODE } from "@/lib/funnel-test-mode";
 import { memberDestination } from "@/lib/onboarding";
+
+// Loaded only after a sign-up (it carries every country flag).
+const OnboardingSteps = dynamic(() => import("../components/OnboardingSteps"), { ssr: false });
 
 /** /sign-in signs in (LoginForm); /sign-up creates the account (SignupForm). Both share the rest. */
 export type AuthMode = "login" | "signup";
@@ -59,6 +63,7 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
     () => isSupabaseConfigured && !FUNNEL_TEST_MODE && previewName === null,
   );
   const [celebration, setCelebration] = useState<AuthCelebration | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
   const previewStarted = useRef(false);
 
   useEffect(() => {
@@ -88,13 +93,13 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
     router.push(memberDestination(nextParam));
   }
 
-  /** A new account: play the welcome (AuthSplitShell), then land. Sign-in never gets here. */
+  /** A new account: play the welcome (AuthSplitShell), then the onboarding steps. Sign-in never gets here. */
   function handleSignedUp(firstName: string) {
-    const destination = memberDestination(nextParam);
-    router.prefetch(destination);
+    router.prefetch(memberDestination(nextParam));
+    void import("../components/OnboardingSteps");
     setCelebration({
       firstName: firstName.slice(0, 60) || null,
-      onDone: () => router.replace(destination),
+      onDone: () => setOnboarding(true),
     });
   }
 
@@ -111,6 +116,15 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
   }, [previewName, resuming]);
 
   if (resuming) return <AuthSplitShell><LoginLogo /></AuthSplitShell>;
+
+  if (onboarding) {
+    return (
+      <OnboardingSteps
+        preview={previewName !== null}
+        onFinish={() => router.replace(memberDestination(nextParam))}
+      />
+    );
+  }
 
   return (
     <AuthSplitShell celebration={celebration}>
