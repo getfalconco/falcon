@@ -70,3 +70,16 @@ Not reversals: the quote does not clearly support the stored role. Suggest leavi
 2. The same check on the whole quote with stricter buy and sell phrases: 50 flagged; all read: none reversed (app-store, cloud-hosting and distribution suppliers; TALO, VTR, OKLO customers correct).
 3. Contradicting pairs (A says B is its supplier while B says A is its supplier, or the same for customer): 3 (ALLY/CVNA, CHTR/VZ, MMM/SOLV); each is a real two-way relationship.
 4. Obvious cases: every company shown as a supplier of NVDA (10 edges), AMD (8) and AVGO (5): foundries, memory, packaging, optics, contract manufacturers, a data-center lessor (RIOT to AMD), IP licensors (RMBS) and the IREN cloud contract. All right. No GPU buyer is stored as a supplier except through a real sale to the chipmaker (IREN, RIOT).
+
+## 2026-12-13: four competitor edges hidden
+
+Added to `EXCLUDED_LINKS` in stock/StockSide.tsx (competitor role only; each pair's supplier or customer link stays):
+
+| Edge | Why |
+|---|---|
+| CGON -> MRK competitor | Merck is the single BCG manufacturer, so it is a supplier (the CGON -> MRK supplier edge stays). |
+| WES -> OXY competitor | The quote only says Occidental is "not restricted from competing"; Occidental is WES's parent and main customer (customer edge stays). |
+| CRI -> TGT competitor | The quote names Target's private label (Cat & Jack), not the store; Target is a customer (customer edge stays). |
+| CRI -> WMT competitor | Same quote: it names Walmart's private label (Garanimals), not the store; Walmart is a customer (customer edge stays). |
+
+HPE -> NVDA competitor is left as it is: both 10-Ks support it.

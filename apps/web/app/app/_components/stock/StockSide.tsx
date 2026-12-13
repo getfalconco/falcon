@@ -41,7 +41,18 @@ const dotted = (t: string) => t.toUpperCase().replace(/-/g, ".");
  * Reviewed in research/graph/reversed-edges.md (proposed change 2); the
  * graph data itself is unchanged.
  */
-const EXCLUDED_LINKS = new Set(["PENG>INTC:customer", "PENG>AMD:customer", "PENG>SMCI:customer", "DUOL>AAPL:customer", "DUOL>GOOGL:customer"]);
+const EXCLUDED_LINKS = new Set([
+  "PENG>INTC:customer",
+  "PENG>AMD:customer",
+  "PENG>SMCI:customer",
+  "DUOL>AAPL:customer",
+  "DUOL>GOOGL:customer",
+  // Competitor role only; the pair's supplier/customer link still shows.
+  "CGON>MRK:competitor",
+  "WES>OXY:competitor",
+  "CRI>TGT:competitor",
+  "CRI>WMT:competitor",
+]);
 
 /** "Supplier and customer", "Competitor, supplier and customer". */
 function rolesLabel(roles: readonly Role[]): string {
