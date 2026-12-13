@@ -3,7 +3,7 @@ import { handleFeedback } from "@/lib/feedback";
 import { FILES_TOO_LARGE, MAX_FILES, MAX_TOTAL_BYTES, TOO_MANY_FILES } from "@/lib/feedback-copy";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { json, originAllowed, preflight, requireMember } from "@/lib/strategy/guard";
-import { userFromAccessToken } from "@/lib/waitlist-membership";
+import { userFromAccessToken } from "@/lib/auth-server";
 
 /**
  * POST /api/feedback
@@ -16,7 +16,7 @@ import { userFromAccessToken } from "@/lib/waitlist-membership";
  *      503 { code: "feedback_unavailable" } (FEEDBACK_DISCORD_WEBHOOK_URL unset)
  *
  * The banner's feedback form, posted to Discord (lib/feedback.ts). The same
- * checks as lib/strategy/guard.ts `guard` (origin allowlist, an approved
+ * checks as lib/strategy/guard.ts `guard` (origin allowlist, a verified
  * member's bearer token; the development preview, no token under `next dev`
  * only, is sent marked "preview"), with a multipart body allowed.
  * 5 per 10 minutes per IP and per member (per warm instance), counted before

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Mail, User } from "lucide-react";
-import { signUpWithEmailPassword, type VerifyOtpResult } from "@/lib/auth";
+import { signUpWithEmailPassword } from "@/lib/auth";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { PASSWORD_MAX, SIGNUP_PASSWORD_RULES, meetsSignupPasswordRules } from "@/lib/password-rules";
 import { PasswordChecklist, PasswordField, SearchStyleField } from "./AuthFields";
@@ -22,14 +22,13 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Props = {
   onSuccess: () => void;
-  onWaitlist: (email?: string) => void;
 };
 
 /**
  * /sign-up: names, email and a password that meets the checklist, then the
  * emailed code. No sign-in attempt first; /sign-in is its own page.
  */
-export default function SignupForm({ onSuccess, onWaitlist }: Props) {
+export default function SignupForm({ onSuccess }: Props) {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -70,8 +69,6 @@ export default function SignupForm({ onSuccess, onWaitlist }: Props) {
         setExists(true);
       } else if (result.type === "confirm_email") {
         setConfirmEmail(result.email);
-      } else if (result.type === "waitlist") {
-        onWaitlist(email);
       } else {
         onSuccess();
       }
@@ -82,18 +79,13 @@ export default function SignupForm({ onSuccess, onWaitlist }: Props) {
     }
   }
 
-  function handleOtpVerified(result: VerifyOtpResult) {
-    if (result.type === "waitlist") onWaitlist(email);
-    else onSuccess();
-  }
-
   if (confirmEmail) {
     return (
       <OtpForm
         email={confirmEmail}
         otpType="signup"
         variant="signup"
-        onVerified={handleOtpVerified}
+        onVerified={() => onSuccess()}
         onBack={() => setConfirmEmail(null)}
       />
     );

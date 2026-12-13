@@ -26,7 +26,7 @@ import { CardHeader } from "../../app/_components/shell/ui";
 import { MONO } from "../../app/_components/parts";
 
 /**
- * Database > Users: every account with its name, email, membership, sign-up
+ * Database > Users: every account with its name, email, email status, sign-up
  * date and stored portfolio (GET /api/admin/users, searched, sorted and paged
  * on the server). "View portfolio" opens the user's holdings at live prices
  * (POST /api/admin/users/portfolio), which the server logs first; the log is
@@ -153,19 +153,19 @@ export function AdminUsers() {
         meta: meta({ label: "Email", className: "min-w-[200px]" }),
       },
       {
-        id: "membership",
-        accessorKey: "membership",
-        header: "Membership",
+        id: "verified",
+        accessorKey: "verified",
+        header: "Status",
         enableSorting: false,
         cell: ({ row }) => {
-          const m = row.original.membership;
+          const verified = row.original.verified;
           return (
-            <Badge variant="outline" className={cn("whitespace-nowrap px-1.5 py-0 text-[11px] font-normal", m === "Member" ? "border-up/30 text-up" : "text-muted-foreground")}>
-              {m}
+            <Badge variant="outline" className={cn("whitespace-nowrap px-1.5 py-0 text-[11px] font-normal", verified ? "border-up/30 text-up" : "text-muted-foreground")}>
+              {verified ? "Verified" : "Unverified"}
             </Badge>
           );
         },
-        meta: meta({ label: "Membership", className: "w-[112px]" }),
+        meta: meta({ label: "Status", className: "w-[112px]" }),
       },
       {
         id: "signedUp",

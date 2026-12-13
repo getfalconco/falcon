@@ -1,19 +1,13 @@
 // Run: cd apps/web && node <tsx cli> --test lib/admin/users/shape.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdingsTotals, isUuid, likePattern, membershipOf, parseUsersQuery, portfolioLabel, splitName } from "./shape";
+import { holdingsTotals, isUuid, likePattern, parseUsersQuery, portfolioLabel, splitName } from "./shape";
 
 test("splitName keeps the last word as the surname", () => {
   assert.deepEqual(splitName("Ada Lovelace"), { name: "Ada", surname: "Lovelace" });
   assert.deepEqual(splitName("  Ali  Kemal Yilmaz "), { name: "Ali Kemal", surname: "Yilmaz" });
   assert.deepEqual(splitName("Cher"), { name: "Cher", surname: "" });
   assert.deepEqual(splitName(null), { name: "", surname: "" });
-});
-
-test("membership comes from approval first, then the waitlist flag", () => {
-  assert.equal(membershipOf(true, true), "Member");
-  assert.equal(membershipOf(false, true), "Waitlist");
-  assert.equal(membershipOf(false, false), "Signed up");
 });
 
 test("portfolioLabel names brokers, then imports, then Paper", () => {

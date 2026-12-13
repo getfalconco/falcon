@@ -14,10 +14,10 @@ export const maxDuration = 60;
  *
  *   POST /api/help { messages: [{ role: "user" | "assistant", content }], view? }
  *     -> 200 text/plain stream of the reply
- *     -> 400 bad body, 401 not signed in as an approved member, 413 too large,
+ *     -> 400 bad body, 401 not signed in as a verified member, 413 too large,
  *        429 rate limited, 503 not configured or unavailable
  *
- * Same guard as /api/strategy/* (origin allowlist, approved member's bearer
+ * Same guard as /api/strategy/* (origin allowlist, verified member's bearer
  * token, limits, size cap; no token needed only under `next dev`, for the
  * preview). Claude Haiku 5.5, up to 600 output tokens, the last 12 messages
  * only; the product guide (lib/help/guide.ts) is the cached system prompt.

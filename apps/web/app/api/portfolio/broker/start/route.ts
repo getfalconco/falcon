@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
-import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
+import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 import { brokerAuthorizeUrl, brokerMode, startBrokerPortal } from "@/lib/portfolio-server";
 import { BROKER_SLUG } from "@/lib/snaptrade-portal";
 import { isAllowedReturnOrigin, writeBrokerCookie } from "../session";

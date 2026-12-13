@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { handleEnsureEmail, type EnsureEmailDeps } from "@/lib/ensure-email";
-import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
+import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 
 export const revalidate = 0;
 

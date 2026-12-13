@@ -6,7 +6,6 @@ import {
   AUDIT_LIMIT,
   holdingsTotals,
   likePattern,
-  membershipOf,
   portfolioLabel,
   splitName,
   type AuditAction,
@@ -20,8 +19,8 @@ import {
  * Server side of the admin's Database > Users page. Server only; every caller
  * has already checked the admin session (lib/admin/api.ts requireAdmin).
  *
- *   listUsers      auth.users (name from user_metadata.full_name, approval
- *                  from app_metadata), searched and sorted in SQL, one page,
+ *   listUsers      auth.users (name from user_metadata.full_name, whether the
+ *                  email is confirmed), searched and sorted in SQL, one page,
  *                  with each user's stored portfolio accounts
  *                  (public.portfolio_accounts) for the Portfolio column
  *   listViews      the audit log, public.admin_audit_log, newest first
@@ -85,7 +84,7 @@ async function readOnly<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
   }
 }
 
-type UserDbRow = { id: string; email: string | null; created_at: Date; full_name: string | null; approved: boolean; waitlist: boolean; total: string };
+type UserDbRow = { id: string; email: string | null; created_at: Date; full_name: string | null; verified: boolean; total: string };
 type AccountDbRow = { user_id: string; source: string; institution: string | null };
 
 /** One page of users, newest (or oldest) sign-up first, matching `q` in the email or full name. */
@@ -95,8 +94,7 @@ export async function listUsers(opts: { q: string; order: UsersOrder; limit: num
     const { rows } = await c.query<UserDbRow>(
       `select u.id, u.email, u.created_at,
               nullif(trim(u.raw_user_meta_data->>'full_name'), '') as full_name,
-              coalesce(u.raw_app_meta_data->'approved' = 'true'::jsonb, false) as approved,
-              coalesce(u.raw_app_meta_data->'waitlist' = 'true'::jsonb or u.raw_user_meta_data->'waitlist' = 'true'::jsonb, false) as waitlist,
+              u.email_confirmed_at is not null as verified,
               count(*) over () as total
          from auth.users u
         where ($1 = '' or u.email ilike $1 or u.raw_user_meta_data->>'full_name' ilike $1)
@@ -129,7 +127,7 @@ export async function listUsers(opts: { q: string; order: UsersOrder; limit: num
         id: r.id,
         ...splitName(r.full_name),
         email: r.email ?? "",
-        membership: membershipOf(r.approved, r.waitlist),
+        verified: r.verified,
         signedUpAt: new Date(r.created_at).toISOString(),
         portfolio: portfolioLabel(accounts.get(r.id) ?? []),
         protected: isAdminEmail(r.email),

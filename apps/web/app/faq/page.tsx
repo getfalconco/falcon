@@ -38,12 +38,12 @@ const ITEMS: FaqItem[] = [
   {
     question: "How much does Falcon cost?",
     answer:
-      "Pricing opens up with the tiers. Founding members lock a discount on every plan we ever release, which is the main reason to get in during early access rather than after.",
+      "Pricing opens up with the tiers. Until then early access has no billing.",
   },
   {
     question: "How do I get in?",
     answer:
-      "Apply through early access. We read every application and approve the people who fit, then reach out by email and phone to walk you through setting up your desk.",
+      "Create an account and confirm your email with the code we send. That takes you straight into the app.",
   },
 
   {
@@ -82,11 +82,6 @@ const ITEMS: FaqItem[] = [
       "Individual traders who do their own work. People who read filings, hold real positions, and want the relationship map a desk analyst would build without the institutional price tag.",
   },
   {
-    question: "What do founding members get that others won't?",
-    answer:
-      "Full, unlimited access to everything the product does, a discount locked on every plan we ever release, and a hand in what ships next. Founding members see new work before anyone else and tell us what is wrong with it.",
-  },
-  {
     question: "How do you handle my data and my watchlist?",
     answer:
       "Your watchlist and your research live with your account, so they follow you from one machine to the next. We do not sell your data and we do not trade on it; the full detail is in the privacy policy.",
@@ -94,7 +89,7 @@ const ITEMS: FaqItem[] = [
   {
     question: "Can I cancel or change my plan later?",
     answer:
-      "There is nothing to cancel yet. Early access has no billing: no card on file, nothing that renews, nothing to switch off. When paid plans open, the founding-member discount stays tied to your account, so it carries across whichever plan you pick.",
+      "There is nothing to cancel yet. Early access has no billing: no card on file, nothing that renews, nothing to switch off.",
   },
 ];
 

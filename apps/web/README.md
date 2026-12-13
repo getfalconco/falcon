@@ -1,7 +1,7 @@
-# Meridian — Waitlist Landing Page
+# Falcon website
 
-Pre-launch waitlist site for **Meridian**, an institutional-grade market
-intelligence platform for individual investors. Single-page, dark, premium.
+Marketing site, sign-up and sign-in, the app (`/app`) and the admin for
+**Falcon**, a market research desk for individual investors.
 
 ## Stack
 
@@ -22,10 +22,6 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Things to wire up
 
-- **Waitlist endpoint** — set `WAITLIST_ENDPOINT` in
-  [`app/components/WaitlistForm.tsx`](app/components/WaitlistForm.tsx). While it
-  is `"REPLACE_ME"`, submissions are simulated and the email is logged to the
-  console. Once a real URL is set, the form POSTs `{ email }` as JSON.
 - **Product screenshot** — drop `meridian-preview.png` into [`public/`](public).
   The path is the `PREVIEW_SRC` constant at the top of
   [`app/components/MacbookMockup.tsx`](app/components/MacbookMockup.tsx). A faux
@@ -40,12 +36,10 @@ app/
   globals.css           Tailwind layers + base theme
   components/
     Navbar.tsx           Transparent -> blurred on scroll
-    Hero.tsx             Badge, headline, inline waitlist form
+    Hero.tsx             Badge, headline, Get started button
     MacbookMockup.tsx    CSS MacBook frame + glow + parallax
     HowItWorks.tsx       3 feature cards
-    WaitlistSection.tsx  Secondary CTA
     Footer.tsx           Wordmark, socials, copyright
-    WaitlistForm.tsx     Reusable form (used by all CTAs)
     Wordmark.tsx         Brand mark
     Reveal.tsx           Scroll reveal wrapper
 ```

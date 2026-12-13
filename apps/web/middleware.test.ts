@@ -155,3 +155,15 @@ test("old /login and /signup: 308 to /sign-in and /sign-up with the query, excep
   }
   assert.equal(await outcome(ADMIN, "/login"), "rewrite");
 });
+
+test("retired waitlist pages: 308 to the app host's /sign-up, query dropped, except on the admin host", async () => {
+  for (const host of [APP, SITE]) {
+    for (const from of ["/early-access", "/early-access?ref=x", "/waitlist", "/membership", "/membership/gold", "/invite/abc123"]) {
+      const res = await middleware(new NextRequest(`http://${host}${from}`, { headers: { host } }));
+      assert.equal(res.status, 308, `${host}${from}`);
+      assert.equal(res.headers.get("location"), "https://app.getfalcon.co/sign-up", `${host}${from}`);
+    }
+  }
+  assert.notEqual((await middleware(new NextRequest(`http://${SITE}/membershipx`, { headers: { host: SITE } }))).status, 308);
+  assert.equal(await outcome(ADMIN, "/early-access"), "redirect", "the admin host sends it to its login, not to sign-up");
+});

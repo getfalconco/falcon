@@ -2,12 +2,7 @@
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
-import {
-  isWaitlistUser,
-  setWaitlistFlag,
-  signOutWaitlistMember,
-  updatePassword,
-} from "@/lib/auth";
+import { updatePassword } from "@/lib/auth";
 import { requireSupabase } from "@/lib/supabase";
 import GetStartedButton from "./GetStartedButton";
 
@@ -16,7 +11,6 @@ const inputClass =
 
 type Props = {
   onSuccess: () => void;
-  onWaitlist: () => void;
 };
 
 function authMessage(error: unknown): string {
@@ -24,7 +18,7 @@ function authMessage(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
-export default function SetPasswordForm({ onSuccess, onWaitlist }: Props) {
+export default function SetPasswordForm({ onSuccess }: Props) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,18 +31,7 @@ export default function SetPasswordForm({ onSuccess, onWaitlist }: Props) {
     setError(null);
     setLoading(true);
     try {
-      const client = requireSupabase();
-      await updatePassword(client, password);
-      const { data } = await client.auth.getUser();
-      if (isWaitlistUser(data.user)) {
-        const {
-          data: { session },
-        } = await client.auth.getSession();
-        await signOutWaitlistMember(client, session, data.user);
-        onWaitlist();
-        return;
-      }
-      setWaitlistFlag(false);
+      await updatePassword(requireSupabase(), password);
       onSuccess();
     } catch (err) {
       setError(authMessage(err));

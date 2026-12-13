@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import type { User } from "@supabase/supabase-js";
-import { isApproved } from "@/lib/auth";
+import { isVerified } from "@/lib/auth";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
+import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 
 /**
  * Shared guard for /api/strategy/* and /api/help (design 2.5): an Origin
- * allowlist, a signed-in approved member (requireMember), rate limits per IP
+ * allowlist, a signed-in member with a confirmed email (requireMember), rate limits per IP
  * and per member (per warm instance, like the other routes), body size caps
  * and JSON helpers. Database quotas come with the Supabase migration.
  *
@@ -69,8 +69,9 @@ export type MemberCheck = { ok: true; userId: string | null } | { ok: false; sta
 
 /**
  * Who is calling: the Supabase access token in `Authorization: Bearer`,
- * verified server-side, of a member approved in app_metadata (isApproved, the
- * same rule as the /app gate). Anything else is a 401.
+ * verified server-side, of an account whose email is confirmed (isVerified,
+ * the same rule as the /app gate). Anything else is a 401. Usage caps are per
+ * member id on top of this (lib/desk/limits.ts, the per-member rate limits).
  *
  * The one exception is the development preview (/app?preview=1), which has no
  * Supabase user: with no token at all, a request passes only when the server
@@ -93,7 +94,7 @@ export async function requireMember(
     console.error("[guard] token check failed", error instanceof Error ? error.message : "unknown");
     return { ok: false, status: 503, error: "Sign-in could not be checked right now. Try again in a minute." };
   }
-  if (!user || !isApproved(user)) return { ok: false, status: 401, error: SIGN_IN_REQUIRED };
+  if (!user || !isVerified(user)) return { ok: false, status: 401, error: SIGN_IN_REQUIRED };
   return { ok: true, userId: user.id };
 }
 

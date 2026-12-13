@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, KeyRound, Loader2 } from "lucide-react";
-import type { EmailOtpType, Session } from "@supabase/supabase-js";
+import type { EmailOtpType } from "@supabase/supabase-js";
 import { resendOtpForType, verifyEmailOtp } from "@/lib/auth";
 import { requireSupabase } from "@/lib/supabase";
 import { SearchStyleField } from "./AuthFields";
@@ -13,7 +13,7 @@ const OTP_LENGTH = 6;
 
 /**
  * Which flow asked for the code:
- * - signup: right after /sign-up, or the early access application;
+ * - signup: right after /sign-up;
  * - signin: /sign-in with the right password on an unconfirmed account;
  * - recovery: /sign-in's "Reset password".
  * Sign-in and recovery add the lost-access help; only sign-in offers "Trust this device".
@@ -27,8 +27,6 @@ type Props = {
   newEmail?: string;
   onVerified: (result: Awaited<ReturnType<typeof verifyEmailOtp>>) => void;
   onBack: () => void;
-  /** Runs with the new session before waitlist members are signed out. */
-  onSession?: (session: Session) => Promise<void>;
 };
 
 const TRUST_KEY_PREFIX = "falcon.trust-device";
@@ -62,7 +60,7 @@ function authMessage(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
-export default function OtpForm({ email, otpType, variant, newEmail, onVerified, onBack, onSession }: Props) {
+export default function OtpForm({ email, otpType, variant, newEmail, onVerified, onBack }: Props) {
   const [value, setValue] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
@@ -80,7 +78,7 @@ export default function OtpForm({ email, otpType, variant, newEmail, onVerified,
     setLoading(true);
     try {
       if (variant === "signin") saveTrust(email, trusted);
-      const result = await verifyEmailOtp(requireSupabase(), { email, token: value, type: otpType, onSession });
+      const result = await verifyEmailOtp(requireSupabase(), { email, token: value, type: otpType });
       onVerified(result);
     } catch (err) {
       setErrorMessage(authMessage(err));

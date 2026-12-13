@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
-import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
+import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 import { MAX_STOCKS, TICKER_PATTERN } from "@/lib/onboarding";
 import { cleanImport, quoteSymbol, valuePortfolio, type PortfolioAccount, type PortfolioPosition, type Quote } from "@/lib/portfolio-holdings";
 import { StoreError, benchmarkFor, clearPortfolio, quotesFor, readPortfolio, saveImport } from "@/lib/portfolio-store";

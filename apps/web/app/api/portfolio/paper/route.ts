@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
-import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
+import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 import { PAPER_MAX, PAPER_MIN, paperAccount } from "@/lib/paper-account";
 import { StoreError, clearPaperAccount, savePaperAccount } from "@/lib/portfolio-store";
 

@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { SITE_URL, isAdminHost, isAppHost } from "./lib/app-host";
+import { SIGNUP_URL, SITE_URL, isAdminHost, isAppHost } from "./lib/app-host";
 import { ADMIN_COOKIE, adminBase, verifyAdminSession } from "./lib/admin/session";
 
 /**
  * Paths the app host serves as-is: the auth flow (/sign-in signs in, /sign-up
- * creates the account; early access, reset password and email codes run
- * inside them), the welcome flow
- * members see right after signing in, the Workspace (/app) it hands over to,
- * invite claims, and the API routes they call, plus the offline page the
+ * creates the account; reset password and email codes run inside them), the
+ * welcome flow members see right after signing in, the Workspace (/app) it
+ * hands over to, and the API routes they call, plus the offline page the
  * installed app falls back to.
  */
-const APP_HOST_PATHS = [/^\/offline$/, /^\/sign-in(\/|$)/, /^\/sign-up(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/early-access(\/|$)/, /^\/invite(\/|$)/, /^\/api(\/|$)/];
+const APP_HOST_PATHS = [/^\/offline$/, /^\/sign-in(\/|$)/, /^\/sign-up(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/api(\/|$)/];
 
 /**
  * The auth pages' old addresses (/login, /signup): permanent redirects to
@@ -20,6 +19,13 @@ const APP_HOST_PATHS = [/^\/offline$/, /^\/sign-in(\/|$)/, /^\/sign-up(\/|$)/, /
  */
 const LEGACY_AUTH = /^\/(login|signup)(\/.*)?$/;
 const LEGACY_AUTH_TARGET: Record<string, string> = { login: "/sign-in", signup: "/sign-up" };
+
+/**
+ * The retired waitlist pages (early access, the waitlist, membership tiers,
+ * invite links): permanent redirects to the sign-up page on the app host
+ * (SIGNUP_URL), which sends a signed-in member on to /app. Not on the admin host.
+ */
+const RETIRED_WAITLIST = /^\/(early-access|waitlist|membership|invite)(\/.*)?$/;
 
 /** The admin's pages (app/admin) and API (app/api/admin): served only by the admin host. */
 const ADMIN_PAGES = /^\/admin(\/|$)/;
@@ -96,6 +102,10 @@ export async function middleware(request: NextRequest) {
     // One address per page: /admin/login shows as /login here.
     if (ADMIN_PAGES.test(pathname)) return NextResponse.redirect(new URL(`${pathname.slice("/admin".length) || "/"}${search}`, request.url), 308);
     return adminPage(request, pathname === "/" ? "/admin" : `/admin${pathname}`, adminBase(true), true);
+  }
+
+  if (RETIRED_WAITLIST.test(pathname)) {
+    return NextResponse.redirect(new URL(SIGNUP_URL, request.url), 308);
   }
 
   const legacy = LEGACY_AUTH.exec(pathname);

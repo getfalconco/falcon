@@ -1,7 +1,7 @@
 /**
  * The member's profile in Settings > Account. Everything lives in Supabase
  * auth `user_metadata` (written with supabase.auth.updateUser):
- *   full_name       the waitlist and early-access forms already set it
+ *   full_name       the sign-up form already sets it
  *   preferred_name  what the Dashboard greets them by ("Evening, Kuzey")
  *   work_role       one of WORK_ROLES
  *   avatar_path     "<user_id>/avatar.<ext>" in the private `avatars` bucket

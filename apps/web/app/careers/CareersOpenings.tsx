@@ -3,16 +3,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Briefcase, Clock, FileText, MapPin, X } from "lucide-react";
-import AdmitOneTicket from "../components/ui/admit-one-ticket";
+import AdmitOneTicket, { TICKET_LAYOUT, TICKET_TEXTURE } from "../components/ui/admit-one-ticket";
 import GetStartedButton from "../components/GetStartedButton";
-import { TIERS } from "../components/TierTickets";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 const SANS = "var(--font-inter), sans-serif";
 const MONO = "var(--font-geist-mono), monospace";
 const EASE_SOFT = [0.4, 0, 0.2, 1] as const;
 
-const STAFF = TIERS.find((t) => t.key === "staff")!;
+/** The green Staff ticket on top of the role stage. */
+const STAFF = {
+  name: "Staff",
+  texture: { ...TICKET_TEXTURE, colorBack: "#0d2e1c", colorFront: "#2f7d4f", colorHighlight: "#8ee6a8" },
+  layout: { ...TICKET_LAYOUT, nameTop: 220 / 741, inkColor: "#dcf7e4", watermarkColor: "#164a2c" },
+};
 
 const INPUT_CLASS =
   "mt-2 w-full border-0 border-b border-black/20 bg-transparent pb-2 text-[16px] text-[#1d1b1b] outline-none transition-colors placeholder:text-[#a3a39f] focus:border-black/60";
@@ -45,9 +49,8 @@ function wordCount(text: string): number {
 }
 
 /**
- * The openings list plus the role stage an Apply click opens into — the same
- * frosted focus stage as the early-access ticket, with the Staff ticket on
- * top. Apply walks through the account-style form, a "how did you find this
+ * The openings list plus the role stage an Apply click opens into: a
+ * frosted focus stage with the Staff ticket on top. Apply walks through the account-style form, a "how did you find this
  * job" screen, and lands on the existing application pipeline.
  */
 export default function CareersOpenings({
@@ -203,7 +206,7 @@ export default function CareersOpenings({
         ))}
       </ul>
 
-      {/* Role stage: a direct copy of the early-access focus stage. */}
+      {/* Role stage: the ticket over a frosted wash. */}
       <AnimatePresence>
         {selected ? (
           <motion.div key="stage" className="fixed inset-0 z-50 overflow-y-auto">

@@ -35,8 +35,6 @@ const TABS: { label: string; href: string }[] = [
   { label: "Product", href: "/" },
   { label: "Features", href: "#" },
   { label: "Download", href: "/download" },
-  // The full plans page lives at /membership until tiers open up.
-  { label: "Early Access", href: "/early-access" },
   { label: "FAQ", href: "/faq" },
   { label: "About", href: "/about" },
 ];

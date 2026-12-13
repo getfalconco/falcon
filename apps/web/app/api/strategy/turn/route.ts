@@ -21,7 +21,7 @@ export const maxDuration = 60;
  * Claude Sonnet 5.5 with the FSL reference in a 1-hour cached system prompt;
  * the spec is checked by zod and the FSL type checker, with one automatic
  * repair. Tickers come only from the person's text. Each call costs an API
- * request, so it needs an approved member's token (lib/strategy/guard.ts):
+ * request, so it needs a verified member's token (lib/strategy/guard.ts):
  * 5 a minute and 30 an hour per IP and per member, 300 an hour per instance.
  */
 

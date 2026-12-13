@@ -12,7 +12,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
       { label: "About", href: "/about" },
       { label: "FAQ", href: "/faq" },
       { label: "Careers", href: "/careers" },
-      { label: "Early Access", href: "/early-access" },
+      { label: "Get started", href: "/sign-up" },
       { label: "Sign in", href: "/sign-in" },
     ],
   },
@@ -23,7 +23,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
       { label: "Second-order signals", href: "#" },
       { label: "Daily top signal", href: "#" },
       { label: "Company reports", href: "#" },
-      { label: "Desktop app", href: "/early-access" },
+      { label: "Desktop app", href: "/download" },
     ],
   },
   {

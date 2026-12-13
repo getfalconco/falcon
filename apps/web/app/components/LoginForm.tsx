@@ -33,7 +33,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Props = {
   onSuccess: () => void;
-  onWaitlist: (email?: string) => void;
 };
 
 function authMessage(error: unknown): string {
@@ -41,7 +40,7 @@ function authMessage(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
-export default function LoginForm({ onSuccess, onWaitlist }: Props) {
+export default function LoginForm({ onSuccess }: Props) {
   const [step, setStep] = useState<Step>({ name: "login" });
   // Email first; Continue only opens the password step (it never asks whether
   // the email has an account), then the email is locked until "Use a different email".
@@ -73,10 +72,6 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
   function handleOtpVerified(result: VerifyOtpResult) {
     if (result.type === "set_password") {
       setStep({ name: "set_password" });
-      return;
-    }
-    if (result.type === "waitlist") {
-      onWaitlist(email);
       return;
     }
     void finishProductSignIn();
@@ -115,12 +110,7 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
         return;
       }
 
-      if (result.type === "signed_in") {
-        finishProductSignIn();
-        return;
-      }
-
-      if (result.type === "waitlist") onWaitlist(email);
+      if (result.type === "signed_in") finishProductSignIn();
     } catch (err) {
       setError(authMessage(err as AuthError));
     } finally {
@@ -177,7 +167,6 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
         onSuccess={() => {
           void finishProductSignIn();
         }}
-        onWaitlist={onWaitlist}
       />
     );
   }

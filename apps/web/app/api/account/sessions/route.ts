@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { deviceLabel } from "@/lib/account/user-agent";
 import { coarseLocation, isUuid, sessionIdFromToken, sortSessions, type SessionView, type SessionsResponse } from "@/lib/account/sessions";
 import { SessionsUnavailable, endSession, listSessions } from "@/lib/account/sessions-server";
-import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
+import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 
 /**
  * Settings > Account, "Where you're logged in".

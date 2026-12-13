@@ -6,7 +6,7 @@ import { BookOpen, ChevronRight, CircleHelp, Loader2, PictureInPicture2, X } fro
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowLeft02Icon } from "@hugeicons/core-free-icons";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isApproved } from "@/lib/auth";
+import { isVerified } from "@/lib/auth";
 import { needsWelcome } from "@/lib/onboarding";
 import { FUNNEL_TEST_MODE } from "@/lib/funnel-test-mode";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
@@ -100,7 +100,7 @@ function useGate(): Gate {
       if (!isSupabaseConfigured) return leave("/sign-in?next=/app");
       const client = requireSupabase();
       const session = (await client.auth.getSession().catch(() => null))?.data.session ?? null;
-      if (!session || !isApproved(session.user)) return leave("/sign-in?next=/app");
+      if (!session || !isVerified(session.user)) return leave("/sign-in?next=/app");
       if (!welcomeFinishedThisVisit() && (await needsWelcome(client))) return leave("/welcome?next=/app");
       if (!live) return;
       // Strategy Lab and Help send the member's token (lib/workspace/api-auth.ts); set before anything can run.

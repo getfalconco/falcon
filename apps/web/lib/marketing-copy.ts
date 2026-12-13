@@ -124,7 +124,7 @@ export const AUTH_PANEL_LINES: MarketingTestimonial[] = [
 
 export const HOME_CTA = {
   title: "Deploy your research desk",
-  body: "Download Falcon for Mac or Windows, or join the waitlist for early access.",
+  body: "Download Falcon for Mac or Windows, or create your account and get started.",
 } as const;
 
 export const STORY = {
@@ -166,7 +166,7 @@ export const STORY = {
   },
   cta: {
     title: "Start with your desk",
-    body: "Download the app or join the waitlist. Research intelligence, not buy/sell advice.",
+    body: "Download the app or create your account. Research intelligence, not buy/sell advice.",
   },
 } as const;
 
@@ -213,15 +213,6 @@ export const DOWNLOAD = {
   },
 } as const;
 
-export const AUTH = {
-  waitlist: {
-    title: "You're on the waitlist",
-    body: "We're not open to everyone yet. Access is going out slowly, to traders who want depth over noise.",
-    approved:
-      "Once you're approved, we'll let you know by email and phone, and walk you through setting up your desk.",
-  },
-} as const;
-
 export const SEO = {
   title: "Falcon: Institutional market research for individual traders",
   description:
@@ -234,14 +225,14 @@ export const NAV_RESOURCES = [
   { label: "The infrastructure gap", href: "/#gap", description: "Desk vs retail research stack" },
   { label: "Falcon vs generic AI", href: "/#comparison", description: "Service model comparison" },
   { label: "Our story", href: "/story", description: "Why we built Falcon" },
-  { label: "Early access", href: "/sign-up", description: "Join the waitlist" },
+  { label: "Get started", href: "/sign-up", description: "Create your account" },
 ] as const;
 
 export const FOOTER_PRODUCT_LINKS = [
   { label: "Features", href: "/#stack" },
   { label: "How it works", href: "/#how-it-works" },
   { label: "Story", href: "/story" },
-  { label: "Early access", href: "/early-access" },
+  { label: "Get started", href: "/sign-up" },
 ] as const;
 
 export const FOOTER_LEGAL_LINKS = [

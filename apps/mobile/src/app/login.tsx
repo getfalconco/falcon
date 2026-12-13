@@ -164,8 +164,8 @@ function EmailStep({ onSent, onSignedIn }: { onSent: (email: string) => void; on
     try {
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: trimmed,
-        // New emails get an account, marked like the website's sign-ups.
-        options: { shouldCreateUser: true, data: { waitlist: true } },
+        // New emails get an account.
+        options: { shouldCreateUser: true },
       });
       if (otpError) throw otpError;
       Keyboard.dismiss();
@@ -309,7 +309,7 @@ function CodeStep({ email, onBack, onVerified }: { email: string; onBack: () => 
     try {
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email,
-        options: { shouldCreateUser: true, data: { waitlist: true } },
+        options: { shouldCreateUser: true },
       });
       if (otpError) throw otpError;
       setCode("");

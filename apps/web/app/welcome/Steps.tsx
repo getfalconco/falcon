@@ -7,8 +7,8 @@ import { Check, Loader2, Lock } from "lucide-react";
 import { BUTTON_TEXT_STYLE, PRIMARY_BUTTON_TEXT_COLOR } from "../components/GetStartedButton";
 
 /**
- * The welcome flow's building blocks, in the site's own questionnaire style
- * (same as ApplicationFlow): Libre Baskerville headlines, Inter body, Geist
+ * The welcome flow's building blocks, in the site's own questionnaire style:
+ * Libre Baskerville headlines, Inter body, Geist
  * Mono labels, thin black borders that darken when chosen.
  */
 
@@ -136,7 +136,7 @@ export function Chips({
   );
 }
 
-/** The site's underlined free-text field (ApplicationFlow's "Other"). */
+/** The site's underlined free-text field (for an "Other" answer). */
 export const UNDERLINE_INPUT =
   "w-full border-0 border-b border-black/20 bg-transparent pb-2 text-[16px] text-[#1d1b1b] outline-none transition-colors placeholder:text-[#a3a39f] focus:border-black/60";
 

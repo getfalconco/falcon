@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { AVATAR_BUCKET } from "@/lib/account/avatar";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
+import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 
 /**
  * GET: whether profile photos can be uploaded yet, i.e. whether the private

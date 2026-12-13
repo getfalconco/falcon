@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
-import { bearerToken, userFromAccessToken } from "@/lib/waitlist-membership";
+import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 import { RANGE_QUERY, historyBars, historyFor, isEquityRange } from "@/lib/portfolio-history";
 import { readSnapshots, recordSnapshot } from "@/lib/portfolio-store";
 import { chooseInterval, downsample, nominalStart, seriesSymbol, snapshotPoints, snapshotsInRange, type HoldingsSnapshot, type PriceSeries } from "@/lib/workspace/equity";

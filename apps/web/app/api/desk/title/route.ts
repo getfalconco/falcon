@@ -14,7 +14,7 @@ export const maxDuration = 15;
  *
  *   POST /api/desk/title { question, answer } -> 200 { title } (empty when none could be made)
  *
- * Same guard as /api/desk/chat (approved member, origin allowlist), 10 a
+ * Same guard as /api/desk/chat (verified member, origin allowlist), 10 a
  * minute per IP and member. Errors are logged here only; the client keeps the
  * default title on any failure.
  */

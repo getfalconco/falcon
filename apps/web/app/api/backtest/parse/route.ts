@@ -15,12 +15,12 @@ export const runtime = "nodejs";
  *   POST /api/backtest/parse  { text }
  *     ->  200 { strategy, range, summary, assumptions, unsupported, model }
  *     ->  422 { error, reason, errors?, unsupported? }   not a strategy, or rules that do not validate
- *     ->  401 not signed in as an approved member, 413 text too long, 429 rate limited,
+ *     ->  401 not signed in as a verified member, 413 text too long, 429 rate limited,
  *         503 not configured or unavailable, 504 too slow
  *
  * `summary` is written from the rules, not by the model. Model-written lines
  * (assumptions, unsupported) are filtered for advice-like sentences.
- * Each call costs an API request, so POST needs an approved member's bearer
+ * Each call costs an API request, so POST needs a verified member's bearer
  * token (requireMember in lib/strategy/guard.ts; none needed only under
  * `next dev`) and the limits are tighter than /run: 5 a minute and 30 an hour
  * per IP and per member, 300 an hour per server instance.

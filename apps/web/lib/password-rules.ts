@@ -3,9 +3,9 @@
  * checklist under the password field. Existing accounts sign in with any
  * password: theirs may predate these rules.
  *
- * Every password that passes here also passes the looser server rule in
- * lib/waitlist-apply.ts (6+ characters, upper, lower, digit) and Supabase's
- * own policy, so neither refuses a password the checklist accepts.
+ * Every password that passes here also passes Supabase's own policy (6+
+ * characters, upper, lower, digit), so it never refuses a password the
+ * checklist accepts.
  */
 
 export type PasswordRule = { id: string; label: string; test: (password: string) => boolean };

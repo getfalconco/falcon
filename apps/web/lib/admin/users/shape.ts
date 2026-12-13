@@ -4,8 +4,6 @@
  * client component and the tests use it too.
  */
 
-export type Membership = "Member" | "Waitlist" | "Signed up";
-
 export type AdminUserRow = {
   id: string;
   /** Given name(s): every word of the full name but the last. */
@@ -13,7 +11,8 @@ export type AdminUserRow = {
   /** The last word of the full name; empty for a one-word name. */
   surname: string;
   email: string;
-  membership: Membership;
+  /** The email is confirmed (auth.users.email_confirmed_at): the account can use the app. */
+  verified: boolean;
   /** ISO time of sign-up (auth.users.created_at). */
   signedUpAt: string;
   /** "Paper", the broker's name(s), "Screenshot import" or "CSV import", comma separated; null without a stored portfolio. */
@@ -102,13 +101,6 @@ export function splitName(full: string | null | undefined): { name: string; surn
   const words = (full ?? "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   if (words.length <= 1) return { name: words[0] ?? "", surname: "" };
   return { name: words.slice(0, -1).join(" "), surname: words[words.length - 1] };
-}
-
-/** Approval counts only from app_metadata (service role only); waitlist from either half. */
-export function membershipOf(approved: boolean, waitlist: boolean): Membership {
-  if (approved) return "Member";
-  if (waitlist) return "Waitlist";
-  return "Signed up";
 }
 
 /** The portfolio cell from a user's stored accounts; null without any. */

@@ -71,10 +71,10 @@ export const maxDuration = 60;
  *
  *   POST /api/desk/chat { messages: [{ role, text, images? }], resume?: string, ask?: { token, answers? } }
  *     -> 200 text/plain stream of the reply
- *     -> 400 bad body or image, 401 not signed in as an approved member,
+ *     -> 400 bad body or image, 401 not signed in as a verified member,
  *        413 too large, 429 rate limited, 503 not configured
  *
- * Same guard as /api/help (origin allowlist, approved member's bearer token,
+ * Same guard as /api/help (origin allowlist, verified member's bearer token,
  * limits, size cap; no token needed only under `next dev`, for the preview).
  * The last 20 messages; images only on user messages, PNG/JPEG/WebP/GIF as
  * base64, at most 5 MB each, 4 per message and 8 per request.
