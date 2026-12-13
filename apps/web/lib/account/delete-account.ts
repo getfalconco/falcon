@@ -12,15 +12,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *      anything is deleted; failing = stop. No worker processes this queue
  *      since the research-worker was removed on 2026-11-08: the rows stay
  *      'pending' as the record of what is owed;
- *   3. clear admin_invites.claimed_email for invites this user claimed
- *      (claimed_by goes null by its FK, the email would stay); failing = stop;
- *   4. delete the auth user. Its sessions, identities and every row with an
+ *   3. delete the auth user. Its sessions, identities and every row with an
  *      ON DELETE CASCADE go with it: onboarding_responses (watchlist and
  *      answers), portfolio_accounts, portfolio_positions,
  *      portfolio_holdings_history, desk_sessions, desk_memory,
  *      tracking_agents, paper_portfolios, portfolio_snapshots, research_jobs,
  *      broker_links, snaptrade_secrets. A failure cancels the pending tasks;
- *   5. what has no cascade: desk_usage rows and the profile photo in the
+ *   4. what has no cascade: desk_usage rows and the profile photo in the
  *      private `avatars` bucket. Best effort once the account is gone; a
  *      failure is logged with the user id for a manual cleanup.
  *
@@ -31,7 +29,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type CleanupStatus = "done" | "none" | "queued" | "unavailable";
 
-export type DeleteStage = "lookup" | "queue" | "invites" | "auth";
+export type DeleteStage = "lookup" | "queue" | "auth";
 
 export type DeleteOutcome =
   | { ok: true; cleanup: { snaptrade: CleanupStatus; engine: CleanupStatus } }
@@ -45,7 +43,6 @@ export type AccountStore = {
   /** The legacy SnapTrade user id, or null; throws when it cannot tell. */
   snaptradeUserId(userId: string): Promise<string | null>;
   queueTasks(rows: Record<string, unknown>[]): Promise<StoreError>;
-  clearInviteEmails(userId: string): Promise<StoreError>;
   /** Ends the member's sessions with their own token (the member route only). */
   signOut?(accessToken: string): Promise<void>;
   deleteAuthUser(userId: string): Promise<{ error: StoreError; notFound: boolean }>;
@@ -83,9 +80,6 @@ export function supabaseAccountStore(admin: SupabaseClient): AccountStore {
     },
     async queueTasks(rows) {
       return (await admin.from("account_deletion_tasks").insert(rows)).error;
-    },
-    async clearInviteEmails(userId) {
-      return (await admin.from("admin_invites").update({ claimed_email: null }).eq("claimed_by", userId)).error;
     },
     async signOut(accessToken) {
       await admin.auth.admin.signOut(accessToken, "global").catch(() => undefined);
@@ -141,15 +135,7 @@ export async function deleteAccount(store: AccountStore, userId: string, opts: {
     return { ok: false, notFound: false, stage: "queue", code: codeOf(queueError) };
   }
 
-  // 3. Invites this user claimed keep no email once the account is gone.
-  const inviteError = await store.clearInviteEmails(userId);
-  if (inviteError && !isMissingTable(inviteError)) {
-    log("[account delete] admin_invites", codeOf(inviteError));
-    await store.cancelTasks(userId);
-    return { ok: false, notFound: false, stage: "invites", code: codeOf(inviteError) };
-  }
-
-  // 4. The auth user, last; everything with a cascade goes with it.
+  // 3. The auth user, last; everything with a cascade goes with it.
   if (opts.accessToken && store.signOut) await store.signOut(opts.accessToken);
   const deleted = await store.deleteAuthUser(userId);
   if (deleted.error) {
@@ -160,7 +146,7 @@ export async function deleteAccount(store: AccountStore, userId: string, opts: {
     return { ok: false, notFound: false, stage: "auth", code: codeOf(deleted.error) };
   }
 
-  // 5. No cascade: Falcon AI usage rows and the profile photo. Best effort.
+  // 4. No cascade: Falcon AI usage rows and the profile photo. Best effort.
   const usageError = await store.deleteUsage(userId);
   if (usageError && !isMissingTable(usageError)) log("[account delete] desk_usage left for manual cleanup", userId, codeOf(usageError));
   const avatarError = await store.removeAvatars(userId);

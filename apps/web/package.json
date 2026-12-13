@@ -11,7 +11,8 @@
     "news:sweep": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/news-sweep.ts",
     "filings:sweep": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/filings-sweep.ts",
     "news:clean": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/news-clean.ts",
-    "news:former-names": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/news-former-names.ts"
+    "news:former-names": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/news-former-names.ts",
+    "users:clear-waitlist-metadata": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/clear-waitlist-metadata.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

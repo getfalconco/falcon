@@ -23,12 +23,9 @@ export const revalidate = 0;
  * removed here explicitly (checked against the live schema, 2026-12-12):
  *   - public.desk_usage (Falcon AI daily spend and request counts), after the
  *     auth user is gone, so a failed delete keeps the member's budget;
- *   - admin_invites.claimed_email for invites this user claimed (claimed_by
- *     is set null by its FK, the email would stay), before the auth user goes;
  *   - the profile photo in the private `avatars` bucket (storage objects never
  *     cascade), after the auth user is gone.
- * The invite step failing stops the deletion (nothing deleted yet). The
- * usage rows and the photo are best effort once the account is deleted: a
+ * The usage rows and the photo are best effort once the account is deleted: a
  * failure is logged with the user id for a manual cleanup, never reported as
  * a failed deletion. account_deletion_tasks keeps its rows on purpose (it is the record
  * of cleanups still owed). The steps live in lib/account/delete-account.ts,
@@ -59,7 +56,7 @@ export async function POST(request: Request) {
         { status: 503 },
       );
     }
-    if (outcome.stage === "lookup" || outcome.stage === "invites") {
+    if (outcome.stage === "lookup") {
       return NextResponse.json({ error: "Could not reach your account's data. Nothing was deleted. Try again later." }, { status: 503 });
     }
     return NextResponse.json({ error: "Could not delete the account." }, { status: 500 });

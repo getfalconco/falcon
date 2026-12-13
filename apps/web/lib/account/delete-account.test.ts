@@ -9,7 +9,6 @@ function store(over: Partial<AccountStore> = {}, calls: Calls = []): AccountStor
   return {
     snaptradeUserId: async () => (calls.push("lookup"), null),
     queueTasks: async (rows) => (calls.push(`queue:${rows.map((r) => r.task).join(",")}`), null),
-    clearInviteEmails: async () => (calls.push("invites"), null),
     signOut: async () => void calls.push("signout"),
     deleteAuthUser: async () => (calls.push("auth"), { error: null, notFound: false }),
     cancelTasks: async () => void calls.push("cancel"),
@@ -25,7 +24,7 @@ test("runs every step in order and queues the engine cleanup", async () => {
   const calls: Calls = [];
   const out = await deleteAccount(store({}, calls), "u1", quiet);
   assert.deepEqual(out, { ok: true, cleanup: { snaptrade: "none", engine: "queued" } });
-  assert.deepEqual(calls, ["lookup", "queue:engine_risk", "invites", "auth", "usage", "avatars"]);
+  assert.deepEqual(calls, ["lookup", "queue:engine_risk", "auth", "usage", "avatars"]);
 });
 
 test("queues the SnapTrade user when one is linked, and signs out with the member's token", async () => {
@@ -50,11 +49,10 @@ test("an admin deletion (no token) does not sign out", async () => {
   assert.ok(!calls.includes("signout"));
 });
 
-test("stops before deleting when the lookup, the queue or the invites fail", async () => {
+test("stops before deleting when the lookup or the queue fail", async () => {
   for (const [over, stage] of [
     [{ snaptradeUserId: async () => Promise.reject(new Error("x")) }, "lookup"],
     [{ queueTasks: async () => ({ code: "500" }) }, "queue"],
-    [{ clearInviteEmails: async () => ({ code: "08006" }) }, "invites"],
   ] as const) {
     const calls: Calls = [];
     const out = await deleteAccount(store(over as Partial<AccountStore>, calls), "u1", quiet);
@@ -62,11 +60,6 @@ test("stops before deleting when the lookup, the queue or the invites fail", asy
     assert.equal(!out.ok && !out.notFound && out.stage, stage);
     assert.ok(!calls.includes("auth"), `${stage}: auth user untouched`);
   }
-});
-
-test("a missing admin_invites table is not a failure", async () => {
-  const out = await deleteAccount(store({ clearInviteEmails: async () => ({ code: "42P01" }) }), "u1", quiet);
-  assert.equal(out.ok, true);
 });
 
 test("a failed auth delete cancels the queued tasks; a missing user reads as not found", async () => {
