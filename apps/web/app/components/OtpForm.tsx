@@ -4,12 +4,11 @@ import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, KeyRound, Loader2 } from "lucide-react";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { resendOtpForType, verifyEmailOtp } from "@/lib/auth";
+import { OTP_LENGTH, normalizeOtpCode } from "@/lib/otp";
 import { requireSupabase } from "@/lib/supabase";
 import { SearchStyleField } from "./AuthFields";
 import { AuthFormFrame, AuthHeading } from "./AuthFormParts";
 import GetStartedButton, { BUTTON_TEXT_STYLE, SECONDARY_BUTTON_CLASS } from "./GetStartedButton";
-
-const OTP_LENGTH = 6;
 
 /**
  * Which flow asked for the code:
@@ -163,7 +162,7 @@ export default function OtpForm({ email, otpType, variant, newEmail, onVerified,
                 disabled={loading}
                 value={value}
                 onChange={(e) => {
-                  setValue(e.target.value.replace(/\D/g, "").slice(0, OTP_LENGTH));
+                  setValue(normalizeOtpCode(e.target.value));
                   if (errorMessage) setErrorMessage(undefined);
                   if (resent) setResent(false);
                 }}

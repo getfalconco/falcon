@@ -1,4 +1,5 @@
 import type { EmailOtpType, Session, SupabaseClient, User } from "@supabase/supabase-js";
+import { isResendCooldown, normalizeOtpCode, otpTypesToTry, sendErrorMessage } from "./otp";
 
 type ContinueParams = {
   email: string;
@@ -57,7 +58,10 @@ export async function continueWithEmailPassword(
   // Right password, unconfirmed email: the owner proves the address with the
   // emailed code (the OTP step). Nothing confirms an email without that.
   if (signInError && isEmailNotConfirmed(signInError)) {
-    await client.auth.resend({ type: "signup", email: trimmedEmail });
+    // resend() reports failure in `error` instead of throwing: without this
+    // check a failed send still opened the code step for an email that never came.
+    const { error: resendError } = await client.auth.resend({ type: "signup", email: trimmedEmail });
+    if (resendError && !isResendCooldown(resendError)) throw new Error(sendErrorMessage(resendError));
     return { type: "confirm_email", email: trimmedEmail };
   }
 
@@ -154,12 +158,12 @@ export async function requestEmailOtp(client: SupabaseClient, email: string): Pr
     email: email.trim(),
     options: { shouldCreateUser: false },
   });
-  if (error) throw error;
+  if (error) throw new Error(sendErrorMessage(error));
 }
 
 export async function requestPasswordReset(client: SupabaseClient, email: string): Promise<void> {
   const { error } = await client.auth.resetPasswordForEmail(email.trim());
-  if (error) throw error;
+  if (error) throw new Error(sendErrorMessage(error));
 }
 
 export async function resendSignupOtp(client: SupabaseClient, email: string): Promise<void> {
@@ -167,7 +171,7 @@ export async function resendSignupOtp(client: SupabaseClient, email: string): Pr
     type: "signup",
     email: email.trim(),
   });
-  if (error) throw error;
+  if (error) throw new Error(sendErrorMessage(error));
 }
 
 /**
@@ -180,18 +184,14 @@ export async function verifyEmailCode(
   { email, token, type }: { email: string; token: string; type: EmailOtpType },
 ): Promise<{ session: Session; user: User | null; recovery: boolean }> {
   const trimmedEmail = email.trim();
-  const trimmedToken = token.trim();
-  const typesToTry: EmailOtpType[] =
-    type === "recovery" || type === "email_change"
-      ? [type]
-      : [type, "signup", "email"].filter((t, i, arr) => arr.indexOf(t) === i);
+  const code = normalizeOtpCode(token);
 
   let lastError: unknown = null;
 
-  for (const tryType of typesToTry) {
+  for (const tryType of otpTypesToTry(type)) {
     const result = await client.auth.verifyOtp({
       email: trimmedEmail,
-      token: trimmedToken,
+      token: code,
       type: tryType,
     });
     if (!result.error && result.data.session) {
