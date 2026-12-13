@@ -2,20 +2,25 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { Activity, LayoutGrid, Wallet } from "lucide-react";
+import { Activity, LayoutGrid, Users, Wallet } from "lucide-react";
 import BrandMark from "../../components/BrandMark";
 import { Sidebar, type RailItem } from "../../app/_components/Sidebar";
 import { Dropdown, SelectorLabel, selectorClass } from "../../app/_components/shell/ui";
 import { AccountMenu, CRUMB, Crumbs } from "../../app/_components/shell/topbar-parts";
 import { DATABASE_TABLES, isDatabaseTable, type DatabaseTable } from "../../app/_components/database/tables";
 
-type AdminView = "dashboard" | "health" | "spending" | DatabaseTable;
+type AdminView = "dashboard" | "health" | "spending" | DatabasePage;
+/** A page of the Database workspace: a stored table, or Users (app/admin/(panel)/users). */
+type DatabasePage = DatabaseTable | "users";
+
+const DATABASE_RAIL: readonly RailItem<DatabasePage>[] = [...DATABASE_TABLES, { id: "users", label: "Users", icon: Users }];
+const isDatabasePage = (id: string | null | undefined): id is DatabasePage => id === "users" || isDatabaseTable(id);
 type WorkspaceId = "main" | "database";
 
 /**
  * The admin's two workspaces, switched from the breadcrumb like the app's
  * workspaces: Main (Dashboard, System Health, Spending) and Database (News, Vessels,
- * Attention, Short Interest, Power and travel). The rail shows only the open
+ * Attention, Short Interest, Power and travel, Users). The rail shows only the open
  * workspace's pages. Switching to Main opens the Dashboard; switching to
  * Database opens the last table open there (News the first time).
  */
@@ -29,7 +34,7 @@ const WORKSPACES: { id: WorkspaceId; name: string; rail: readonly RailItem<Admin
       { id: "spending", label: "Spending", icon: Wallet },
     ],
   },
-  { id: "database", name: "Database", rail: DATABASE_TABLES },
+  { id: "database", name: "Database", rail: DATABASE_RAIL },
 ];
 
 /**
@@ -43,14 +48,14 @@ const WORKSPACES: { id: WorkspaceId; name: string; rail: readonly RailItem<Admin
 export function AdminShell({ email, home, login, children }: { email: string; home: string; login: string; children: React.ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
-  const current: AdminView = segment === "health" || segment === "spending" ? segment : isDatabaseTable(segment) ? segment : "dashboard";
+  const current: AdminView = segment === "health" || segment === "spending" ? segment : isDatabasePage(segment) ? segment : "dashboard";
   const workspace = WORKSPACES.find((w) => w.rail.some((r) => r.id === current)) ?? WORKSPACES[0];
   const label = workspace.rail.find((r) => r.id === current)?.label ?? "Dashboard";
 
   // The last table open, so switching back to Database returns to it.
-  const lastTable = useRef<DatabaseTable | null>(null);
+  const lastTable = useRef<DatabasePage | null>(null);
   useEffect(() => {
-    if (isDatabaseTable(current)) lastTable.current = current;
+    if (isDatabasePage(current)) lastTable.current = current;
   }, [current]);
 
   const signOut = useCallback(() => {
