@@ -11,6 +11,7 @@ import { BUTTON_TEXT_STYLE } from "../components/GetStartedButton";
 /** WebGL, client only. */
 const Orb = dynamic(() => import("@/components/ui/orb"), { ssr: false });
 import { TurkeyFlag, UkFlag } from "./flags";
+import OrbTuner, { useOrbTuning } from "./OrbTuner";
 
 /** "done": the language screen has closed and the page sits light and empty. */
 type Stage = "password" | "language" | "done";
@@ -92,6 +93,7 @@ export default function PresentationGate() {
   const [light, setLight] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const shake = useAnimationControls();
+  const orb = useOrbTuning();
 
   useEffect(() => {
     if (language) {
@@ -313,7 +315,7 @@ export default function PresentationGate() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1, transition: { duration: reduce ? 0.3 : 1.6, ease: EASE, delay: reduce ? 0 : COVER_DELAY } }}
             >
-              <Orb className="absolute inset-0" still={reduce} />
+              <Orb className="absolute inset-0" colors={orb.colors} still={reduce} />
             </motion.div>
 
             <motion.p
@@ -346,6 +348,8 @@ export default function PresentationGate() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {stage === "done" && orb.tune && orb.open ? <OrbTuner colors={orb.colors} onChange={orb.update} /> : null}
     </main>
   );
 }

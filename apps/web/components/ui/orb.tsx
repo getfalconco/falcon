@@ -5,15 +5,43 @@ import { Mesh, Program, Renderer, Triangle } from "ogl";
 import { cn } from "@/lib/utils";
 
 /**
- * A huge glowing orb ring, drawn with ogl. The noise and light falloff come
- * from the ogl "Orb" shader (React Bits); the colouring is recomposed for a
- * light page: a dark rim, warm orange and red on the left, deep blue on the
- * right, and a clear interior that shows the page through.
+ * A huge glowing orb ring, drawn with ogl. It takes the ogl "Orb" shader's
+ * simplex noise for a slow living wobble, recomposed for a light page: a
+ * clean dark rim, warm orange and red on the left, deep blue on the right,
+ * and an interior that glows white into the page.
  *
- * The ring's centre sits below the canvas so only the top arch shows: it
- * peaks at `peak` of the height and meets the side edges at `sides` of it
- * (higher on narrow screens, where the centre is kept below the fold).
+ * The canvas covers only the visible area; the ring's centre and radius are
+ * uniforms in drawing-buffer pixels, so every pixel goes to the arch. The
+ * centre sits below the canvas: the arch peaks at `peak` of the height and
+ * meets the side edges at `sides` of it (higher on narrow screens, where the
+ * centre is kept below the fold). Widths are in pixels, so the rim stays
+ * crisp at any size.
  */
+
+export type OrbColors = {
+  warmOuter: string;
+  warmInner: string;
+  coolOuter: string;
+  coolInner: string;
+  rim: string;
+};
+
+export const ORB_DEFAULT_COLORS: OrbColors = {
+  warmOuter: "#db1a14",
+  warmInner: "#ff851a",
+  coolOuter: "#0a1f9e",
+  coolInner: "#2975ff",
+  rim: "#0a0a0f",
+};
+
+export const ORB_COLOR_KEYS = Object.keys(ORB_DEFAULT_COLORS) as (keyof OrbColors)[];
+
+/** "#rrggbb" to 0..1 RGB for the shader. */
+function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  const n = m ? parseInt(m[1], 16) : 0;
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
 
 const vertex = /* glsl */ `
   attribute vec2 position;
@@ -31,22 +59,13 @@ const fragment = /* glsl */ `
   uniform vec3 iResolution;
   uniform vec2 uCenter;
   uniform float uRadius;
-  uniform float hue;
+  uniform float uDpr;
+  uniform vec3 uWarmOuter;
+  uniform vec3 uWarmInner;
+  uniform vec3 uCoolOuter;
+  uniform vec3 uCoolInner;
+  uniform vec3 uRim;
   varying vec2 vUv;
-
-  vec3 rgb2yiq(vec3 c) {
-    return vec3(dot(c, vec3(0.299, 0.587, 0.114)), dot(c, vec3(0.596, -0.274, -0.322)), dot(c, vec3(0.211, -0.523, 0.312)));
-  }
-  vec3 yiq2rgb(vec3 c) {
-    return vec3(c.x + 0.956 * c.y + 0.621 * c.z, c.x - 0.272 * c.y - 0.647 * c.z, c.x - 1.106 * c.y + 1.703 * c.z);
-  }
-  vec3 adjustHue(vec3 color, float hueDeg) {
-    float a = hueDeg * 3.14159265 / 180.0;
-    vec3 yiq = rgb2yiq(color);
-    float i = yiq.y * cos(a) - yiq.z * sin(a);
-    float q = yiq.y * sin(a) + yiq.z * cos(a);
-    return yiq2rgb(vec3(yiq.x, i, q));
-  }
 
   vec3 hash33(vec3 p3) {
     p3 = fract(p3 * vec3(0.1031, 0.11369, 0.13787));
@@ -68,71 +87,67 @@ const fragment = /* glsl */ `
     vec4 n = h * h * h * h * vec4(dot(d0, hash33(i)), dot(d1, hash33(i + i1)), dot(d2, hash33(i + i2)), dot(d3, hash33(i + 1.0)));
     return dot(vec4(31.316), n);
   }
-
-  float light1(float intensity, float attenuation, float dist) {
-    return intensity / (1.0 + dist * attenuation);
+  // Screen-space noise for dithering, one step of 8-bit colour.
+  float dither(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   }
-
-  // Warm on the left, deep blue on the right, near black at the top.
-  const vec3 warmOuter = vec3(0.86, 0.10, 0.08);
-  const vec3 warmInner = vec3(1.00, 0.52, 0.10);
-  const vec3 coolOuter = vec3(0.04, 0.12, 0.62);
-  const vec3 coolInner = vec3(0.16, 0.46, 1.00);
-  const vec3 rimColor = vec3(0.04, 0.04, 0.06);
-  const float noiseScale = 0.65;
 
   void main() {
     vec2 frag = vUv * iResolution.xy;
     vec2 uv = (frag - uCenter) / uRadius;
     float len = length(uv);
+    float px = uDpr; // one CSS pixel in buffer pixels
 
-    // Only a band around the ring has anything to draw.
-    if (abs(len - 1.0) > 0.3) {
+    // Signed distance to the ring in buffer pixels, + outside. A slow, small wobble keeps it alive.
+    float wobble = snoise3(vec3(uv * 1.3, iTime * 0.12)) * 3.0 * px;
+    float d = (len - 1.0) * uRadius - wobble;
+
+    float band = max(uRadius * 0.055, 18.0 * px); // the saturated colour band
+    float glow = band * 1.6;                       // where it melts into the page
+    float shadow = max(uRadius * 0.016, 6.0 * px); // the rim's soft outer falloff
+
+    if (d > shadow * 8.0 || d < -(band + glow)) {
       gl_FragColor = vec4(0.0);
       return;
     }
 
+    // Warm on the left, deep blue on the right; the colour drifts a little over time.
     float side = uv.x / max(len, 1e-4);
-    float n0 = snoise3(vec3(uv * noiseScale * 2.0, iTime * 0.25)) * 0.5 + 0.5;
-    float r0 = 1.0 + (n0 - 0.5) * 0.035;
-    float inside = r0 - len; // > 0 inside the ring
-
-    // The glow drifts slowly around the arch.
     float drift = sin(iTime * 0.35) * 0.05;
     float warmW = smoothstep(-0.08, 0.45, -side + drift);
     float coolW = smoothstep(-0.08, 0.45, side - drift);
+    float toneW = clamp(warmW + coolW, 0.0, 1.0);
 
-    // Colour band just inside the rim: outer tone at the rim, inner tone and then white deeper in.
-    float bandW = 0.1 + n0 * 0.03;
-    float t = clamp(inside / bandW, 0.0, 1.0);
-    vec3 warm = mix(warmOuter, warmInner, smoothstep(0.0, 0.7, t));
-    vec3 cool = mix(coolOuter, coolInner, smoothstep(0.0, 0.7, t));
-    vec3 tone = adjustHue(warm, hue) * warmW + adjustHue(cool, hue) * coolW;
-    float toneAmt = (warmW + coolW) * smoothstep(-0.005, 0.02, inside) * (1.0 - smoothstep(0.35, 1.0, t));
-    toneAmt *= light1(1.0, 2.0, abs(inside - bandW * 0.3)) * 1.25;
+    // Inside: outer tone at the rim, inner tone across the band, then white glow fading into the page.
+    // Where the colour runs out (the top) the band narrows and darkens into the rim line.
+    float bandHere = band * mix(0.12, 1.0, toneW);
+    float t = clamp(-d / bandHere, 0.0, 3.0);
+    vec3 warm = mix(uWarmOuter, uWarmInner, smoothstep(0.0, 0.9, t));
+    vec3 cool = mix(uCoolOuter, uCoolInner, smoothstep(0.0, 0.9, t));
+    vec3 tone = mix(uRim, (warm * warmW + cool * coolW) / max(toneW, 1e-4), smoothstep(0.0, 0.6, toneW));
+    // A light sheen sweeping slowly along the band.
+    float sweep = cos(atan(uv.y, uv.x) * 4.0 - iTime * 0.5) * 0.5 + 0.5;
+    tone = mix(tone, vec3(1.0), smoothstep(0.7, 1.6, t) + sweep * 0.08 * smoothstep(0.2, 0.9, t));
+    float insideA = 1.0 - smoothstep(1.0, 1.0 + glow / band, t);
 
-    // The dark rim: a soft line on the ring, strongest at the top.
-    float rim = smoothstep(0.03, 0.0, abs(inside + 0.004)) * (0.55 + 0.45 * (1.0 - warmW - coolW));
+    // Outside: the dark rim, a crisp edge with a short soft falloff, a touch darker at the top.
+    float rimA = exp(-max(d, 0.0) / shadow) * 0.85;
 
-    // A bright shimmer travelling along the inner edge.
-    float sweep = cos(atan(uv.y, uv.x) * 3.0 - iTime * 0.6) * 0.5 + 0.5;
-    float shimmer = smoothstep(0.06, 0.0, abs(inside - bandW * 0.55)) * sweep * 0.18 * (warmW + coolW);
+    // Antialiased switch between inside and outside across one pixel.
+    float edge = smoothstep(-0.75 * px, 0.75 * px, d);
+    vec3 col = mix(tone, uRim, edge);
+    float alpha = mix(insideA, rimA, edge);
 
-    vec3 col = mix(rimColor, tone, clamp(toneAmt / max(toneAmt + rim, 1e-4), 0.0, 1.0));
-    col = mix(col, vec3(1.0), shimmer);
-    float alpha = clamp(max(rim, toneAmt) + shimmer * 0.5, 0.0, 1.0);
-
-    // A soft haze outside the ring so the rim melts into the page.
-    alpha *= smoothstep(0.09, 0.0, -inside);
-
-    gl_FragColor = vec4(col * alpha, alpha);
+    col += dither(frag) / 255.0;
+    alpha = clamp(alpha + dither(frag.yx) / 255.0, 0.0, 1.0);
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0) * alpha, alpha);
   }
 `;
 
 type OrbProps = {
   className?: string;
-  /** Hue shift in degrees for the ring's colours. */
-  hue?: number;
+  /** The ring's colours as "#rrggbb"; changing them updates the shader without re-creating it. */
+  colors?: OrbColors;
   /** Where the arch peaks, as a fraction of the height from the top. */
   peak?: number;
   /** Where the arch meets the side edges, as a fraction of the height. */
@@ -141,37 +156,57 @@ type OrbProps = {
   still?: boolean;
 };
 
-export default function Orb({ className, hue = 0, peak = 0.12, sides = 0.62, still = false }: OrbProps) {
+type Uniforms = Record<string, { value: unknown }>;
+
+function applyColors(uniforms: Uniforms, colors: OrbColors) {
+  uniforms.uWarmOuter.value = hexToRgb(colors.warmOuter);
+  uniforms.uWarmInner.value = hexToRgb(colors.warmInner);
+  uniforms.uCoolOuter.value = hexToRgb(colors.coolOuter);
+  uniforms.uCoolInner.value = hexToRgb(colors.coolInner);
+  uniforms.uRim.value = hexToRgb(colors.rim);
+}
+
+export default function Orb({ className, colors = ORB_DEFAULT_COLORS, peak = 0.12, sides = 0.62, still = false }: OrbProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const colorsRef = useRef(colors);
+  /** Set while the GL scene lives: pushes new colours in and redraws a still frame. */
+  const updateRef = useRef<((c: OrbColors) => void) | null>(null);
+
+  useEffect(() => {
+    colorsRef.current = colors;
+    updateRef.current?.(colors);
+  }, [colors]);
 
   useEffect(() => {
     const container = ref.current;
     if (!container) return;
 
-    const renderer = new Renderer({ alpha: true, premultipliedAlpha: true, antialias: false, dpr: Math.min(window.devicePixelRatio || 1, 2) });
+    const renderer = new Renderer({ alpha: true, premultipliedAlpha: true, antialias: true, dpr: Math.min(window.devicePixelRatio || 1, 2) });
     const gl = renderer.gl;
     gl.clearColor(0, 0, 0, 0);
-    gl.canvas.style.width = "100%";
-    gl.canvas.style.height = "100%";
     gl.canvas.style.display = "block";
     container.appendChild(gl.canvas);
 
-    const program = new Program(gl, {
-      vertex,
-      fragment,
-      transparent: true,
-      uniforms: {
-        iTime: { value: 0 },
-        iResolution: { value: new Float32Array([1, 1, 1]) },
-        uCenter: { value: new Float32Array([0, 0]) },
-        uRadius: { value: 1 },
-        hue: { value: hue },
-      },
-    });
+    const uniforms: Uniforms = {
+      iTime: { value: 0 },
+      iResolution: { value: [1, 1, 1] },
+      uCenter: { value: [0, 0] },
+      uRadius: { value: 1 },
+      uDpr: { value: renderer.dpr },
+      uWarmOuter: { value: [0, 0, 0] },
+      uWarmInner: { value: [0, 0, 0] },
+      uCoolOuter: { value: [0, 0, 0] },
+      uCoolInner: { value: [0, 0, 0] },
+      uRim: { value: [0, 0, 0] },
+    };
+    applyColors(uniforms, colorsRef.current);
+    // Premultiplied output on a premultiplied canvas: ogl blends ONE, ONE_MINUS_SRC_ALPHA.
+    const program = new Program(gl, { vertex, fragment, transparent: true, uniforms });
     const mesh = new Mesh(gl, { geometry: new Triangle(gl), program });
 
-    const render = (ms: number) => {
-      program.uniforms.iTime.value = ms * 0.001;
+    let time = 0;
+    const render = () => {
+      uniforms.iTime.value = time;
       renderer.render({ scene: mesh });
     };
 
@@ -179,18 +214,20 @@ export default function Orb({ className, hue = 0, peak = 0.12, sides = 0.62, sti
       const w = container.clientWidth;
       const h = container.clientHeight;
       if (!w || !h) return;
+      // ogl sizes the buffer at w*dpr x h*dpr and the CSS box at w x h.
       renderer.setSize(w, h);
       const dpr = renderer.dpr;
-      // Circle through the peak (w/2, peak*h) and both side points (0 and w, sides*h), in CSS px from the top.
+      // Circle through the peak (w/2, peak*h) and both side points (0 and w, sides*h), in CSS px from the top;
+      // on narrow screens it grows until the centre is below the fold.
       const drop = (sides - peak) * h;
-      // On narrow screens that circle would centre on screen; grow it until the centre is below the fold.
       const radius = Math.max(((w * w) / 4 + drop * drop) / (2 * drop), (1.06 - peak) * h);
       const centerY = peak * h + radius;
-      program.uniforms.iResolution.value = new Float32Array([gl.canvas.width, gl.canvas.height, gl.canvas.width / gl.canvas.height]);
+      uniforms.iResolution.value = [gl.canvas.width, gl.canvas.height, 1];
       // GL fragment coordinates run up from the bottom edge.
-      program.uniforms.uCenter.value = new Float32Array([(w / 2) * dpr, (h - centerY) * dpr]);
-      program.uniforms.uRadius.value = radius * dpr;
-      if (still) render(0);
+      uniforms.uCenter.value = [(w / 2) * dpr, (h - centerY) * dpr];
+      uniforms.uRadius.value = radius * dpr;
+      uniforms.uDpr.value = dpr;
+      render();
     };
 
     const observer = new ResizeObserver(resize);
@@ -198,12 +235,18 @@ export default function Orb({ className, hue = 0, peak = 0.12, sides = 0.62, sti
     resize();
 
     let frame = 0;
+    let last = 0;
     const loop = (ms: number) => {
-      render(ms);
+      if (last) time += Math.min(ms - last, 100) * 0.001;
+      last = ms;
+      render();
       frame = requestAnimationFrame(loop);
     };
     const start = () => {
-      if (!still && !frame && !document.hidden) frame = requestAnimationFrame(loop);
+      if (!still && !frame && !document.hidden) {
+        last = 0;
+        frame = requestAnimationFrame(loop);
+      }
     };
     const stop = () => {
       cancelAnimationFrame(frame);
@@ -211,18 +254,23 @@ export default function Orb({ className, hue = 0, peak = 0.12, sides = 0.62, sti
     };
     const onVisibility = () => (document.hidden ? stop() : start());
 
-    if (still) render(0);
-    else start();
+    updateRef.current = (c) => {
+      applyColors(uniforms, c);
+      if (!frame) render();
+    };
+
+    start();
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
+      updateRef.current = null;
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
       observer.disconnect();
       gl.canvas.remove();
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     };
-  }, [hue, peak, sides, still]);
+  }, [peak, sides, still]);
 
   return <div ref={ref} aria-hidden="true" className={cn("pointer-events-none", className)} />;
 }
