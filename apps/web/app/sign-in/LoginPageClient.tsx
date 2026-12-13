@@ -1,11 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { EASE } from "@meridian/ui";
-import AuthSplitShell from "../components/AuthSplitShell";
+import AuthSplitShell, { type AuthCelebration } from "../components/AuthSplitShell";
 import LoginForm from "../components/LoginForm";
 import SignupForm from "../components/SignupForm";
 import { isVerified } from "@/lib/auth";
@@ -50,8 +50,16 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextParam = searchParams.get("next");
+  // Local preview of the post sign-up welcome: /sign-up?celebrate=Kuzey (an
+  // empty value previews the no-name version). Never honoured in production.
+  const previewName =
+    process.env.NODE_ENV !== "production" && mode === "signup" ? searchParams.get("celebrate") : null;
   // A member with a saved session skips the form (sessions are not kept in funnel test mode).
-  const [resuming, setResuming] = useState(() => isSupabaseConfigured && !FUNNEL_TEST_MODE);
+  const [resuming, setResuming] = useState(
+    () => isSupabaseConfigured && !FUNNEL_TEST_MODE && previewName === null,
+  );
+  const [celebration, setCelebration] = useState<AuthCelebration | null>(null);
+  const previewStarted = useRef(false);
 
   useEffect(() => {
     if (!resuming) return;
@@ -80,10 +88,32 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
     router.push(memberDestination(nextParam));
   }
 
+  /** A new account: play the welcome (AuthSplitShell), then land. Sign-in never gets here. */
+  function handleSignedUp(firstName: string) {
+    const destination = memberDestination(nextParam);
+    router.prefetch(destination);
+    setCelebration({
+      firstName: firstName.slice(0, 60) || null,
+      onDone: () => router.replace(destination),
+    });
+  }
+
+  useEffect(() => {
+    if (previewName === null || resuming || previewStarted.current) return;
+    previewStarted.current = true;
+    // A beat first, so the preview starts from the page as a new member sees it.
+    const timer = window.setTimeout(() => handleSignedUp(previewName), 900);
+    return () => {
+      window.clearTimeout(timer);
+      previewStarted.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewName, resuming]);
+
   if (resuming) return <AuthSplitShell><LoginLogo /></AuthSplitShell>;
 
   return (
-    <AuthSplitShell>
+    <AuthSplitShell celebration={celebration}>
       {/* No AnimatePresence here: exit-gated swaps can wedge under StrictMode
           double-mounts in dev, leaving the login form stuck on screen. Enter
           fades are enough. */}
@@ -96,7 +126,7 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
           transition={{ duration: 0.35, ease: EASE }}
           className="flex h-full flex-col"
         >
-          {mode === "signup" ? <SignupForm onSuccess={handleSignedIn} /> : <LoginForm onSuccess={handleSignedIn} />}
+          {mode === "signup" ? <SignupForm onSuccess={handleSignedUp} /> : <LoginForm onSuccess={handleSignedIn} />}
         </motion.div>
       </>
     </AuthSplitShell>

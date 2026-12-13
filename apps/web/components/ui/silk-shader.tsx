@@ -295,18 +295,55 @@ const UNIFORMS = {
   timeScale: 0.309,
 }
 
+// The "tinted" recipe that `tint` blends towards: almost all page background
+// (the light auth theme, hsl(60 25% 98%)) with soft orange streaks where the
+// palette passes its middle stops. Lower contrast and grain keep it from
+// reading as grey dust on a light field.
+const TINT_BG: [number, number, number] = [0.985, 0.985, 0.975]
+const TINT_ORANGE: [number, number, number] = [0.976, 0.733, 0.478]
+const TINT_COLORS: [number, number, number][] = [
+  TINT_BG, TINT_BG, TINT_ORANGE, TINT_BG, TINT_BG, TINT_BG, TINT_BG, TINT_BG,
+]
+// The dark stop passes through a warm orange on its way to the background,
+// so the dark areas glow and then fade out instead of turning grey midway.
+const TINT_DARK_VIA: [number, number, number] = [0.95, 0.56, 0.3]
+const TINT_CONTRAST = 1.0
+const TINT_GRAIN = 0.03
+
 const pendingContextReleases = new WeakMap<HTMLCanvasElement, number>()
+
+/** Anything with a numeric get(), such as a framer-motion MotionValue. */
+export type ShaderTint = { get(): number }
 
 export function ShaderBackground({
   className,
   paused = false,
+  tint,
+  pinRight = false,
 }: {
   className?: string
   /** Draws one still frame and stops (for prefers-reduced-motion). */
   paused?: boolean
+  /**
+   * 0 = the Silk recipe, 1 = the light tinted recipe. Sampled every frame, so
+   * it can be animated from outside without re-rendering (needs !paused).
+   */
+  tint?: ShaderTint
+  /**
+   * While true the pattern keeps the frame it had when this turned on,
+   * anchored to the canvas's right edge: growing the canvas leftwards reveals
+   * more of the same pattern instead of re-centring and re-scaling it.
+   */
+  pinRight?: boolean
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const timeScale = paused ? 0 : UNIFORMS.timeScale
+  const tintRef = useRef<ShaderTint | undefined>(tint)
+  const pinRightRef = useRef(pinRight)
+  useEffect(() => {
+    tintRef.current = tint
+    pinRightRef.current = pinRight
+  }, [tint, pinRight])
 
   useEffect(() => {
     const maybeCanvas = canvasRef.current
@@ -380,6 +417,24 @@ export function ShaderBackground({
     let disposed = false
     const start = performance.now()
     const timeAnimated = Math.abs(timeScale) > 0.0001
+    let lastTint = 0
+    let pin: { w: number; h: number } | null = null
+    const tintColors = new Float32Array(UNIFORMS.colors.length * 3)
+
+    const applyTint = (t: number) => {
+      UNIFORMS.colors.forEach((from, i) => {
+        let a = from
+        let b = TINT_COLORS[i] ?? from
+        let k = t
+        if (i === 0) {
+          ;[a, b, k] = t < 0.5 ? [from, TINT_DARK_VIA, t * 2] : [TINT_DARK_VIA, b, t * 2 - 1]
+        }
+        for (let c = 0; c < 3; c++) tintColors[i * 3 + c] = a[c] + (b[c] - a[c]) * k
+      })
+      gl.uniform3fv(uni.colors, tintColors)
+      gl.uniform4f(uni.surface, UNIFORMS.detail, UNIFORMS.contrast + (TINT_CONTRAST - UNIFORMS.contrast) * t, UNIFORMS.brightness, UNIFORMS.saturation)
+      gl.uniform4f(uni.finish, UNIFORMS.hue, UNIFORMS.vignette, UNIFORMS.blur, UNIFORMS.grain + (TINT_GRAIN - UNIFORMS.grain) * t)
+    }
 
     const resizeCanvas = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -439,9 +494,14 @@ export function ShaderBackground({
     }
     const updateLayout = () => {
       bounds = canvas.getBoundingClientRect()
-      resizeCanvas()
       updatePointerTarget()
-      requestRender()
+      // Resizing clears the canvas, so draw in this same frame: a canvas that
+      // grows every frame (the sign-up welcome) would otherwise paint blank.
+      if (raf !== 0) {
+        cancelAnimationFrame(raf)
+        raf = 0
+      }
+      render(performance.now())
     }
     window.addEventListener("resize", updateLayout)
     if (UNIFORMS.cursorEnabled) {
@@ -478,7 +538,7 @@ export function ShaderBackground({
     function render(now: number) {
       raf = 0
       if (disposed || !visible || !inView) return
-      const dt = lastNow === null ? 0 : Math.min((now - lastNow) / 1000, 0.1)
+      const dt = lastNow === null ? 0 : Math.min(Math.max(0, now - lastNow) / 1000, 0.1)
       lastNow = now
       const follow = 1 - Math.exp(-12 * dt)
       mouseX += (targetX - mouseX) * follow
@@ -487,8 +547,26 @@ export function ShaderBackground({
       resizeCanvas()
       const width = canvas.width
       const height = canvas.height
-      gl.uniform4f(uni.scene, width, height, ((now - start) / 1000) * timeScale, UNIFORMS.colorCount)
-      gl.uniform4f(uni.space, UNIFORMS.offsetX, UNIFORMS.offsetY, mouseX, mouseY)
+      const t = Math.min(1, Math.max(0, tintRef.current?.get() ?? 0))
+      if (t !== lastTint) {
+        applyTint(t)
+        lastTint = t
+      }
+      if (pinRightRef.current && !pin) pin = { w: bounds.width, h: bounds.height }
+      else if (!pinRightRef.current) pin = null
+      let resX = width
+      let resY = height
+      let offsetX = UNIFORMS.offsetX
+      if (pin && pin.w > 0 && pin.h > 0 && bounds.width > 0) {
+        // Normalise against the pinned size (in this frame's buffer pixels)
+        // and push the pattern left by however much the canvas has grown.
+        const k = width / bounds.width
+        resX = pin.w * k
+        resY = pin.h * k
+        offsetX -= ((bounds.width - pin.w) * UNIFORMS.scale) / Math.min(pin.w, pin.h)
+      }
+      gl.uniform4f(uni.scene, resX, resY, ((now - start) / 1000) * timeScale, UNIFORMS.colorCount)
+      gl.uniform4f(uni.space, offsetX, UNIFORMS.offsetY, mouseX, mouseY)
       gl.uniform4f(uni.cursor, UNIFORMS.cursorEnabled ? cursorPresence : 0, UNIFORMS.cursorEffect, UNIFORMS.cursorStrength, UNIFORMS.cursorRadius)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       const pointerSettling =

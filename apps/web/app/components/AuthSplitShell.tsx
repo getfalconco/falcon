@@ -1,16 +1,28 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { useReducedMotion } from "framer-motion";
+import { animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
+import { EASE } from "@meridian/ui";
 
 const ShaderBackground = dynamic(
   () => import("@/components/ui/silk-shader").then((m) => m.ShaderBackground),
   { ssr: false },
 );
 
+/**
+ * The welcome played once an account is created: the shader panel grows over
+ * the form while it turns light, the greeting shows and blurs away, the
+ * panel fades, then `onDone` (the caller navigates).
+ */
+export type AuthCelebration = {
+  firstName: string | null;
+  onDone: () => void;
+};
+
 type Props = {
   children: React.ReactNode;
+  celebration?: AuthCelebration | null;
 };
 
 // Tailwind's lg breakpoint: the split layout and its glass start here.
@@ -22,38 +34,151 @@ function subscribeDesktop(onChange: () => void) {
   return () => mq.removeEventListener("change", onChange);
 }
 
+type Phase = "idle" | "expand" | "text" | "textOut" | "exit" | "done";
+
+/** When each phase starts, in ms from the celebration's start. */
+type Timeline = Record<Exclude<Phase, "idle" | "expand">, number>;
+
+// Desktop: panel grows (1.15s) while tinting, greeting, blur out, panel fades.
+const FULL_TIMELINE: Timeline = { text: 1250, textOut: 3400, exit: 4000, done: 4950 };
+// Below lg there is no panel: the form fades and the greeting plays alone.
+const NO_PANEL_TIMELINE: Timeline = { text: 450, textOut: 2600, exit: 3200, done: 3200 };
+// prefers-reduced-motion: opacity only, kept short.
+const REDUCED_TIMELINE: Timeline = { text: 300, textOut: 1700, exit: 2050, done: 2050 };
+
+/** Panel growth: a slow-in, slow-out curve so the slab settles into the gap. */
+const EXPAND_MS = 1150;
+const EXPAND_EASE = "cubic-bezier(0.76, 0, 0.24, 1)";
+/** The gap left on the left edge, the same as the shell's p-4 inset. */
+const EXPANDED_LEFT = 16;
+
 /**
  * Full-viewport auth layout: the form on the left, the "Silk" shader on the
  * right as an inset, rounded slab. Below lg there is no glass at all:
  * the form fills the screen and the WebGL canvas is never mounted.
  */
-export default function AuthSplitShell({ children }: Props) {
+export default function AuthSplitShell({ children, celebration = null }: Props) {
   const reducedMotion = useReducedMotion() ?? false;
   const isDesktop = useSyncExternalStore(
     subscribeDesktop,
     () => window.matchMedia(DESKTOP_QUERY).matches,
     () => false,
   );
+  const tint = useMotionValue(0);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const celebrating = celebration !== null;
+  const onDoneRef = useRef(celebration?.onDone);
+  onDoneRef.current = celebration?.onDone;
+
+  useEffect(() => {
+    if (!celebrating) return;
+    const timeline = reducedMotion ? REDUCED_TIMELINE : isDesktop ? FULL_TIMELINE : NO_PANEL_TIMELINE;
+    setPhase("expand");
+    const tintAnimation =
+      isDesktop && !reducedMotion ? animate(tint, 1, { duration: 1.4, ease: [0.65, 0, 0.35, 1] }) : null;
+    const timers = (Object.keys(timeline) as (keyof Timeline)[]).map((next) =>
+      window.setTimeout(() => {
+        setPhase(next);
+        if (next === "done") onDoneRef.current?.();
+      }, timeline[next]),
+    );
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      tintAnimation?.stop();
+    };
+    // The timeline is fixed once it starts; a resize or motion change mid-way does not restart it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [celebrating]);
+
+  const active = phase !== "idle";
+  const formColumnRef = useRef<HTMLDivElement>(null);
+  // Nothing behind the welcome stays focusable or clickable (React 18 has no `inert` prop).
+  useEffect(() => {
+    formColumnRef.current?.toggleAttribute("inert", active);
+  }, [active]);
+
+  const animatedPanel = active && !reducedMotion;
+  const textVisible = phase === "text";
+  const textGone = phase === "textOut" || phase === "exit" || phase === "done";
+  const panelGone = reducedMotion ? active : phase === "exit" || phase === "done";
+  const firstName = celebration?.firstName?.trim() || null;
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-background font-sans">
       <div className="flex h-full w-full flex-col lg:flex-row">
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background lg:order-1">
+        <motion.div
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background lg:order-1"
+          initial={false}
+          animate={active ? { opacity: 0, x: reducedMotion ? 0 : -28 } : { opacity: 1, x: 0 }}
+          transition={{ duration: reducedMotion ? 0.25 : 0.55, ease: EASE }}
+          ref={formColumnRef}
+          aria-hidden={active || undefined}
+        >
           {children}
-        </div>
-        <div className="hidden shrink-0 lg:order-2 lg:block lg:h-full lg:min-h-0 lg:w-1/2 lg:p-4 lg:pl-0">
-          <div className="relative h-full w-full overflow-hidden rounded-xl bg-[#160b0b]">
-            {isDesktop ? (
-              <div className="absolute inset-0">
-                <ShaderBackground
-                  className="absolute inset-0 h-full w-full"
-                  paused={reducedMotion}
-                />
-              </div>
-            ) : null}
-          </div>
-        </div>
+        </motion.div>
+        {/* Holds the right half so the form column never reflows; the slab
+            itself is positioned over it below and can grow past it. */}
+        <div aria-hidden className="hidden shrink-0 lg:order-2 lg:block lg:w-1/2" />
       </div>
+
+      <motion.div
+        aria-hidden
+        className="absolute bottom-4 right-4 top-4 hidden overflow-hidden rounded-xl bg-[#160b0b] lg:block"
+        style={{
+          left: animatedPanel ? EXPANDED_LEFT : "50%",
+          transition: `left ${EXPAND_MS}ms ${EXPAND_EASE}`,
+        }}
+        initial={false}
+        animate={panelGone ? { opacity: 0, scale: reducedMotion ? 1 : 1.035 } : { opacity: 1, scale: 1 }}
+        transition={{ duration: reducedMotion ? 0.25 : 0.9, ease: [0.4, 0, 0.2, 1] }}
+      >
+        {isDesktop ? (
+          <div className="absolute inset-0">
+            <ShaderBackground
+              className="absolute inset-0 h-full w-full"
+              paused={reducedMotion}
+              tint={tint}
+              pinRight={animatedPanel}
+            />
+          </div>
+        ) : null}
+      </motion.div>
+
+      {active ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center px-8 text-center font-baskerville text-[2rem] font-medium leading-[1.25] tracking-[0.01em] text-[#1d1b1b]"
+        >
+          {[firstName ? `Hello ${firstName}` : null, "Welcome to Falcon"]
+            .filter((line): line is string => line !== null)
+            .map((line, i) => (
+              <motion.span
+                key={line}
+                className="block max-w-full truncate"
+                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 14, filter: "blur(10px)" }}
+                animate={
+                  textGone
+                    ? reducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, y: -6, filter: "blur(12px)" }
+                    : textVisible
+                      ? reducedMotion
+                        ? { opacity: 1 }
+                        : { opacity: 1, y: 0, filter: "blur(0px)" }
+                      : undefined
+                }
+                transition={
+                  textGone
+                    ? { duration: reducedMotion ? 0.3 : 0.6, ease: [0.4, 0, 1, 1], delay: reducedMotion ? 0 : i * 0.06 }
+                    : { duration: reducedMotion ? 0.3 : 0.8, ease: EASE, delay: reducedMotion ? 0 : i * 0.16 }
+                }
+              >
+                {line}
+              </motion.span>
+            ))}
+        </div>
+      ) : null}
     </div>
   );
 }

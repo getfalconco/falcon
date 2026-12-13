@@ -21,7 +21,8 @@ import OtpForm from "./OtpForm";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Props = {
-  onSuccess: () => void;
+  /** The account exists and is signed in; gets the Name field for the welcome. */
+  onSuccess: (firstName: string) => void;
 };
 
 /**
@@ -70,7 +71,7 @@ export default function SignupForm({ onSuccess }: Props) {
       } else if (result.type === "confirm_email") {
         setConfirmEmail(result.email);
       } else {
-        onSuccess();
+        onSuccess(firstName.trim());
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
@@ -85,7 +86,7 @@ export default function SignupForm({ onSuccess }: Props) {
         email={confirmEmail}
         otpType="signup"
         variant="signup"
-        onVerified={() => onSuccess()}
+        onVerified={() => onSuccess(firstName.trim())}
         onBack={() => setConfirmEmail(null)}
       />
     );
