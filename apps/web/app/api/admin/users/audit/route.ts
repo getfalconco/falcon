@@ -9,11 +9,11 @@ export const runtime = "nodejs";
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
- * The portfolio view audit log on the admin's Users page:
+ * The admin audit log on the admin's Users page:
  *
  *   GET /api/admin/users/audit
- *   -> 200 AuditResponse (lib/admin/users/shape.ts): the latest 100 views,
- *      newest first; { available: false } while public.admin_portfolio_views
+ *   -> 200 AuditResponse (lib/admin/users/shape.ts): the latest 100 rows (portfolio
+ *      views and deletions), newest first; { available: false } while public.admin_audit_log
  *      is missing
  *   -> 401 when not signed in as an admin, 502 when the database failed
  *

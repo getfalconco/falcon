@@ -1,4 +1,5 @@
 import pg from "pg";
+import { isAdminEmail } from "@/lib/admin/session";
 import { contractLabel, valuePortfolio } from "@/lib/portfolio-holdings";
 import { quotesFor, readPortfolio } from "@/lib/portfolio-store";
 import {
@@ -8,6 +9,7 @@ import {
   membershipOf,
   portfolioLabel,
   splitName,
+  type AuditAction,
   type AuditResponse,
   type HoldingsResponse,
   type UsersOrder,
@@ -22,18 +24,20 @@ import {
  *                  from app_metadata), searched and sorted in SQL, one page,
  *                  with each user's stored portfolio accounts
  *                  (public.portfolio_accounts) for the Portfolio column
- *   listViews      the audit log, public.admin_portfolio_views, newest first
+ *   listViews      the audit log, public.admin_audit_log, newest first
  *   viewPortfolio  writes the audit row FIRST, then reads the stored holdings
  *                  (lib/portfolio-store.ts readPortfolio) and values them with
  *                  the app's live prices (quotesFor: Yahoo, else the stored
  *                  close). Never calls SnapTrade. No audit row, no holdings.
+ *   findUser, wasDeleted, writeAudit
+ *                  the pieces of the admin's user deletion (./delete.ts)
  *
  * Connects with DATABASE_URL. Reads run in read-only transactions. Errors
  * carry a Postgres code only: never rows, names, emails or amounts, so
  * nothing about a member's holdings can reach a log line or an error body.
  */
 
-export const AUDIT_TABLE = "admin_portfolio_views";
+export const AUDIT_TABLE = "admin_audit_log";
 
 /** A database failure, carrying the Postgres error code only. */
 export class UsersDbError extends Error {
@@ -128,6 +132,7 @@ export async function listUsers(opts: { q: string; order: UsersOrder; limit: num
         membership: membershipOf(r.approved, r.waitlist),
         signedUpAt: new Date(r.created_at).toISOString(),
         portfolio: portfolioLabel(accounts.get(r.id) ?? []),
+        protected: isAdminEmail(r.email),
       })),
       total,
       portfoliosAvailable,
@@ -135,23 +140,32 @@ export async function listUsers(opts: { q: string; order: UsersOrder; limit: num
   });
 }
 
-type ViewDbRow = { id: string; admin_email: string; user_id: string; viewed_at: Date; email: string | null; full_name: string | null };
+type AuditDbRow = { id: string; admin_email: string; action: AuditAction; target_user_id: string; target_email: string | null; created_at: Date; email: string | null; full_name: string | null };
 
-/** The latest portfolio views, newest first; `available: false` while the audit table is missing. */
+/** The latest audit rows (portfolio views and deletions), newest first; `available: false` while the table is missing. */
 export async function listViews(limit = AUDIT_LIMIT): Promise<AuditResponse> {
   try {
     return await readOnly(async (c) => {
-      const { rows } = await c.query<ViewDbRow>(
-        `select v.id, v.admin_email, v.user_id, v.viewed_at, u.email, nullif(trim(u.raw_user_meta_data->>'full_name'), '') as full_name
-           from public.${AUDIT_TABLE} v
-           left join auth.users u on u.id = v.user_id
-          order by v.viewed_at desc, v.id desc
+      const { rows } = await c.query<AuditDbRow>(
+        `select a.id, a.admin_email, a.action, a.target_user_id, a.target_email, a.created_at, u.email, nullif(trim(u.raw_user_meta_data->>'full_name'), '') as full_name
+           from public.${AUDIT_TABLE} a
+           left join auth.users u on u.id = a.target_user_id
+          order by a.created_at desc, a.id desc
           limit $1`,
         [limit],
       );
       return {
         available: true as const,
-        rows: rows.map((r) => ({ id: Number(r.id), adminEmail: r.admin_email, userId: r.user_id, userEmail: r.email, userName: r.full_name, viewedAt: new Date(r.viewed_at).toISOString() })),
+        rows: rows.map((r) => ({
+          id: Number(r.id),
+          adminEmail: r.admin_email,
+          action: r.action,
+          userId: r.target_user_id,
+          userEmail: r.email,
+          userName: r.full_name,
+          targetEmail: r.target_email,
+          at: new Date(r.created_at).toISOString(),
+        })),
       };
     });
   } catch (err) {
@@ -160,27 +174,59 @@ export async function listViews(limit = AUDIT_LIMIT): Promise<AuditResponse> {
   }
 }
 
+/** One user's id and email, or null when no such account exists. */
+export async function findUser(userId: string): Promise<{ id: string; email: string | null } | null> {
+  return readOnly(async (c) => {
+    const { rows } = await c.query<{ id: string; email: string | null }>(`select id, email from auth.users where id = $1`, [userId]);
+    return rows[0] ?? null;
+  });
+}
+
+/** True when the audit log holds a deletion of this id. Throws AuditMissing while the table is missing. */
+export async function wasDeleted(userId: string): Promise<boolean> {
+  try {
+    return await readOnly(async (c) => {
+      const { rows } = await c.query(`select 1 from public.${AUDIT_TABLE} where target_user_id = $1 and action = 'delete_user' limit 1`, [userId]);
+      return rows.length > 0;
+    });
+  } catch (err) {
+    if (err instanceof UsersDbError && err.code === "42P01") throw new AuditMissing();
+    throw err;
+  }
+}
+
+/** Writes one audit row. Throws AuditMissing while the table is missing, UsersDbError when the insert fails. */
+export async function writeAudit(adminEmail: string, action: AuditAction, target: { id: string; email: string | null }, keepEmail: boolean): Promise<void> {
+  try {
+    await db().query(`insert into public.${AUDIT_TABLE} (admin_email, action, target_user_id, target_email) values ($1, $2, $3, $4)`, [adminEmail, action, target.id, keepEmail ? target.email : null]);
+  } catch (err) {
+    if (isMissing(err)) throw new AuditMissing();
+    if (err instanceof UsersDbError) throw err;
+    throw new UsersDbError(codeOf(err));
+  }
+}
+
 /**
- * Writes one audit row (this admin viewed this user's portfolio, now) and
+ * Writes one 'view_portfolio' audit row (this admin, this user, now) and
  * returns it with the user's email and name. Null when no such user exists
  * (nothing written). Throws AuditMissing while the table is missing and
  * UsersDbError when the insert fails: either way no holdings are read.
  */
 async function recordView(adminEmail: string, userId: string): Promise<{ viewedAt: string; email: string | null; name: string | null } | null> {
   try {
-    const { rows } = await db().query<{ viewed_at: Date; email: string | null; full_name: string | null }>(
+    const { rows } = await db().query<{ created_at: Date; email: string | null; full_name: string | null }>(
       `with target as (
          select id, email, nullif(trim(raw_user_meta_data->>'full_name'), '') as full_name from auth.users where id = $2
        ), ins as (
-         insert into public.${AUDIT_TABLE} (admin_email, user_id)
-         select $1, id from target
-         returning viewed_at
+         insert into public.${AUDIT_TABLE} (admin_email, action, target_user_id)
+         select $1, 'view_portfolio', id from target
+         returning created_at
        )
-       select ins.viewed_at, target.email, target.full_name from ins, target`,
+       select ins.created_at, target.email, target.full_name from ins, target`,
       [adminEmail, userId],
     );
     const r = rows[0];
-    return r ? { viewedAt: new Date(r.viewed_at).toISOString(), email: r.email, name: r.full_name } : null;
+    return r ? { viewedAt: new Date(r.created_at).toISOString(), email: r.email, name: r.full_name } : null;
   } catch (err) {
     if (isMissing(err)) throw new AuditMissing();
     if (err instanceof UsersDbError) throw err;

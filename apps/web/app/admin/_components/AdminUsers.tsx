@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef, SortingState } from "@tanstack/react-table";
-import { RotateCw, X } from "lucide-react";
+import { RotateCw, Trash2, X } from "lucide-react";
 import { SortHeader, Table20, type Table20ColumnMeta } from "@/components/ui/table-20";
 import { Badge } from "@/components/ui/table-20-utils/badge";
 import { Button } from "@/components/ui/table-20-utils/button";
 import { cn } from "@/lib/utils";
 import {
+  AUDIT_ACTION_LABEL,
   AUDIT_MISSING,
   AUDIT_MISSING_TEXT,
   DEFAULT_PAGE_SIZE,
@@ -29,8 +30,11 @@ import { MONO } from "../../app/_components/parts";
  * date and stored portfolio (GET /api/admin/users, searched, sorted and paged
  * on the server). "View portfolio" opens the user's holdings at live prices
  * (POST /api/admin/users/portfolio), which the server logs first; the log is
- * listed under the table, newest first (GET /api/admin/users/audit). While
- * the audit table is missing the popup shows the refusal instead.
+ * listed under the table, newest first (GET /api/admin/users/audit). "Delete"
+ * opens a confirmation that needs the user's email typed in, then calls
+ * DELETE /api/admin/users/[id], which logs the deletion before it deletes.
+ * Admin accounts (ADMIN_EMAILS) have no Delete. While the audit table is
+ * missing both the popup and the deletion show the refusal instead.
  *
  * Holdings stay in this component's state only: never stored in the browser,
  * never logged.
@@ -79,6 +83,7 @@ export function AdminUsers() {
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<AdminUserRow | null>(null);
+  const [deleting, setDeleting] = useState<AdminUserRow | null>(null);
   const request = useRef(0);
 
   useEffect(() => {
@@ -183,17 +188,36 @@ export function AdminUsers() {
         meta: meta({ label: "Portfolio", className: "min-w-[120px]" }),
       },
       {
-        id: "view",
-        header: () => <span className="sr-only">View portfolio</span>,
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
         enableSorting: false,
         enableHiding: false,
-        cell: ({ row }) =>
-          row.original.portfolio ? (
-            <Button variant="outline" size="sm" className="h-7 whitespace-nowrap px-2 text-xs" onClick={() => setViewing(row.original)}>
-              View portfolio
-            </Button>
-          ) : null,
-        meta: meta({ className: "w-[120px] text-right" }),
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-1">
+            {row.original.portfolio ? (
+              <Button variant="outline" size="sm" className="h-7 whitespace-nowrap px-2 text-xs" onClick={() => setViewing(row.original)}>
+                View portfolio
+              </Button>
+            ) : null}
+            {row.original.protected ? (
+              <span className="px-2 text-xs text-muted-foreground/60" title="On ADMIN_EMAILS: cannot be deleted here">
+                Admin
+              </span>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 whitespace-nowrap px-2 text-xs text-down hover:bg-down/10 hover:text-down"
+                onClick={() => setDeleting(row.original)}
+                aria-label={`Delete ${row.original.email}`}
+              >
+                <Trash2 aria-hidden />
+                Delete
+              </Button>
+            )}
+          </div>
+        ),
+        meta: meta({ className: "w-[210px] text-right" }),
       },
     ],
     [],
@@ -271,6 +295,16 @@ export function AdminUsers() {
         onClose={() => setViewing(null)}
         onLogged={() => void loadAudit()}
       />
+      <DeleteDialog
+        user={deleting}
+        auditMissing={audit !== null && !audit.available}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => {
+          setDeleting(null);
+          void load();
+          void loadAudit();
+        }}
+      />
     </>
   );
 }
@@ -279,13 +313,28 @@ function AuditLog({ audit, error }: { audit: AuditResponse | null; error: string
   const columns = useMemo<ColumnDef<AuditRow>[]>(
     () => [
       {
-        id: "viewedAt",
-        accessorKey: "viewedAt",
-        header: "Viewed",
+        id: "at",
+        accessorKey: "at",
+        header: "When",
         enableSorting: false,
         enableHiding: false,
-        cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{TIME.format(Date.parse(row.original.viewedAt))}</span>,
-        meta: meta({ label: "Viewed", className: "w-[200px]" }),
+        cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{TIME.format(Date.parse(row.original.at))}</span>,
+        meta: meta({ label: "When", className: "w-[200px]" }),
+      },
+      {
+        id: "action",
+        accessorFn: (r) => AUDIT_ACTION_LABEL[r.action] ?? r.action,
+        header: "Action",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const a = row.original.action;
+          return (
+            <Badge variant="outline" className={cn("whitespace-nowrap px-1.5 py-0 text-[11px] font-normal", a === "view_portfolio" ? "text-muted-foreground" : "border-down/30 text-down")}>
+              {AUDIT_ACTION_LABEL[a] ?? a}
+            </Badge>
+          );
+        },
+        meta: meta({ label: "Action", className: "w-[140px]" }),
       },
       {
         id: "admin",
@@ -297,11 +346,18 @@ function AuditLog({ audit, error }: { audit: AuditResponse | null; error: string
       },
       {
         id: "user",
-        accessorFn: (r) => `${r.userName ?? ""} ${r.userEmail ?? ""} ${r.userId}`,
+        accessorFn: (r) => `${r.userName ?? ""} ${r.userEmail ?? ""} ${r.targetEmail ?? ""} ${r.userId}`,
         header: "User",
         enableSorting: false,
         cell: ({ row }) => {
           const r = row.original;
+          if (!r.userEmail && r.targetEmail) {
+            return (
+              <span className="line-clamp-1 text-muted-foreground" title={`Account deleted. Id ${r.userId}`}>
+                {r.targetEmail} <span className="text-muted-foreground/60">(deleted)</span>
+              </span>
+            );
+          }
           if (!r.userEmail) return <span className="text-muted-foreground" style={{ fontFamily: MONO }} title="This account no longer exists">{r.userId}</span>;
           return (
             <span className="line-clamp-1">
@@ -317,15 +373,15 @@ function AuditLog({ audit, error }: { audit: AuditResponse | null; error: string
   );
 
   return (
-    <section className="flex min-h-[260px] flex-[2] flex-col gap-2" aria-label="Portfolio views">
+    <section className="flex min-h-[260px] flex-[2] flex-col gap-2" aria-label="Audit log">
       <div className="flex items-baseline gap-3 px-1 pt-1">
-        <h2 className="text-fs-13 font-semibold text-foreground">Portfolio views</h2>
-        <span className="text-fs-12.5 text-muted-foreground">Every View portfolio is logged here, newest first.</span>
+        <h2 className="text-fs-13 font-semibold text-foreground">Audit log</h2>
+        <span className="text-fs-12.5 text-muted-foreground">Every portfolio view and user deletion, newest first.</span>
       </div>
       {audit && !audit.available ? (
         <div className="rounded-lg border border-dashed px-4 py-6 text-center text-fs-13 text-muted-foreground">
           <p className="font-medium text-foreground">{AUDIT_MISSING_TEXT}</p>
-          <p className="mt-1">Portfolios cannot be viewed until it exists, because every view must be logged.</p>
+          <p className="mt-1">Portfolios cannot be viewed and users cannot be deleted until it exists, because every action must be logged.</p>
         </div>
       ) : (
         <Table20
@@ -337,10 +393,97 @@ function AuditLog({ audit, error }: { audit: AuditResponse | null; error: string
           filterPlaceholder="Filter by admin or user"
           pageSize={25}
           loading={!audit && !error}
-          empty={error ?? "No portfolio has been viewed yet"}
+          empty={error ?? "Nothing has been logged yet"}
         />
       )}
     </section>
+  );
+}
+
+function DeleteDialog({ user, auditMissing, onClose, onDeleted }: { user: AdminUserRow | null; auditMissing: boolean; onClose: () => void; onDeleted: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTyped("");
+    setBusy(false);
+    setError(null);
+  }, [user]);
+
+  const fullName = user ? [user.name, user.surname].filter(Boolean).join(" ") : "";
+  const matches = !!user && typed.trim().toLowerCase() === user.email.trim().toLowerCase() && user.email.trim() !== "";
+  const canDelete = matches && !busy && !auditMissing;
+
+  const submit = async () => {
+    if (!user || !canDelete) return;
+    setBusy(true);
+    setError(null);
+    const res = await getJson<{ ok: true }>(`/api/admin/users/${encodeURIComponent(user.id)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmEmail: typed.trim() }),
+    });
+    setBusy(false);
+    if (res.ok) onDeleted();
+    else setError(res.code === AUDIT_MISSING ? `${AUDIT_MISSING_TEXT}. Nothing was deleted.` : res.error);
+  };
+
+  return (
+    <BlurOverlay open={user !== null} onClose={busy ? () => {} : onClose} label="Delete user">
+      <div className="w-[min(520px,calc(100vw-32px))] rounded-xl border border-line/10 bg-background text-sm shadow-xl">
+        <div className="flex items-start gap-3 border-b border-line/10 px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">Delete user</div>
+            <div className="mt-0.5 truncate font-semibold text-foreground">{fullName || "No name"}</div>
+            <div className="truncate text-muted-foreground">{user?.email}</div>
+          </div>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close" disabled={busy} data-autofocus>
+            <X aria-hidden />
+          </Button>
+        </div>
+        <form
+          className="space-y-3 px-5 py-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <p className="text-foreground">
+            This permanently deletes the account and cannot be undone. Their sign-in, sessions, watchlist and answers, stored portfolio and history, Falcon AI chats and usage, and profile photo are removed.
+          </p>
+          <p className="text-xs text-muted-foreground">The audit log keeps a record of this deletion with the account&apos;s id and email.</p>
+          {auditMissing ? (
+            <div className="rounded-lg border border-dashed px-3 py-2 text-xs">
+              <span className="font-medium text-foreground">{AUDIT_MISSING_TEXT}.</span> <span className="text-muted-foreground">Users cannot be deleted until every deletion can be logged.</span>
+            </div>
+          ) : null}
+          <label className="block">
+            <span className="text-xs text-muted-foreground">Type the user&apos;s email to confirm</span>
+            <input
+              type="text"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={user?.email}
+              disabled={busy}
+              className="mt-1 h-9 w-full rounded-md border border-border bg-transparent px-3 text-fs-13 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+          </label>
+          {error ? <p className="text-down">{error}</p> : null}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" size="sm" className="h-8" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="destructive" size="sm" className="h-8" disabled={!canDelete}>
+              <Trash2 aria-hidden />
+              {busy ? "Deleting..." : "Delete user"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </BlurOverlay>
   );
 }
 

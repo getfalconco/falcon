@@ -18,6 +18,8 @@ export type AdminUserRow = {
   signedUpAt: string;
   /** "Paper", the broker's name(s), "Screenshot import" or "CSV import", comma separated; null without a stored portfolio. */
   portfolio: string | null;
+  /** On ADMIN_EMAILS: cannot be deleted from this page. */
+  protected: boolean;
 };
 
 export type UsersOrder = "desc" | "asc";
@@ -29,14 +31,25 @@ export type UsersResponse = {
   portfoliosAvailable: boolean;
 };
 
+export type AuditAction = "view_portfolio" | "delete_user" | "delete_user_failed";
+
+export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
+  view_portfolio: "Viewed portfolio",
+  delete_user: "Deleted user",
+  delete_user_failed: "Deletion failed",
+};
+
 export type AuditRow = {
   id: number;
   adminEmail: string;
+  action: AuditAction;
   userId: string;
-  /** The viewed user's email and full name now; null once that account is deleted. */
+  /** The user's email and full name now; null once that account is deleted. */
   userEmail: string | null;
   userName: string | null;
-  viewedAt: string;
+  /** The email stored with a deletion (the account's email at that time); null for views. */
+  targetEmail: string | null;
+  at: string;
 };
 
 export type AuditResponse = { available: true; rows: AuditRow[] } | { available: false; rows: [] };
@@ -69,7 +82,7 @@ export type HoldingsResponse = {
   at: number;
 };
 
-/** The error code the routes answer while public.admin_portfolio_views is missing. */
+/** The error code the routes answer while public.admin_audit_log is missing. */
 export const AUDIT_MISSING = "audit_table_missing";
 export const AUDIT_MISSING_TEXT = "Audit table not created yet";
 

@@ -17,7 +17,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
  *   -> 200 HoldingsResponse (lib/admin/users/shape.ts): the user's stored
  *      holdings at live prices (stored shares x the app's quote source; never
  *      SnapTrade), totals per currency
- *   -> 503 { code: "audit_table_missing" } while public.admin_portfolio_views
+ *   -> 503 { code: "audit_table_missing" } while public.admin_audit_log
  *      is missing: logging every view is mandatory, so nothing is shown
  *   -> 400 bad id, 404 no such user, 401 not an admin, 502 database failed
  *
