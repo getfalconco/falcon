@@ -10,6 +10,7 @@ export default function Hero({
   showDemo = true,
   preview,
   topPaddingClass = "pt-[9rem]",
+  glass = "teal",
 }: {
   heading?: React.ReactNode;
   subline?: string;
@@ -20,6 +21,8 @@ export default function Hero({
   preview?: { src: string; srcSet?: string; alt: string; width: number; height: number };
   /** Clears the fixed header by default; tighten it when something sits above. */
   topPaddingClass?: string;
+  /** Shader behind the demo: the home page uses the orange "silk". */
+  glass?: "silk" | "teal";
 }) {
   return (
     <section className={`${topPaddingClass} pb-12`}>
@@ -76,7 +79,7 @@ export default function Hero({
       </div>
 
       <div className="relative mx-auto max-w-[1180px]">
-        <LandingDesktopPreview />
+        <LandingDesktopPreview glass={glass} />
         {showDemo ? (
           <div className="absolute inset-0 flex items-center justify-center px-4 sm:px-8">
             <HeroDemoCard />

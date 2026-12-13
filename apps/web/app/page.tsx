@@ -8,7 +8,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[#fdfdfd] text-[#111111]">
       <Navbar />
-      <Hero />
+      <Hero glass="silk" />
       <BrokerMarquee />
       <RunAnywhere />
       <SiteFooter />

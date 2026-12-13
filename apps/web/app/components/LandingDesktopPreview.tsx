@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 
 const LandingGradientCanvas = dynamic(() => import("./LandingGradientCanvas"), {
   ssr: false,
@@ -17,6 +17,16 @@ const ShaderBackground = dynamic(
   {
     ssr: false,
     loading: () => <div className="absolute inset-0 bg-[#111111]" aria-hidden />,
+  },
+);
+
+// The login's orange "Silk" shader (home page). Its base colour (#160b0b)
+// sits under the canvas so nothing flashes before WebGL draws.
+const SilkBackground = dynamic(
+  () => import("@/components/ui/silk-shader").then((m) => m.ShaderBackground),
+  {
+    ssr: false,
+    loading: () => <div className="absolute inset-0 bg-[#160b0b]" aria-hidden />,
   },
 );
 
@@ -41,7 +51,13 @@ function markImageReady(
   }
 }
 
-export default function LandingDesktopPreview() {
+export default function LandingDesktopPreview({
+  glass = "teal",
+}: {
+  /** "silk": the login's orange shader; "teal": the Fluted Glass one. */
+  glass?: "silk" | "teal";
+}) {
+  const reducedMotion = useReducedMotion() ?? false;
   const [imageReady, setImageReady] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
@@ -56,17 +72,25 @@ export default function LandingDesktopPreview() {
   }, []);
 
   return (
-    <div className="mx-auto mt-14 w-[97%] overflow-hidden rounded-xl bg-[#0d0d0d] sm:mt-16">
+    <div
+      className={`mx-auto mt-14 w-[97%] overflow-hidden rounded-xl sm:mt-16 ${
+        glass === "silk" ? "bg-[#160b0b]" : "bg-[#0d0d0d]"
+      }`}
+    >
       {/* Mobile keeps a fixed height: pairing aspect-ratio with a min-height
           made the box grow sideways (880px) instead of taller. */}
       <div className="relative h-[480px] overflow-hidden rounded-xl sm:aspect-[16/10] sm:h-auto sm:min-h-[560px]">
         {/* Liquid gradient kept — temporarily swapped for the Fluted Glass test.
         <LandingGradientCanvas /> */}
-        <ShaderBackground
-          className="absolute inset-0"
-          colors={TURKISH_BLUE}
-          colorCount={4}
-        />
+        {glass === "silk" ? (
+          <SilkBackground className="absolute inset-0" paused={reducedMotion} />
+        ) : (
+          <ShaderBackground
+            className="absolute inset-0"
+            colors={TURKISH_BLUE}
+            colorCount={4}
+          />
+        )}
 
         {/* App preview image hidden for now — gradient background kept.
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 sm:p-6">
