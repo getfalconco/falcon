@@ -4,13 +4,14 @@ import { SITE_URL, isAdminHost, isAppHost } from "./lib/app-host";
 import { ADMIN_COOKIE, adminBase, verifyAdminSession } from "./lib/admin/session";
 
 /**
- * Paths the app host serves as-is: the login flow (sign in, early access,
- * reset password and email codes all run inside /login), the welcome flow
+ * Paths the app host serves as-is: the auth flow (/login signs in, /signup
+ * creates the account; early access, reset password and email codes run
+ * inside them), the welcome flow
  * members see right after signing in, the Workspace (/app) it hands over to,
  * invite claims, and the API routes they call, plus the offline page the
  * installed app falls back to.
  */
-const APP_HOST_PATHS = [/^\/offline$/, /^\/login(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/early-access(\/|$)/, /^\/invite(\/|$)/, /^\/api(\/|$)/];
+const APP_HOST_PATHS = [/^\/offline$/, /^\/login(\/|$)/, /^\/signup(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/early-access(\/|$)/, /^\/invite(\/|$)/, /^\/api(\/|$)/];
 
 /** The admin's pages (app/admin) and API (app/api/admin): served only by the admin host. */
 const ADMIN_PAGES = /^\/admin(\/|$)/;

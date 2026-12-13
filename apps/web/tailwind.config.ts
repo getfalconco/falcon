@@ -21,7 +21,7 @@ const config: Config = {
     extend: {
       fontFamily: {
         serif: ['var(--font-serif)', "Georgia", '"Times New Roman"', "serif"],
-        // The login heading (app/components/LoginForm.tsx); app/fonts.ts loads the face.
+        // The /login and /signup heading (app/components/AuthFormParts.tsx); app/fonts.ts loads the face.
         baskerville: ["var(--font-libre-baskerville)", "Georgia", "serif"],
       },
       fontSize: scaled([9, 10, 10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 15, 15.5, 16, 17, 18, 19, 20, 22, 24, 26, 28]),

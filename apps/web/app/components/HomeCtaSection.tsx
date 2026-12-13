@@ -16,7 +16,7 @@ export default function HomeCtaSection() {
             Download
           </Link>
           <Link
-            href="/login"
+            href="/signup"
             className="inline-block border border-white/15 px-6 py-2.5 text-[13px] text-white transition hover:border-white/25 hover:bg-white/5"
           >
             Join waitlist

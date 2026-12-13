@@ -24,14 +24,28 @@ type SearchStyleFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "classN
   adornment?: ReactNode;
   /** Outlines the field in red and marks the input aria-invalid. */
   invalid?: boolean;
+  /** Read-only and muted, with a lock on the right (the login email once the password step opens). */
+  locked?: boolean;
 };
 
-export function SearchStyleField({ icon: Icon, adornment, invalid = false, ...rest }: SearchStyleFieldProps) {
+export function SearchStyleField({ icon: Icon, adornment, invalid = false, locked = false, ...rest }: SearchStyleFieldProps) {
+  const lockedBox = locked ? "!cursor-default !bg-surface-2 hover:!border-line/[0.08]" : "";
   return (
-    <label className={`${SEARCH_FIELD_LG} ${invalid ? "ring-1 ring-red-500/70" : ""}`}>
+    <label className={`${SEARCH_FIELD_LG} ${invalid ? "ring-1 ring-red-500/70" : ""} ${lockedBox}`}>
       <Icon width={18} height={18} strokeWidth={ICON_STROKE} className={SEARCH_FIELD_ICON} aria-hidden />
-      <input spellCheck={false} aria-invalid={invalid || undefined} className={SEARCH_FIELD_INPUT} {...rest} />
-      {adornment ? <span className="-mr-1 flex shrink-0 items-center">{adornment}</span> : null}
+      <input
+        spellCheck={false}
+        aria-invalid={invalid || undefined}
+        readOnly={locked || undefined}
+        aria-readonly={locked || undefined}
+        className={`${SEARCH_FIELD_INPUT} ${locked ? "!cursor-default !text-quiet" : ""}`}
+        {...rest}
+      />
+      {locked ? (
+        <Lock width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0 text-faint" aria-hidden />
+      ) : adornment ? (
+        <span className="-mr-1 flex shrink-0 items-center">{adornment}</span>
+      ) : null}
     </label>
   );
 }

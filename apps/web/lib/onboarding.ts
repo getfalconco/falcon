@@ -166,7 +166,7 @@ export const WORKSPACE_PATH = "/app";
  */
 export function memberDestination(next: string | null | undefined): string {
   const dest = safeInternalPath(next, WORKSPACE_PATH);
-  if (dest === "/" || /^\/(welcome|login|admin)(\/|\?|$)/.test(dest)) return WORKSPACE_PATH;
+  if (dest === "/" || /^\/(welcome|login|signup|admin)(\/|\?|$)/.test(dest)) return WORKSPACE_PATH;
   return dest;
 }
 

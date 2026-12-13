@@ -10,6 +10,7 @@ import { EASE } from "@meridian/ui";
 import AuthSplitShell from "../components/AuthSplitShell";
 import GetStartedButton from "../components/GetStartedButton";
 import LoginForm from "../components/LoginForm";
+import SignupForm from "../components/SignupForm";
 import WaitlistView from "../components/WaitlistView";
 import {
   hasSavedName,
@@ -26,6 +27,9 @@ import { FUNNEL_TEST_MODE } from "@/lib/funnel-test-mode";
 import { memberDestination, needsWelcome } from "@/lib/onboarding";
 
 type WaitlistStep = "login" | "name" | "waitlist";
+
+/** /login signs in (LoginForm); /signup creates the account (SignupForm). Both share the rest. */
+export type AuthMode = "login" | "signup";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 bg-transparent px-4 py-3 text-sm text-[#1d1b1b] outline-none transition placeholder:text-[#9a9a9a] focus:border-black/30";
@@ -141,7 +145,7 @@ function NameCaptureView({ email, onDone }: { email: string; onDone: () => void 
   );
 }
 
-function LoginPageContent() {
+function LoginPageContent({ mode }: { mode: AuthMode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextParam = searchParams.get("next");
@@ -215,6 +219,18 @@ function LoginPageContent() {
     })();
   }
 
+  async function handleSignedIn() {
+    // Members land in the Workspace (or the member page in `next`);
+    // a client side move keeps the session in memory in funnel test mode.
+    const target = memberDestination(nextParam);
+    // First sign-in: the welcome flow runs first and then goes on to `target`.
+    if (await needsWelcome(isSupabaseConfigured ? requireSupabase() : null)) {
+      router.push(`/welcome?next=${encodeURIComponent(target)}`);
+      return;
+    }
+    router.push(target);
+  }
+
   function backToLogin() {
     setWaitlistFlag(false);
     setStep("login");
@@ -253,20 +269,11 @@ function LoginPageContent() {
             transition={{ duration: 0.35, ease: EASE }}
             className="flex h-full flex-col"
           >
-            <LoginForm
-              onSuccess={async () => {
-                // Members land in the Workspace (or the member page in `next`);
-                // a client side move keeps the session in memory in funnel test mode.
-                const target = memberDestination(nextParam);
-                // First sign-in: the welcome flow runs first and then goes on to `target`.
-                if (await needsWelcome(isSupabaseConfigured ? requireSupabase() : null)) {
-                  router.push(`/welcome?next=${encodeURIComponent(target)}`);
-                  return;
-                }
-                router.push(target);
-              }}
-              onWaitlist={handleWaitlist}
-            />
+            {mode === "signup" ? (
+              <SignupForm onSuccess={handleSignedIn} onWaitlist={handleWaitlist} />
+            ) : (
+              <LoginForm onSuccess={handleSignedIn} onWaitlist={handleWaitlist} />
+            )}
           </motion.div>
         )}
       </>
@@ -274,10 +281,10 @@ function LoginPageContent() {
   );
 }
 
-export default function LoginPageClient() {
+export default function LoginPageClient({ mode = "login" }: { mode?: AuthMode }) {
   return (
     <Suspense fallback={<AuthSplitShell><LoginLogo /></AuthSplitShell>}>
-      <LoginPageContent />
+      <LoginPageContent mode={mode} />
     </Suspense>
   );
 }

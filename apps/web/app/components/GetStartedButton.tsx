@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { APP_URL } from "@/lib/app-host";
+import { SIGNUP_URL } from "@/lib/app-host";
 
 function PixelGrid() {
   const COLS = 9;
@@ -92,7 +92,7 @@ export const SECONDARY_BUTTON_CLASS =
 export default function GetStartedButton({
   className = "h-[45px] w-[260px] pl-4 pr-3.5",
   label = "Get started",
-  href = APP_URL,
+  href = SIGNUP_URL,
   onClick,
   type,
   disabled,

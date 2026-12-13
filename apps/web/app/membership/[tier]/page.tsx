@@ -96,7 +96,7 @@ export default function PlanPage() {
         </ul>
 
         <div className="mt-12 flex justify-center">
-          <GetStartedButton label={`Continue with ${tier.label}`} href="/login" />
+          <GetStartedButton label={`Continue with ${tier.label}`} href="/signup" />
         </div>
 
         <Link

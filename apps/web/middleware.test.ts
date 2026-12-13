@@ -135,3 +135,11 @@ test("localhost: 404 outside `next dev`; under it the admin-only APIs need the a
     env.NODE_ENV = "test";
   }
 });
+
+test("app host: /login and /signup pass with their query; the root shows the login", async () => {
+  for (const path of ["/login", "/login?next=/app", "/signup", "/signup?next=/app"]) {
+    assert.equal(await outcome(APP, path), "next", path);
+  }
+  assert.equal(await outcome(APP, "/"), "rewrite");
+  assert.equal(await outcome(APP, "/about"), "redirect");
+});

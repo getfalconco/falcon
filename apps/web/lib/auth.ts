@@ -436,6 +436,35 @@ export async function continueWithEmailPassword(
     throw signInError ?? new Error("Something went wrong. Please try again.");
   }
 
+  const created = await signUpNewAccount(client, trimmedEmail, password, name);
+  // The email already has an account: stay vague about which half is wrong.
+  if (created.type === "account_exists") throw new Error("Invalid email or password.");
+  return created;
+}
+
+type SignUpParams = { email: string; password: string; fullName?: string };
+
+export type SignUpResult = ContinueResult | { type: "account_exists" };
+
+/**
+ * /signup: create the account straight away, no sign-in attempt first.
+ * `account_exists` when Supabase says the email is taken; with email
+ * confirmation on (this project) that is the empty-identities user it answers
+ * instead of an error, so the form says no more than the API already does.
+ */
+export async function signUpWithEmailPassword(
+  client: SupabaseClient,
+  { email, password, fullName }: SignUpParams,
+): Promise<SignUpResult> {
+  return signUpNewAccount(client, email.trim(), password, fullName?.trim() || undefined);
+}
+
+async function signUpNewAccount(
+  client: SupabaseClient,
+  trimmedEmail: string,
+  password: string,
+  name: string | undefined,
+): Promise<SignUpResult> {
   const { data: signUpData, error: signUpError } = await client.auth.signUp({
     email: trimmedEmail,
     password,
@@ -447,12 +476,13 @@ export async function continueWithEmailPassword(
   if (signUpError) {
     const message = signUpError.message.toLowerCase();
 
-    // The email already has an account — stay vague about which half is wrong.
+    // The email already has an account (projects without email confirmation answer this).
     if (
+      signUpError.code === "user_already_exists" ||
       message.includes("already registered") ||
       message.includes("already been registered")
     ) {
-      throw new Error("Invalid email or password.");
+      return { type: "account_exists" };
     }
 
     // Supabase couldn't send the confirmation email (mail provider down or
@@ -495,7 +525,7 @@ export async function continueWithEmailPassword(
   // Supabase returns a fake user with empty identities when the email already exists
   // (account enumeration protection). Do NOT send that user into the OTP loop.
   if (signUpData.user && (signUpData.user.identities?.length ?? 0) === 0) {
-    throw new Error("Invalid email or password.");
+    return { type: "account_exists" };
   }
 
   if (signUpData.session) {

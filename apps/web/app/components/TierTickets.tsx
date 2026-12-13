@@ -1084,7 +1084,7 @@ export function TierGrid({
                 {!stageStep2 ? (
                   <GetStartedButton
                     label="Continue"
-                    href="/login"
+                    href="/signup"
                     showArrow={buttonArrows}
                     className="h-[45px] w-[260px] pl-4 pr-3.5"
                   />
