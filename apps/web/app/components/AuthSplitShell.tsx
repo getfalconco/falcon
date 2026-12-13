@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import GlassPanel from "./GlassPanel";
+import dynamic from "next/dynamic";
+import { useReducedMotion } from "framer-motion";
+
+const ShaderBackground = dynamic(
+  () => import("@/components/ui/silk-shader").then((m) => m.ShaderBackground),
+  { ssr: false },
+);
 
 type Props = {
   children: React.ReactNode;
@@ -23,12 +29,13 @@ function subscribeDesktop(onChange: () => void) {
 }
 
 /**
- * Full-viewport auth layout: the form on the left, the homepage's fluted glass
- * on the right as an inset, rounded slab. Below lg there is no glass at all:
+ * Full-viewport auth layout: the form on the left, the "Silk" shader on the
+ * right as an inset, rounded slab. Below lg there is no glass at all:
  * the form fills the screen and the WebGL canvas is never mounted.
  */
 export default function AuthSplitShell({ children, wide = false }: Props) {
   const [narrowed, setNarrowed] = useState(false);
+  const reducedMotion = useReducedMotion() ?? false;
   const isDesktop = useSyncExternalStore(
     subscribeDesktop,
     () => window.matchMedia(DESKTOP_QUERY).matches,
@@ -62,14 +69,21 @@ export default function AuthSplitShell({ children, wide = false }: Props) {
             wide && narrowed ? "lg:w-[32%]" : "lg:w-1/2"
           }`}
         >
-          {/* The glass keeps the login slab's size (half the viewport less its
+          {/* The shader keeps the login slab's size (half the viewport less its
               16px gutter) pinned to the right; only the rounded frame narrows,
               so the shader never resizes or stretches mid-animation. */}
-          <GlassPanel
-            className="h-full w-full"
-            shader={isDesktop}
-            glassClassName={wide ? "inset-0 lg:left-auto lg:w-[calc(50vw-16px)]" : "inset-0"}
-          />
+          <div className="relative h-full w-full overflow-hidden rounded-xl bg-[#160b0b]">
+            {isDesktop ? (
+              <div
+                className={`absolute ${wide ? "inset-0 lg:left-auto lg:w-[calc(50vw-16px)]" : "inset-0"}`}
+              >
+                <ShaderBackground
+                  className="absolute inset-0 h-full w-full"
+                  paused={reducedMotion}
+                />
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>
