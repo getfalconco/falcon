@@ -132,27 +132,23 @@ type BrokerTile = {
   zoom?: number;
 };
 
-const TRADIER: BrokerTile = { name: "Tradier", icon: "/brokers/tradier.png", bg: "#FFFFFF", inset: true };
-const ALPACA: BrokerTile = { name: "Alpaca", icon: "/brokers/alpaca.png", zoom: 1.5 };
 const TRADING212: BrokerTile = { name: "Trading 212", icon: "/brokers/trading212.png", bg: "#000000" };
 const icon = (name: string, file: string): BrokerTile => ({ name, icon: `/brokers/${file}` });
 
 /**
- * The connect card's icon lattice, row by row (four columns; a fifth row
- * past the plane's four-row size). Each broker uses its app icon from
- * public/brokers/ (App Store artwork; Robinhood's supplied by the user;
- * Alpaca, Trading 212 and Tradier from the older marquee files). Every app
- * appears once: the cells the card's fade lets show hold the fourteen icons,
- * and cells left fully clipped or faded are empty (null) rather than repeats.
- * The best known (Robinhood, Schwab, Fidelity, Interactive Brokers) sit in
- * the middle, where the fade leaves them whole.
+ * The connect card's icon lattice, row by row (four columns, four rows).
+ * Each broker uses its app icon from public/brokers/ (App Store artwork;
+ * Robinhood's supplied by the user; Trading 212 from the older marquee
+ * files). Every app appears once: the rows the card's fade lets show hold
+ * the twelve icons, and the top row, faded out, stays empty (null) rather
+ * than repeats. The best known (Robinhood, Schwab, Fidelity, Interactive
+ * Brokers) sit in the middle, where the fade leaves them whole.
  */
 const BROKER_ROWS: (BrokerTile | null)[][] = [
-  [null, null, icon("Public", "public.jpg"), null],
+  [null, null, null, null],
   [icon("Vanguard", "vanguard.jpg"), icon("Webull", "webull.jpg"), icon("E*TRADE", "etrade.jpg"), TRADING212],
-  [icon("SoFi", "sofi.jpg"), icon("Interactive Brokers", "ibkr.jpg"), icon("Robinhood", "robinhood.png"), TRADIER],
-  [ALPACA, icon("Fidelity", "fidelity.jpg"), icon("Charles Schwab", "schwab.jpg"), icon("eToro", "etoro.jpg")],
-  [null, null, icon("moomoo", "moomoo.jpg"), null],
+  [icon("SoFi", "sofi.jpg"), icon("Interactive Brokers", "ibkr.jpg"), icon("Robinhood", "robinhood.png"), icon("Public", "public.jpg")],
+  [icon("moomoo", "moomoo.jpg"), icon("Fidelity", "fidelity.jpg"), icon("Charles Schwab", "schwab.jpg"), icon("eToro", "etoro.jpg")],
 ];
 const BROKER_CELLS = BROKER_ROWS.flatMap((row, r) => row.flatMap((t, c) => (t ? [{ t, row: r + 1, col: c + 1 }] : [])));
 

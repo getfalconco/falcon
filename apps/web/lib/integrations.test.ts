@@ -22,7 +22,7 @@ test("descriptions: one factual line, no em dash", () => {
 
 test("search: by name, case and punctuation ignored; regions narrow it", () => {
   const names = (q: string, r: string[] = []) => filterBrokers(BROKERS, q, new Set(r as never[])).map((b) => b.name);
-  assert.equal(names("").length, 12);
+  assert.equal(names("").length, 10);
   assert.deepEqual(names("etrade"), ["E*TRADE"]);
   assert.deepEqual(names("E*T"), ["E*TRADE"]);
   assert.deepEqual(names("interactive"), ["Interactive Brokers"]);

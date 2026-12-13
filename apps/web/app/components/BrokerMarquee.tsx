@@ -25,8 +25,6 @@ const BROKERS: {
   { name: "Interactive Brokers", slug: "ibkr", style: { fontFamily: SANS, fontWeight: 500 } },
   { name: "Webull", slug: "webull", style: { fontFamily: SANS, fontWeight: 700 } , iconOnly: true },
   { name: "Vanguard", slug: "vanguard", style: { fontFamily: SERIF, fontWeight: 400 } },
-  { name: "Alpaca", slug: "alpaca", style: { fontFamily: MONO, fontWeight: 500, letterSpacing: "0.14em", textTransform: "uppercase" } , iconOnly: true },
-  { name: "Tradier", slug: "tradier", style: { fontFamily: SANS, fontWeight: 500, letterSpacing: "0.02em" } , iconOnly: true },
   { name: "Questrade", slug: "questrade", style: { fontFamily: SANS, fontWeight: 600 } },
   { name: "Wealthsimple", slug: "wealthsimple", style: { fontFamily: SERIF, fontWeight: 400 } },
   { name: "Trading 212", slug: "trading212", style: { fontFamily: SANS, fontWeight: 600, letterSpacing: "-0.01em" } , iconOnly: true },

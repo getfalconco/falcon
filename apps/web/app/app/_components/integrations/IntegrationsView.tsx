@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CheckmarkCircle02Icon, Compass01Icon, FilterHorizontalIcon, Search01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { BROKERS, REGIONS, REGION_LABEL, brokerAvailable, brokerDescription, filterBrokers, type Broker, type BrokerRegion } from "@/lib/integrations";
+import { BROKERS, REGIONS, REGION_LABEL, brokerDescription, filterBrokers, type Broker, type BrokerRegion } from "@/lib/integrations";
 import { fetchPortfolioSources, importBrokerHoldings, openBrokerWindow, type PortfolioSources } from "@/lib/portfolio-client";
 import { useWorkspace } from "../context";
 
@@ -18,9 +18,7 @@ import { useWorkspace } from "../context";
  * Connect runs the read-only SnapTrade import (lib/portfolio-client.ts
  * importBrokerHoldings, also the welcome flow's "Connect your broker"): a
  * window opens on SnapTrade's Connection Portal at that broker's login; the
- * positions come back into the portfolio and nothing stays linked. Brokers
- * SnapTrade does not offer to Falcon's key are shown as unavailable, with
- * Connect disabled.
+ * positions come back into the portfolio and nothing stays linked.
  *
  * Entrance: the top row, the heading and the cards fade and rise one after
  * another (.today-in in globals.css; no delays under reduced motion).
@@ -64,7 +62,7 @@ export function IntegrationsView() {
 
   const connect = useCallback(
     async (broker: Broker) => {
-      if (busy || !brokerAvailable(broker)) return;
+      if (busy) return;
       setNote(null);
       if (preview) return setNote({ tone: "error", text: "Sign in to connect a broker." });
       if (sources && !sources.broker) return setNote({ tone: "error", text: "Broker connections aren't available yet." });
@@ -77,7 +75,7 @@ export function IntegrationsView() {
       try {
         const token = await getToken();
         if (!token) throw new Error("Sign in again to connect a broker.");
-        const result = await importBrokerHoldings(popup, { Authorization: `Bearer ${token}` }, { broker: broker.snaptrade ?? undefined, signal: ctrl.signal });
+        const result = await importBrokerHoldings(popup, { Authorization: `Bearer ${token}` }, { broker: broker.snaptrade, signal: ctrl.signal });
         if (!result) return; // The window was closed before finishing.
         const holdings = result.holdings ?? [];
         if (!holdings.length) throw new Error("No holdings came back from your broker. Try again.");
@@ -295,8 +293,6 @@ function FiltersMenu({ value, onChange }: { value: ReadonlySet<BrokerRegion>; on
 }
 
 function BrokerCard({ broker, busy, disabled, onConnect }: { broker: Broker; busy: boolean; disabled: boolean; onConnect: () => void }) {
-  const available = brokerAvailable(broker);
-  const unavailableId = useId();
   return (
     <article className="flex h-full flex-col rounded-xl border border-line/[0.08] bg-surface p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-raised dark:shadow-none">
       <div className="flex items-start justify-between gap-3">
@@ -304,24 +300,16 @@ function BrokerCard({ broker, busy, disabled, onConnect }: { broker: Broker; bus
         <button
           type="button"
           onClick={onConnect}
-          disabled={disabled || !available}
+          disabled={disabled}
           aria-busy={busy || undefined}
           aria-label={`Connect ${broker.name}`}
-          aria-describedby={available ? undefined : unavailableId}
           className={`${SECONDARY} ${FOCUS}`}
         >
           {busy ? <span aria-hidden className="h-3 w-3 animate-spin rounded-full border-2 border-line/20 border-t-fore/70 motion-reduce:animate-none" /> : null}
           {busy ? "Connecting" : "Connect"}
         </button>
       </div>
-      <h3 className="mt-3 flex items-baseline gap-2 text-fs-14 font-medium leading-fs-20 text-fore">
-        {broker.name}
-        {available ? null : (
-          <span id={unavailableId} className="text-fs-12 font-normal text-quiet">
-            Unavailable
-          </span>
-        )}
-      </h3>
+      <h3 className="mt-3 text-fs-14 font-medium leading-fs-20 text-fore">{broker.name}</h3>
       <p className="mt-0.5 text-fs-13 leading-fs-18 text-quiet">
         {/* "Read-only." never breaks at its hyphen. */}
         {brokerDescription(broker)

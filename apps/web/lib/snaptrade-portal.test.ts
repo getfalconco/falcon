@@ -193,10 +193,6 @@ test("holdings from a connected account come back as an import", async () => {
   assert.ok(result.holdings.some((h) => h.ticker === "AAPL"));
 });
 
-test("every broker card has a SnapTrade slug in the right shape, or none (unavailable)", () => {
-  for (const b of BROKERS) assert.ok(b.snaptrade === null || BROKER_SLUG.test(b.snaptrade), b.name);
-  assert.deepEqual(
-    BROKERS.filter((b) => b.snaptrade === null).map((b) => b.slug),
-    ["alpaca", "tradier"],
-  );
+test("every broker card has a SnapTrade slug in the right shape", () => {
+  for (const b of BROKERS) assert.ok(BROKER_SLUG.test(b.snaptrade), b.name);
 });
