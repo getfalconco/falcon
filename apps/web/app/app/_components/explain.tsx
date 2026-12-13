@@ -210,14 +210,12 @@ export function AffectedCompanies({
   );
 }
 
-/** "Insider buying · FUN · 3d ago". */
+/** "Insider buying   FUN   3d ago": kicker, ticker and age, spaced apart. */
 export function CardKicker({ card, ex, className = "" }: { card: RippleCard; ex: CardExplain; className?: string }) {
   return (
-    <span className={`flex min-w-0 items-center gap-1.5 text-fs-11 text-fore/50 ${className}`} style={{ fontFamily: MONO }}>
+    <span className={`flex min-w-0 items-center gap-2.5 text-fs-11 text-fore/50 ${className}`} style={{ fontFamily: MONO }}>
       <span className="truncate uppercase tracking-[0.12em]">{ex.kicker}</span>
-      <span aria-hidden>·</span>
       <span className="shrink-0 whitespace-nowrap text-fs-11.5 text-fore">{card.event.ticker}</span>
-      <span aria-hidden>·</span>
       <span className="whitespace-nowrap">{timeAgo(card.event.occurredAt)}</span>
     </span>
   );

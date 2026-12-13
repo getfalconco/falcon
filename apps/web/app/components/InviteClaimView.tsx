@@ -286,7 +286,7 @@ export default function InviteClaimView({ token, status, role }: Props) {
         </form>
 
         <p className="mt-5 text-center text-[12px] text-[#a3a3a0]">
-          Single-use link · expires 24h after it was created
+          Single-use link, expires 24h after it was created
         </p>
       </motion.div>
     </Shell>

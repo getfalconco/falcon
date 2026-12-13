@@ -3,7 +3,7 @@ import { LIGHT_ONLY_SCRIPT } from "@/lib/workspace/theme-boot";
 import { AdminLightTheme } from "./_components/AdminLightTheme";
 
 export const metadata: Metadata = {
-  title: "Admin · Falcon",
+  title: "Admin | Falcon",
   robots: { index: false, follow: false },
 };
 

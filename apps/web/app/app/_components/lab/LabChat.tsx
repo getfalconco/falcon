@@ -536,7 +536,7 @@ export function LabChat({
               }}
             />
             <span className="ml-auto hidden min-w-0 truncate text-fs-11.5 text-faint min-[420px]:inline" aria-hidden>
-              {busy ? "Esc to stop" : preparing ? "Preparing image…" : text ? "Enter to send · Shift+Enter for a new line" : "/ for commands"}
+              {busy ? "Esc to stop" : preparing ? "Preparing image…" : text ? "Enter to send, Shift+Enter for a new line" : "/ for commands"}
             </span>
             {busy ? (
               <button type="button" aria-label="Stop reply" title="Stop (Esc)" onClick={onStop} className={`${SOLID} ml-auto min-[420px]:ml-0`}>

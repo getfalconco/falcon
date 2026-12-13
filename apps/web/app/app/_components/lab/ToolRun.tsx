@@ -156,7 +156,7 @@ function toolRows(t: Tool, all: Tool[], live: boolean, variant: "steps" | "searc
   const error = failed ? (t.result ? errorText(t.result) : null) ?? w.unfinished : null;
   const progress = (running || loading) && t.progress ? `${t.progress.loaded}/${t.progress.total}` : "";
   const clock = !running && !loading && typeof t.ms === "number" && t.ms > 0 ? secs(t.ms) : "";
-  const meta = [progress, clock].filter(Boolean).join(" · ") || undefined;
+  const meta = [progress, clock].filter(Boolean).join(", ") || undefined;
   const canOpen = !running && !loading && !!t.result;
   const href = t.ref && /^https?:\/\//.test(t.ref) ? t.ref : undefined;
   const common: Partial<ThinkingRow> = {

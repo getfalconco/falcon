@@ -62,13 +62,13 @@ export default function InternPortal({ token }: { token: string }) {
     <div className="space-y-8">
       <header>
         <p className="text-[11px] uppercase tracking-[0.12em] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
-          Intern panel · {departmentLabel(intern.department)}
+          Intern panel: {departmentLabel(intern.department)}
         </p>
         <h1 className="mt-3 text-[32px] leading-[40px] text-[#1d1b1b]" style={{ fontFamily: SERIF }}>
           {intern.fullName}
         </h1>
         <p className="mt-2 text-[14px] text-[#6b7280]" style={{ fontFamily: SANS }}>
-          {intern.email} · {intern.status}
+          {intern.email}, {intern.status}
         </p>
       </header>
 

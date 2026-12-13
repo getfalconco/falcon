@@ -66,7 +66,7 @@ export function OptionsRow({ options, className = "", label = true }: { options:
           </span>
         ) : null}
         <span className="text-fs-11.5 text-faint">
-          as of {asOfNy(options.asOf)} · spot {options.spot.toFixed(2)} · {options.source}
+          as of {asOfNy(options.asOf)}, spot {options.spot.toFixed(2)}, {options.source}
         </span>
       </div>
       {sentence ? <p className="mt-1 text-fs-13 leading-fs-20 text-fore-4">{sentence}</p> : null}

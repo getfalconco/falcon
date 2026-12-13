@@ -26,9 +26,8 @@ function SightingRow({ card, mine, onOpen }: { card: RippleCard; mine: boolean; 
         <span className={`mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full ${mine ? "bg-fore" : "bg-line/15"}`} aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="flex min-h-[20px] items-center gap-2.5 text-fs-11 text-fore/50">
-            <span className="flex min-w-0 items-center gap-1.5" style={{ fontFamily: MONO }}>
+            <span className="flex min-w-0 items-center gap-2.5" style={{ fontFamily: MONO }}>
               <span className="min-w-0 truncate uppercase tracking-[0.04em]">{ex.kicker}</span>
-              <span aria-hidden>·</span>
               <span className="shrink-0 whitespace-nowrap text-fs-11.5 text-fore">{card.event.ticker}</span>
             </span>
             <OptionsChip options={cardOptions(card)} className="ml-auto" />

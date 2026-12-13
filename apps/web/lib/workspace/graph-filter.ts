@@ -57,11 +57,11 @@ export function graphFilterContext(feed: SightingsFeed | null, portfolioTickers:
   };
 }
 
-/** "Apple Inc · IV 24% · ±3.1% in 5 days" when the ticker has options data. */
+/** "Apple Inc, IV 24%, ±3.1% in 5 days" when the ticker has options data. */
 function ivSubLabel(name: string, o: OptionsCompact | undefined): string {
   if (!o) return name;
-  const move = typeof o.im5 === "number" ? ` · ±${o.im5.toFixed(1)}% in 5 days` : "";
-  return `${name} · IV ${Math.round(o.atmIv)}%${move}`;
+  const move = typeof o.im5 === "number" ? `, ±${o.im5.toFixed(1)}% in 5 days` : "";
+  return `${name}, IV ${Math.round(o.atmIv)}%${move}`;
 }
 
 /** Nearest-rank percentile of `values` (sorted ascending), p in 0..100. */

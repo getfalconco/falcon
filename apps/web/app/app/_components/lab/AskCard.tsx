@@ -68,7 +68,7 @@ function Summary({ ask }: { ask: DeskAsk }) {
         <MessageSquareText width={13} height={13} strokeWidth={1.75} aria-hidden className="shrink-0 text-faint" />
         <span className="min-w-0 truncate text-quiet">
           {ask.questions.map((q) => q.header).join(", ")}
-          <span className="text-faint"> · not picked, you replied in the chat</span>
+          <span className="text-faint"> (not picked, you replied in the chat)</span>
         </span>
       </p>
     );
@@ -197,7 +197,7 @@ function OpenCard({ ask, answerable, onAnswer }: { ask: DeskAsk; answerable: boo
       ))}
       <div className="flex items-center gap-3 border-t border-line/[0.06] px-3.5 py-2">
         <p className="hidden min-w-0 flex-1 truncate text-fs-11.5 leading-fs-16 text-faint sm:block">
-          {answerable ? (instant ? "↑↓ to move · Enter or 1–5 to pick · or type a reply below" : "↑↓ to move · Enter or 1–5 to pick · ⌘/Ctrl+Enter to send") : "Waiting for the reply to finish"}
+          {answerable ? (instant ? "↑↓ to move, Enter or 1–5 to pick, or type a reply below" : "↑↓ to move, Enter or 1–5 to pick, ⌘/Ctrl+Enter to send") : "Waiting for the reply to finish"}
         </p>
         {!instant || picks[0]!.otherOn ? (
           <button

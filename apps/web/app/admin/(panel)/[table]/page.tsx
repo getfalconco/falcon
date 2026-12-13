@@ -10,5 +10,5 @@ export default function AdminTablePage({ params }: { params: { table: string } }
 
 export function generateMetadata({ params }: { params: { table: string } }) {
   const label = DATABASE_TABLES.find((t) => t.id === params.table)?.label;
-  return { title: label ? `${label} · Admin · Falcon` : "Admin · Falcon" };
+  return { title: label ? `${label} | Admin | Falcon` : "Admin | Falcon" };
 }

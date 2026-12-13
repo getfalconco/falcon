@@ -45,36 +45,36 @@ test("pre-open, open and after the close on a normal session", () => {
 
   const open = marketStatus(at("2026-11-17T13:50:00-05:00"));
   assert.equal(open.state, "open");
-  assert.equal(open.label, "Market open · closes in 2h 10m");
+  assert.equal(open.label, "Market open, closes in 2h 10m");
 
   assert.equal(marketStatus(at("2026-11-17T09:30:00-05:00")).state, "open", "the bell opens it");
   const after = marketStatus(at("2026-11-17T16:00:00-05:00"));
   assert.equal(after.state, "closed", "the close bell closes it");
-  assert.equal(after.label, "Market closed · opens tomorrow 9:30 ET");
+  assert.equal(after.label, "Market closed, opens tomorrow 9:30 ET");
   assert.equal(after.nextChangeMs, at("2026-11-18T09:30:00-05:00"));
 });
 
 test("weekend, holiday and early close", () => {
-  assert.equal(marketStatus(at("2026-11-20T17:00:00-05:00")).label, "Market closed · opens Mon 9:30 ET", "Friday evening");
-  assert.equal(marketStatus(at("2026-11-22T11:00:00-05:00")).label, "Market closed · opens tomorrow 9:30 ET", "Sunday");
-  assert.equal(marketStatus(at("2026-11-21T08:00:00-05:00")).label, "Market closed · opens Mon 9:30 ET", "Saturday morning: no countdown");
+  assert.equal(marketStatus(at("2026-11-20T17:00:00-05:00")).label, "Market closed, opens Mon 9:30 ET", "Friday evening");
+  assert.equal(marketStatus(at("2026-11-22T11:00:00-05:00")).label, "Market closed, opens tomorrow 9:30 ET", "Sunday");
+  assert.equal(marketStatus(at("2026-11-21T08:00:00-05:00")).label, "Market closed, opens Mon 9:30 ET", "Saturday morning: no countdown");
 
   const thanksgiving = marketStatus(at("2026-11-26T10:00:00-05:00"));
   assert.equal(thanksgiving.state, "closed");
-  assert.equal(thanksgiving.label, "Market closed · opens tomorrow 9:30 ET");
+  assert.equal(thanksgiving.label, "Market closed, opens tomorrow 9:30 ET");
 
   const black = marketStatus(at("2026-11-27T12:15:00-05:00"));
   assert.equal(black.state, "open");
   assert.equal(black.earlyClose, true);
-  assert.equal(black.label, "Market open · closes in 45m");
-  assert.equal(marketStatus(at("2026-11-27T13:00:00-05:00")).label, "Market closed · opens Mon 9:30 ET", "closed at 13:00");
+  assert.equal(black.label, "Market open, closes in 45m");
+  assert.equal(marketStatus(at("2026-11-27T13:00:00-05:00")).label, "Market closed, opens Mon 9:30 ET", "closed at 13:00");
 
   // Good Friday 2027 (March 26): Thursday evening names Monday.
-  assert.equal(marketStatus(at("2027-03-25T18:00:00-04:00")).label, "Market closed · opens Mon 9:30 ET");
+  assert.equal(marketStatus(at("2027-03-25T18:00:00-04:00")).label, "Market closed, opens Mon 9:30 ET");
   // Christmas Eve 2026 closes at 13:00; Christmas is a holiday.
-  assert.equal(marketStatus(at("2026-12-24T14:00:00-05:00")).label, "Market closed · opens Mon 9:30 ET");
+  assert.equal(marketStatus(at("2026-12-24T14:00:00-05:00")).label, "Market closed, opens Mon 9:30 ET");
   // July 3 2026 (observed Independence Day) is closed.
-  assert.equal(marketStatus(at("2026-07-02T20:00:00-04:00")).label, "Market closed · opens Mon 9:30 ET");
+  assert.equal(marketStatus(at("2026-07-02T20:00:00-04:00")).label, "Market closed, opens Mon 9:30 ET");
 });
 
 test("New York time across daylight saving and from other time zones", () => {
@@ -85,5 +85,5 @@ test("New York time across daylight saving and from other time zones", () => {
   assert.equal(marketStatus(Date.parse("2026-11-02T14:00:00Z")).label, "US market opens in 30m");
   // Istanbul (UTC+3) shortly after midnight on Wednesday is still Tuesday evening in New York.
   assert.equal(nyDate(Date.parse("2026-11-18T00:30:00+03:00")), "2026-11-17");
-  assert.equal(marketStatus(Date.parse("2026-11-18T00:30:00+03:00")).label, "Market closed · opens tomorrow 9:30 ET");
+  assert.equal(marketStatus(Date.parse("2026-11-18T00:30:00+03:00")).label, "Market closed, opens tomorrow 9:30 ET");
 });

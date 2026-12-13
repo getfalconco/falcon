@@ -74,9 +74,7 @@ export default function GradientTestimonials({ testimonials = DEFAULT_TESTIMONIA
             />
 
             <p className="mt-5 text-xs font-light tracking-[0.03em] text-white/30">
-              {testimonial.name}
-              <span className="mx-1.5 text-white/20">·</span>
-              {testimonial.country}
+              {testimonial.name}, {testimonial.country}
             </p>
           </motion.div>
         ) : null}

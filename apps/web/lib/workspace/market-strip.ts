@@ -1,7 +1,7 @@
 /**
  * The Dashboard's market strip: SPY, QQQ, VIX and the 10-year yield in one
  * thin row, with the session and the New York time on the right.
- * "SPY 739.15 −0.1%   QQQ 663.38 +0.2%   VIX 22.92 +0.01   10Y 5.13% +0.01   Pre-market · 9:12 ET"
+ * "SPY 739.15 −0.1%   QQQ 663.38 +0.2%   VIX 22.92 +0.01   10Y 5.13% +0.01   Pre-market, 9:12 ET"
  *
  * Data: Yahoo Finance's v7 quote (GET /api/market, which reads it through
  * lib/desk/tools/yahoo.ts). Session: the NYSE calendar in
@@ -121,10 +121,10 @@ export function stripSession(nowMs: number): StripSession {
 
 const SESSION_WORD: Record<StripSession, string> = { pre: "Pre-market", open: "Open", post: "After hours", closed: "Closed" };
 
-/** "Pre-market · 9:12 ET", "Open · 11:40 ET", "After hours · 17:05 ET", "Closed · Sat 10:12 ET" (closed names the weekday). */
+/** "Pre-market, 9:12 ET", "Open, 11:40 ET", "After hours, 17:05 ET", "Closed, Sat 10:12 ET" (closed names the weekday). */
 export function sessionLabel(nowMs: number, session: StripSession = stripSession(nowMs)): string {
   const day = session === "closed" ? `${WEEKDAY[new Date(nowMs + nyOffsetMs(nowMs)).getUTCDay()]} ` : "";
-  return `${SESSION_WORD[session]} · ${day}${nyClock(nowMs)} ET`;
+  return `${SESSION_WORD[session]}, ${day}${nyClock(nowMs)} ET`;
 }
 
 /** Poll every 15 s while anything trades (pre, open, after hours), every 5 min when closed. */

@@ -111,7 +111,7 @@ export function RunChip({ run, active, onOpen }: { run: LabRun; active: boolean;
           {r ? (
             <>
               {h?.scope === "oos" ? "Out of sample: " : ""}
-              <span style={{ fontFamily: MONO }}>CAGR {fmtPct(h ? h.main.cagr : r.metrics.cagr)}</span> · <span style={{ fontFamily: MONO }}>{h?.benchmark ?? benchmarkName(r)} {fmtPct(h ? h.main.bench_cagr : r.metrics.benchmark.cagr)}</span> ·{" "}
+              <span style={{ fontFamily: MONO }}>CAGR {fmtPct(h ? h.main.cagr : r.metrics.cagr)}</span>, <span style={{ fontFamily: MONO }}>{h?.benchmark ?? benchmarkName(r)} {fmtPct(h ? h.main.bench_cagr : r.metrics.benchmark.cagr)}</span>,{" "}
               {(h?.main.start || r.period.start).slice(0, 4)}–{(h?.main.end || r.period.end).slice(0, 4)}
             </>
           ) : running ? (
@@ -288,7 +288,7 @@ export function RunPanel({ run, onClose, overlay = false }: { run: LabRun; onClo
           <div className="min-w-0">
             <h2 className="truncate text-fs-16 font-medium leading-fs-22 tracking-[-0.01em] text-fore">{r?.name ?? "Strategy test"}</h2>
             <p className="truncate text-fs-12.5 leading-fs-18 text-quiet">
-              {r ? `${day(r.period.start)} – ${day(r.period.end)}${r.universe ? ` · ${r.universe}` : ""}` : run.status === "running" ? "Running…" : (run.error ?? "")}
+              {r ? `${day(r.period.start)} – ${day(r.period.end)}${r.universe ? `, ${r.universe}` : ""}` : run.status === "running" ? "Running…" : (run.error ?? "")}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -410,10 +410,10 @@ function Headline({ run }: { run: LabRun }) {
         {h.secondary.map((p) => (
           <li key={p.id} className="flex flex-wrap gap-x-3">
             <span className="text-quiet">
-              {p.label} · {day(p.start)} – {day(p.end)}
+              {p.label}: {day(p.start)} – {day(p.end)}
             </span>
             <span className="tabular-nums" style={{ fontFamily: MONO }}>
-              CAGR {fmtPct(p.cagr)} · vs {short} {fmtPts(p.excess)} · Sharpe {num(p.sharpe)} · Max DD {fmtPct(p.max_dd)}
+              CAGR {fmtPct(p.cagr)}, vs {short} {fmtPts(p.excess)}, Sharpe {num(p.sharpe)}, Max DD {fmtPct(p.max_dd)}
             </span>
           </li>
         ))}
@@ -498,13 +498,13 @@ function Overview({ run }: { run: LabRun }) {
             ))}
             {run.problems?.map((p, i) => (
               <li key={`p${i}`} className="flex gap-2.5 px-3 text-fs-12.5 leading-fs-18 text-quiet">
-                <span aria-hidden>·</span>
+                <span aria-hidden className="mt-[7.5px] h-[3px] w-[3px] shrink-0 rounded-full bg-current" />
                 <span>Result file: {p}</span>
               </li>
             ))}
             {run.cut ? (
               <li className="flex gap-2.5 px-3 text-fs-12.5 leading-fs-18 text-quiet">
-                <span aria-hidden>·</span>
+                <span aria-hidden className="mt-[7.5px] h-[3px] w-[3px] shrink-0 rounded-full bg-current" />
                 <span>
                   Kept with the session in a smaller copy
                   {run.cut.points ? `: the curve as ${r.series.dates.length} of ${run.cut.points.toLocaleString("en-US")} points` : ""}
@@ -729,7 +729,7 @@ function Trades({ r, cut, closed }: { r: RunResult; cut?: number; closed: number
           {cut || total > r.trades.length ? ` (first ${r.trades.length.toLocaleString("en-US")} of ${(cut ?? total).toLocaleString("en-US")} kept)` : ""}
           {closed !== null ? (
             <>
-              {" · "}
+              {", "}
               <span title={TRADES_DEFINITION} className="cursor-help underline decoration-line/25 decoration-dotted underline-offset-[3px]">
                 {closed.toLocaleString("en-US")} closed {closed === 1 ? "trade" : "trades"}
               </span>
@@ -836,7 +836,7 @@ function CodeView({ run }: { run: LabRun }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-3 px-5 py-3">
         <span className="min-w-0 truncate text-fs-12.5 text-quiet" style={{ fontFamily: MONO }}>
-          {run.codePath || "backtest.py"} · {lines.length} lines · Python
+          {run.codePath || "backtest.py"}, {lines.length} lines, Python
         </span>
         <span className="ml-auto" />
         <CopyButton text={code} />

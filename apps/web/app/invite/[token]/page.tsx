@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata: Metadata = {
-  title: "Your invitation · Falcon",
+  title: "Your invitation | Falcon",
   robots: { index: false, follow: false },
 };
 

@@ -367,7 +367,7 @@ function TermCard({
               <span className="shrink-0 text-fs-12.5 font-semibold leading-fs-18 tracking-[-0.01em] text-fore-3">{ui.pair}</span>
               <span aria-hidden className="h-px min-w-3 flex-1 self-center bg-line/[0.16]" />
               <span className={`min-w-0 ${SERIF} text-fs-14 font-semibold leading-fs-19 text-fore`}>
-                {equivalents(main.term, [alt.term, ...alt.forms]).join(" · ")}
+                {equivalents(main.term, [alt.term, ...alt.forms]).join(", ")}
               </span>
             </p>
           </>

@@ -6,7 +6,7 @@ import { AdminLoginForm } from "../_components/AdminLoginForm";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Admin sign in · Falcon",
+  title: "Admin sign in | Falcon",
   robots: { index: false, follow: false },
 };
 

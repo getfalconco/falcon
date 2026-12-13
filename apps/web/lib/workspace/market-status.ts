@@ -1,7 +1,7 @@
 /**
  * The Dashboard's market chip: where the NYSE regular session stands at an
- * instant. "US market opens in 3h 24m", "Market open · closes in 2h 10m",
- * "Market closed · opens Mon 9:30 ET".
+ * instant. "US market opens in 3h 24m", "Market open, closes in 2h 10m",
+ * "Market closed, opens Mon 9:30 ET".
  *
  * Calendar: the engine's NYSE rules (packages/engine/src/study/abnormal.ts:
  * full-day holidays, the listed unscheduled closures, 13:00 early closes on
@@ -82,13 +82,13 @@ export function marketStatus(nowMs: number): MarketStatus {
       return { state: "pre", label: `US market opens in ${formatCountdown(openMs - nowMs)}`, today, earlyClose, nextChangeMs: openMs };
     }
     if (nowMs < closeMs) {
-      return { state: "open", label: `Market open · closes in ${formatCountdown(closeMs - nowMs)}`, today, earlyClose, nextChangeMs: closeMs };
+      return { state: "open", label: `Market open, closes in ${formatCountdown(closeMs - nowMs)}`, today, earlyClose, nextChangeMs: closeMs };
     }
   }
   const next = sessionOnOrAfter(addDays(today, 1));
   return {
     state: "closed",
-    label: `Market closed · opens ${dayWord(next, today)} 9:30 ET`,
+    label: `Market closed, opens ${dayWord(next, today)} 9:30 ET`,
     today,
     earlyClose,
     nextChangeMs: nyInstantMs(next, OPEN_MIN),

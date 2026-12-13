@@ -45,7 +45,7 @@ test("the paper account holds the balance as cash, in USD, with no positions; ou
   assert.equal(paperAccount(Number.NaN, null), null);
   assert.equal(paperName(""), PAPER_DEFAULT_NAME);
   assert.equal(paperName("x".repeat(60)).length, 40);
-  assert.equal(paperCreatedText(100000), "Paper account created · $100,000");
+  assert.equal(paperCreatedText(100000), "Paper account created with $100,000");
 });
 
 test("create and clear: the paper account replaces an earlier one and goes alone, other accounts stay", () => {

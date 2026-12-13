@@ -40,7 +40,7 @@ export default function JobsHandbookPage() {
       <Navbar />
       <main className="mx-auto max-w-3xl px-6 pb-28 pt-32 sm:px-10">
         <p className="text-[11px] uppercase tracking-[0.12em] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
-          Internal · handover
+          Internal handover
         </p>
         <h1 className="mt-4 text-[36px] leading-[44px] text-[#1d1b1b]" style={{ fontFamily: SERIF }}>
           Running an internship cycle

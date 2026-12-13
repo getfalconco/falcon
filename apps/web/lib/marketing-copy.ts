@@ -1,5 +1,5 @@
 export const HERO = {
-  eyebrow: "INSTITUTIONAL RESEARCH · FOR INDIVIDUAL TRADERS",
+  eyebrow: "INSTITUTIONAL RESEARCH FOR INDIVIDUAL TRADERS",
   headline: "See the market",
   mission:
     "Institutional-grade market research, built for individual traders, not billion-dollar desks.",
@@ -59,7 +59,7 @@ export const COMPARISON = {
   falconTitle: "Falcon",
   rows: [
     { label: "Research model", generic: "Single prompt, instant answer", falcon: "Multi-pass institutional pipeline" },
-    { label: "Sources", generic: "Often none, or unverifiable", falcon: "VERIFIED · REPORTED · INFERRED discipline" },
+    { label: "Sources", generic: "Often none, or unverifiable", falcon: "VERIFIED, REPORTED, INFERRED discipline" },
     { label: "Daily workflow", generic: "Ask when you remember", falcon: "Curated top signal every session" },
     { label: "Market context", generic: "No live data or charts", falcon: "Ticker trajectories and quant context" },
     { label: "Relationships", generic: "No graph, no ripple effects", falcon: "Supply chain and second-order mapping" },

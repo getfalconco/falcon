@@ -42,7 +42,7 @@ export type StreamingSource = {
   /** A 12px icon. */
   icon?: ReactNode;
   url?: string;
-  /** A second line in the list ("/quote AAPL · as of 2026-11-14"). */
+  /** A second line in the list ("/quote AAPL, as of 2026-11-14"). */
   detail?: string;
 };
 

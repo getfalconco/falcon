@@ -285,7 +285,7 @@ function Row({ row, variant, index, selected, onSelect }: { row: ThinkingRow; va
       {row.meta || (status === "running" && row.startedAt) ? (
         <span className="ml-auto shrink-0 pl-2 font-mono text-fs-11.5 tabular-nums text-[color:var(--th-ink-3)]" title={row.metaTitle}>
           {row.meta}
-          {row.meta && status === "running" && row.startedAt ? " · " : null}
+          {row.meta && status === "running" && row.startedAt ? ", " : null}
           {status === "running" && row.startedAt ? <Ticker from={row.startedAt} /> : null}
         </span>
       ) : null}

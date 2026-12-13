@@ -376,7 +376,7 @@ export type DayWord = "today" | "last session";
  * Beside the total, every period named:
  *   sinceBought  since what the member paid: the gain over the positions with a cost, in percent of that cost
  *   today    today's move of the positions, in percent of the account's value before it (yesterday's close, cash included)
- * Both null (cash only, nothing known): the card shows $0.00 · 0.00%.
+ * Both null (cash only, nothing known): the card shows $0.00 and 0.00%.
  */
 export type Indicator = { sinceBought: Move | null; today: (Move & { when: DayWord }) | null };
 

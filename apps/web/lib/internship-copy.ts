@@ -9,12 +9,12 @@ export const DEPARTMENTS = [
 export type Department = (typeof DEPARTMENTS)[number]["key"];
 
 export const STAGE_LABELS: Record<string, string> = {
-  applied: "Stage 1 · Applied",
-  task_sent: "Stage 2 · Task sent",
-  task_submitted: "Stage 2 · Submitted",
-  task_scored: "Stage 2 · Scored",
-  interview_invited: "Stage 3 · Interview invited",
-  interview_booked: "Stage 3 · Interview booked",
+  applied: "Stage 1: Applied",
+  task_sent: "Stage 2: Task sent",
+  task_submitted: "Stage 2: Submitted",
+  task_scored: "Stage 2: Scored",
+  interview_invited: "Stage 3: Interview invited",
+  interview_booked: "Stage 3: Interview booked",
   interview_done: "Interview done",
   accepted: "Accepted",
   rejected: "Rejected",

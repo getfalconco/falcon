@@ -344,7 +344,7 @@ export function ResultView({ score, filings }: { score: number; filings: Filings
                       {item.ticker}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[#4b4b48]">
-                      {item.form} · {item.label}
+                      {item.form}, {item.label}
                     </span>
                     <span className="shrink-0 text-[#8a8a8a]">{timeAgo(item.filedAt)}</span>
                   </li>

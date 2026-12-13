@@ -83,10 +83,10 @@ export function KeyStats({ run }: { run: LabRun }) {
   return (
     <section className="flex flex-col gap-2.5" aria-label="Key stats">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <H>Key stats{split ? " · in sample vs out of sample" : ""}</H>
+        <H>Key stats{split ? ", in sample vs out of sample" : ""}</H>
         {split ? (
           <span className="text-fs-11.5 text-faint">
-            {split.method === "default_30" ? "Last 30% held out by Falcon" : split.method === "walk_forward" ? "Walk-forward" : "Held out by the test"} · from {split.oosStart}
+            {split.method === "default_30" ? "Last 30% held out by Falcon" : split.method === "walk_forward" ? "Walk-forward" : "Held out by the test"}, from {split.oosStart}
           </span>
         ) : null}
       </div>

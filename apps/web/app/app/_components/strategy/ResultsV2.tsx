@@ -121,8 +121,8 @@ export function ResultsV2({
               {result.provenance.betaSource ? " Beta data source, not reproducible." : ""}
             </li>
             <li style={{ fontFamily: MONO }}>
-              spec {result.provenance.specHash} · engine {result.provenance.engine} · trial {result.provenance.trial}
-              {typeof v.multiple?.dsr === "number" ? ` · DSR ${num(v.multiple.dsr)}` : ""}
+              spec {result.provenance.specHash}, engine {result.provenance.engine}, trial {result.provenance.trial}
+              {typeof v.multiple?.dsr === "number" ? `, DSR ${num(v.multiple.dsr)}` : ""}
             </li>
           </ul>
         </details>

@@ -250,7 +250,7 @@ test("the indicator: since you bought against the total cost; today against yest
   assert.deepEqual([noCost.indicator!.sinceBought, noCost.indicator!.today!.amount], [null, -20], "no cost basis: today only");
   const weekend = overviewModel({ rows: positionRows(valuePortfolio(make([{ kind: "stock", symbol: "AAPL", quantity: 10 }]), quotes).positions), cash: null, mainCurrency: "USD", market: quotes, nowMs: Date.UTC(2026, 10, 21, 16) });
   assert.equal(weekend.indicator!.today!.when, "last session");
-  assert.deepEqual(overviewModel({ rows: [], cash: 10_000, mainCurrency: "USD", paper: true, nowMs: NOW }).indicator, { sinceBought: null, today: null }, "paper cash only: $0.00 · 0.00%");
+  assert.deepEqual(overviewModel({ rows: [], cash: 10_000, mainCurrency: "USD", paper: true, nowMs: NOW }).indicator, { sinceBought: null, today: null }, "paper cash only: $0.00 and 0.00%");
   assert.equal(overviewModel({ rows: positionRows([], { tickers: ["AAPL"], quotes }), cash: null, mainCurrency: null, nowMs: NOW }).indicator, null, "no total, no indicator");
 });
 

@@ -72,8 +72,9 @@ function CheckRow({ c }: { c: AuditCheck }) {
         {c.items?.length ? (
           <ul className="flex flex-col gap-0.5 pl-0.5 text-fs-12 leading-fs-18 text-fore-4" style={{ fontFamily: MONO }}>
             {c.items.map((it, i) => (
-              <li key={i} className="break-words">
-                · {it}
+              <li key={i} className="flex gap-2 break-words">
+                <span aria-hidden className="mt-[7.5px] h-[3px] w-[3px] shrink-0 rounded-full bg-current" />
+                <span className="min-w-0">{it}</span>
               </li>
             ))}
           </ul>
@@ -129,7 +130,7 @@ export function AuditChecks({ run }: { run: LabRun }) {
       <EvidenceCard run={run} />
       <section className="flex flex-col gap-2">
         <h3 className="text-fs-12 font-medium uppercase tracking-[0.06em] text-faint">
-          Checks · {a.checks.length} run{flagged ? `, ${flagged} flagged` : ""}
+          Checks: {a.checks.length} run{flagged ? `, ${flagged} flagged` : ""}
         </h3>
         <ul className="flex flex-col rounded-xl border border-line/[0.08] px-4">
           {a.checks.map((c) => (

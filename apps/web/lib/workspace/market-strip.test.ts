@@ -43,12 +43,12 @@ test("session: pre-market, open, after hours and closed on the NYSE calendar", (
 });
 
 test("session label: state and New York time; closed names the weekday", () => {
-  assert.equal(sessionLabel(at("2026-11-17T09:12:00-05:00")), "Pre-market · 9:12 ET");
-  assert.equal(sessionLabel(at("2026-11-17T11:40:30-05:00")), "Open · 11:40 ET");
-  assert.equal(sessionLabel(at("2026-11-17T17:05:00-05:00")), "After hours · 17:05 ET");
-  assert.equal(sessionLabel(at("2026-11-20T20:00:00-05:00")), "Closed · Fri 20:00 ET");
-  assert.equal(sessionLabel(at("2026-11-21T10:02:00-05:00")), "Closed · Sat 10:02 ET");
-  assert.equal(sessionLabel(at("2026-11-18T00:05:00-05:00")), "Closed · Wed 0:05 ET");
+  assert.equal(sessionLabel(at("2026-11-17T09:12:00-05:00")), "Pre-market, 9:12 ET");
+  assert.equal(sessionLabel(at("2026-11-17T11:40:30-05:00")), "Open, 11:40 ET");
+  assert.equal(sessionLabel(at("2026-11-17T17:05:00-05:00")), "After hours, 17:05 ET");
+  assert.equal(sessionLabel(at("2026-11-20T20:00:00-05:00")), "Closed, Fri 20:00 ET");
+  assert.equal(sessionLabel(at("2026-11-21T10:02:00-05:00")), "Closed, Sat 10:02 ET");
+  assert.equal(sessionLabel(at("2026-11-18T00:05:00-05:00")), "Closed, Wed 0:05 ET");
 });
 
 test("poll: 15 s while anything trades, 5 min when closed", () => {

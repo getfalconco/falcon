@@ -106,7 +106,7 @@ export function ChartBlock({ id, spec: incoming, live }: { id: string; spec: Cha
       {spec.source || three ? (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-fs-11.5 leading-fs-16 text-faint">
           {spec.source ? <span className="min-w-0">Source: {spec.source}</span> : <span />}
-          {three ? <span className="shrink-0">Drag to rotate · pinch or click then scroll to zoom</span> : null}
+          {three ? <span className="shrink-0">Drag to rotate, pinch or click then scroll to zoom</span> : null}
         </div>
       ) : null}
     </motion.figure>

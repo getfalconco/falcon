@@ -120,7 +120,7 @@ export default function CandidatePortal({ token }: { token: string }) {
           Hi {app.fullName.split(" ")[0]}.
         </h1>
         <p className="mt-2 text-[14px] text-[#6b7280]" style={{ fontFamily: SANS }}>
-          {departmentLabel(app.department)} · {app.email}
+          {departmentLabel(app.department)}, {app.email}
         </p>
       </header>
 
@@ -202,11 +202,11 @@ export default function CandidatePortal({ token }: { token: string }) {
               Submitted
               {submission?.content_url ? (
                 <>
-                  {" "}
-                  ·{" "}
+                  {" ("}
                   <a className="underline" href={submission.content_url} target="_blank" rel="noreferrer">
                     open link
                   </a>
+                  {")"}
                 </>
               ) : null}
               . Waiting for scoring.
@@ -228,7 +228,7 @@ export default function CandidatePortal({ token }: { token: string }) {
       {(app.stage === "interview_invited" || app.stage === "interview_booked") && (
         <section className="space-y-3 rounded-2xl border border-black/10 bg-white p-6">
           <h2 className="text-[20px] text-[#1d1b1b]" style={{ fontFamily: SERIF }}>
-            Stage 3 · 15-minute interview
+            Stage 3: 15-minute interview
           </h2>
           {app.stage === "interview_booked" ? (
             <p className="text-[14px] text-[#4b4b48]">You&rsquo;re booked. A confirmation email was sent.</p>

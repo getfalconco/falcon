@@ -42,7 +42,7 @@ export function useReplySources(m: LabMessage, lang: GlossaryLang): { list: Stre
   return useMemo(() => {
     const all = replySources(m.tools, m.cites);
     const list = all.map((s): StreamingSource => {
-      const detail = [s.command, s.asOf ? `${AS_OF[lang]} ${s.asOf}` : ""].filter(Boolean).join(" · ");
+      const detail = [s.command, s.asOf ? `${AS_OF[lang]} ${s.asOf}` : ""].filter(Boolean).join(", ");
       return { id: s.id, label: s.label, domain: s.domain, icon: ICON[s.kind], ...(s.url ? { url: s.url } : {}), ...(detail ? { detail } : {}) };
     });
     const byId = new Map(list.map((s) => [s.id, s]));

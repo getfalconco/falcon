@@ -68,9 +68,9 @@ export function paperAccount(balance: number, name: string | null | undefined, n
   };
 }
 
-/** "Paper account created · $100,000". */
+/** "Paper account created with $100,000". */
 export function paperCreatedText(balance: number): string {
-  return `Paper account created · $${Math.round(balance).toLocaleString("en-US")}`;
+  return `Paper account created with $${Math.round(balance).toLocaleString("en-US")}`;
 }
 
 /** Pure: the accounts with the paper account put in (replacing any earlier one) or taken out (null). */

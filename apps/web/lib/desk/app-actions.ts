@@ -72,7 +72,7 @@ function pick<K extends string>(values: string[], allowed: Record<K, string>, wh
 
 /**
  * The model's set_graph_filters input as filter-bar tokens, plus a short summary
- * ("sector Information Technology · opportunities"). Throws ActionInputError.
+ * ("sector Information Technology, opportunities"). Throws ActionInputError.
  */
 export function graphFilterTokens(input: unknown): { filters: GraphFilterToken[]; summary: string } {
   const i = obj(input);
@@ -110,7 +110,7 @@ export function graphFilterTokens(input: unknown): { filters: GraphFilterToken[]
     add("size", "at_least", [String(size)], `${size}+ links`);
   }
   if (!filters.length && i.clear !== true) throw new ActionInputError("Give at least one filter, or clear: true to clear the Graph's filters.");
-  return { filters, summary: parts.join(" · ") || "cleared" };
+  return { filters, summary: parts.join(", ") || "cleared" };
 }
 
 /** The action an action tool's input asks for. Throws ActionInputError for a bad input. */

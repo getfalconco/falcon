@@ -124,7 +124,7 @@ export default function LoadingState({
       </span>
       {children}
       <span aria-hidden className={cn("ml-auto shrink-0 font-mono tabular-nums text-faint", s.time)}>
-        {meta ? <>{meta} · </> : null}
+        {meta ? <>{meta}, </> : null}
         {formatElapsed(ms)}
       </span>
       {announce ? <span className="sr-only">{spoken(label, ms)}</span> : null}

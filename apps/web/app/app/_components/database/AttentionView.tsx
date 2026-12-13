@@ -766,7 +766,7 @@ function Tooltip({ x, y, w, s, idx, day, group }: { x: number; y: number; w: num
         {s.ticker ? <span className="ml-1.5 text-quiet" style={{ fontFamily: MONO }}>{s.ticker}</span> : null}
       </div>
       <div className="text-quiet">
-        {WEEKDAY.format(at(day))} {longDay(day)} · {group}
+        {WEEKDAY.format(at(day))} {longDay(day)}, {group}
       </div>
       <div className="mt-1 flex justify-between tabular-nums" style={{ fontFamily: MONO }}>
         <span>{v >= 0 ? `${v.toLocaleString("en-US")} readers` : "No data"}</span>
@@ -828,7 +828,7 @@ function DayPanel(props: {
               <div className="truncate text-fs-14 font-medium text-fore">{selected.label}</div>
               <div className="flex items-center gap-1.5 text-quiet">
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(selected.group, dark) }} aria-hidden />
-                <span className="truncate">{[groupLabel.get(selected.group), selected.sector].filter(Boolean).join(" · ")}</span>
+                <span className="truncate">{[groupLabel.get(selected.group), selected.sector].filter(Boolean).join(", ")}</span>
               </div>
             </div>
             <button type="button" onClick={props.onClear} className="rounded p-0.5 text-quiet hover:text-fore" aria-label="Clear selection">

@@ -48,10 +48,10 @@ function ivOptions(ctx: GraphFilterContext): FilterOption[] {
   const pct = (v: number) => `${Math.round(v)}%`;
   const on = sessionLabel(ctx.ivAsOf);
   return [
-    { value: "very_high", label: `Very high · top 10% on ${on} (≥${pct(veryHigh)})` },
-    { value: "high", label: `High · top 25% on ${on} (≥${pct(high)})` },
-    ...IV_LEVELS.map((n) => ({ value: `ge${n}`, label: `≥${n}% · ${on}` })),
-    { value: "any", label: `Any · ${count.toLocaleString("en-US")} ${count === 1 ? "name" : "names"} priced ${on}` },
+    { value: "very_high", label: `Very high, top 10% on ${on} (≥${pct(veryHigh)})` },
+    { value: "high", label: `High, top 25% on ${on} (≥${pct(high)})` },
+    ...IV_LEVELS.map((n) => ({ value: `ge${n}`, label: `≥${n}% on ${on}` })),
+    { value: "any", label: `Any, ${count.toLocaleString("en-US")} ${count === 1 ? "name" : "names"} priced ${on}` },
   ];
 }
 
@@ -64,7 +64,7 @@ export function graphFilterFields(whole: GraphAll | null | undefined, ctx: Graph
     const hits = q
       ? companies.filter(([t, name]) => t.toLowerCase().startsWith(q) || name.toLowerCase().includes(q)).sort((a, b) => lead(b[0]) - lead(a[0]))
       : companies;
-    return hits.slice(0, COMPANY_LIMIT).map(([t, name]) => ({ value: t, label: name && name !== t ? `${t} · ${name}` : t }));
+    return hits.slice(0, COMPANY_LIMIT).map(([t, name]) => ({ value: t, label: name && name !== t ? `${t}, ${name}` : t }));
   };
   const sectors = Array.from(new Set(companies.map((c) => c[3] ?? "").filter(Boolean))).sort();
 

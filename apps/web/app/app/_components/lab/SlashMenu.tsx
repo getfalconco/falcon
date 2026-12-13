@@ -79,7 +79,7 @@ export function SlashMenu({ items, active, onPick, onHover }: { items: SlashComm
         ))}
       </ul>
       <p className="hidden border-t border-line/[0.07] px-3.5 py-1.5 text-fs-11.5 text-faint sm:block">
-        <kbd className="font-sans">↑</kbd> <kbd className="font-sans">↓</kbd> to move · <kbd className="font-sans">Enter</kbd> or <kbd className="font-sans">Tab</kbd> to pick · <kbd className="font-sans">Esc</kbd> to close
+        <kbd className="font-sans">↑</kbd> <kbd className="font-sans">↓</kbd> to move, <kbd className="font-sans">Enter</kbd> or <kbd className="font-sans">Tab</kbd> to pick, <kbd className="font-sans">Esc</kbd> to close
       </p>
     </div>
   );

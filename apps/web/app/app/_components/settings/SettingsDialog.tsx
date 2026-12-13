@@ -396,7 +396,7 @@ function AccountsBlock({ headingId }: { headingId: string }) {
                     {a.source === "paper" ? <span className="rounded-full bg-line/[0.07] px-2 py-px text-fs-11 font-medium text-fore-4">Paper</span> : null}
                   </div>
                   <div className="text-fs-13 text-quiet">
-                    {[a.institution, SOURCE_LABEL[a.source], a.asOf ? `as of ${formatDay(a.asOf)}` : null, a.holdingsUnavailable ? "the broker could not return holdings" : null].filter(Boolean).join(" · ")}
+                    {[a.institution, SOURCE_LABEL[a.source], a.asOf ? `as of ${formatDay(a.asOf)}` : null, a.holdingsUnavailable ? "the broker could not return holdings" : null].filter(Boolean).join(", ")}
                   </div>
                 </div>
                 <dl className="flex gap-5 text-right text-fs-13 tabular-nums">
@@ -436,7 +436,7 @@ function AccountsBlock({ headingId }: { headingId: string }) {
                             <span className="block truncate text-fore">{p.kind === "crypto" ? p.symbol : contractLabel(p)}</span>
                             <span className="block truncate text-fs-12 text-quiet">
                               {KIND_LABEL[p.kind]}
-                              {(p.quantity ?? 0) < 0 ? " · Short" : ""}
+                              {(p.quantity ?? 0) < 0 ? ", short" : ""}
                             </span>
                           </span>
                         </span>
@@ -489,11 +489,9 @@ function CardPreview({ theme }: { theme: "light" | "dark" }) {
       style={{ colorScheme: theme }}
       aria-hidden
     >
-      <div className="flex items-center gap-1.5 text-fs-10.5 text-fore/50" style={{ fontFamily: MONO }}>
+      <div className="flex items-center gap-2.5 text-fs-10.5 text-fore/50" style={{ fontFamily: MONO }}>
         <span className="truncate uppercase tracking-[0.12em]">Supplier news</span>
-        <span>·</span>
         <span className="text-fore">TSM</span>
-        <span>·</span>
         <span className="whitespace-nowrap">2h ago</span>
       </div>
       <div className="mt-1 truncate text-fs-14 leading-fs-20 text-fore" style={{ fontFamily: SERIF }}>
