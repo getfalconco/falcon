@@ -39,6 +39,8 @@ export type StripQuote = { regular: Leg | null; pre: Leg | null; post: Leg | nul
 export type MarketStripData = {
   at: number;
   quotes: Record<StripKey, StripQuote | null>;
+  /** The S&P 500 index (^GSPC) regular session, from the same request: the Today page's holdings section compares with it. */
+  spx?: Leg | null;
   source: string;
   stale?: boolean;
   error?: string;
@@ -74,6 +76,14 @@ function leg(row: Record<string, unknown>, prefix: "regularMarket" | "preMarket"
     changePct,
     time: sec === null ? null : sec * 1000,
   };
+}
+
+/** Yahoo's symbol for the S&P 500 index, read beside the strip (MarketStripData.spx). */
+export const SPX_SYMBOL = "^GSPC";
+
+/** A Yahoo v7 quote row's regular session leg (the S&P 500 index for MarketStripData.spx). Pure. */
+export function regularLeg(row: Record<string, unknown>): Leg | null {
+  return leg(row, "regularMarket", 1, null);
 }
 
 /** A Yahoo v7 quote row to the strip's shape (^TNX to percent). Pure. */

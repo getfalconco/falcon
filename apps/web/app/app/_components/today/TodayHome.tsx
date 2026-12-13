@@ -8,6 +8,7 @@ import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
 import { dayPart, greetingName } from "@/lib/workspace/greeting";
 import { nextFor, storiesFor, type Brief, type Part } from "@/lib/today/brief";
 import { portfolioLine } from "@/lib/today/brief-portfolio";
+import { SHARE_KINDS, lastSession, personalSection, type PersonalStory, type Seg } from "@/lib/today/personal";
 import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
 import { useWorkspace } from "../context";
 import { ASSISTANT_NAME } from "../lab/FalconMark";
@@ -23,6 +24,8 @@ import { TodayGlobe } from "./TodayGlobe";
  * and high impact news (lib/workspace/today-suggestions.ts), and the Daily
  * summary: the shared brief (/api/today/brief, lib/today/brief.ts) with the
  * reader's own portfolio line built here (lib/today/brief-portfolio.ts).
+ * Above them all, the connect card for a member with no portfolio, or the
+ * holdings section (lib/today/personal.ts) for one with a portfolio.
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
@@ -64,9 +67,10 @@ const entranceDelay = (step: number) => ({ "--today-delay": `${step * ENTRANCE_S
 export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
   const showConnect = useConnectCard();
-  // The connect card, when shown on arrival, is the first step and the rest come one step later. Fixed at mount:
-  // a delay changed under a running entrance would restart it.
-  const [first] = useState(() => (showConnect ? 1 : 0));
+  const showHoldings = useHoldingsCard();
+  // The connect card (or the holdings section in its place), when shown on arrival, is the first step and the rest
+  // come one step later. Fixed at mount: a delay changed under a running entrance would restart it.
+  const [first] = useState(() => (showConnect || showHoldings ? 1 : 0));
   return (
     // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 3.5% of the window
     // down (24 to 48px; the globe is placed from the frame, not from this padding), text up to 760px with a narrower composer; above any decoration on the page. The page is a
@@ -78,6 +82,10 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
         {showConnect ? (
           <div className="today-in mb-8">
             <ConnectBrokerageCard />
+          </div>
+        ) : showHoldings ? (
+          <div className="today-in mb-8">
+            <HoldingsCard data={data} />
           </div>
         ) : null}
         <div className="today-in" style={entranceDelay(first)}>
@@ -222,6 +230,144 @@ function ConnectBrokerageCard() {
           Get started
         </button>
       </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------- holdings card */
+
+/** The holdings section takes the connect card's place: shown once the portfolio has loaded and holds something. */
+function useHoldingsCard(): boolean {
+  const { portfolio, portfolioLoaded } = useWorkspace();
+  return portfolioLoaded && portfolio.length > 0;
+}
+
+/** Stories read for the holdings' movers: the newest high and mid impact ones up to the session's close. */
+const HOLDING_NEWS_LIMIT = 100;
+/** GET /api/news takes at most this many symbols. */
+const HOLDING_NEWS_SYMBOLS = 50;
+
+type HoldingsExtras = { spxChangePct: number | null; stories: PersonalStory[] };
+
+/**
+ * The S&P 500's session move (GET /api/market, the same Yahoo quote request
+ * as the market strip) and the classified high and mid impact stories tagged
+ * with the reader's tickers up to the last session's close (GET /api/news
+ * with `symbols`, so only those rows are read), kept when the story's primary
+ * company is one of them. Null until both have answered or failed.
+ */
+function useHoldingsExtras(tickers: readonly string[], toMs: number | null): HoldingsExtras | null {
+  const key = [...tickers].sort().slice(0, HOLDING_NEWS_SYMBOLS).join(",");
+  const [out, setOut] = useState<{ key: string; value: HoldingsExtras } | null>(null);
+  useEffect(() => {
+    if (toMs === null) return;
+    let live = true;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    const mine = new Set(key ? key.split(",") : []);
+    const newsUrl = `/api/news?symbols=${encodeURIComponent(key)}&impact=high,mid&kind=news&limit=${HOLDING_NEWS_LIMIT}&before=${encodeURIComponent(new Date(toMs + 1000).toISOString())}`;
+    Promise.allSettled([
+      getJson<{ spx?: { changePct: number | null } | null }>("/api/market", ctl.signal),
+      key ? getJson<HoldingNewsResponse>(newsUrl, ctl.signal) : Promise.resolve({ items: [] } as HoldingNewsResponse),
+    ]).then(([market, news]) => {
+      clearTimeout(timer);
+      if (!live) return;
+      const pct = market.status === "fulfilled" ? market.value.spx?.changePct : null;
+      const items = news.status === "fulfilled" && Array.isArray(news.value.items) ? news.value.items : [];
+      const stories: PersonalStory[] = items.flatMap((n) => {
+        const c = n.classification;
+        const primary = c?.affected?.find((a) => a.role === "primary")?.ticker;
+        const atMs = Date.parse(n.datetime);
+        if (!c || (c.impact !== "high" && c.impact !== "mid") || !primary || !mine.has(primary) || !Number.isFinite(atMs)) return [];
+        return [{ ticker: primary, impact: c.impact, eventType: c.eventType ?? "other", headline: n.headline, atMs }];
+      });
+      setOut({ key: `${key}|${toMs}`, value: { spxChangePct: typeof pct === "number" && Number.isFinite(pct) ? pct : null, stories } });
+    });
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [key, toMs]);
+  return out && out.key === `${key}|${toMs}` ? out.value : null;
+}
+
+type HoldingNewsResponse = { items: { datetime: string; headline: string; classification: { impact?: string; eventType?: string; affected?: { ticker: string; role: string }[] } | null }[] };
+
+/** The tickers the section speaks of: the list, and every held company (shares, and options by their underlying). */
+function holdingTickers(list: readonly string[], positions: readonly { ticker: string | null; kind: string }[]): string[] {
+  const out = new Set(list);
+  for (const p of positions) if (p.ticker && (SHARE_KINDS.has(p.kind) || p.kind === "option")) out.add(p.ticker);
+  return [...out];
+}
+
+function toneClass(tone: Seg["tone"]): string {
+  return tone === "up" ? "font-medium text-up" : tone === "down" ? "font-medium text-down" : "";
+}
+
+function renderSegs(parts: readonly Seg[]) {
+  return parts.map((p, i) => (
+    <span key={i} title={p.title} className={p.bold ? "font-medium text-fore" : toneClass(p.tone) || undefined}>
+      {p.text}
+    </span>
+  ));
+}
+
+/**
+ * The reader's own day at the top of the page, in the connect card's place
+ * (lib/today/personal.ts): the portfolio's move in the last session beside
+ * the S&P 500, the holdings that moved most (with a classified story's reason
+ * when there is one) and the earnings ahead in dollars on their position.
+ * Code only. A skeleton holds its place while the sources answer.
+ */
+function HoldingsCard({ data }: { data: TodayData | null }) {
+  const { portfolio, holdings } = useWorkspace();
+  const positions = useMemo(() => holdings.data?.positions ?? [], [holdings.data]);
+  const list = useMemo(() => portfolio.map((p) => p.ticker), [portfolio]);
+  const tickers = useMemo(() => holdingTickers(list, positions), [list, positions]);
+  const toMs = data ? lastSession(data.nowMs).toMs : null;
+  const extras = useHoldingsExtras(tickers, toMs);
+  const headingId = useId();
+  const ready = !!data && holdings.status !== "loading" && !!extras;
+  const section = useMemo(() => {
+    if (!ready || !data || !extras) return null;
+    const hd = holdings.data;
+    const currency = hd?.weightCurrency ?? hd?.totals[0]?.currency ?? "USD";
+    const cash = (hd?.accounts ?? []).reduce((s, a) => s + (a.currency === currency && typeof a.cash === "number" && Number.isFinite(a.cash) ? a.cash : 0), 0);
+    return personalSection({
+      nowMs: data.nowMs,
+      currency,
+      positions: positions.map((p) => ({ ticker: p.ticker, kind: p.kind, value: p.value, dayChange: p.dayChange, dayChangePct: p.dayChangePct, currency: p.group })),
+      cash,
+      tickers: list,
+      quotes: hd?.quotes ?? {},
+      spxChangePct: extras.spxChangePct,
+      stories: extras.stories,
+      events: data.events ? data.events.map((e) => ({ type: e.type, ticker: e.ticker ?? null, date: e.date, details: (e.details ?? {}) as Record<string, unknown> })) : null,
+    });
+  }, [ready, data, extras, holdings.data, positions, list]);
+  return (
+    <section aria-labelledby={headingId} aria-busy={!section} className={`${CONNECT_SURFACE} rounded-xl px-5 py-4`}>
+      <h2 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
+        Your holdings
+      </h2>
+      {section ? (
+        <div className="mt-1.5 space-y-1">
+          {section.rows.map((r) => (
+            <p key={r.id} className={BRIEF_TEXT}>
+              {renderSegs(r.parts)}
+            </p>
+          ))}
+        </div>
+      ) : (
+        <div aria-hidden className="mt-1.5 space-y-1">
+          {["88%", "72%", "80%"].map((w) => (
+            <div key={w} className="flex h-[22px] items-center">
+              <div className="h-3 animate-pulse rounded bg-line/[0.06] motion-reduce:animate-none [html[data-f-motion=reduced]_&]:animate-none" style={{ width: w }} />
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

@@ -14,7 +14,7 @@ export const revalidate = 0;
  * Temporary: company news and SEC filings for every US-listed company, to
  * test pulling news into Falcon.
  *
- *   GET /api/news[?symbol=AAPL][&kind=news|filing][&impact=high,mid][&event_type=m_and_a,...][&limit=200][&order=desc|asc][&before=C | &after=C][&count=1]
+ *   GET /api/news[?symbol=AAPL | ?symbols=AAPL,NVDA][&kind=news|filing][&impact=high,mid][&event_type=m_and_a,...][&limit=200][&order=desc|asc][&before=C | &after=C][&count=1]
  *     ->  200 { items: NewsItem[], nextBefore, nextAfter, total?, fetchedAt }
  *     ->  400 { error } on a bad symbol, kind, impact, event_type, order or cursor
  *     ->  503 { error } when DATABASE_URL is not set or the tables cannot be read
@@ -29,6 +29,10 @@ export const revalidate = 0;
  * are never skipped or repeated; a plain ISO time still works for `before`.
  * `count=1` adds `total`, the rows stored for the filter (before the
  * read-time clickbait and repeat checks).
+ *
+ * `symbols` (up to 50) keeps rows tagged with any of them: the Today page
+ * reads its holdings' stories this way, so only those rows leave the
+ * database. Not with `symbol` or `count`.
  *
  * `impact` (high, mid, low, none, unclassified) and `event_type` (the
  * classifier's types) keep rows whose newest classification matches, in the
@@ -65,6 +69,8 @@ export type NewsItem = {
 };
 
 const DEFAULT_LIMIT = 200;
+const MAX_SYMBOLS = 50;
+const SYMBOL = /^[A-Z0-9][A-Z0-9.\-]{0,11}$/;
 const MAX_LIMIT = 500;
 
 let pool: pg.Pool | null = null;
@@ -79,7 +85,12 @@ export async function GET(request: Request) {
 
   const params = new URL(request.url).searchParams;
   const symbol = (params.get("symbol") ?? "").trim().toUpperCase();
-  if (symbol && !/^[A-Z0-9][A-Z0-9.\-]{0,11}$/.test(symbol)) return NextResponse.json({ error: "Bad symbol" }, { status: 400, headers: noStore });
+  if (symbol && !SYMBOL.test(symbol)) return NextResponse.json({ error: "Bad symbol" }, { status: 400, headers: noStore });
+  const symbolsParam = (params.get("symbols") ?? "").trim().toUpperCase();
+  const symbols = symbolsParam ? [...new Set(symbolsParam.split(",").map((s) => s.trim()))] : [];
+  if (symbols.length > MAX_SYMBOLS || symbols.some((s) => !SYMBOL.test(s)) || (symbol && symbols.length)) {
+    return NextResponse.json({ error: "Bad symbols" }, { status: 400, headers: noStore });
+  }
   const orderParam = params.get("order") ?? "";
   if (orderParam && orderParam !== "asc" && orderParam !== "desc") return NextResponse.json({ error: "Bad order" }, { status: 400, headers: noStore });
   const order = orderParam === "asc" ? "asc" : "desc";
@@ -101,8 +112,8 @@ export async function GET(request: Request) {
   try {
     const filter = { symbol: symbol || undefined, kind: kind === "" ? undefined : kind, labelFilter: labelFilter.filter };
     const [page, count] = await Promise.all([
-      readNewsPage(pool, { ...filter, limit, order, cursor: cursor ?? undefined, labels: true }),
-      params.get("count") === "1" ? countNews(pool, filter) : Promise.resolve(undefined),
+      readNewsPage(pool, { ...filter, symbols: symbols.length ? symbols : undefined, limit, order, cursor: cursor ?? undefined, labels: true }),
+      params.get("count") === "1" && !symbols.length ? countNews(pool, filter) : Promise.resolve(undefined),
     ]);
     rows = page.rows;
     next = page.next;
@@ -138,6 +149,6 @@ export async function GET(request: Request) {
     },
     // Netlify's CDN keys cached responses without the query string unless told,
     // so every ?symbol= would get whichever feed was cached first.
-    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120", "Netlify-Vary": "query=symbol|kind|impact|event_type|limit|order|before|after|count" } },
+    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120", "Netlify-Vary": "query=symbol|symbols|kind|impact|event_type|limit|order|before|after|count" } },
   );
 }

@@ -103,6 +103,8 @@ export function parseNewsCursor(raw: string): NewsCursor | null {
 
 type ReadOpts = {
   symbol?: string;
+  /** Keep rows tagged with any of these tickers (the Today page's holdings). */
+  symbols?: string[];
   limit: number;
   kind?: NewsKind;
   order?: NewsOrder;
@@ -212,6 +214,10 @@ async function readNewsRows(pool: pg.Pool, opts: ReadOpts): Promise<NewsRow[]> {
   if (opts.symbol) {
     args.push([opts.symbol]);
     where.push(`symbols @> $${args.length}::text[]`);
+  }
+  if (opts.symbols?.length) {
+    args.push(opts.symbols);
+    where.push(`symbols && $${args.length}::text[]`);
   }
   if (opts.cursor) {
     const op = asc ? ">" : "<";

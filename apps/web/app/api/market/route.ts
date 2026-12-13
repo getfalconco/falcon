@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { yahooQuotes } from "@/lib/desk/tools/yahoo";
-import { MARKET_SOURCE, STRIP_KEYS, YAHOO_SYMBOL, stripQuoteFromYahoo, type MarketStripData, type StripKey, type StripQuote } from "@/lib/workspace/market-strip";
+import { MARKET_SOURCE, SPX_SYMBOL, STRIP_KEYS, YAHOO_SYMBOL, regularLeg, stripQuoteFromYahoo, type MarketStripData, type StripKey, type StripQuote } from "@/lib/workspace/market-strip";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +9,10 @@ export const revalidate = 0;
 /**
  * The Dashboard's market strip (lib/workspace/market-strip.ts):
  *
- *   GET /api/market  ->  200 MarketStripData (SPY, QQQ, ^VIX, ^TNX: regular, pre- and post-market legs)
+ *   GET /api/market  ->  200 MarketStripData (SPY, QQQ, ^VIX, ^TNX: regular, pre- and post-market legs;
+ *                        spx: the S&P 500 index's regular session, for the Today page's holdings section)
  *
- * One Yahoo v7 quote request for all four, held in memory for 15 s per
+ * One Yahoo v7 quote request for all five, held in memory for 15 s per
  * server instance so many open tabs share it, with a 5 s timeout. When Yahoo
  * fails the last good answer (up to 10 min old) comes back marked `stale`;
  * with none, 503 and an empty set. No auth, like /api/prices: market data
@@ -26,17 +27,18 @@ let last: { data: MarketStripData; at: number } | null = null;
 let loading: Promise<MarketStripData> | null = null;
 
 async function load(): Promise<MarketStripData> {
-  const rows = await yahooQuotes(STRIP_KEYS.map((k) => YAHOO_SYMBOL[k]), AbortSignal.timeout(TIMEOUT_MS));
+  const rows = await yahooQuotes([...STRIP_KEYS.map((k) => YAHOO_SYMBOL[k]), SPX_SYMBOL], AbortSignal.timeout(TIMEOUT_MS));
   const quotes = {} as Record<StripKey, StripQuote | null>;
   for (const k of STRIP_KEYS) {
     const row = rows.find((r) => String(r.symbol).toUpperCase() === YAHOO_SYMBOL[k]);
     quotes[k] = row ? stripQuoteFromYahoo(k, row) : null;
   }
-  return { at: Date.now(), quotes, source: MARKET_SOURCE };
+  const spx = rows.find((r) => String(r.symbol).toUpperCase() === SPX_SYMBOL);
+  return { at: Date.now(), quotes, spx: spx ? regularLeg(spx) : null, source: MARKET_SOURCE };
 }
 
 function emptyData(error: string): MarketStripData {
-  return { at: Date.now(), quotes: { SPY: null, QQQ: null, VIX: null, TNX: null }, source: MARKET_SOURCE, error };
+  return { at: Date.now(), quotes: { SPY: null, QQQ: null, VIX: null, TNX: null }, spx: null, source: MARKET_SOURCE, error };
 }
 
 export async function GET(request: Request) {
