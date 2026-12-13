@@ -7,5 +7,12 @@ export const metadata: Metadata = {
 };
 
 export default function PresentationPage() {
-  return <PresentationGate />;
+  return (
+    <>
+      {/* The page opens dark: the body matches from the first paint, so the
+          overscroll edges never flash light. */}
+      <style>{"body:has(.presentation-root.f-dark){background-color:rgb(13 13 13)}"}</style>
+      <PresentationGate />
+    </>
+  );
 }

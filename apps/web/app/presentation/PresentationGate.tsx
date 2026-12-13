@@ -1,25 +1,67 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 import { EASE } from "@meridian/ui";
 import { cn } from "@/lib/utils";
-import GetStartedButton from "../components/GetStartedButton";
+import { BUTTON_TEXT_STYLE } from "../components/GetStartedButton";
 import { TurkeyFlag, UkFlag } from "./flags";
 
-/** "done": the language screen has closed and the page sits dark and empty. */
+/** "done": the language screen has closed and the page sits light and empty. */
 type Stage = "password" | "language" | "done";
 type Language = "en" | "tr";
 
 /** Where the chosen language waits for the next steps of the presentation. */
 const LANGUAGE_KEY = "falcon-presentation-language";
 
-/** Light to dark: the background and text fade over this long. */
+/** Dark to light: the background and text fade over this long. */
 const THEME_MS = 1300;
 const THEME_EASE = "cubic-bezier(0.4, 0, 0.2, 1)";
 const themeTransition = (props: string[]) => props.map((p) => `${p} ${THEME_MS}ms ${THEME_EASE}`).join(", ");
+
+/** The /login primary button's shape and type, on the theme tokens so it reads in dark and light. */
+const PRIMARY = cn(
+  "inline-flex items-center rounded-lg bg-solid text-solid-ink transition-colors hover:bg-solid-hover",
+  // Disabled: a quiet tinted fill with muted text, not a dimmed slab.
+  "disabled:cursor-not-allowed disabled:bg-line/[0.07] disabled:text-faint disabled:hover:bg-line/[0.07]",
+  "outline-none focus-visible:ring-2 focus-visible:ring-fore/30 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
+);
+
+/** The language screen's copy, in the language being picked (English until one is). */
+const COPY: Record<Language, { heading: string; continue: string }> = {
+  en: { heading: "Select your language", continue: "Continue" },
+  tr: { heading: "Dilini seç", continue: "Devam Et" },
+};
+
+/**
+ * Every language's text stacked in one grid cell, the active one shown: the
+ * box keeps the widest text's size, so switching crossfades without a jump.
+ */
+function Crossfade({ active, pick, reduce }: { active: Language; pick: (c: (typeof COPY)[Language]) => string; reduce: boolean }) {
+  return (
+    <span className="grid justify-items-center">
+      {(Object.keys(COPY) as Language[]).map((id) => {
+        const on = id === active;
+        return (
+          <span
+            key={id}
+            lang={id}
+            aria-hidden={on ? undefined : true}
+            className="col-start-1 row-start-1 whitespace-nowrap"
+            style={{
+              opacity: on ? 1 : 0,
+              transform: on || reduce ? "none" : "translateY(3px)",
+              transition: "opacity 260ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
+            {pick(COPY[id])}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 const LANGUAGES: { id: Language; label: string; Flag: typeof UkFlag }[] = [
   { id: "en", label: "English", Flag: UkFlag },
@@ -33,7 +75,8 @@ export default function PresentationGate() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [language, setLanguage] = useState<Language | null>(null);
-  const [dark, setDark] = useState(false);
+  /** The page opens dark and turns light after Continue. */
+  const [light, setLight] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const shake = useAnimationControls();
 
@@ -86,32 +129,12 @@ export default function PresentationGate() {
 
   return (
     <main
-      className={cn("relative flex min-h-[100dvh] flex-col items-center justify-center bg-canvas px-6 font-sans text-fore", dark && "f-dark")}
+      className={cn(
+        "presentation-root relative flex min-h-[100dvh] flex-col items-center justify-center bg-canvas px-6 font-sans text-fore",
+        !light && "f-dark [color-scheme:dark]",
+      )}
       style={{ transition: themeTransition(["background-color", "color"]) }}
     >
-      <div className="absolute left-1/2 top-10 -translate-x-1/2">
-        <motion.span className="relative block h-7 w-7" {...enter(0)}>
-          <Image
-            src="/brand/falcon-icon-on-light.png"
-            alt="Falcon"
-            width={28}
-            height={28}
-            priority
-            className="absolute inset-0 h-full w-full"
-            style={{ opacity: dark ? 0 : 1, transition: themeTransition(["opacity"]) }}
-          />
-          <Image
-            src="/brand/falcon-icon-on-dark.png"
-            alt=""
-            width={28}
-            height={28}
-            priority
-            className="absolute inset-0 h-full w-full"
-            style={{ opacity: dark ? 1 : 0, transition: themeTransition(["opacity"]) }}
-          />
-        </motion.span>
-      </div>
-
       <AnimatePresence mode="wait" initial={true}>
         {stage === "password" ? (
           <motion.form
@@ -152,18 +175,16 @@ export default function PresentationGate() {
             </motion.div>
 
             <motion.div {...enter(0.16)}>
-              {/* The /login Continue button, pixel arrow included. */}
-              <GetStartedButton
+              {/* The /login Continue button's shape and type, in theme colours. */}
+              <button
                 type="submit"
                 disabled={!password || pending}
-                className="mt-3 h-11 w-full pl-4 pr-3.5"
-                label={
-                  <>
-                    {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-                    Proceed
-                  </>
-                }
-              />
+                className={cn(PRIMARY, "mt-3 h-11 w-full justify-center gap-2 px-4")}
+                style={BUTTON_TEXT_STYLE}
+              >
+                {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                Proceed
+              </button>
             </motion.div>
 
             {/* Under the button, so an error never moves the form. */}
@@ -202,7 +223,7 @@ export default function PresentationGate() {
               className="text-center text-[28px] font-medium leading-[1.2] tracking-[-0.02em]"
               {...enter(0.05)}
             >
-              Select your language
+              <Crossfade active={language ?? "en"} pick={(c) => c.heading} reduce={reduce} />
             </motion.h1>
 
             <div role="radiogroup" aria-labelledby="presentation-language" className="mt-10 flex items-start gap-12">
@@ -253,14 +274,17 @@ export default function PresentationGate() {
                     animate={{ opacity: 1, y: 0, transition: { duration: reduce ? 0.2 : 0.5, ease: EASE } }}
                     exit={{ opacity: 0, transition: { duration: 0.3, ease: EASE } }}
                   >
-                    <GetStartedButton
-                      label="Continue"
-                      className="h-11 w-[260px] pl-4 pr-3.5"
+                    <button
+                      type="button"
+                      className={cn(PRIMARY, "h-11 w-[260px] justify-center px-4")}
+                      style={BUTTON_TEXT_STYLE}
                       onClick={() => {
-                        setDark(true);
+                        setLight(true);
                         setStage("done");
                       }}
-                    />
+                    >
+                      <Crossfade active={language ?? "en"} pick={(c) => c.continue} reduce={reduce} />
+                    </button>
                   </motion.div>
                 )}
               </AnimatePresence>
