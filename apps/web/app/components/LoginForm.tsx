@@ -25,7 +25,7 @@ import {
 } from "./AuthFields";
 import {
   ICON_STROKE,
-  SEARCH_FIELD,
+  SEARCH_FIELD_LG,
   SEARCH_FIELD_ICON,
   SEARCH_FIELD_INPUT,
 } from "@/components/ui/field-styles";
@@ -320,8 +320,8 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
           {stage === "email" ? (
             <form className="mt-8" onSubmit={handleEmailContinue} noValidate>
               {/* The workspace sidebar's Search field (components/ui/field-styles), with a mail icon. */}
-              <label className={SEARCH_FIELD}>
-                <Mail width={16} height={16} strokeWidth={ICON_STROKE} className={SEARCH_FIELD_ICON} aria-hidden />
+              <label className={SEARCH_FIELD_LG}>
+                <Mail width={18} height={18} strokeWidth={ICON_STROKE} className={SEARCH_FIELD_ICON} aria-hidden />
                 <input
                   id="email"
                   name="email"
