@@ -4,6 +4,7 @@ import {
   brokerTicket,
   exchangeBrokerCode,
   readBrokerState,
+  readPortalState,
 } from "@/lib/portfolio-server";
 import { isAllowedReturnOrigin, writeBrokerCookie } from "../session";
 
@@ -26,6 +27,7 @@ const SNAPTRADE_ISSUER = "https://api.snaptrade.com";
  */
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  if (params.has("portal")) return portalDone(params, request);
   const flow = readBrokerState(params.get("state"));
   if (!flow) return page({ ok: false });
 
@@ -62,6 +64,31 @@ export async function GET(request: Request) {
   return response;
 }
 
+/**
+ * SnapTrade's Connection Portal sends the window back here with our sealed
+ * `portal` value and its own status=SUCCESS|ERROR|ABANDONED (none when the
+ * member used the portal's exit button). On success the
+ * ticket inside is handed back like the OAuth flow's (deep link for the
+ * iPhone app, a message to the opener on the web). Otherwise nothing is: the
+ * web page already holds the ticket and ends the import itself, and leftover
+ * SnapTrade users are swept at the next start (lib/snaptrade-portal.ts).
+ */
+function portalDone(params: URLSearchParams, request: Request) {
+  const flow = readPortalState(params.get("portal"));
+  if (!flow) return page({ ok: false });
+  const status = (params.get("status") ?? "").toUpperCase();
+  const ok = status === "SUCCESS" && !!flow.ticket;
+  // The portal's own exit button comes back without a status (seen live), or as ABANDONED.
+  const closed = status === "ABANDONED" || status === "";
+  if (flow.returnTo === "app") {
+    return redirectToApp(ok ? { ticket: flow.ticket! } : { error: closed ? "access_denied" : "authorization_failed" });
+  }
+  const target = isAllowedReturnOrigin(flow.returnTo) ? flow.returnTo : null;
+  const response = page({ ok, closed, origin: target, ticket: ok && target ? flow.ticket : undefined });
+  if (ok) writeBrokerCookie(response, request, flow.ticket!);
+  return response;
+}
+
 function redirectToApp(query: Record<string, string>) {
   const url = `${BROKER_APP_RETURN}?${new URLSearchParams(query).toString()}`;
   return new NextResponse(null, { status: 302, headers: { ...NO_STORE, Location: url } });
@@ -72,8 +99,8 @@ function redirectToApp(query: Record<string, string>) {
  * ticket is only ever posted to the origin that `state` named; a failure,
  * which carries nothing, goes to any opener.
  */
-function page({ ok, origin, ticket }: { ok: boolean; origin?: string | null; ticket?: string }) {
-  const message = JSON.stringify({ type: "falcon:broker", ok, ...(ticket ? { ticket } : {}) }).replace(/</g, "\\u003c");
+function page({ ok, closed, origin, ticket }: { ok: boolean; closed?: boolean; origin?: string | null; ticket?: string }) {
+  const message = JSON.stringify({ type: "falcon:broker", ok, ...(closed ? { closed } : {}), ...(ticket ? { ticket } : {}) }).replace(/</g, "\\u003c");
   const targetOrigin = JSON.stringify(ticket ? (origin ?? "") : (origin ?? "*")).replace(/</g, "\\u003c");
   const html = `<!doctype html>
 <html lang="en">
@@ -81,7 +108,7 @@ function page({ ok, origin, ticket }: { ok: boolean; origin?: string | null; tic
 <style>body{margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#fdfdfd;color:#1d1b1b;font:14px/1.5 system-ui,sans-serif}</style>
 </head>
 <body>
-<p>${ok ? "You can close this window and go back to Falcon." : "That didn't work. Close this window and try again in Falcon."}</p>
+<p>${ok || closed ? "You can close this window and go back to Falcon." : "That didn't work. Close this window and try again in Falcon."}</p>
 <script>
 (function () {
   var target = ${targetOrigin};

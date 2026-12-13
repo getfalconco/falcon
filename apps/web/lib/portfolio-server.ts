@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "crypto";
-import { Snaptrade, SnaptradeAuth } from "snaptrade-typescript-sdk";
+import { Snaptrade, SnaptradeAuth, type Account, type Balance } from "snaptrade-typescript-sdk";
 import type { PickedStock } from "./onboarding";
 import {
   MAX_ACCOUNTS,
@@ -16,6 +16,7 @@ import {
 } from "./portfolio-holdings";
 import { brokerAccountId } from "./portfolio-store";
 import { companyNames } from "./sec";
+import { endPortalUser, partnerKeys, portalAccounts, snaptradePortalApi, startPortal, sweepPortalUsers, type PortalApi, type PortalUser } from "./snaptrade-portal";
 
 /**
  * Server side of the welcome flow's portfolio step. Nothing here keeps the
@@ -26,13 +27,22 @@ import { companyNames } from "./sec";
  *   ANTHROPIC_API_KEY                             screenshot reading
  *   SNAPTRADE_CLIENT_ID, SNAPTRADE_CLIENT_SECRET  broker connection (SnapTrade OAuth app;
  *                                                 SNAPTRADE_CONSUMER_KEY is read as an old name for the secret)
+ *   SNAPTRADE_PARTNER_CLIENT_ID,                  broker connection through SnapTrade's Connection
+ *   SNAPTRADE_PARTNER_CONSUMER_KEY                Portal (lib/snaptrade-portal.ts): straight to the
+ *                                                 broker's login. Set, it is used instead of the OAuth app.
  */
 
 export function portfolioSources() {
   return {
     screenshot: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
-    broker: Boolean(snaptradeClientId() && snaptradeClientSecret()),
+    broker: brokerMode() !== null,
   };
+}
+
+/** How the broker import runs: the Connection Portal when the partner keys are set, else the OAuth app, else not at all. */
+export function brokerMode(): "portal" | "oauth" | null {
+  if (partnerKeys()) return "portal";
+  return snaptradeClientId() && snaptradeClientSecret() ? "oauth" : null;
 }
 
 /** SEC names where SEC knows the ticker, the source's own name otherwise. */
@@ -252,12 +262,17 @@ export type BrokerReturn = string;
 
 type StatePayload = { k: "state"; u: string; v: string; r: BrokerReturn; e: number };
 type TicketPayload = { k: "ticket"; u: string; a: string; f?: string; e: number };
+/** Portal: the throwaway SnapTrade user (s) and its secret (x), for the member (u). */
+type PortalTicketPayload = { k: "pticket"; u: string; s: string; x: string; e: number };
+/** Portal: where the done page sends the result (r), and the ticket it hands back on success (t). */
+type PortalStatePayload = { k: "pstate"; r: BrokerReturn; t?: string; e: number };
 
 function sealKey(): Buffer {
-  return Buffer.from(hkdfSync("sha256", snaptradeClientSecret(), "falcon-broker", "falcon-broker-seal-v1", 32));
+  const secret = snaptradeClientSecret() || partnerKeys()?.consumerKey || "";
+  return Buffer.from(hkdfSync("sha256", secret, "falcon-broker", "falcon-broker-seal-v1", 32));
 }
 
-function seal(payload: StatePayload | TicketPayload): string {
+function seal(payload: StatePayload | TicketPayload | PortalTicketPayload | PortalStatePayload): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", sealKey(), iv);
   const body = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final()]);
@@ -353,11 +368,65 @@ export function brokerTicket(userId: string, grant: BrokerGrant): string {
   return seal({ k: "ticket", u: userId, a: grant.accessToken, f: grant.refreshToken, e: Date.now() + TICKET_TTL_MS });
 }
 
-/** The grant in a ticket, only for the member it was issued to. */
-export function readBrokerTicket(ticket: string | null | undefined, userId: string): BrokerGrant | null {
+/** What a ticket gives access to: an OAuth grant, or a portal import's throwaway SnapTrade user. */
+export type BrokerAccess = { kind: "oauth"; grant: BrokerGrant } | { kind: "portal"; user: PortalUser };
+
+/** The access in a ticket, only for the member it was issued to. */
+export function readBrokerTicket(ticket: string | null | undefined, userId: string): BrokerAccess | null {
   const p = unseal(ticket);
-  if (!p || p.k !== "ticket" || p.u !== userId || typeof p.a !== "string") return null;
-  return { accessToken: p.a, refreshToken: typeof p.f === "string" ? p.f : undefined };
+  if (!p || p.u !== userId) return null;
+  if (p.k === "ticket" && typeof p.a === "string") return { kind: "oauth", grant: { accessToken: p.a, refreshToken: typeof p.f === "string" ? p.f : undefined } };
+  if (p.k === "pticket" && typeof p.s === "string" && typeof p.x === "string") return { kind: "portal", user: { userId: p.s, userSecret: p.x } };
+  return null;
+}
+
+/**
+ * Portal import, step one: sweep leftovers, make the throwaway user, and
+ * return SnapTrade's portal link (at `broker`'s login when given) with the
+ * sealed ticket for this member. SnapTrade sends the window back to
+ * `doneUrl` with one sealed value: where the result goes and the ticket, which
+ * the done page hands back the same way as the OAuth flow's.
+ */
+export async function startBrokerPortal(
+  userId: string,
+  returnTo: BrokerReturn,
+  { broker, doneUrl, api = snaptradePortalApi() }: { broker?: string; doneUrl: string; api?: PortalApi },
+): Promise<{ url: string; ticket: string }> {
+  await Promise.race([sweepPortalUsers(api), new Promise((r) => setTimeout(r, 3000))]);
+  const ticketFor = (user: PortalUser) => seal({ k: "pticket", u: userId, s: user.userId, x: user.userSecret, e: Date.now() + TICKET_TTL_MS });
+  const portal = await startPortal(api, {
+    broker,
+    customRedirect: (user) => {
+      const state = seal({ k: "pstate", r: returnTo, t: ticketFor(user), e: Date.now() + STATE_TTL_MS });
+      const redirect = new URL(doneUrl);
+      redirect.searchParams.set("portal", state);
+      return redirect.toString();
+    },
+  });
+  return { url: portal.url, ticket: ticketFor(portal) };
+}
+
+/**
+ * The throwaway user in a portal ticket, for deleting it when the member's
+ * page goes away (a beacon carries no sign-in). It can only end that import.
+ */
+export function readPortalTicketForDiscard(ticket: string | null | undefined): PortalUser | null {
+  const p = unseal(ticket);
+  if (!p || p.k !== "pticket" || typeof p.s !== "string" || typeof p.x !== "string") return null;
+  return { userId: p.s, userSecret: p.x };
+}
+
+/** A portal done page's `portal` value: where to send the result, and the app's ticket. */
+export function readPortalState(value: string | null): { returnTo: BrokerReturn; ticket?: string } | null {
+  const p = unseal(value);
+  if (!p || p.k !== "pstate" || typeof p.r !== "string") return null;
+  return { returnTo: p.r, ticket: typeof p.t === "string" ? p.t : undefined };
+}
+
+/** Ends an access: revokes the OAuth grant, or deletes the portal's throwaway user. Never throws. */
+export async function endBrokerAccess(access: BrokerAccess, api?: PortalApi): Promise<void> {
+  if (access.kind === "oauth") return revokeBrokerGrant(access.grant);
+  await endPortalUser(api ?? snaptradePortalApi(), access.user.userId);
 }
 
 /** Accounts read per import (paper and closed ones are skipped first). */
@@ -371,21 +440,40 @@ const MAX_BROKER_ACCOUNTS = Math.min(MAX_ACCOUNTS - 2, 15);
  * cash, not as positions. Account ids are hashed with the member's id
  * (brokerAccountId) and only the last 4 of the account number are kept.
  */
-export async function brokerHoldings(grant: BrokerGrant, userId: string): Promise<ImportResult> {
-  const client = new Snaptrade({ auth: SnaptradeAuth.oauth({ accessToken: grant.accessToken }) });
+export async function brokerHoldings(access: BrokerAccess, userId: string, opts: { finished?: boolean; api?: PortalApi } = {}): Promise<ImportResult | null> {
+  if (access.kind === "portal") {
+    const api = opts.api ?? snaptradePortalApi();
+    const user = access.user;
+    const all = await portalAccounts(api, user, { finished: opts.finished === true });
+    // No accounts: the window was closed before a broker was connected.
+    if (!all.length) return null;
+    return readAccounts(all, { positions: (id) => api.positions(user, id), balances: (id) => api.balances(user, id) }, userId);
+  }
+  const client = new Snaptrade({ auth: SnaptradeAuth.oauth({ accessToken: access.grant.accessToken }) });
   const all = (await client.accountInformation.listUserAccounts({})).data ?? [];
+  return readAccounts(
+    all,
+    {
+      positions: (accountId) => client.accountInformation.getAllAccountPositions({ accountId }).then((r) => r.data),
+      balances: (accountId) => client.accountInformation.getUserAccountBalance({ accountId }).then((r) => r.data ?? []),
+    },
+    userId,
+  );
+}
+
+type AccountReader = { positions(accountId: string): Promise<unknown>; balances(accountId: string): Promise<Balance[]> };
+
+async function readAccounts(all: Account[], reader: AccountReader, userId: string): Promise<ImportResult> {
   const accounts = all.filter((a) => !brokerAccountSkipped(a)).slice(0, MAX_BROKER_ACCOUNTS);
   const read = await Promise.all(
     accounts.map(async (account) => {
       const id = brokerAccountId(userId, account.id);
-      const [positions, balances] = await Promise.all([
-        client.accountInformation.getAllAccountPositions({ accountId: account.id }).then((r) => r.data),
+      const [rawPositions, balances] = await Promise.all([
+        reader.positions(account.id),
         // Balances are a nicety: an account without them still brings its positions.
-        client.accountInformation
-          .getUserAccountBalance({ accountId: account.id })
-          .then((r) => r.data ?? [])
-          .catch(() => []),
+        reader.balances(account.id).catch(() => [] as Balance[]),
       ]);
+      const positions = (rawPositions ?? {}) as { data_freshness?: { as_of?: string | null } | null; results?: unknown[] | null };
       const currency = account.balance?.total?.currency ?? null;
       const balance = balances.find((b) => b.currency?.code && b.currency.code === currency) ?? balances[0];
       const asOf = positions.data_freshness?.as_of ?? new Date().toISOString();

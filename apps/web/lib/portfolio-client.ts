@@ -57,7 +57,7 @@ export async function prepareImage(file: File): Promise<Blob> {
   }
 }
 
-type ImportBody = { holdings?: PickedStock[]; import?: unknown; error?: string; url?: string };
+type ImportBody = { holdings?: PickedStock[]; import?: unknown; error?: string; url?: string; ticket?: unknown };
 
 export async function readJson(res: Response): Promise<ImportBody> {
   try {
@@ -86,6 +86,8 @@ export async function readScreenshotHoldings(file: File, headers: HeadersInit, s
 }
 
 export type BrokerImportOptions = {
+  /** SnapTrade's slug for the broker the member picked (lib/integrations.ts): the window opens at its login. */
+  broker?: string;
   /** Called once the window came back (or closed) and the holdings are being read. */
   onReading?: () => void;
   /**
@@ -103,64 +105,99 @@ function aborted(): DOMException {
 /**
  * The read-only SnapTrade import in `popup` (opened by the caller inside the
  * click, so pop-up blockers allow it): start, wait for the done page's message
- * or the window closing, then read the holdings (the route revokes the grant,
- * so nothing stays linked). Null when the window was closed before finishing.
+ * or the window closing, then read the holdings (the route revokes the grant
+ * or deletes the throwaway SnapTrade user, so nothing stays linked). Null when
+ * the window was closed before finishing.
+ *
+ * With SnapTrade's Connection Portal the start route also returns the ticket,
+ * so the import is always ended: when the window closes the holdings route is
+ * still called (it deletes the user), and cancelling or leaving the page sends
+ * a discard beacon. Leftovers are also swept at the next start.
  */
 export async function importBrokerHoldings(
   popup: Window,
   headers: HeadersInit,
-  { onReading, signal }: BrokerImportOptions = {},
+  { broker, onReading, signal }: BrokerImportOptions = {},
 ): Promise<ImportResponse | null> {
   if (signal?.aborted) throw aborted();
   const res = await fetch("/api/portfolio/broker/start", {
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ returnTo: window.location.origin }),
+    body: JSON.stringify({ returnTo: window.location.origin, ...(broker ? { broker } : {}) }),
     signal,
   });
   const body = await readJson(res);
   if (!res.ok || !body.url) throw new Error(body.error ?? "We couldn't reach the broker service.");
-  if (signal?.aborted) throw aborted();
+  const portalTicket = typeof body.ticket === "string" ? body.ticket : undefined;
+  const discard = () => {
+    if (!portalTicket) return;
+    const payload = JSON.stringify({ ticket: portalTicket, discard: true });
+    try {
+      if (navigator.sendBeacon?.("/api/portfolio/broker/holdings", new Blob([payload], { type: "application/json" }))) return;
+    } catch {
+      // Fall through to fetch.
+    }
+    void fetch("/api/portfolio/broker/holdings", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload, keepalive: true }).catch(() => {});
+  };
+  if (signal?.aborted) {
+    discard();
+    throw aborted();
+  }
   popup.location.href = body.url;
 
   // Done when SnapTrade sends the member back (the done page posts a message) or the window closes.
-  const result = await new Promise<{ ok: boolean; ticket?: string } | null>((resolve, reject) => {
+  const result = await new Promise<{ ok: boolean; closed?: boolean; ticket?: string } | null>((resolve, reject) => {
     const stop = () => {
       window.removeEventListener("message", onMessage);
+      window.removeEventListener("pagehide", discard);
       signal?.removeEventListener("abort", onAbort);
       clearInterval(watch);
     };
-    const finish = (value: { ok: boolean; ticket?: string } | null) => {
+    const finish = (value: { ok: boolean; closed?: boolean; ticket?: string } | null) => {
       stop();
       resolve(value);
     };
     const onAbort = () => {
       stop();
+      discard();
       reject(aborted());
     };
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; ok?: unknown; ticket?: unknown } | null;
+      const data = event.data as { type?: string; ok?: unknown; closed?: unknown; ticket?: unknown } | null;
       if (event.source !== popup || data?.type !== "falcon:broker") return;
-      finish({ ok: data.ok === true, ticket: typeof data.ticket === "string" ? data.ticket : undefined });
+      finish({ ok: data.ok === true, closed: data.closed === true, ticket: typeof data.ticket === "string" ? data.ticket : undefined });
     };
     const watch = setInterval(() => {
       if (popup.closed) finish(null);
     }, 500);
     window.addEventListener("message", onMessage);
+    // Leaving the page while the window is open still ends the portal import.
+    if (portalTicket) window.addEventListener("pagehide", discard);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
-  if (result && !result.ok) throw new Error("The broker connection didn't go through. Try again or use a CSV.");
+  const failed = !!result && !result.ok && !result.closed;
+  if (!portalTicket && failed) throw new Error("The broker connection didn't go through. Try again or use a CSV.");
+  if (!portalTicket && result?.closed) return null;
   onReading?.();
 
-  // Without a message the ticket may still be in this host's cookie; the route also revokes the grant.
-  const holdingsRes = await fetch("/api/portfolio/broker/holdings", {
-    method: "POST",
-    headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ ticket: result?.ticket }),
-    signal,
-  });
+  // Without a message the ticket may still be in this host's cookie (OAuth) or
+  // in hand from the start (portal); the route ends the access either way.
+  const finished = !!result?.ok;
+  let holdingsRes: Response;
+  try {
+    holdingsRes = await fetch("/api/portfolio/broker/holdings", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket: result?.ticket ?? portalTicket, ...(portalTicket && !finished ? { finished: false } : {}) }),
+      signal,
+    });
+  } catch (error) {
+    discard();
+    throw error;
+  }
   const holdingsBody = await readJson(holdingsRes);
-  if (!result && holdingsRes.status === 409) return null; // Closed before finishing.
+  if (failed && holdingsRes.status === 409) throw new Error("The broker connection didn't go through. Try again or use a CSV.");
+  if (!finished && holdingsRes.status === 409) return null; // Closed before finishing.
   if (!holdingsRes.ok) throw new Error(holdingsBody.error ?? "We couldn't read your broker holdings.");
   return importResponse(holdingsBody);
 }
