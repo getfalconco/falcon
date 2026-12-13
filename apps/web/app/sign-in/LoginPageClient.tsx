@@ -11,7 +11,7 @@ import SignupForm from "../components/SignupForm";
 import { isVerified } from "@/lib/auth";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { FUNNEL_TEST_MODE } from "@/lib/funnel-test-mode";
-import { memberDestination, needsWelcome } from "@/lib/onboarding";
+import { memberDestination } from "@/lib/onboarding";
 
 /** /sign-in signs in (LoginForm); /sign-up creates the account (SignupForm). Both share the rest. */
 export type AuthMode = "login" | "signup";
@@ -61,9 +61,7 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
         const client = requireSupabase();
         const session = (await client.auth.getSession()).data.session;
         if (session && isVerified(session.user)) {
-          const target = memberDestination(nextParam);
-          const welcome = await needsWelcome(client);
-          if (live) router.replace(welcome ? `/welcome?next=${encodeURIComponent(target)}` : target);
+          if (live) router.replace(memberDestination(nextParam));
           return;
         }
       } catch {
@@ -76,16 +74,10 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
     };
   }, [nextParam, resuming, router]);
 
-  async function handleSignedIn() {
+  function handleSignedIn() {
     // Members land in the Workspace (or the member page in `next`);
     // a client side move keeps the session in memory in funnel test mode.
-    const target = memberDestination(nextParam);
-    // First sign-in: the welcome flow runs first and then goes on to `target`.
-    if (await needsWelcome(isSupabaseConfigured ? requireSupabase() : null)) {
-      router.push(`/welcome?next=${encodeURIComponent(target)}`);
-      return;
-    }
-    router.push(target);
+    router.push(memberDestination(nextParam));
   }
 
   if (resuming) return <AuthSplitShell><LoginLogo /></AuthSplitShell>;

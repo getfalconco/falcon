@@ -4,7 +4,7 @@
  * The manifest and the service worker are route handlers that answer only on
  * the app host (`app/falcon.webmanifest`, `app/sw.js`), so getfalcon.co never
  * advertises an install. `/app` carries the tags statically; the other app-host
- * pages (login, welcome) get them from `app/components/AppHostPwa.tsx`.
+ * pages (sign-in, sign-up) get them from `app/components/AppHostPwa.tsx`.
  */
 import type { Metadata, Viewport } from "next";
 

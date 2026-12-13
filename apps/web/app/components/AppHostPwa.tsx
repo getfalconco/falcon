@@ -16,7 +16,7 @@ function addTag(tag: "link" | "meta", attrs: Record<string, string>) {
 
 /**
  * Install tags for app-host pages that are shared with the marketing host
- * (login, welcome): static metadata can't tell the hosts apart without making
+ * (sign-in, sign-up): static metadata can't tell the hosts apart without making
  * those pages dynamic. `/app` has them statically; on a client-side move
  * between the two the injected copy is added or dropped so there is always
  * exactly one manifest link.

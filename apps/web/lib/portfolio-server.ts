@@ -19,7 +19,7 @@ import { companyNames } from "./sec";
 import { endPortalUser, partnerKeys, portalAccounts, snaptradePortalApi, startPortal, sweepPortalUsers, type PortalApi, type PortalUser } from "./snaptrade-portal";
 
 /**
- * Server side of the welcome flow's portfolio step. Nothing here keeps the
+ * Server side of the portfolio imports (screenshot, SnapTrade). Nothing here keeps the
  * member's data: screenshots are read in memory and dropped, and a SnapTrade
  * OAuth grant lives only for one import (revoked once its holdings are read).
  *

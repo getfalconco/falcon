@@ -2,15 +2,15 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SIGNUP_URL, SITE_URL, isAdminHost, isAppHost } from "./lib/app-host";
 import { ADMIN_COOKIE, adminBase, verifyAdminSession } from "./lib/admin/session";
+import { memberDestination } from "./lib/onboarding";
 
 /**
  * Paths the app host serves as-is: the auth flow (/sign-in signs in, /sign-up
  * creates the account; reset password and email codes run inside them), the
- * welcome flow members see right after signing in, the Workspace (/app) it
- * hands over to, and the API routes they call, plus the offline page the
- * installed app falls back to.
+ * Workspace (/app) members land in, and the API routes they call, plus the
+ * offline page the installed app falls back to.
  */
-const APP_HOST_PATHS = [/^\/offline$/, /^\/sign-in(\/|$)/, /^\/sign-up(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/api(\/|$)/];
+const APP_HOST_PATHS = [/^\/offline$/, /^\/sign-in(\/|$)/, /^\/sign-up(\/|$)/, /^\/app(\/|$)/, /^\/api(\/|$)/];
 
 /**
  * The auth pages' old addresses (/login, /signup): permanent redirects to
@@ -26,6 +26,13 @@ const LEGACY_AUTH_TARGET: Record<string, string> = { login: "/sign-in", signup: 
  * (SIGNUP_URL), which sends a signed-in member on to /app. Not on the admin host.
  */
 const RETIRED_WAITLIST = /^\/(early-access|waitlist|membership|invite)(\/.*)?$/;
+
+/**
+ * The retired welcome page (/welcome): a permanent redirect to where members
+ * land after signing in (its `next`, else the Workspace), so old links still
+ * work. Not on the admin host.
+ */
+const RETIRED_WELCOME = /^\/welcome(\/.*)?$/;
 
 /** The admin's pages (app/admin) and API (app/api/admin): served only by the admin host. */
 const ADMIN_PAGES = /^\/admin(\/|$)/;
@@ -106,6 +113,10 @@ export async function middleware(request: NextRequest) {
 
   if (RETIRED_WAITLIST.test(pathname)) {
     return NextResponse.redirect(new URL(SIGNUP_URL, request.url), 308);
+  }
+
+  if (RETIRED_WELCOME.test(pathname)) {
+    return NextResponse.redirect(new URL(memberDestination(request.nextUrl.searchParams.get("next")), request.url), 308);
   }
 
   const legacy = LEGACY_AUTH.exec(pathname);

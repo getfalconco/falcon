@@ -7,7 +7,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowLeft02Icon } from "@hugeicons/core-free-icons";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isVerified } from "@/lib/auth";
-import { needsWelcome } from "@/lib/onboarding";
 import { FUNNEL_TEST_MODE } from "@/lib/funnel-test-mode";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { cardExplain } from "@falcon/ripple";
@@ -17,7 +16,6 @@ import {
   fetchServerFocus,
   readLocalFocus,
   saveServerFocus,
-  welcomeFinishedThisVisit,
   writeLocalFocus,
   type PortfolioItem,
 } from "@/lib/workspace/focus";
@@ -73,9 +71,9 @@ type Viewer = {
 type Gate = { state: "checking" } | { state: "ready"; viewer: Viewer } | { state: "leaving" };
 
 /**
- * Who is looking. Signed-out visitors go to the login, members who have not
- * finished the welcome flow go there first. In development `?preview=1` opens
- * the Workspace without an account (sample feed and portfolio).
+ * Who is looking. Signed-out visitors go to the login. In development
+ * `?preview=1` opens the Workspace without an account (sample feed and
+ * portfolio).
  */
 function useGate(): Gate {
   const router = useRouter();
@@ -101,7 +99,6 @@ function useGate(): Gate {
       const client = requireSupabase();
       const session = (await client.auth.getSession().catch(() => null))?.data.session ?? null;
       if (!session || !isVerified(session.user)) return leave("/sign-in?next=/app");
-      if (!welcomeFinishedThisVisit() && (await needsWelcome(client))) return leave("/welcome?next=/app");
       if (!live) return;
       // Strategy Lab and Help send the member's token (lib/workspace/api-auth.ts); set before anything can run.
       setTokenGetter(async () => (await client.auth.getSession()).data.session?.access_token ?? null);
@@ -208,7 +205,7 @@ function usePortfolio({ scope, server, sample }: PortfolioSource, getToken: () =
   // The main workspace's list belongs to the account: a copy in this browser (falcon.focus.v1) that differs from
   // the account's (an old hand-edited focus list, another member's, a list cleared elsewhere) gives way to it.
   useEffect(() => {
-    // Funnel test mode never saves to the account: the welcome flow's hand-over is the only copy.
+    // Funnel test mode never saves to the account: this page visit's list is the only copy.
     if (!server || FUNNEL_TEST_MODE) return;
     let live = true;
     void (async () => {
@@ -229,7 +226,7 @@ function usePortfolio({ scope, server, sample }: PortfolioSource, getToken: () =
     };
   }, [getToken, scope, server]);
 
-  // Fill in names the welcome flow or an old save left out.
+  // Fill in names an import or an old save left out.
   useEffect(() => {
     const missing = items.filter((f) => !f.name).map((f) => f.ticker);
     if (!missing.length) return;

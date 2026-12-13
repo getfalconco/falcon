@@ -8,7 +8,7 @@ export const revalidate = 0;
 
 /**
  * Real SEC filings from the last 24 hours for up to 30 tickers, for the
- * welcome flow's result screen. Public data only; nothing is invented.
+ * iPhone app's welcome result screen. Public data only; nothing is invented.
  *
  *   GET /api/filings?tickers=AAPL,MSFT
  *   200 { ok: true, count, items: [{ ticker, form, label, filedAt }] }

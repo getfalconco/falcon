@@ -25,7 +25,7 @@ export const revalidate = 0;
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
- * The welcome flow's answers for the signed-in member, on their row in
+ * The iPhone app's welcome answers for the signed-in member, on their row in
  * public.onboarding_responses (one per user).
  *
  * Who is asking comes only from the Supabase access token in the
@@ -63,7 +63,7 @@ export async function GET(request: Request) {
     if (error) throw error;
 
     const row = data as { welcome_completed_at?: string | null; watchlist?: unknown } | null;
-    // The portfolio the Workspace opens with (tickers from the welcome flow's connect step and later imports; the column keeps the name watchlist).
+    // The portfolio the Workspace opens with (tickers from the iPhone app's welcome questions and later imports; the column keeps the name watchlist).
     const watchlist = Array.isArray(row?.watchlist)
       ? row.watchlist.filter((t): t is string => typeof t === "string" && TICKER_PATTERN.test(t)).slice(0, MAX_STOCKS)
       : [];

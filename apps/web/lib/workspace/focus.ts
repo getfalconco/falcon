@@ -1,11 +1,11 @@
 "use client";
 
 import { FUNNEL_TEST_MODE } from "@/lib/funnel-test-mode";
-import { MAX_STOCKS, TICKER_PATTERN, type PickedStock } from "@/lib/onboarding";
+import { MAX_STOCKS, TICKER_PATTERN } from "@/lib/onboarding";
 
 /**
  * The member's portfolio: the tickers their holdings imports (broker through
- * SnapTrade, a screenshot, the welcome flow's connect step) and the demo
+ * SnapTrade, a screenshot, the iPhone app's welcome questions) and the demo
  * portfolio put in. Tickers only, no shares or values. People do not edit it
  * by hand; Settings can clear it.
  *
@@ -15,8 +15,7 @@ import { MAX_STOCKS, TICKER_PATTERN, type PickedStock } from "@/lib/onboarding";
  * name). The Workspace reads it through `usePortfolio` (Workspace.tsx).
  *
  * Where it comes from, first match wins:
- *   1. this page visit's memory (the welcome flow hands its picks over here,
- *      which is the only copy in funnel test mode)
+ *   1. this page visit's memory (the only copy in funnel test mode)
  *   2. this browser, per user id (not in funnel test mode)
  *   3. the server: GET /api/onboarding -> { watchlist }
  *
@@ -30,20 +29,11 @@ export type FocusItem = { ticker: string; name: string };
 /** One portfolio ticker (the storage type keeps its old name). */
 export type PortfolioItem = FocusItem;
 
-/**
- * The list held for this page visit, with the scope it belongs to; null scope
- * is the welcome flow's hand-over, which is for the main workspace.
- */
-let memory: { scope: string | null; items: FocusItem[] } | null = null;
-let finishedThisVisit = false;
+/** The list held for this page visit, with the scope it belongs to. */
+let memory: { scope: string; items: FocusItem[] } | null = null;
 
 export const FOCUS_KEY_PREFIX = "falcon.focus.v1";
 const KEY_PREFIX = FOCUS_KEY_PREFIX;
-
-/** The main workspace's scope is the bare user id; other workspaces add `:<workspaceId>`. */
-function isMainScope(scope: string): boolean {
-  return !scope.includes(":");
-}
 
 function clean(items: readonly { ticker: string; name?: string }[]): FocusItem[] {
   const seen = new Set<string>();
@@ -57,23 +47,12 @@ function clean(items: readonly { ticker: string; name?: string }[]): FocusItem[]
   return out.slice(0, MAX_STOCKS);
 }
 
-/** Called by the welcome flow as it hands over to the Workspace. */
-export function handOverFromWelcome(stocks: readonly PickedStock[]): void {
-  memory = { scope: null, items: clean(stocks) };
-  finishedThisVisit = true;
-}
-
-/** True once the welcome flow finished in this page visit (funnel test mode has no other record). */
-export function welcomeFinishedThisVisit(): boolean {
-  return finishedThisVisit;
-}
-
 function key(userId: string): string {
   return `${KEY_PREFIX}:${userId}`;
 }
 
 export function readLocalFocus(userId: string): FocusItem[] | null {
-  if (memory && (memory.scope === userId || (memory.scope === null && isMainScope(userId)))) return memory.items;
+  if (memory && memory.scope === userId) return memory.items;
   if (FUNNEL_TEST_MODE || typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(key(userId));

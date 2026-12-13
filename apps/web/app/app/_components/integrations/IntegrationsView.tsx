@@ -16,7 +16,7 @@ import { useWorkspace } from "../context";
  * narrows by region.
  *
  * Connect runs the read-only SnapTrade import (lib/portfolio-client.ts
- * importBrokerHoldings, also the welcome flow's "Connect your broker"): a
+ * importBrokerHoldings): a
  * window opens on SnapTrade's Connection Portal at that broker's login; the
  * positions come back into the portfolio and nothing stays linked.
  *

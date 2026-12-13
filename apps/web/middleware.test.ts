@@ -156,6 +156,20 @@ test("old /login and /signup: 308 to /sign-in and /sign-up with the query, excep
   assert.equal(await outcome(ADMIN, "/login"), "rewrite");
 });
 
+test("retired /welcome: 308 to its member `next`, else the Workspace, except on the admin host", async () => {
+  for (const host of [APP, SITE]) {
+    for (const [from, to] of [["/welcome", "/app"], ["/welcome?next=/app", "/app"], ["/welcome?next=%2Fapp%3Fticker%3DAAPL", "/app?ticker=AAPL"], ["/welcome?next=//evil.com", "/app"], ["/welcome?next=/welcome", "/app"], ["/welcome/step", "/app"]]) {
+      const res = await middleware(new NextRequest(`http://${host}${from}`, { headers: { host } }));
+      assert.equal(res.status, 308, `${host}${from}`);
+      const loc = new URL(res.headers.get("location")!);
+      assert.equal(loc.host, host, `${host}${from}`);
+      assert.equal(`${loc.pathname}${loc.search}`, to, `${host}${from}`);
+    }
+  }
+  assert.notEqual((await middleware(new NextRequest(`http://${SITE}/welcomex`, { headers: { host: SITE } }))).status, 308);
+  assert.equal(await outcome(ADMIN, "/welcome"), "redirect", "the admin host sends it to its login");
+});
+
 test("retired waitlist pages: 308 to the app host's /sign-up, query dropped, except on the admin host", async () => {
   for (const host of [APP, SITE]) {
     for (const from of ["/early-access", "/early-access?ref=x", "/waitlist", "/membership", "/membership/gold", "/invite/abc123"]) {

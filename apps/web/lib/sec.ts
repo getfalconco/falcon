@@ -124,7 +124,7 @@ async function filingsForCik(cik: string) {
   const recent = data.filings?.recent;
   const filings: { form: string; filedAt: string; label: string }[] = [];
   if (recent) {
-    // Newest first; a couple of days back is all the welcome result needs.
+    // Newest first; a couple of days back is all the iPhone app's welcome result needs.
     const cutoff = Date.now() - 3 * 24 * 60 * 60 * 1000;
     for (let i = 0; i < recent.form.length; i++) {
       const at = Date.parse(recent.acceptanceDateTime[i]);

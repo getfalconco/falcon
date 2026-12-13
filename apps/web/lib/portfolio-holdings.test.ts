@@ -1,5 +1,5 @@
 // Run: cd packages/engine && node --import tsx --test ../../apps/web/lib/portfolio-holdings.test.ts
-// The stored portfolio's pure rules: validation, keys, caps, the screenshot / broker / CSV mappings, valuation and weights.
+// The stored portfolio's pure rules: validation, keys, caps, the screenshot / broker mappings, valuation and weights.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -13,13 +13,11 @@ import {
   cleanImport,
   cleanPosition,
   contractLabel,
-  csvImport,
   holdingsOf,
   importSummary,
   occSymbol,
   parseOcc,
   quoteSymbol,
-  reviewedImport,
   screenshotImport,
   valuePortfolio,
   watchTickers,
@@ -153,25 +151,6 @@ test("a SnapTrade position maps with P&L from reported price and cost; cash and 
   assert.equal(brokerAccountSkipped({ is_paper: true, status: "open" }), true);
   assert.equal(brokerAccountSkipped({ is_paper: false, status: "closed" }), true);
   assert.equal(brokerAccountSkipped({ is_paper: false, status: "open" }), false);
-});
-
-test("CSV rows map to the csv account; the welcome review keeps what is still listed", () => {
-  const imp = csvImport(
-    [
-      { ticker: "AAPL", name: "Apple", shares: 10, value: 2300, avgCost: 150, price: 230, currency: "USD" },
-      { ticker: "MSFT", name: "Microsoft", shares: -5, value: -2500, avgCost: 400, price: 500, currency: null },
-      { ticker: "SPAXX**", name: "Money market", shares: 1, value: 1, avgCost: null, price: null, currency: null },
-    ],
-    NOW,
-  );
-  assert.deepEqual(imp.positions.map((p) => [p.symbol, p.quantity]), [
-    ["AAPL", 10],
-    ["MSFT", -5],
-  ]);
-  const reviewed = reviewedImport(imp, [{ ticker: "AAPL", name: "Apple", shares: 12 }]);
-  assert.deepEqual(reviewed.positions.map((p) => [p.symbol, p.quantity, p.marketValue]), [["AAPL", 12, null]], "removed rows go; an edited share count replaces the quantity");
-  const untouched = reviewedImport(imp, holdingsOf(imp));
-  assert.deepEqual(untouched.positions, imp.positions, "nothing edited, nothing changed (a short keeps its quantity)");
 });
 
 const valued = (positions: Partial<PortfolioPosition>[]) =>

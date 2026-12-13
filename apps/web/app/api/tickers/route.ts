@@ -17,7 +17,7 @@ const CACHED_EMPTY = { "Cache-Control": "public, max-age=0, s-maxage=60", "Netli
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
- * Ticker lookups for the workspace search box and the welcome flow, from the
+ * Ticker lookups for the workspace search box and the iPhone app, from the
  * SEC and Nasdaq Trader symbol lists behind Falcon AI's lookup tool (cached
  * server-side, see lib/desk/tools/lookup.ts).
  *

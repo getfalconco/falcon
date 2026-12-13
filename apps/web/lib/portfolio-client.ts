@@ -3,17 +3,12 @@ import { cleanImport, type Benchmark, type CurrencyTotal, type PortfolioAccount,
 
 /**
  * Browser side of the portfolio imports (/api/portfolio/*): which sources this
- * deployment offers, reading a screenshot and the SnapTrade popup. Shared by
- * the welcome flow's portfolio step and the Dashboard's "Start with what you
- * own" card. Every function throws an Error whose message can be shown as is.
+ * deployment offers and the SnapTrade popup, for the Dashboard's "Start with
+ * what you own" card and Integrations. Every function throws an Error whose
+ * message can be shown as is.
  */
 
 export type PortfolioSources = { screenshot: boolean; broker: boolean };
-
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-/** Long edge of the image we send: plenty for reading a holdings list. */
-const MAX_IMAGE_EDGE = 2400;
-export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif";
 
 const NO_SOURCES: PortfolioSources = { screenshot: false, broker: false };
 
@@ -22,39 +17,6 @@ export function fetchPortfolioSources(): Promise<PortfolioSources> {
   return fetch("/api/portfolio/status", { cache: "no-store" })
     .then((r) => (r.ok ? (r.json() as Promise<PortfolioSources>) : NO_SOURCES))
     .catch(() => NO_SOURCES);
-}
-
-export function isHeic(file: File) {
-  return /heic|heif/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
-}
-
-/**
- * A JPEG no larger than MAX_IMAGE_EDGE on its long side, decoded by the
- * browser (which also turns HEIC into JPEG where the browser can read it).
- */
-export async function prepareImage(file: File): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no canvas");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
-    if (!blob) throw new Error("no blob");
-    return blob;
-  } catch {
-    if (isHeic(file)) {
-      throw new Error("This browser can't open HEIC files. Take a PNG screenshot or save the image as JPG.");
-    }
-    if (["image/png", "image/jpeg", "image/webp"].includes(file.type)) return file;
-    throw new Error("Use a PNG, JPG, WEBP or HEIC image.");
-  }
 }
 
 type ImportBody = { holdings?: PickedStock[]; import?: unknown; error?: string; url?: string; ticket?: unknown };
@@ -73,16 +35,6 @@ export type ImportResponse = { holdings: PickedStock[] | undefined; import: Port
 function importResponse(body: ImportBody): ImportResponse {
   const checked = body.import === undefined ? null : cleanImport(body.import);
   return { holdings: body.holdings, import: checked?.ok ? checked.value : undefined };
-}
-
-/** POST /api/portfolio/screenshot with the shrunk image; what Falcon read from it. */
-export async function readScreenshotHoldings(file: File, headers: HeadersInit, signal?: AbortSignal): Promise<ImportResponse> {
-  const form = new FormData();
-  form.append("image", await prepareImage(file), "portfolio.jpg");
-  const res = await fetch("/api/portfolio/screenshot", { method: "POST", headers, body: form, signal });
-  const body = await readJson(res);
-  if (!res.ok) throw new Error(body.error ?? "We couldn't read that screenshot. Try a CSV instead.");
-  return importResponse(body);
 }
 
 export type BrokerImportOptions = {

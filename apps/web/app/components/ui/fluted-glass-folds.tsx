@@ -314,8 +314,8 @@ const UNIFORMS = {
 }
 
 const pendingContextReleases = new WeakMap<HTMLCanvasElement, number>()
-// One clock for every mount: a glass that remounts on a route change (login
-// into the welcome flow) picks the pattern up where the old one left it.
+// One clock for every mount: a glass that remounts on a route change picks
+// the pattern up where the old one left it.
 let clockStart: number | null = null
 
 export function ShaderBackground({

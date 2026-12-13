@@ -95,7 +95,7 @@ function redirectToApp(query: Record<string, string>) {
 }
 
 /**
- * A small page that tells the welcome flow (its opener) and closes. The
+ * A small page that tells its opener (Integrations) and closes. The
  * ticket is only ever posted to the origin that `state` named; a failure,
  * which carries nothing, goes to any opener.
  */

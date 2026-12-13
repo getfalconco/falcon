@@ -327,9 +327,9 @@ export function watchTickers(positions: readonly Pick<PortfolioPosition, "kind" 
 }
 
 /**
- * The import routes' `holdings` (kept for the iPhone app and the welcome flow
- * review): one row per ticker that feeds the list, with shares and value from
- * long stock-like positions only.
+ * The import routes' `holdings` (kept for the iPhone app): one row per ticker
+ * that feeds the list, with shares and value from long stock-like positions
+ * only.
  */
 export function holdingsOf(imp: Pick<PortfolioImport, "positions">): PickedStock[] {
   const byTicker = new Map<string, PickedStock>();
@@ -344,29 +344,6 @@ export function holdingsOf(imp: Pick<PortfolioImport, "positions">): PickedStock
     }
   }
   return Array.from(byTicker.values());
-}
-
-/**
- * Pure: the import as the member left it in the welcome flow's review list.
- * Positions whose ticker was removed (or renamed) there go; positions without
- * a ticker (crypto, futures, others) were never listed and stay. A share count
- * edited on a ticker with one long stock-like position replaces its quantity
- * (its import-time value and P&L go, live prices recompute them).
- */
-export function reviewedImport(imp: PortfolioImport, reviewed: readonly PickedStock[]): PortfolioImport {
-  const shown = new Map(reviewed.map((h) => [h.ticker, h]));
-  const original = new Map(holdingsOf(imp).map((h) => [h.ticker, h]));
-  const longStock = new Map<string, number>();
-  for (const p of imp.positions) if (p.ticker && STOCK_LIKE.has(p.kind)) longStock.set(p.ticker, (longStock.get(p.ticker) ?? 0) + 1);
-  const positions = imp.positions
-    .filter((p) => !p.ticker || shown.has(p.ticker))
-    .map((p) => {
-      if (!p.ticker || !STOCK_LIKE.has(p.kind) || longStock.get(p.ticker) !== 1 || (p.quantity !== null && p.quantity < 0)) return p;
-      const edited = shown.get(p.ticker)?.shares;
-      if (edited === original.get(p.ticker)?.shares) return p;
-      return { ...p, quantity: edited ?? null, marketValue: null, unrealizedPnl: null };
-    });
-  return { ...imp, positions };
 }
 
 /* ------------------------------------------------------------------ screenshot */
@@ -449,44 +426,6 @@ export function screenshotImport(answer: ScreenshotAnswer, now = Date.now()): Po
   const checked = cleanImport({ source: "screenshot", accounts: [account], positions: rows.filter(Boolean) }, now);
   return checked.ok ? checked.value : { source: "screenshot", accounts: [account], positions: [] };
 }
-
-/* ------------------------------------------------------------------ CSV */
-
-/** Pure: a broker CSV's rows (parseHoldingsCsv in lib/portfolio.ts) as an import on the "csv" account; equities only. */
-export function csvImport(rows: readonly CsvRowLike[], now = Date.now()): PortfolioImport {
-  const asOf = new Date(now).toISOString();
-  const account: PortfolioAccount = {
-    id: "csv",
-    source: "csv",
-    name: null,
-    institution: null,
-    numberLast4: null,
-    currency: null,
-    totalValue: null,
-    cash: null,
-    buyingPower: null,
-    holdingsUnavailable: false,
-    asOf,
-  };
-  const positions = rows
-    .filter((r) => !/money market|cash sweep/i.test(r.name ?? ""))
-    .map((r) => ({
-      accountId: "csv",
-      kind: "stock",
-      symbol: r.ticker,
-      name: r.name,
-      quantity: r.shares,
-      avgCost: r.avgCost,
-      price: r.price,
-      marketValue: r.value,
-      currency: r.currency,
-      asOf,
-    }));
-  const checked = cleanImport({ source: "csv", accounts: [account], positions }, now);
-  return checked.ok ? checked.value : { source: "csv", accounts: [account], positions: [] };
-}
-
-type CsvRowLike = { ticker: string; name: string | null; shares: number | null; value: number | null; avgCost: number | null; price: number | null; currency: string | null };
 
 /* ------------------------------------------------------------------ broker (SnapTrade) */
 

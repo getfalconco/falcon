@@ -6,7 +6,7 @@ export const revalidate = 0;
 
 /**
  * Which ways of connecting a portfolio this deployment can offer, so the
- * welcome flow can show the others as coming soon. Only true/false is sent.
+ * iPhone app's welcome flow can show the others as coming soon. Only true/false is sent.
  *
  *   GET /api/portfolio/status -> 200 { screenshot, broker }
  */
