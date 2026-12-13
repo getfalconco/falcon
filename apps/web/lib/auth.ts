@@ -447,7 +447,7 @@ type SignUpParams = { email: string; password: string; fullName?: string };
 export type SignUpResult = ContinueResult | { type: "account_exists" };
 
 /**
- * /signup: create the account straight away, no sign-in attempt first.
+ * /sign-up: create the account straight away, no sign-in attempt first.
  * `account_exists` when Supabase says the email is taken; with email
  * confirmation on (this project) that is the empty-identities user it answers
  * instead of an error, so the form says no more than the API already does.

@@ -4,14 +4,22 @@ import { SITE_URL, isAdminHost, isAppHost } from "./lib/app-host";
 import { ADMIN_COOKIE, adminBase, verifyAdminSession } from "./lib/admin/session";
 
 /**
- * Paths the app host serves as-is: the auth flow (/login signs in, /signup
+ * Paths the app host serves as-is: the auth flow (/sign-in signs in, /sign-up
  * creates the account; early access, reset password and email codes run
  * inside them), the welcome flow
  * members see right after signing in, the Workspace (/app) it hands over to,
  * invite claims, and the API routes they call, plus the offline page the
  * installed app falls back to.
  */
-const APP_HOST_PATHS = [/^\/offline$/, /^\/login(\/|$)/, /^\/signup(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/early-access(\/|$)/, /^\/invite(\/|$)/, /^\/api(\/|$)/];
+const APP_HOST_PATHS = [/^\/offline$/, /^\/sign-in(\/|$)/, /^\/sign-up(\/|$)/, /^\/welcome(\/|$)/, /^\/app(\/|$)/, /^\/early-access(\/|$)/, /^\/invite(\/|$)/, /^\/api(\/|$)/];
+
+/**
+ * The auth pages' old addresses (/login, /signup): permanent redirects to
+ * /sign-in and /sign-up with the query kept, so old links, bookmarks and
+ * emails still work. Not on the admin host, whose /login is the admin's own.
+ */
+const LEGACY_AUTH = /^\/(login|signup)(\/.*)?$/;
+const LEGACY_AUTH_TARGET: Record<string, string> = { login: "/sign-in", signup: "/sign-up" };
 
 /** The admin's pages (app/admin) and API (app/api/admin): served only by the admin host. */
 const ADMIN_PAGES = /^\/admin(\/|$)/;
@@ -90,6 +98,13 @@ export async function middleware(request: NextRequest) {
     return adminPage(request, pathname === "/" ? "/admin" : `/admin${pathname}`, adminBase(true), true);
   }
 
+  const legacy = LEGACY_AUTH.exec(pathname);
+  if (legacy) {
+    const url = request.nextUrl.clone();
+    url.pathname = `${LEGACY_AUTH_TARGET[legacy[1]]}${legacy[2] ?? ""}`;
+    return NextResponse.redirect(url, 308);
+  }
+
   // Everywhere else the admin does not exist, except at localhost:3000/admin under `next dev`.
   if (ADMIN_PAGES.test(pathname) || ADMIN_API.test(pathname) || ADMIN_ONLY_API.test(pathname)) {
     const devFallback = isDev() && (hostname === "localhost" || hostname === "127.0.0.1");
@@ -111,7 +126,7 @@ export async function middleware(request: NextRequest) {
 
   if (pathname === "/") {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
+    url.pathname = "/sign-in";
     response = NextResponse.rewrite(url);
   } else if (APP_HOST_PATHS.some((re) => re.test(pathname))) {
     response = NextResponse.next();

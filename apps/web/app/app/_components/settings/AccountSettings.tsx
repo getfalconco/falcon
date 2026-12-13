@@ -498,7 +498,7 @@ function SessionsBlock({ headingId, signedIn, getToken }: { headingId: string; s
       setNote("Could not log out everywhere. Try again.");
       return;
     }
-    window.location.assign("/login");
+    window.location.assign("/sign-in");
   };
 
   const rows = data.state === "ready" || data.state === "preview" ? data.rows : [];

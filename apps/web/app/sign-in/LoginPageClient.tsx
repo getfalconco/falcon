@@ -28,7 +28,7 @@ import { memberDestination, needsWelcome } from "@/lib/onboarding";
 
 type WaitlistStep = "login" | "name" | "waitlist";
 
-/** /login signs in (LoginForm); /signup creates the account (SignupForm). Both share the rest. */
+/** /sign-in signs in (LoginForm); /sign-up creates the account (SignupForm). Both share the rest. */
 export type AuthMode = "login" | "signup";
 
 const inputClass =

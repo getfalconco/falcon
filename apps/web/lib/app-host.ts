@@ -8,13 +8,13 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://getfalcon.
 
 /**
  * Where "Get started" goes: the sign-up page on the app host. In development
- * it stays on the local server (`/signup`) unless NEXT_PUBLIC_APP_URL is set,
+ * it stays on the local server (`/sign-up`) unless NEXT_PUBLIC_APP_URL is set,
  * e.g. http://app.localhost:3000.
  */
 export const SIGNUP_URL = `${(
   process.env.NEXT_PUBLIC_APP_URL ||
   (process.env.NODE_ENV === "development" ? "" : "https://app.getfalcon.co")
-).replace(/\/$/, "")}/signup`;
+).replace(/\/$/, "")}/sign-up`;
 
 /** True for app.getfalcon.co and app.localhost (any port). */
 export function isAppHost(host: string | null | undefined): boolean {

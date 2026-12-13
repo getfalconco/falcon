@@ -13,7 +13,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
       { label: "FAQ", href: "/faq" },
       { label: "Careers", href: "/careers" },
       { label: "Early Access", href: "/early-access" },
-      { label: "Log in", href: "/login" },
+      { label: "Log in", href: "/sign-in" },
     ],
   },
   {

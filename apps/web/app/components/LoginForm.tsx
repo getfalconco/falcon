@@ -318,7 +318,7 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
         </AuthSubmitButton>
       </form>
 
-      <AuthSwitchLink prompt="New to Falcon?" label="Create an account" to="/signup" />
+      <AuthSwitchLink prompt="New to Falcon?" label="Create an account" to="/sign-up" />
     </AuthFormFrame>
   );
 }

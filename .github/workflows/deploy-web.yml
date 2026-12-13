@@ -58,7 +58,7 @@ jobs:
 
       - name: Check the live site
         run: |
-          for p in / /faq /login /privacy /terms; do
+          for p in / /faq /sign-in /privacy /terms; do
             code=$(curl -s -o /dev/null -w "%{http_code}" "https://getfalcon.co$p")
             echo "$p $code"
             test "$code" = "200"

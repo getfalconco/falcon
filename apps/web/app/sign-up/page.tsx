@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import LoginPageClient from "../login/LoginPageClient";
+import LoginPageClient from "../sign-in/LoginPageClient";
 
 export const metadata: Metadata = {
-  title: "Create account | Falcon",
+  title: "Sign up | Falcon",
   description: "Create your Falcon account.",
 };
 

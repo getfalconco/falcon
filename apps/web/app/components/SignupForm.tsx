@@ -26,8 +26,8 @@ type Props = {
 };
 
 /**
- * /signup: names, email and a password that meets the checklist, then the
- * emailed code. No sign-in attempt first; /login is its own page.
+ * /sign-up: names, email and a password that meets the checklist, then the
+ * emailed code. No sign-in attempt first; /sign-in is its own page.
  */
 export default function SignupForm({ onSuccess, onWaitlist }: Props) {
   const [firstName, setFirstName] = useState("");
@@ -39,7 +39,7 @@ export default function SignupForm({ onSuccess, onWaitlist }: Props) {
   // Supabase says the email is taken: a neutral pointer to /login, nothing more.
   const [exists, setExists] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
-  const loginHref = useAuthHref("/login");
+  const loginHref = useAuthHref("/sign-in");
 
   const emailValid = EMAIL_RE.test(email.trim());
   const namesFilled = Boolean(firstName.trim() && lastName.trim());
@@ -199,7 +199,7 @@ export default function SignupForm({ onSuccess, onWaitlist }: Props) {
         </AuthSubmitButton>
       </form>
 
-      <AuthSwitchLink prompt="Already have an account?" label="Log in" to="/login" />
+      <AuthSwitchLink prompt="Already have an account?" label="Log in" to="/sign-in" />
     </AuthFormFrame>
   );
 }

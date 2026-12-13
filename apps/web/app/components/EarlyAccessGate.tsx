@@ -178,7 +178,7 @@ export default function EarlyAccessGate(props: {
         <p className="mt-3 text-center text-[13px] text-[#767676]" style={{ fontFamily: SANS }}>
           Already applied?{" "}
           <Link
-            href="/login?next=/early-access"
+            href="/sign-in?next=/early-access"
             className="text-[#1d1b1b] underline decoration-black/20 underline-offset-4 transition-colors hover:decoration-black/60"
           >
             Check your status

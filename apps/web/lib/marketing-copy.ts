@@ -234,7 +234,7 @@ export const NAV_RESOURCES = [
   { label: "The infrastructure gap", href: "/#gap", description: "Desk vs retail research stack" },
   { label: "Falcon vs generic AI", href: "/#comparison", description: "Service model comparison" },
   { label: "Our story", href: "/story", description: "Why we built Falcon" },
-  { label: "Early access", href: "/signup", description: "Join the waitlist" },
+  { label: "Early access", href: "/sign-up", description: "Join the waitlist" },
 ] as const;
 
 export const FOOTER_PRODUCT_LINKS = [

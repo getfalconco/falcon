@@ -97,10 +97,10 @@ function useGate(): Gate {
         setGate({ state: "ready", viewer: { userId: "preview", email: null, client: null } });
         return;
       }
-      if (!isSupabaseConfigured) return leave("/login?next=/app");
+      if (!isSupabaseConfigured) return leave("/sign-in?next=/app");
       const client = requireSupabase();
       const session = (await client.auth.getSession().catch(() => null))?.data.session ?? null;
-      if (!session || !isApproved(session.user)) return leave("/login?next=/app");
+      if (!session || !isApproved(session.user)) return leave("/sign-in?next=/app");
       if (!welcomeFinishedThisVisit() && (await needsWelcome(client))) return leave("/welcome?next=/app");
       if (!live) return;
       // Strategy Lab and Help send the member's token (lib/workspace/api-auth.ts); set before anything can run.
@@ -117,7 +117,7 @@ function useGate(): Gate {
   useEffect(() => {
     if (gate.state !== "ready" || !gate.viewer.client) return;
     const { data } = gate.viewer.client.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT") window.location.assign("/login");
+      if (event === "SIGNED_OUT") window.location.assign("/sign-in");
     });
     return () => data.subscription.unsubscribe();
   }, [gate]);
@@ -649,7 +649,7 @@ function WorkspaceScoped({
     const client = viewer.client;
     if (!client) return null;
     return () => {
-      void client.auth.signOut().finally(() => window.location.assign("/login"));
+      void client.auth.signOut().finally(() => window.location.assign("/sign-in"));
     };
   }, [viewer.client]);
 

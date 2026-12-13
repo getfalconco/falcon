@@ -136,10 +136,22 @@ test("localhost: 404 outside `next dev`; under it the admin-only APIs need the a
   }
 });
 
-test("app host: /login and /signup pass with their query; the root shows the login", async () => {
-  for (const path of ["/login", "/login?next=/app", "/signup", "/signup?next=/app"]) {
+test("app host: /sign-in and /sign-up pass with their query; the root shows the sign-in", async () => {
+  for (const path of ["/sign-in", "/sign-in?next=/app", "/sign-up", "/sign-up?next=/app"]) {
     assert.equal(await outcome(APP, path), "next", path);
   }
   assert.equal(await outcome(APP, "/"), "rewrite");
   assert.equal(await outcome(APP, "/about"), "redirect");
+});
+
+test("old /login and /signup: 308 to /sign-in and /sign-up with the query, except the admin host's own /login", async () => {
+  for (const host of [APP, SITE, "localhost:3000"]) {
+    for (const [from, to] of [["/login", "/sign-in"], ["/login?next=/app", "/sign-in?next=/app"], ["/signup", "/sign-up"], ["/signup?next=%2Fapp&x=1", "/sign-up?next=%2Fapp&x=1"]]) {
+      const res = await middleware(new NextRequest(`http://${host}${from}`, { headers: { host } }));
+      assert.equal(res.status, 308, `${host}${from}`);
+      const loc = new URL(res.headers.get("location")!);
+      assert.equal(`${loc.pathname}${loc.search}`, to, `${host}${from}`);
+    }
+  }
+  assert.equal(await outcome(ADMIN, "/login"), "rewrite");
 });

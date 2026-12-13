@@ -7,16 +7,16 @@ import { Loader2 } from "lucide-react";
 import GetStartedButton from "./GetStartedButton";
 
 /**
- * The pieces /login (LoginForm) and /signup (SignupForm) share: the centred
- * column with the terms line under it, the Libre Baskerville heading, the
- * 44px submit button, the error line and the small text links.
+ * The pieces /sign-in (LoginForm) and /sign-up (SignupForm) share: the
+ * centred column, the Libre Baskerville heading, the 44px submit button, the
+ * error line and the small text links.
  */
 
 /** Small underlined text link or button in the auth forms. */
 export const AUTH_TEXT_LINK =
   "rounded-sm text-[#767676] underline underline-offset-2 outline-none transition hover:text-[#1d1b1b] focus-visible:ring-2 focus-visible:ring-line/20";
 
-/** The form column, centred, with the terms line at the bottom of the screen. */
+/** The form column, centred. */
 export function AuthFormFrame({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -25,18 +25,6 @@ export function AuthFormFrame({ children }: { children: ReactNode }) {
       <div className="flex flex-1 flex-col items-center justify-center px-8 py-16">
         <div className="w-full max-w-[460px]">{children}</div>
       </div>
-
-      <footer className="shrink-0 px-6 pb-8 text-center text-xs leading-relaxed text-[#8a8a8a]">
-        By continuing you agree to the{" "}
-        <a href="/terms" className="text-[#6f6f6f] underline underline-offset-2">
-          Terms of Service
-        </a>{" "}
-        and acknowledge the{" "}
-        <a href="/privacy" className="text-[#6f6f6f] underline underline-offset-2">
-          Privacy Policy
-        </a>
-        .
-      </footer>
     </div>
   );
 }
@@ -90,15 +78,15 @@ export function AuthSubmitButton({
 
 /**
  * Href to the other auth page, keeping this page's query (`next` and the
- * like) so a deep link survives the switch between /login and /signup.
+ * like) so a deep link survives the switch between /sign-in and /sign-up.
  */
-export function useAuthHref(path: "/login" | "/signup"): string {
+export function useAuthHref(path: "/sign-in" | "/sign-up"): string {
   const query = useSearchParams()?.toString();
   return query ? `${path}?${query}` : path;
 }
 
-/** "Already have an account? Log in" and its /signup twin, under the form. */
-export function AuthSwitchLink({ prompt, label, to }: { prompt: string; label: string; to: "/login" | "/signup" }) {
+/** "Already have an account? Log in" and its /sign-up twin, under the form. */
+export function AuthSwitchLink({ prompt, label, to }: { prompt: string; label: string; to: "/sign-in" | "/sign-up" }) {
   const href = useAuthHref(to);
   return (
     <p className="mt-6 text-center text-xs text-[#8a8a8a]">
