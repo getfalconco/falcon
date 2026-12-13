@@ -196,10 +196,10 @@ export default function PresentationGate() {
               transition: { duration: reduce ? 0.3 : 0.7, ease: EASE },
             }}
           >
-            {/* The /login heading: serif, 2rem, regular weight. */}
+            {/* Sans, like the site and app headings: 28px medium, slightly tight. */}
             <motion.h1
               id="presentation-language"
-              className="text-center font-serif text-[2rem] font-normal leading-[1.25] tracking-[0.01em]"
+              className="text-center text-[28px] font-medium leading-[1.2] tracking-[-0.02em]"
               {...enter(0.05)}
             >
               Select your language
