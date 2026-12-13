@@ -423,8 +423,8 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
               "Varies",
             ],
             [
-              "Image hosts used by the website (flagcdn.com, cdn.jim-nielsen.com)",
-              "Country flags in the phone field and app icons on the download page",
+              "Image hosts used by the website (cdn.jim-nielsen.com)",
+              "App icons on the download page",
               "IP address and browser details, when your browser loads those images",
               "Global",
             ],
@@ -621,7 +621,7 @@ export const PRIVACY_SECTIONS: readonly LegalSectionDef[] = [
           in Section 6:
         </P>
         <UL>
-          <LI>Identifiers (name, email address, phone number, account identifier, IP address);</LI>
+          <LI>Identifiers (name, email address, account identifier, IP address);</LI>
           <LI>
             Customer records and financial information (portfolio size band from onboarding; brokerage accounts, balances and positions if you import holdings; your paper portfolio);
           </LI>
