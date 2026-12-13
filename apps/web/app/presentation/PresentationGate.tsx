@@ -3,8 +3,10 @@
 import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "framer-motion";
+import { Loader2 } from "lucide-react";
 import { EASE } from "@meridian/ui";
 import { cn } from "@/lib/utils";
+import GetStartedButton from "../components/GetStartedButton";
 import { TurkeyFlag, UkFlag } from "./flags";
 
 /** "done": the language screen has closed and the page sits dark and empty. */
@@ -115,7 +117,7 @@ export default function PresentationGate() {
           <motion.form
             key="password"
             onSubmit={submit}
-            className="flex w-full max-w-[260px] flex-col items-center"
+            className="relative w-full max-w-[360px]"
             exit={{
               opacity: 0,
               y: reduce ? 0 : -12,
@@ -124,7 +126,7 @@ export default function PresentationGate() {
               transition: { duration: reduce ? 0.15 : 0.45, ease: EASE },
             }}
           >
-            <motion.div className="w-full" {...enter(0.08)}>
+            <motion.div {...enter(0.08)}>
               <motion.div animate={shake}>
                 <input
                   ref={inputRef}
@@ -141,22 +143,37 @@ export default function PresentationGate() {
                     if (error) setError(null);
                   }}
                   className={cn(
-                    // The Workspace's text field (app/app): h-8, rounded-md, hairline border.
-                    "h-8 w-full rounded-md border bg-surface px-2.5 text-fs-13 text-fore outline-none",
-                    "placeholder:text-faint-2 transition-colors duration-150",
-                    error ? "border-down/40" : "border-line/10 hover:border-line/25 focus:border-line/45",
+                    // The /login field (components/LoginForm.tsx inputClass), on the theme tokens.
+                    "w-full rounded-lg border bg-transparent px-4 py-3 text-sm text-fore outline-none transition placeholder:text-faint",
+                    error ? "border-down/40" : "border-line/10 focus:border-line/30",
                   )}
                 />
               </motion.div>
             </motion.div>
 
-            <div className="h-7 pt-1.5 text-center" aria-live="polite">
+            <motion.div {...enter(0.16)}>
+              {/* The /login Continue button, pixel arrow included. */}
+              <GetStartedButton
+                type="submit"
+                disabled={!password || pending}
+                className="mt-3 h-11 w-full pl-4 pr-3.5"
+                label={
+                  <>
+                    {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                    Proceed
+                  </>
+                }
+              />
+            </motion.div>
+
+            {/* Under the button, so an error never moves the form. */}
+            <div className="absolute inset-x-0 top-full mt-3 text-center" aria-live="polite">
               <AnimatePresence>
                 {error && (
                   <motion.p
                     id="presentation-error"
                     key={error}
-                    className="text-fs-12.5 text-down/80"
+                    className="text-xs text-down"
                     initial={{ opacity: 0, y: reduce ? 0 : -3 }}
                     animate={{ opacity: 1, y: 0, transition: { duration: 0.25, ease: EASE } }}
                     exit={{ opacity: 0, transition: { duration: 0.15 } }}
@@ -166,22 +183,6 @@ export default function PresentationGate() {
                 )}
               </AnimatePresence>
             </div>
-
-            <motion.div className="w-full" {...enter(0.16)}>
-              <button
-                type="submit"
-                disabled={!password || pending}
-                className={cn(
-                  // The Workspace's primary button (app/app, e.g. the feedback dialog's Send).
-                  "h-8 w-full rounded-md bg-fore px-3.5 text-fs-13 font-medium text-surface",
-                  "transition-opacity duration-150 hover:opacity-90",
-                  "disabled:cursor-default disabled:opacity-30",
-                  "outline-none focus-visible:ring-2 focus-visible:ring-line/20",
-                )}
-              >
-                Proceed
-              </button>
-            </motion.div>
           </motion.form>
         ) : stage === "language" ? (
           <motion.section
@@ -195,15 +196,16 @@ export default function PresentationGate() {
               transition: { duration: reduce ? 0.3 : 0.7, ease: EASE },
             }}
           >
+            {/* The /login heading: serif, 2rem, regular weight. */}
             <motion.h1
               id="presentation-language"
-              className="text-center text-[28px] font-semibold tracking-tight sm:text-[32px]"
+              className="text-center font-serif text-[2rem] font-normal leading-[1.25] tracking-[0.01em]"
               {...enter(0.05)}
             >
               Select your language
             </motion.h1>
 
-            <div role="radiogroup" aria-labelledby="presentation-language" className="mt-12 flex items-start gap-10 sm:gap-14">
+            <div role="radiogroup" aria-labelledby="presentation-language" className="mt-10 flex items-start gap-12">
               {LANGUAGES.map(({ id, label, Flag }, i) => {
                 const selected = language === id;
                 const dimmed = language !== null && !selected;
@@ -216,21 +218,23 @@ export default function PresentationGate() {
                       aria-label={label}
                       onClick={() => setLanguage(id)}
                       className={cn(
-                        "relative h-[88px] w-[88px] rounded-full outline-none",
-                        "ring-offset-canvas",
-                        selected ? "scale-[1.06] ring-2 ring-fore ring-offset-[5px]" : "ring-1 ring-line/10 ring-offset-0 hover:scale-[1.03]",
-                        dimmed && "opacity-50 hover:opacity-80",
-                        "focus-visible:ring-2 focus-visible:ring-fore/40",
+                        "relative h-[84px] w-[84px] rounded-full outline-none ring-offset-canvas",
+                        selected
+                          ? "scale-[1.04] ring-[1.5px] ring-fore ring-offset-4"
+                          : "ring-1 ring-line/10 ring-offset-0 hover:scale-[1.03]",
+                        // Not chosen: grey and quieter, back to colour on hover.
+                        dimmed && "opacity-60 grayscale hover:opacity-100 hover:grayscale-0",
+                        "focus-visible:ring-[1.5px] focus-visible:ring-fore/50 focus-visible:ring-offset-4",
                         reduce && "!scale-100",
                       )}
                       style={{
-                        transition: `transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease, ${themeTransition(["box-shadow"])}`,
+                        transition: `transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease, filter 300ms ease, ${themeTransition(["box-shadow"])}`,
                       }}
                     >
                       <Flag className="h-full w-full rounded-full" />
                     </button>
                     <span
-                      className={cn("mt-4 text-[14px]", selected ? "font-medium text-fore" : "text-quiet")}
+                      className={cn("mt-4 text-[13px] leading-5", selected ? "text-fore" : "text-quiet")}
                       style={{ transition: themeTransition(["color"]) }}
                     >
                       {label}
@@ -240,28 +244,24 @@ export default function PresentationGate() {
               })}
             </div>
 
-            <div className="mt-12 flex h-8 items-center justify-center">
+            <div className="mt-10 flex h-11 items-center justify-center">
               <AnimatePresence>
                 {language && (
-                  <motion.button
+                  <motion.div
                     key="continue"
-                    type="button"
-                    onClick={() => {
-                      setDark(true);
-                      setStage("done");
-                    }}
-                    className={cn(
-                      "h-8 min-w-[120px] rounded-md bg-fore px-3.5 text-fs-13 font-medium text-surface",
-                      "transition-opacity duration-150 hover:opacity-90",
-                      "outline-none focus-visible:ring-2 focus-visible:ring-line/20",
-                    )}
-                    initial={{ opacity: 0, y: reduce ? 0 : 8, scale: reduce ? 1 : 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: reduce ? 0.2 : 0.5, ease: EASE } }}
-                    exit={{ opacity: 0, scale: reduce ? 1 : 0.97, transition: { duration: 0.3, ease: EASE } }}
-                    whileTap={reduce ? undefined : { scale: 0.98 }}
+                    initial={{ opacity: 0, y: reduce ? 0 : 8 }}
+                    animate={{ opacity: 1, y: 0, transition: { duration: reduce ? 0.2 : 0.5, ease: EASE } }}
+                    exit={{ opacity: 0, transition: { duration: 0.3, ease: EASE } }}
                   >
-                    Continue
-                  </motion.button>
+                    <GetStartedButton
+                      label="Continue"
+                      className="h-11 w-[260px] pl-4 pr-3.5"
+                      onClick={() => {
+                        setDark(true);
+                        setStage("done");
+                      }}
+                    />
+                  </motion.div>
                 )}
               </AnimatePresence>
             </div>
