@@ -69,6 +69,7 @@ export const playfair = localFont({
 export const libreBaskerville = localFont({
   src: [
     { path: "../node_modules/@fontsource/libre-baskerville/files/libre-baskerville-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../node_modules/@fontsource/libre-baskerville/files/libre-baskerville-latin-500-normal.woff2", weight: "500", style: "normal" },
     { path: "../node_modules/@fontsource/libre-baskerville/files/libre-baskerville-latin-700-normal.woff2", weight: "700", style: "normal" },
   ],
   variable: "--font-libre-baskerville",

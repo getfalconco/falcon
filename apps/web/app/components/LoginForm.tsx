@@ -311,7 +311,7 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
       <div className="flex flex-1 flex-col items-center justify-center px-8 py-16">
         <div className="w-full max-w-[460px]">
           <header className="text-center">
-            <h1 className="whitespace-nowrap font-baskerville text-[2rem] font-normal leading-[1.25] tracking-[0.01em] text-[#1d1b1b]">
+            <h1 className="whitespace-nowrap font-baskerville text-[2rem] font-medium leading-[1.25] tracking-[0.01em] text-[#1d1b1b]">
               Create Account
             </h1>
             <p className="mt-3 text-sm text-[#767676]">{subtitle}</p>
