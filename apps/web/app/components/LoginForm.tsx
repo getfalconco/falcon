@@ -14,7 +14,7 @@ import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { PasswordField, SearchStyleField } from "./AuthFields";
 import { AUTH_TEXT_LINK, AuthFormError, AuthFormFrame, AuthHeading, AuthSubmitButton, AuthSwitchLink } from "./AuthFormParts";
 import GetStartedButton from "./GetStartedButton";
-import OtpForm from "./OtpForm";
+import OtpForm, { type OtpVariant } from "./OtpForm";
 import SetPasswordForm from "./SetPasswordForm";
 
 /** Wrong password, or no account for the email: one answer for both. */
@@ -25,7 +25,7 @@ const inputClass =
 
 type Step =
   | { name: "login" }
-  | { name: "otp"; email: string; otpType: EmailOtpType; title: string; subtitle: string }
+  | { name: "otp"; email: string; otpType: EmailOtpType; variant: OtpVariant }
   | { name: "set_password" }
   | { name: "forgot" };
 
@@ -110,8 +110,7 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
           name: "otp",
           email: result.email,
           otpType: "signup",
-          title: "Check your email",
-          subtitle: "Enter the 6-digit code we sent to confirm your account.",
+          variant: "signin",
         });
         return;
       }
@@ -148,8 +147,7 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
         name: "otp",
         email: trimmed,
         otpType: "recovery",
-        title: "Reset your password",
-        subtitle: "Enter the 6-digit code we sent to your email.",
+        variant: "recovery",
       });
     } catch (err) {
       setError(authMessage(err));
@@ -163,8 +161,7 @@ export default function LoginForm({ onSuccess, onWaitlist }: Props) {
       <OtpForm
         email={step.email}
         otpType={step.otpType}
-        title={step.title}
-        subtitle={step.subtitle}
+        variant={step.variant}
         onVerified={handleOtpVerified}
         onBack={() => {
           setError(null);

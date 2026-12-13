@@ -92,8 +92,7 @@ export default function SignupForm({ onSuccess, onWaitlist }: Props) {
       <OtpForm
         email={confirmEmail}
         otpType="signup"
-        title="Check your email"
-        subtitle="Enter the 6-digit code we sent to confirm your account."
+        variant="signup"
         onVerified={handleOtpVerified}
         onBack={() => setConfirmEmail(null)}
       />

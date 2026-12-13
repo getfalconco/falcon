@@ -1,78 +1,88 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, KeyRound, Loader2 } from "lucide-react";
 import type { EmailOtpType, Session } from "@supabase/supabase-js";
-import { OTPInput, type OTPStatus } from "@/components/ui/be-ui-otp-input";
 import { resendOtpForType, verifyEmailOtp } from "@/lib/auth";
 import { requireSupabase } from "@/lib/supabase";
-import { cn } from "@/lib/utils";
+import { SearchStyleField } from "./AuthFields";
+import { AuthFormFrame, AuthHeading } from "./AuthFormParts";
+import GetStartedButton, { BUTTON_TEXT_STYLE, SECONDARY_BUTTON_CLASS } from "./GetStartedButton";
 
 const OTP_LENGTH = 6;
 
-function maskEmail(value: string): string {
-  const at = value.lastIndexOf("@");
-  if (at <= 0) return value;
-  const local = value.slice(0, at);
-  const domain = value.slice(at + 1);
-  if (!domain) return value;
-  if (local.length <= 2) return `${local[0] ?? ""}***@${domain}`;
-  return `${local.slice(0, 2)}***@${domain}`;
-}
+/**
+ * Which flow asked for the code:
+ * - signup: right after /sign-up, or the early access application;
+ * - signin: /sign-in with the right password on an unconfirmed account;
+ * - recovery: /sign-in's "Reset password".
+ * Sign-in and recovery add the lost-access help; only sign-in offers "Trust this device".
+ */
+export type OtpVariant = "signup" | "signin" | "recovery";
 
 type Props = {
   email: string;
   otpType: EmailOtpType;
+  variant: OtpVariant;
   newEmail?: string;
-  title: string;
-  subtitle: string;
   onVerified: (result: Awaited<ReturnType<typeof verifyEmailOtp>>) => void;
   onBack: () => void;
   /** Runs with the new session before waitlist members are signed out. */
   onSession?: (session: Session) => Promise<void>;
 };
 
+const TRUST_KEY_PREFIX = "falcon.trust-device";
+
+function trustKey(email: string): string {
+  return `${TRUST_KEY_PREFIX}:${email.trim().toLowerCase()}`;
+}
+
+function readTrust(email: string): boolean {
+  try {
+    return localStorage.getItem(trustKey(email)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+// TODO(trust-device): only remembered in this browser for now; nothing reads it.
+// Decide what trusting a device should do (e.g. skip the code here for 30 days)
+// before anything relies on it.
+function saveTrust(email: string, trusted: boolean): void {
+  try {
+    if (trusted) localStorage.setItem(trustKey(email), "1");
+    else localStorage.removeItem(trustKey(email));
+  } catch {
+    // Storage blocked: the choice just is not remembered.
+  }
+}
+
 function authMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return "Something went wrong. Please try again.";
 }
 
-export default function OtpForm({
-  email,
-  otpType,
-  newEmail,
-  title,
-  subtitle,
-  onVerified,
-  onBack,
-  onSession,
-}: Props) {
+export default function OtpForm({ email, otpType, variant, newEmail, onVerified, onBack, onSession }: Props) {
   const [value, setValue] = useState("");
-  const [status, setStatus] = useState<OTPStatus>("idle");
   const [errorMessage, setErrorMessage] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
+  const [trusted, setTrusted] = useState(() => (variant === "signin" ? readTrust(email) : false));
   const verifyingRef = useRef(false);
+  const complete = value.length === OTP_LENGTH;
+  const purpose = variant === "recovery" ? "reset your password" : "verify your account";
 
-  async function handleVerify(code: string) {
-    if (code.length !== OTP_LENGTH || loading || verifyingRef.current) return;
+  async function handleVerify() {
+    if (!complete || loading || verifyingRef.current) return;
     verifyingRef.current = true;
     setErrorMessage(undefined);
-    setStatus("idle");
     setLoading(true);
     try {
-      const client = requireSupabase();
-      const result = await verifyEmailOtp(client, {
-        email,
-        token: code,
-        type: otpType,
-        onSession,
-      });
-      setStatus("success");
+      if (variant === "signin") saveTrust(email, trusted);
+      const result = await verifyEmailOtp(requireSupabase(), { email, token: value, type: otpType, onSession });
       onVerified(result);
     } catch (err) {
-      setStatus("error");
       setErrorMessage(authMessage(err));
       setValue("");
     } finally {
@@ -84,24 +94,18 @@ export default function OtpForm({
   async function handleResend() {
     if (resending || loading) return;
     setErrorMessage(undefined);
-    setStatus("idle");
     setResent(false);
     setResending(true);
     try {
-      const client = requireSupabase();
-      await resendOtpForType(client, { email, type: otpType, newEmail });
+      await resendOtpForType(requireSupabase(), { email, type: otpType, newEmail });
       setValue("");
       setResent(true);
     } catch (err) {
-      setStatus("error");
       setErrorMessage(authMessage(err));
     } finally {
       setResending(false);
     }
   }
-
-  const hint =
-    resent && status !== "error" && !loading ? "Code sent again." : undefined;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -115,58 +119,106 @@ export default function OtpForm({
         <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
       </button>
 
-      <div className="flex flex-1 flex-col items-center justify-center px-8">
-        <div className="w-full max-w-[420px]">
-          <header className="text-center">
-            <h1 className="font-serif text-[2rem] font-normal leading-[1.25] tracking-[0.01em] text-[#1d1b1b]">
-              {title}
-            </h1>
-            <p className="mt-3 text-sm text-[#767676]">{subtitle}</p>
-            <p className="mt-1 text-sm text-black/70">{maskEmail(email)}</p>
-          </header>
+      <AuthFormFrame>
+        <AuthHeading align="left">{variant === "recovery" ? "Reset your password" : "Verify your account"}</AuthHeading>
+        <p className="mt-3 text-sm leading-relaxed text-[#767676]">
+          We&apos;ve sent a verification code to <span className="text-[#1d1b1b]">{email}</span>. Enter the code to{" "}
+          {purpose}.
+        </p>
+        {variant !== "signup" ? (
+          <p className="mt-3 text-sm leading-relaxed text-[#767676]">
+            If you&apos;ve lost access to this email, contact your team admin. If you still need help,{" "}
+            <button
+              type="button"
+              // TODO(support): open the support channel once there is one.
+              onClick={() => {}}
+              className="rounded-sm font-medium text-[#1d1b1b] underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-line/20"
+            >
+              contact support
+            </button>
+            .
+          </p>
+        ) : null}
 
-          <div className="mt-8 flex flex-col items-center">
-            <OTPInput
-              length={OTP_LENGTH}
-              value={value}
-              status={status}
-              disabled={loading}
-              autoFocus
-              aria-label="6-digit verification code"
-              errorMessage={errorMessage}
-              hint={hint}
-              successMessage="Verified."
-              onChange={(next) => {
-                setValue(next);
-                if (status !== "idle") {
-                  setStatus("idle");
-                  setErrorMessage(undefined);
-                }
-                if (resent) setResent(false);
-              }}
-              onComplete={(code) => void handleVerify(code)}
-            />
-
-            {loading ? (
-              <p className="mt-3 flex items-center gap-2 text-xs text-[#767676]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                Verifying…
-              </p>
-            ) : null}
-          </div>
-
-          <div className="mt-6 flex flex-col items-center gap-3 text-xs">
+        <form
+          className="mt-8"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleVerify();
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <SearchStyleField
+                icon={KeyRound}
+                id="otp"
+                name="otp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                // No maxLength: a pasted "123 456" is cut to its digits below.
+                placeholder="Enter verification code *"
+                aria-label={`${OTP_LENGTH}-digit verification code`}
+                aria-describedby={errorMessage ? "otp-error" : undefined}
+                invalid={Boolean(errorMessage)}
+                disabled={loading}
+                value={value}
+                onChange={(e) => {
+                  setValue(e.target.value.replace(/\D/g, "").slice(0, OTP_LENGTH));
+                  if (errorMessage) setErrorMessage(undefined);
+                  if (resent) setResent(false);
+                }}
+              />
+            </div>
             <button
               type="button"
               onClick={() => void handleResend()}
               disabled={resending || loading}
-              className="text-[#767676] underline underline-offset-2 transition hover:text-[#1d1b1b] disabled:opacity-50"
+              className={`${SECONDARY_BUTTON_CLASS} h-11 shrink-0 px-4 disabled:cursor-not-allowed disabled:opacity-50`}
+              style={BUTTON_TEXT_STYLE}
             >
-              {resending ? "Sending…" : "Resend code"}
+              {resending ? "Sending" : "Resend"}
             </button>
           </div>
-        </div>
-      </div>
+
+          {errorMessage ? (
+            <p id="otp-error" role="alert" className="mt-2 text-xs text-red-600">
+              {errorMessage}
+            </p>
+          ) : resent ? (
+            <p role="status" className="mt-2 text-xs text-[#767676]">
+              Code sent again.
+            </p>
+          ) : null}
+
+          {variant === "signin" ? (
+            <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-xs text-[#4a4a4a]">
+              <input
+                type="checkbox"
+                checked={trusted}
+                onChange={(e) => setTrusted(e.target.checked)}
+                className="h-3.5 w-3.5 cursor-pointer accent-[#1d1b1b]"
+              />
+              Trust this device
+            </label>
+          ) : null}
+
+          <GetStartedButton
+            type="submit"
+            disabled={!complete || loading}
+            showArrow={false}
+            className="mt-6 h-9 px-4"
+            label={
+              <>
+                {loading ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden /> : null}
+                Verify
+                {loading ? null : <ArrowRight className="h-3.5 w-3.5" aria-hidden />}
+              </>
+            }
+          />
+        </form>
+      </AuthFormFrame>
     </div>
   );
 }

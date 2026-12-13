@@ -186,8 +186,7 @@ export default function ApplicationFlow({
           <OtpForm
             email={verify.email}
             otpType="signup"
-            title="Confirm your email"
-            subtitle="Enter the 6-digit code we sent to finish your application."
+            variant="signup"
             onSession={async (session) => {
               setMemberNumber(await finishApplicationWithSession(session, verify.submission));
             }}
