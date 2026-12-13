@@ -115,7 +115,7 @@ export default function PresentationGate() {
           <motion.form
             key="password"
             onSubmit={submit}
-            className="flex w-full max-w-[320px] flex-col items-center"
+            className="flex w-full max-w-[260px] flex-col items-center"
             exit={{
               opacity: 0,
               y: reduce ? 0 : -12,
@@ -141,23 +141,22 @@ export default function PresentationGate() {
                     if (error) setError(null);
                   }}
                   className={cn(
-                    "h-12 w-full rounded-2xl border bg-surface px-4 text-center text-[16px] tracking-wide text-fore outline-none",
-                    "placeholder:tracking-normal placeholder:text-faint-2",
-                    "transition-[border-color,box-shadow] duration-200",
-                    "focus:border-line/25 focus:shadow-[0_0_0_4px_rgb(var(--f-line)/0.05)]",
-                    error ? "border-down/40" : "border-line/10",
+                    // The Workspace's text field (app/app): h-8, rounded-md, hairline border.
+                    "h-8 w-full rounded-md border bg-surface px-2.5 text-fs-13 text-fore outline-none",
+                    "placeholder:text-faint-2 transition-colors duration-150",
+                    error ? "border-down/40" : "border-line/10 hover:border-line/25 focus:border-line/45",
                   )}
                 />
               </motion.div>
             </motion.div>
 
-            <div className="h-7 pt-2 text-center" aria-live="polite">
+            <div className="h-7 pt-1.5 text-center" aria-live="polite">
               <AnimatePresence>
                 {error && (
                   <motion.p
                     id="presentation-error"
                     key={error}
-                    className="text-[13px] text-down/80"
+                    className="text-fs-12.5 text-down/80"
                     initial={{ opacity: 0, y: reduce ? 0 : -3 }}
                     animate={{ opacity: 1, y: 0, transition: { duration: 0.25, ease: EASE } }}
                     exit={{ opacity: 0, transition: { duration: 0.15 } }}
@@ -168,15 +167,16 @@ export default function PresentationGate() {
               </AnimatePresence>
             </div>
 
-            <motion.div className="mt-3" {...enter(0.16)}>
+            <motion.div className="w-full" {...enter(0.16)}>
               <button
                 type="submit"
                 disabled={!password || pending}
                 className={cn(
-                  "h-11 min-w-[140px] rounded-full bg-solid px-7 text-[15px] font-medium text-solid-ink",
-                  "transition-[background-color,opacity,transform] duration-200 hover:bg-solid-hover active:scale-[0.98]",
-                  "disabled:cursor-default disabled:opacity-30 disabled:hover:bg-solid disabled:active:scale-100",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fore/30 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
+                  // The Workspace's primary button (app/app, e.g. the feedback dialog's Send).
+                  "h-8 w-full rounded-md bg-fore px-3.5 text-fs-13 font-medium text-surface",
+                  "transition-opacity duration-150 hover:opacity-90",
+                  "disabled:cursor-default disabled:opacity-30",
+                  "outline-none focus-visible:ring-2 focus-visible:ring-line/20",
                 )}
               >
                 Proceed
@@ -240,7 +240,7 @@ export default function PresentationGate() {
               })}
             </div>
 
-            <div className="mt-12 flex h-11 items-center justify-center">
+            <div className="mt-12 flex h-8 items-center justify-center">
               <AnimatePresence>
                 {language && (
                   <motion.button
@@ -251,9 +251,9 @@ export default function PresentationGate() {
                       setStage("done");
                     }}
                     className={cn(
-                      "h-11 min-w-[140px] rounded-full bg-solid px-7 text-[15px] font-medium text-solid-ink",
-                      "transition-colors duration-200 hover:bg-solid-hover",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fore/30 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
+                      "h-8 min-w-[120px] rounded-md bg-fore px-3.5 text-fs-13 font-medium text-surface",
+                      "transition-opacity duration-150 hover:opacity-90",
+                      "outline-none focus-visible:ring-2 focus-visible:ring-line/20",
                     )}
                     initial={{ opacity: 0, y: reduce ? 0 : 8, scale: reduce ? 1 : 0.97 }}
                     animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: reduce ? 0.2 : 0.5, ease: EASE } }}
