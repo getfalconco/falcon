@@ -19,6 +19,8 @@ type StepProps = {
   onComplete: () => void;
   /** The dev preview (/sign-up?celebrate=Name): no session, so nothing is saved. */
   preview: boolean;
+  /** The country saved before (a restart), else null. */
+  initialCountry: string | null;
 };
 
 /** How far into its own share of the bar a step fills while it is open. */
@@ -33,8 +35,8 @@ function StepHeading({ children }: { children: React.ReactNode }) {
   );
 }
 
-function LocationStep({ onComplete, preview }: StepProps) {
-  const [country, setCountry] = useState<string | null>(() => guessCountry());
+function LocationStep({ onComplete, preview, initialCountry }: StepProps) {
+  const [country, setCountry] = useState<string | null>(() => initialCountry ?? guessCountry());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,7 +82,15 @@ function LocationStep({ onComplete, preview }: StepProps) {
 
 const STEPS: { id: string; Step: ComponentType<StepProps> }[] = [{ id: "location", Step: LocationStep }];
 
-export default function OnboardingSteps({ preview, onFinish }: { preview: boolean; onFinish: () => void }) {
+export default function OnboardingSteps({
+  preview,
+  initialCountry = null,
+  onFinish,
+}: {
+  preview: boolean;
+  initialCountry?: string | null;
+  onFinish: () => void;
+}) {
   const reducedMotion = useReducedMotion() ?? false;
   const [index, setIndex] = useState(0);
   const [finished, setFinished] = useState(false);
@@ -139,7 +149,7 @@ export default function OnboardingSteps({ preview, onFinish }: { preview: boolea
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: reducedMotion ? 0.25 : 0.6, ease: EASE }}
         >
-          <Step onComplete={handleComplete} preview={preview} />
+          <Step onComplete={handleComplete} preview={preview} initialCountry={initialCountry} />
         </motion.div>
       </div>
     </div>

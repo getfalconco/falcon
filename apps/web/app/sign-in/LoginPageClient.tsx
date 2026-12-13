@@ -58,12 +58,17 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
   // empty value previews the no-name version). Never honoured in production.
   const previewName =
     process.env.NODE_ENV !== "production" && mode === "signup" ? searchParams.get("celebrate") : null;
+  // /sign-up?onboarding=restart (Shift+R in the app): a signed-in member plays
+  // the welcome and the location step again (the saved country stays until
+  // Continue overwrites it). Without a session it is the normal page.
+  const restart = mode === "signup" && previewName === null && searchParams.get("onboarding") === "restart";
   // A member with a saved session skips the form (sessions are not kept in funnel test mode).
   const [resuming, setResuming] = useState(
-    () => isSupabaseConfigured && !FUNNEL_TEST_MODE && previewName === null,
+    () => isSupabaseConfigured && previewName === null && (!FUNNEL_TEST_MODE || restart),
   );
   const [celebration, setCelebration] = useState<AuthCelebration | null>(null);
   const [onboarding, setOnboarding] = useState(false);
+  const [savedCountry, setSavedCountry] = useState<string | null>(null);
   const previewStarted = useRef(false);
 
   useEffect(() => {
@@ -74,7 +79,16 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
         const client = requireSupabase();
         const session = (await client.auth.getSession()).data.session;
         if (session && isVerified(session.user)) {
-          if (live) router.replace(memberDestination(nextParam));
+          if (!live) return;
+          if (restart) {
+            const meta = (session.user.user_metadata ?? {}) as Record<string, unknown>;
+            const fullName = typeof meta.full_name === "string" ? meta.full_name : typeof meta.name === "string" ? meta.name : "";
+            if (typeof meta.country === "string" && /^[A-Z]{2}$/.test(meta.country)) setSavedCountry(meta.country);
+            setResuming(false);
+            handleSignedUp(fullName.trim().split(/\s+/)[0] ?? "");
+          } else {
+            router.replace(memberDestination(nextParam));
+          }
           return;
         }
       } catch {
@@ -85,7 +99,9 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
     return () => {
       live = false;
     };
-  }, [nextParam, resuming, router]);
+    // handleSignedUp only sets state and prefetches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextParam, resuming, restart, router]);
 
   function handleSignedIn() {
     // Members land in the Workspace (or the member page in `next`);
@@ -121,6 +137,7 @@ function LoginPageContent({ mode }: { mode: AuthMode }) {
     return (
       <OnboardingSteps
         preview={previewName !== null}
+        initialCountry={savedCountry}
         onFinish={() => router.replace(memberDestination(nextParam))}
       />
     );

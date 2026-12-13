@@ -75,6 +75,33 @@ type Gate = { state: "checking" } | { state: "ready"; viewer: Viewer } | { state
  * `?preview=1` opens the Workspace without an account (sample feed and
  * portfolio).
  */
+/** True while typing goes to a field (an input, textarea, select or editable text, a dialog's included). */
+function typingInField(target: EventTarget | null): boolean {
+  const el = (target instanceof Element ? target : null) ?? document.activeElement;
+  if (!(el instanceof HTMLElement)) return false;
+  return el.isContentEditable || !!el.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+}
+
+/**
+ * Shift+R (no Ctrl, Alt or Meta, no key repeat, never while typing in a
+ * field) plays the welcome and the onboarding again: /sign-up?onboarding=restart
+ * (app/sign-in/LoginPageClient.tsx), honoured there only with a session.
+ */
+function useRestartOnboardingKey(enabled: boolean) {
+  const router = useRouter();
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "R" || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.repeat || e.isComposing || e.defaultPrevented || typingInField(e.target)) return;
+      e.preventDefault();
+      router.push("/sign-up?onboarding=restart");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled, router]);
+}
+
 function useGate(): Gate {
   const router = useRouter();
   const [gate, setGate] = useState<Gate>({ state: "checking" });
@@ -367,6 +394,9 @@ function WorkspaceScoped({
     // Back to the account row in the sidebar, whichever way Settings opened.
     setTimeout(() => document.querySelector<HTMLElement>("[data-settings-trigger]")?.focus(), 0);
   }, []);
+
+  // The sample Workspace (?preview=1) has no account to restart; a local server keeps the key there for testing.
+  useRestartOnboardingKey(!preview || process.env.NODE_ENV !== "production");
 
   // ⌘, (Ctrl+, elsewhere) opens Settings, as in most desktop apps.
   useEffect(() => {
