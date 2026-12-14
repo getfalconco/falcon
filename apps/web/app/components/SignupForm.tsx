@@ -94,7 +94,7 @@ export default function SignupForm({ onSuccess }: Props) {
 
   return (
     <AuthFormFrame>
-      <AuthHeading>Create Account</AuthHeading>
+      <AuthHeading>Create account</AuthHeading>
 
       <form
         className="mt-8"
@@ -189,6 +189,17 @@ export default function SignupForm({ onSuccess }: Props) {
         <AuthSubmitButton loading={loading} disabled={!canSubmit}>
           Create account
         </AuthSubmitButton>
+
+        <p className="mt-3 text-center text-xs text-[#8a8a8a]">
+          By creating an account you agree to the{" "}
+          <Link href="/terms" className={AUTH_TEXT_LINK}>
+            Terms
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className={AUTH_TEXT_LINK}>
+            Privacy Policy
+          </Link>
+        </p>
       </form>
 
       <AuthSwitchLink prompt="Already have an account?" label="Sign in" to="/sign-in" />

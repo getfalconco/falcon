@@ -173,66 +173,55 @@ export default function LoginForm({ onSuccess }: Props) {
 
   if (step.name === "forgot") {
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-1 flex-col items-center justify-center px-8">
-          <div className="w-full max-w-[420px]">
-            <header className="text-center">
-              <h1 className="font-serif text-[2rem] font-normal leading-[1.25] tracking-[0.01em] text-[#1d1b1b]">
-                Forgot password
-              </h1>
-              <p className="mt-3 text-sm text-[#767676]">
-                We will email you a one-time code to reset your password.
-              </p>
-            </header>
+      <AuthFormFrame>
+        <AuthHeading subtitle="We will email you a one-time code to reset your password.">Forgot password</AuthHeading>
 
-            <form
-              className="mt-8"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleForgotPassword();
-              }}
-            >
-              <input
-                id="email-request"
-                name="email"
-                type="email"
-                autoComplete="email"
-                placeholder="Enter email address"
-                aria-label="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className={inputClass}
-              />
+        <form
+          className="mt-8"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleForgotPassword();
+          }}
+        >
+          <input
+            id="email-request"
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="Enter email address"
+            aria-label="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className={inputClass}
+          />
 
-              {error ? <p className="mt-3 text-center text-xs text-red-600">{error}</p> : null}
+          {error ? <p className="mt-3 text-center text-xs text-red-600">{error}</p> : null}
 
-              <GetStartedButton
-                type="submit"
-                disabled={!email.trim() || loading}
-                className="mt-3 h-11 w-full pl-4 pr-3.5"
-                showArrow={false}
-                label={
-                  <>
-                    {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-                    Send code
-                  </>
-                }
-              />
-            </form>
+          <GetStartedButton
+            type="submit"
+            disabled={!email.trim() || loading}
+            className="mt-3 h-11 w-full pl-4 pr-3.5"
+            showArrow={false}
+            label={
+              <>
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                Send code
+              </>
+            }
+          />
+        </form>
 
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setStep({ name: "login" });
-              }}
-              className="mt-6 w-full text-center text-xs text-[#8a8a8a] transition hover:text-[#555555]"
-            >
-              Back
-            </button>
-          </div>
-        </div>
-      </div>
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setStep({ name: "login" });
+          }}
+          className="mt-6 w-full text-center text-xs text-[#8a8a8a] transition hover:text-[#555555]"
+        >
+          Back
+        </button>
+      </AuthFormFrame>
     );
   }
 
@@ -245,7 +234,7 @@ export default function LoginForm({ onSuccess }: Props) {
 
   return (
     <AuthFormFrame>
-      <AuthHeading align="left">Welcome Back!</AuthHeading>
+      <AuthHeading>Welcome back</AuthHeading>
 
       <form
         className="mt-8"

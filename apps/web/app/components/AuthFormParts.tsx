@@ -8,7 +8,7 @@ import GetStartedButton from "./GetStartedButton";
 
 /**
  * The pieces /sign-in (LoginForm) and /sign-up (SignupForm) share: the
- * centred column, the Libre Baskerville heading, the 44px submit button, the
+ * form column, the Libre Baskerville title block, the 44px submit button, the
  * error line and the small text links.
  */
 
@@ -16,28 +16,35 @@ import GetStartedButton from "./GetStartedButton";
 export const AUTH_TEXT_LINK =
   "rounded-sm text-[#767676] underline underline-offset-2 outline-none transition hover:text-[#1d1b1b] focus-visible:ring-2 focus-visible:ring-line/20";
 
-/** The form column, centred. */
+/**
+ * The form column. Its top is anchored (not centred on the content), so the
+ * title sits at the same y on every step and a longer form grows downwards
+ * instead of shifting the fields up. The top padding keeps the form clear of
+ * the corner logo on short screens.
+ */
 export function AuthFormFrame({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* py-16 keeps the form clear of the corner logo on short screens; it is
-          symmetric, so the centring does not move. */}
-      <div className="flex flex-1 flex-col items-center justify-center px-8 py-16">
+      <div className="flex flex-1 flex-col items-center px-8 pb-16 pt-[max(4rem,calc(50vh-15rem))]">
         <div className="w-full max-w-[460px]">{children}</div>
       </div>
     </div>
   );
 }
 
-export function AuthHeading({ children, align = "center" }: { children: ReactNode; align?: "center" | "left" }) {
+/**
+ * Every step's title block: the heading, left-aligned, plus a two-line
+ * subtitle slot. It takes the same height with or without a subtitle, so the
+ * first field starts at the same y on every step.
+ */
+export function AuthHeading({ children, subtitle }: { children: ReactNode; subtitle?: ReactNode }) {
   return (
-    <h1
-      className={`whitespace-nowrap font-baskerville text-[2rem] font-medium leading-[1.25] tracking-[0.01em] text-[#1d1b1b] ${
-        align === "left" ? "text-left" : "text-center"
-      }`}
-    >
-      {children}
-    </h1>
+    <header className="min-h-[98px]">
+      <h1 className="whitespace-nowrap text-left font-baskerville text-[2rem] font-medium leading-[1.25] tracking-[0.01em] text-[#1d1b1b]">
+        {children}
+      </h1>
+      {subtitle ? <p className="mt-3 text-sm leading-relaxed text-[#767676]">{subtitle}</p> : null}
+    </header>
   );
 }
 
