@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { useWorkspace } from "../context";
 import { EarningsCard, useEarningsMoveState } from "../tabs/EarningsCard";
-import type { EarningsMoveCard } from "@/lib/earnings-move";
+import type { EarningsCardView } from "@/lib/earnings-estimate";
 import { PositionLogo } from "../tabs/PositionLogo";
 
 /**
  * The stock page's right column: the earnings card when a report is within
- * two weeks (tabs/EarningsCard.tsx, GET /api/earnings-move, as before), then
+ * two weeks (tabs/EarningsCard.tsx: GET /api/earnings-move, or GET
+ * /api/earnings-estimate without options data), then
  * Linked companies. With neither, the frame goes away: useSideFrame keeps it
  * while the two requests are out (most stocks have something, so their page
  * does not move), then folds an empty one away in COLLAPSE_MS and the left
@@ -123,7 +124,7 @@ function useLinkedCompanies(ticker: string): { rows: LinkRow[]; loaded: boolean 
   return { rows: sorted, loaded: true };
 }
 
-export type StockSideData = { earnings: EarningsMoveCard | null; links: LinkRow[]; resolved: boolean };
+export type StockSideData = { earnings: EarningsCardView | null; links: LinkRow[]; resolved: boolean };
 
 /** How long an empty right frame takes to fold away. */
 export const COLLAPSE_MS = 280;

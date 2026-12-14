@@ -65,7 +65,7 @@ export async function readCalendarRows(t: string): Promise<CalendarCardRow[] | n
  * asked and did not answer (the route says a source did not answer and
  * caches that briefly), so a source failure never reads as "no date".
  */
-async function loadRelease(t: string, nowMs: number, signal: AbortSignal): Promise<CardRelease | null> {
+export async function loadRelease(t: string, nowMs: number, signal: AbortSignal): Promise<CardRelease | null> {
   const fromCalendar = releaseFromCalendar((await readCalendarRows(t).catch(() => null)) ?? [], nowMs);
   if (fromCalendar) return fromCalendar;
   const summary = await yahooSummary(t, "calendarEvents", signal);
@@ -75,7 +75,7 @@ async function loadRelease(t: string, nowMs: number, signal: AbortSignal): Promi
 }
 
 /** Past reactions and the days s^2 skips, from historical_events and prices_splits, none from before the listing start. */
-async function loadEvents(t: string, listing: Promise<string | null>): Promise<{ history: HistMove[]; skip: Set<string> }> {
+export async function loadEvents(t: string, listing: Promise<string | null>): Promise<{ history: HistMove[]; skip: Set<string> }> {
   const db = getSupabaseAdmin();
   const [ev, sp] = await Promise.all([
     db
