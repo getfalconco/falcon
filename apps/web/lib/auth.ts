@@ -127,11 +127,12 @@ async function signUpNewAccount(
       throw new Error("We couldn't create your account. Please try again in a moment.");
     }
 
-    // Password rejected by the project's password policy: say so plainly
-    // instead of blaming the email/password pair. The form only asks for
-    // 12+ characters (lib/password-rules), so no case or digit rule here.
+    // Password rejected by the project's password policy — say so plainly
+    // instead of blaming the email/password pair.
     if (signUpError.code === "weak_password" || message.includes("password should")) {
-      throw new Error("This password was not accepted. Please choose a different one.");
+      throw new Error(
+        "Password must be at least 6 characters and include an uppercase letter, a lowercase letter, and a number.",
+      );
     }
 
     // Anything else (invalid email format, signups disabled, rate limits…):

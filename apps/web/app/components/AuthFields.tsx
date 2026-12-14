@@ -73,7 +73,7 @@ export function PasswordField(props: Omit<SearchStyleFieldProps, "type" | "icon"
   );
 }
 
-/** Live rule list under the new-account password: a check that turns green once each rule is met. */
+/** Live checklist under the new-account password. */
 export function PasswordChecklist({ rules, password }: { rules: readonly PasswordRule[]; password: string }) {
   return (
     <ul className="space-y-0.5 text-xs text-[#4a4a4a]">
@@ -81,11 +81,14 @@ export function PasswordChecklist({ rules, password }: { rules: readonly Passwor
         const met = rule.test(password);
         return (
           <li key={rule.id} className="flex items-center gap-1.5">
-            <Check
+            <span
               aria-hidden
-              strokeWidth={2.5}
-              className={`h-3.5 w-3.5 shrink-0 transition-colors ${met ? "text-green-600" : "text-[#b0b0b0]"}`}
-            />
+              className={`flex h-3 w-3 shrink-0 items-center justify-center rounded-[2px] border transition-colors ${
+                met ? "border-[#1d1b1b] bg-[#1d1b1b] text-white" : "border-[#8a8a8a] bg-white"
+              }`}
+            >
+              {met ? <Check className="h-2.5 w-2.5" strokeWidth={3} /> : null}
+            </span>
             <span className={met ? "text-[#1d1b1b]" : undefined}>{rule.label}</span>
             <span className="sr-only">{met ? "(done)" : "(not yet)"}</span>
           </li>
