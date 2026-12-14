@@ -6,9 +6,8 @@
  *   points    daily split-adjusted closes (lib/prices-api.ts getHistory, Databento
  *             EQUS.SUMMARY in public.prices_daily).
  *   activity  "Company Activity": earnings reports, notable SEC filings and
- *             high impact classified news, one step each on the chart. A step
- *             holds the close of the first session that could react to the event
- *             until the next event.
+ *             high impact classified news, each a thin vertical marker on the
+ *             chart at the first session that could react to it.
  *   news      ChartNews: a story row for the Overview News list (lib/stock/news-server.ts).
  *
  * Type-only TypeScript syntax, so node --test can run it through tsx.
@@ -142,7 +141,7 @@ export function calendarReactDay(reportDate: string, reportTime: string): string
 
 // ---------------------------------------------------------------- filings and news
 
-/** 8-K items worth a step, with their labels. Routine items (2.02 results, 7.01, 8.01, 9.01, votes, bylaws) are left out. */
+/** 8-K items worth a marker, with their labels. Routine items (2.02 results, 7.01, 8.01, 9.01, votes, bylaws) are left out. */
 export const FILING_ITEM_LABELS: Record<string, string> = {
   "1.01": "AGREEMENT",
   "1.02": "AGREEMENT ENDED",
@@ -163,7 +162,7 @@ export const FILING_ITEM_LABELS: Record<string, string> = {
 const ITEM_PRIORITY = ["1.03", "4.02", "1.05", "5.01", "2.01", "2.06", "2.05", "3.01", "4.01", "1.01", "1.02", "5.02", "2.03"];
 
 /**
- * The step label of a stored filing (news_filings form and 8-K items), or
+ * The marker label of a stored filing (news_filings form and 8-K items), or
  * null when it is routine: offerings, 13D stakes, merger communications and
  * tender offers, and 8-Ks with a notable item. Pure.
  */
@@ -185,7 +184,7 @@ export function isEarningsFiling(form: string, items: readonly string[]): boolea
   return form.toUpperCase().trim() === "8-K" && items.includes("2.02");
 }
 
-/** High impact news event types worth a step, with their labels. Market-wide and opinion types are left out. */
+/** High impact news event types worth a marker, with their labels. Market-wide and opinion types are left out. */
 export const NEWS_EVENT_LABELS: Record<string, string> = {
   guidance_change: "GUIDANCE",
   m_and_a: "M&A",
@@ -239,49 +238,78 @@ export function mergeActivity(...lists: ActivityEvent[][]): ActivityEvent[] {
   return lists.flat().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : rank[a.kind] - rank[b.kind]));
 }
 
-// ---------------------------------------------------------------- steps
+// ---------------------------------------------------------------- markers
 
-/** One grey step: from point index `from` to `to` (inclusive), at the close of the event session. */
-export type ActivityStep = {
-  from: number;
-  to: number;
-  level: number;
-  /** The label drawn on the step (the first event of its session). */
+/** One Company Activity marker: a thin vertical line at point index `i` with a label in the strip under the plot. */
+export type ActivityMarker = {
+  i: number;
+  /** The label of the session's first event. */
   label: string;
   kind: ActivityKind;
   /** Every event of the session, for the tooltip. */
   events: ActivityEvent[];
-  /** The step began before the visible range and is carried in from its left edge. */
-  carried: boolean;
 };
 
-/**
- * The Company Activity steps over points[start..end]: one per session with
- * events, each held at that session's close until the next one (or `end`);
- * the last step before `start` is carried in from the left edge. Pure.
- */
-export function activitySteps(points: readonly ChartPoint[], events: readonly ActivityEvent[], start = 0, end = points.length - 1): ActivityStep[] {
+/** The Company Activity markers over points[start..end]: one per session with events, in date order. Pure. */
+export function activityMarkers(points: readonly ChartPoint[], events: readonly ActivityEvent[], start = 0, end = points.length - 1): ActivityMarker[] {
   if (!points.length || end < start) return [];
   const dates = points.map((p) => p[0]);
   const bySession = new Map<number, ActivityEvent[]>();
   for (const e of events) {
     const i = sessionIndex(dates, e.date);
-    if (i < 0 || dates[i] !== e.date || i > end) continue;
+    if (i < 0 || dates[i] !== e.date || i < start || i > end) continue;
     const list = bySession.get(i) ?? [];
     list.push(e);
     bySession.set(i, list);
   }
-  const sessions = [...bySession.keys()].sort((a, b) => a - b);
-  const steps: ActivityStep[] = [];
-  for (let k = 0; k < sessions.length; k++) {
-    const i = sessions[k]!;
-    const next = sessions[k + 1];
-    const to = next === undefined ? end : next;
-    if (to < start) continue;
-    const list = bySession.get(i)!;
-    steps.push({ from: Math.max(i, start), to, level: points[i]![1], label: list[0]!.label, kind: list[0]!.kind, events: list, carried: i < start });
+  return [...bySession.keys()]
+    .sort((a, b) => a - b)
+    .map((i) => {
+      const list = bySession.get(i)!;
+      return { i, label: list[0]!.label, kind: list[0]!.kind, events: list };
+    });
+}
+
+/** The labels a marker may show, longest first: "NOV EARNINGS" can shorten to "EARNINGS". Pure. */
+export function markerLabels(m: { label: string; kind: ActivityKind }): string[] {
+  if (m.kind === "earnings" && m.label !== "EARNINGS") return [m.label, "EARNINGS"];
+  return [m.label];
+}
+
+/** A label box on the strip: centred on `x`, or pinned inside the plot at its edges. */
+export type PlacedLabel = { text: string; x0: number; x1: number };
+
+/**
+ * Lays the marker labels on one line without overlaps: earnings first, then
+ * the rest, each taking its longest label that fits beside those already
+ * placed (`gap` px apart, inside [minX, maxX]); a marker with no room gets
+ * null and keeps only its tick (the tooltip still names it). `textWidth`
+ * measures a label. Pure.
+ */
+export function placeMarkerLabels(
+  markers: ReadonlyArray<{ x: number; label: string; kind: ActivityKind }>,
+  minX: number,
+  maxX: number,
+  textWidth: (text: string) => number,
+  gap = 8,
+): Array<PlacedLabel | null> {
+  const out: Array<PlacedLabel | null> = markers.map(() => null);
+  const order = markers.map((_, k) => k).sort((a, b) => Number(markers[a]!.kind !== "earnings") - Number(markers[b]!.kind !== "earnings") || a - b);
+  const placed: PlacedLabel[] = [];
+  for (const k of order) {
+    const m = markers[k]!;
+    for (const text of markerLabels(m)) {
+      const w = textWidth(text);
+      if (w > maxX - minX) continue;
+      const x0 = Math.min(maxX - w, Math.max(minX, m.x - w / 2));
+      const box = { text, x0, x1: x0 + w };
+      if (placed.some((p) => box.x0 < p.x1 + gap && box.x1 > p.x0 - gap)) continue;
+      placed.push(box);
+      out[k] = box;
+      break;
+    }
   }
-  return steps;
+  return out;
 }
 
 // ---------------------------------------------------------------- news
@@ -388,59 +416,4 @@ export function formatTick(v: number, step: number, cap: boolean): string {
   }
   const decimals = stepDecimals(step);
   return `$${v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
-}
-
-// ---------------------------------------------------------------- step geometry
-
-/**
- * An SVG path through a polyline with each corner rounded by a quadratic
- * curve of radius `r`, clamped to half of either neighbouring segment so a
- * short step never overshoots. Repeated and collinear points are dropped
- * first. Pure.
- */
-export function roundedPath(points: ReadonlyArray<readonly [number, number]>, r: number): string {
-  const pts: Array<[number, number]> = [];
-  for (const [x, y] of points) {
-    const last = pts[pts.length - 1];
-    if (last && Math.abs(last[0] - x) < 1e-6 && Math.abs(last[1] - y) < 1e-6) continue;
-    pts.push([x, y]);
-  }
-  // Drop a middle point on a straight run (a step at the same level as the one before).
-  for (let i = pts.length - 2; i >= 1; i--) {
-    const [ax, ay] = pts[i - 1]!;
-    const [bx, by] = pts[i]!;
-    const [cx, cy] = pts[i + 1]!;
-    if (Math.abs((bx - ax) * (cy - by) - (by - ay) * (cx - bx)) < 1e-6) pts.splice(i, 1);
-  }
-  if (!pts.length) return "";
-  const f = (n: number) => Math.round(n * 10) / 10;
-  let d = `M${f(pts[0]![0])},${f(pts[0]![1])}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [ax, ay] = pts[i - 1]!;
-    const [bx, by] = pts[i]!;
-    const [cx, cy] = pts[i + 1]!;
-    const lin = Math.hypot(bx - ax, by - ay);
-    const lout = Math.hypot(cx - bx, cy - by);
-    const k = Math.max(0, Math.min(r, lin / 2, lout / 2));
-    const p1x = bx - ((bx - ax) / lin) * k;
-    const p1y = by - ((by - ay) / lin) * k;
-    const p2x = bx + ((cx - bx) / lout) * k;
-    const p2y = by + ((cy - by) / lout) * k;
-    d += `L${f(p1x)},${f(p1y)}Q${f(bx)},${f(by)} ${f(p2x)},${f(p2y)}`;
-  }
-  if (pts.length > 1) d += `L${f(pts[pts.length - 1]![0])},${f(pts[pts.length - 1]![1])}`;
-  return d;
-}
-
-/** Steps as runs of joined corners: a step that starts where the last one ended continues its run. Pure. */
-export function stepRuns(steps: ReadonlyArray<{ from: number; to: number; level: number }>, x: (i: number) => number, y: (v: number) => number): Array<Array<[number, number]>> {
-  const runs: Array<Array<[number, number]>> = [];
-  let prev: { to: number } | null = null;
-  for (const s of steps) {
-    const sy = y(s.level);
-    if (prev && prev.to === s.from) runs[runs.length - 1]!.push([x(s.from), sy], [x(s.to), sy]);
-    else runs.push([[x(s.from), sy], [x(s.to), sy]]);
-    prev = s;
-  }
-  return runs;
 }

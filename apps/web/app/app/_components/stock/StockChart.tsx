@@ -1,19 +1,19 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { ChevronDown, Info } from "lucide-react";
 import {
   CHART_RANGES,
-  activitySteps,
+  activityMarkers,
   formatCap,
   formatPrice,
   formatTick,
   niceTicks,
+  placeMarkerLabels,
   rangeFrom,
-  roundedPath,
   sessionIndex,
-  stepRuns,
   type ActivityEvent,
+  type ActivityMarker,
   type ChartRange,
   type StockChartData,
 } from "@/lib/stock/chart";
@@ -24,8 +24,10 @@ import {
  *
  *   top left    the latest close (or market cap), and the Price / Market cap selector
  *   top right   legend (Market Price, Company Activity), an info tip, range tabs
- *   plot        the iris (--f-iris) daily close, grey Company Activity steps with short labels, right y-axis,
- *               month labels, a crosshair with a tooltip
+ *   plot        the iris (--f-iris) daily close, right y-axis, a crosshair with a tooltip, and a
+ *               thin grey vertical marker at each Company Activity session
+ *   strip       under the plot: a tick and a short label per marker (labels that would collide are
+ *               shortened or left to the tooltip), then the month labels
  */
 
 type Mode = "price" | "cap";
@@ -37,13 +39,13 @@ const COMPACT_W = 640;
 const HEADER_COMPACT_H = 150;
 const PLOT_H = 248;
 const XAXIS_H = 30;
+/** The Company Activity strip between the plot and the month labels. */
+const EVENTS_H = 22;
 const headerHeight = (width: number) => (width > 0 && width < COMPACT_W ? HEADER_COMPACT_H : HEADER_H);
 const AXIS_W = 58;
 
-/** Two series hues, validated (dataviz validate_palette.js): light on #fff, dark on #141414. */
-/** Corner radius of the Company Activity steps (clamped on short steps). */
-const STEP_RADIUS = 5;
-
+/** Width of a strip label: 10px upper case medium with 0.06em tracking. */
+const labelWidth = (text: string) => text.length * 6.6;
 
 const cache = new Map<string, StockChartData>();
 
@@ -111,7 +113,7 @@ export function StockChart({ ticker }: { ticker: string }) {
 
   return (
     <section aria-label={`${ticker} price chart`} className="px-7 pb-7">
-      <div ref={wrapRef} className="relative" style={{ height: headerHeight(width) + PLOT_H + XAXIS_H }}>
+      <div ref={wrapRef} className="relative" style={{ height: headerHeight(width) + PLOT_H + EVENTS_H + XAXIS_H }}>
         {data === undefined ? (
           <Skeleton />
         ) : !data || !data.points.length ? (
@@ -129,7 +131,7 @@ function Skeleton() {
     <div aria-hidden className="absolute inset-0">
       <div className="h-8 w-36 animate-pulse rounded-md bg-line/[0.05]" />
       <div className="mt-3 h-4 w-16 animate-pulse rounded bg-line/[0.04]" />
-      <div className="absolute inset-x-0 bottom-[30px] h-px bg-line/[0.06]" />
+      <div className="absolute inset-x-0 h-px bg-line/[0.06]" style={{ bottom: EVENTS_H + XAXIS_H }} />
     </div>
   );
 }
@@ -161,27 +163,24 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
   const from = rangeFrom(range, asOf);
   const start = from ? Math.max(0, sessionIndex(points.map((p) => p[0]), from)) : 0;
   const visible = points.slice(start, end + 1);
-  const steps = useMemo(() => activitySteps(points, data.activity, start, end), [points, data.activity, start, end]);
+  const markers = useMemo(() => activityMarkers(points, data.activity, start, end), [points, data.activity, start, end]);
 
   const plotL = 0;
   const plotR = width - AXIS_W;
   const plotW = Math.max(40, plotR - plotL);
   const compact = width < COMPACT_W;
   const headerH = headerHeight(width);
-  const totalH = headerH + PLOT_H + XAXIS_H;
+  const baseY = headerH + PLOT_H;
+  const totalH = baseY + EVENTS_H + XAXIS_H;
   const plotT = headerH + 10;
   const plotB = headerH + PLOT_H - 6;
 
-  // The y scale covers the closes and the steps in view.
+  // The y scale covers the closes in view.
   let min = Infinity;
   let max = -Infinity;
   for (const p of visible) {
     min = Math.min(min, p[1]);
     max = Math.max(max, p[1]);
-  }
-  for (const s of steps) {
-    min = Math.min(min, s.level);
-    max = Math.max(max, s.level);
   }
   const { ticks, lo, hi, step } = niceTicks(min * mult, max * mult, 6);
   const y = (v: number) => plotB - ((v * mult - lo) / (hi - lo || 1)) * (plotB - plotT);
@@ -216,11 +215,31 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, start, range, plotW]);
 
-  // Hover and keyboard: the crosshair snaps to the nearest session.
+  const labels = useMemo(
+    () => placeMarkerLabels(markers.map((m) => ({ x: x(m.i), label: m.label, kind: m.kind })), plotL, plotR, labelWidth),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [markers, start, span, plotW],
+  );
+
+  // Hover and keyboard: the crosshair snaps to the nearest session; over the strip, to the marker whose tick or label is under the pointer.
   const [hover, setHover] = useState<number | null>(null);
   const onMove = (e: PointerEvent<SVGRectElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
-    const i = Math.round(start + ((e.clientX - box.left) / box.width) * span);
+    const px = plotL + ((e.clientX - box.left) / box.width) * plotW;
+    if (e.clientY - box.top + plotT - 10 > baseY) {
+      let best: { i: number; d: number } | null = null;
+      for (let k = 0; k < markers.length; k++) {
+        const m = markers[k]!;
+        const l = labels[k];
+        const d = l && px >= l.x0 && px <= l.x1 ? 0 : Math.abs(px - x(m.i));
+        if (d <= 12 && (!best || d < best.d)) best = { i: m.i, d };
+      }
+      if (best) {
+        setHover(best.i);
+        return;
+      }
+    }
+    const i = Math.round(start + ((px - plotL) / plotW) * span);
     setHover(Math.min(end, Math.max(start, i)));
   };
   const onKey = (e: KeyboardEvent<SVGRectElement>) => {
@@ -231,18 +250,6 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
     } else if (e.key === "Escape") setHover(null);
   };
   const hoverEvents = hover === null ? [] : data.activity.filter((a) => a.date === points[hover]![0]);
-
-  /** How many closes fall inside a box (screen coordinates): labels pick the side of their step that covers fewer. */
-  const priceHits = (x0: number, x1: number, y0: number, y1: number): number => {
-    const i0 = Math.max(start, Math.floor(start + ((x0 - plotL) / plotW) * span));
-    const i1 = Math.min(end, Math.ceil(start + ((x1 - plotL) / plotW) * span));
-    let n = 0;
-    for (let i = i0; i <= i1; i++) {
-      const py = y(points[i]![1]);
-      if (py >= y0 && py <= y1) n++;
-    }
-    return n;
-  };
 
   const last = points[end]!;
   const lastX = x(end);
@@ -318,7 +325,7 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
         data-count={visible.length}
       >
         {/* Faint ticks only: no gridlines, a single baseline under the plot. */}
-        <line x1={plotL} x2={plotR} y1={headerH + PLOT_H + 0.5} y2={headerH + PLOT_H + 0.5} className="stroke-line/[0.07]" />
+        <line x1={plotL} x2={plotR} y1={baseY + 0.5} y2={baseY + 0.5} className="stroke-line/[0.07]" />
         {ticks.map((t) => {
           const ty = plotB - ((t - lo) / (hi - lo || 1)) * (plotB - plotT);
           if (ty < plotT - 14 || ty > plotB + 2) return null;
@@ -329,13 +336,13 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
           );
         })}
         {xLabels.map((l) => (
-          <text key={l.i} x={x(l.i)} y={headerH + PLOT_H + 20} textAnchor={l.i === start ? "start" : "middle"} className="fill-faint text-[11px]">
+          <text key={l.i} x={x(l.i)} y={baseY + EVENTS_H + 20} textAnchor={l.i === start ? "start" : "middle"} className="fill-faint text-[11px]">
             {l.text}
           </text>
         ))}
 
-        {/* Company Activity steps. */}
-        <Steps steps={steps} x={x} y={y} plotT={plotT} plotB={plotB} priceHits={priceHits} />
+        {/* Company Activity: thin vertical markers at the event sessions, ticks and labels in the strip. */}
+        <Markers markers={markers} labels={labels} x={x} top={plotT - 6} baseY={baseY} hover={hover} />
 
         {/* Market price. */}
         {single ? (
@@ -348,7 +355,7 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
         {/* Crosshair. */}
         {hover !== null ? (
           <g pointerEvents="none">
-            <line x1={x(hover) + 0.5} x2={x(hover) + 0.5} y1={plotT - 6} y2={headerH + PLOT_H} className="stroke-fore/[0.25]" />
+            <line x1={x(hover) + 0.5} x2={x(hover) + 0.5} y1={plotT - 6} y2={baseY} className="stroke-fore/[0.25]" />
             <circle cx={x(hover)} cy={y(points[hover]![1])} r={4.5} fill="rgb(var(--f-iris))" className="stroke-surface" strokeWidth={2} />
           </g>
         ) : null}
@@ -357,7 +364,7 @@ function Chart({ data, width, mode, setMode, canCap, range, setRange }: ChartPro
           x={plotL}
           y={plotT - 10}
           width={plotW}
-          height={headerH + PLOT_H - plotT + 10}
+          height={baseY + EVENTS_H - plotT + 10}
           fill="transparent"
           tabIndex={0}
           aria-label="Price history. Use the arrow keys to read the closes."
@@ -399,7 +406,9 @@ function Legend() {
         Market Price
       </span>
       <span className="flex items-center gap-1.5">
-        <span aria-hidden className="h-2 w-2 rounded-full bg-faint" />
+        <svg aria-hidden width="2" height="12" className="shrink-0">
+          <line x1={1} x2={1} y1={0} y2={12} strokeDasharray="2 2" strokeWidth={1.5} className="stroke-faint" />
+        </svg>
         Company Activity
       </span>
       <span className="relative" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
@@ -422,7 +431,7 @@ function Legend() {
             <span className="text-fore">Market Price</span> is the closing price of each trading day, adjusted for stock splits.
           </span>
           <span className="mt-1.5 block">
-            <span className="text-fore">Company Activity</span> marks earnings reports, notable SEC filings and major news, each step holding the closing price after the event until the next one.
+            <span className="text-fore">Company Activity</span> marks earnings reports, notable SEC filings and major news with a thin line on the first trading day that could react to them. Hover a line or its label for the details.
           </span>
         </span>
       </span>
@@ -430,67 +439,40 @@ function Legend() {
   );
 }
 
-type StepsProps = {
-  steps: ReturnType<typeof activitySteps>;
+type MarkersProps = {
+  markers: ActivityMarker[];
+  labels: ReturnType<typeof placeMarkerLabels>;
   x: (i: number) => number;
-  y: (v: number) => number;
-  plotT: number;
-  plotB: number;
-  priceHits: (x0: number, x1: number, y0: number, y1: number) => number;
+  /** Top of the marker lines. */
+  top: number;
+  /** The plot baseline: the strip starts here. */
+  baseY: number;
+  hover: number | null;
 };
 
 /**
- * The grey step outline, corners rounded (STEP_RADIUS), over a grey fill
- * that fades to nothing at the plot bottom, and its labels. A label sits centred on its step,
- * above the step line or below it, whichever crosses the price line less
- * (a surface halo keeps it legible where it does); a step too short for its
- * label leaves it to the tooltip.
+ * One thin dashed grey line per marker across the plot, a short tick under
+ * the baseline and its label in the strip (placeMarkerLabels: never overlapping,
+ * a label with no room leaves its marker to the tooltip). The hovered marker darkens.
  */
-function Steps({ steps, x, y, plotT, plotB, priceHits }: StepsProps) {
-  const gradient = `sc-steps-${useId().replace(/:/g, "")}`;
-  if (!steps.length) return null;
-  const runs = stepRuns(steps, x, y);
-  const lines = runs.map((run) => roundedPath(run, STEP_RADIUS));
+function Markers({ markers, labels, x, top, baseY, hover }: MarkersProps) {
+  if (!markers.length) return null;
   return (
     <g pointerEvents="none">
-      <defs>
-        {/* From the step line's grey at the run's top to nothing at the plot bottom. */}
-        <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" className="[stop-color:rgb(var(--f-fore))] [stop-opacity:0.14] dark:[stop-opacity:0.12]" />
-          <stop offset="1" className="[stop-color:rgb(var(--f-fore))] [stop-opacity:0]" />
-        </linearGradient>
-      </defs>
-      {runs.map((run, k) => (
-        <path key={`a${k}`} d={`${lines[k]}L${run[run.length - 1]![0].toFixed(1)},${plotB}L${run[0]![0].toFixed(1)},${plotB}Z`} fill={`url(#${gradient})`} />
-      ))}
-      {lines.map((d, k) => (
-        <path key={`l${k}`} d={d} fill="none" className="stroke-fore/[0.32] dark:stroke-fore/[0.30]" strokeWidth={1} strokeLinejoin="round" />
-      ))}
-      {steps.map((s) => {
-        const w = x(s.to) - x(s.from);
-        const textW = s.label.length * 6.4 + 14;
-        if (w < textW) return null;
-        const sy = y(s.level);
-        const cx = (x(s.from) + x(s.to)) / 2;
-        // Text boxes 12px tall, 5px off the step line, inside the plot; the side over fewer closes wins.
-        const fits = (y0: number) => y0 >= plotT - 4 && y0 + 12 <= plotB + 4;
-        const hits = (y0: number) => (fits(y0) ? priceHits(cx - textW / 2, cx + textW / 2, y0 - 2, y0 + 14) : Infinity);
-        const above = hits(sy - 17);
-        const below = hits(sy + 5);
-        if (above === Infinity && below === Infinity) return null;
-        const ty = above <= below ? sy - 17 : sy + 5;
+      {markers.map((m, k) => {
+        const mx = Math.round(x(m.i)) + 0.5;
+        const on = hover === m.i;
+        const l = labels[k];
         return (
-          <text
-            key={`${s.from}-${s.label}`}
-            x={cx}
-            y={ty + 9.5}
-            textAnchor="middle"
-            className="fill-quiet stroke-surface text-[10px] font-medium uppercase tracking-[0.06em] [paint-order:stroke]"
-            strokeWidth={3}
-            strokeLinejoin="round"
-          >
-            {s.label}
-          </text>
+          <g key={m.i}>
+            <line x1={mx} x2={mx} y1={top} y2={baseY} strokeDasharray="2 3" className={on ? "stroke-fore/[0.4]" : "stroke-fore/[0.16] dark:stroke-fore/[0.2]"} />
+            <line x1={mx} x2={mx} y1={baseY} y2={baseY + 5} className={on ? "stroke-fore/[0.6]" : "stroke-fore/[0.32]"} />
+            {l ? (
+              <text x={(l.x0 + l.x1) / 2} y={baseY + 15} textAnchor="middle" className={`text-[10px] font-medium uppercase tracking-[0.06em] ${on ? "fill-fore" : "fill-quiet"}`}>
+                {l.text}
+              </text>
+            ) : null}
+          </g>
         );
       })}
     </g>

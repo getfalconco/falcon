@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  activitySteps,
+  activityMarkers,
   calendarReactDay,
   earningsEvents,
   earningsLabel,
@@ -14,13 +14,12 @@ import {
   mergeActivity,
   niceTicks,
   otherEvents,
+  placeMarkerLabels,
   rangeFrom,
-  roundedPath,
   reactionDay,
   sessionIndex,
   sharesToday,
   sourceInitials,
-  stepRuns,
   type ActivityEvent,
   type ChartPoint,
 } from "./chart";
@@ -121,35 +120,64 @@ test("activity merges in date order, earnings first on a shared session", () => 
   assert.deepEqual(mergeActivity([a], [b, c]).map((e) => e.label), ["LEADERSHIP", "NOV EARNINGS", "GUIDANCE"]);
 });
 
-test("steps: held at the event close until the next event, carried into the range", () => {
+test("markers: one per session in view, every event of the session kept", () => {
   const dates = sessions("2026-01-05", 30);
   const points = pts(dates, (i) => 100 + i);
   const ev = (i: number, label: string, kind: ActivityEvent["kind"] = "earnings"): ActivityEvent => ({ date: dates[i]!, kind, label, title: label });
   const events = [ev(3, "A"), ev(12, "B"), ev(12, "X", "news"), ev(20, "C")];
 
-  const all = activitySteps(points, events);
   assert.deepEqual(
-    all.map((s) => [s.from, s.to, s.level, s.label, s.events.length, s.carried]),
+    activityMarkers(points, events).map((m) => [m.i, m.label, m.events.length]),
     [
-      [3, 12, 103, "A", 1, false],
-      [12, 20, 112, "B", 2, false],
-      [20, 29, 120, "C", 1, false],
+      [3, "A", 1],
+      [12, "B", 2],
+      [20, "C", 1],
     ],
   );
-
-  // A range starting at 15: B is carried in from the left edge, A is gone.
-  const view = activitySteps(points, events, 15, 29);
-  assert.deepEqual(
-    view.map((s) => [s.from, s.to, s.level, s.label, s.carried]),
-    [
-      [15, 20, 112, "B", true],
-      [20, 29, 120, "C", false],
-    ],
-  );
+  // A range from 15: only C is in view, nothing is carried in from the left.
+  assert.deepEqual(activityMarkers(points, events, 15, 29).map((m) => m.i), [20]);
+  // A range ending at 19 drops C.
+  assert.deepEqual(activityMarkers(points, events, 0, 19).map((m) => m.i), [3, 12]);
 
   // Events off the session grid or past the end are ignored.
-  assert.equal(activitySteps(points, [{ date: "2026-01-10", kind: "news", label: "Z", title: "" }]).length, 0);
-  assert.deepEqual(activitySteps([], events), []);
+  assert.equal(activityMarkers(points, [{ date: "2026-01-10", kind: "news", label: "Z", title: "" }]).length, 0);
+  assert.deepEqual(activityMarkers([], events), []);
+});
+
+test("marker labels: no overlaps, earnings first, shortened before dropped, kept inside the plot", () => {
+  const w = (t: string) => t.length * 6;
+  const placed = placeMarkerLabels(
+    [
+      { x: 2, label: "OFFERING", kind: "filing" },
+      { x: 200, label: "LEADERSHIP", kind: "news" },
+      { x: 230, label: "NOV EARNINGS", kind: "earnings" },
+      { x: 300, label: "LEGAL", kind: "news" },
+      { x: 398, label: "AGREEMENT", kind: "filing" },
+    ],
+    0,
+    400,
+    w,
+  );
+  // Pinned to the left edge.
+  assert.deepEqual(placed[0], { text: "OFFERING", x0: 0, x1: 48 });
+  // Earnings placed first at full length; the LEADERSHIP label beside it has no room.
+  assert.deepEqual(placed[2], { text: "NOV EARNINGS", x0: 194, x1: 266 });
+  assert.equal(placed[1], null);
+  assert.equal(placed[3]?.text, "LEGAL");
+  // Pinned to the right edge.
+  assert.deepEqual(placed[4], { text: "AGREEMENT", x0: 346, x1: 400 });
+
+  // Two earnings close together: the second shortens to fit.
+  const pair = placeMarkerLabels(
+    [
+      { x: 100, label: "AUG EARNINGS", kind: "earnings" },
+      { x: 170, label: "NOV EARNINGS", kind: "earnings" },
+    ],
+    0,
+    400,
+    w,
+  );
+  assert.deepEqual(pair.map((p) => p?.text), ["AUG EARNINGS", "EARNINGS"]);
 });
 
 test("source initials", () => {
@@ -187,27 +215,4 @@ test("ranges, ticks and numbers", () => {
   assert.equal(formatTick(0.25, 0.05, false), "$0.25");
   assert.equal(formatTick(3e12, 5e11, true), "$3.0T");
   assert.equal(formatTick(90e9, 5e9, true), "$90B");
-});
-
-test("rounded steps: corners eased, clamped on short steps, straight runs kept straight", () => {
-  // One step up: corner at (10,0) and (10,-20), radius 5.
-  assert.equal(roundedPath([[0, 0], [10, 0], [10, -20], [30, -20]], 5), "M0,0L5,0Q10,0 10,-5L10,-15Q10,-20 15,-20L30,-20");
-  // A 4px rise: the radius is clamped to 2 so the corners meet, never overshoot.
-  assert.equal(roundedPath([[0, 0], [10, 0], [10, -4], [30, -4]], 5), "M0,0L8,0Q10,0 10,-2L10,-2Q10,-4 12,-4L30,-4");
-  // Same level twice: one straight line.
-  assert.equal(roundedPath([[0, 5], [10, 5], [10, 5], [20, 5]], 5), "M0,5L20,5");
-  assert.equal(roundedPath([], 5), "");
-  const runs = stepRuns(
-    [
-      { from: 0, to: 2, level: 1 },
-      { from: 2, to: 4, level: 2 },
-      { from: 6, to: 8, level: 3 },
-    ],
-    (i) => i * 10,
-    (v) => 100 - v * 10,
-  );
-  assert.deepEqual(runs, [
-    [[0, 90], [20, 90], [20, 80], [40, 80]],
-    [[60, 70], [80, 70]],
-  ]);
 });
