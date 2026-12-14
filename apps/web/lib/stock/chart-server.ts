@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { getHistory } from "@/lib/prices-api";
+import { getHistory, normalizeTicker } from "@/lib/prices-api";
 import { createNewsPool } from "@/lib/news/store";
 import { publisherDomain } from "@/lib/news/publishers";
 import { headlineKey, isClickbait } from "@/lib/news/relevance";
@@ -48,11 +48,14 @@ import {
  * leaves its part empty and the chart still draws.
  */
 
+/** Connections stay open a minute between page views (the stock page's reads share them), not the default 10 seconds. */
+const POOL_IDLE_MS = 60_000;
+
 let pool: pg.Pool | null = null;
 export function db(): pg.Pool | null {
   const url = process.env.DATABASE_URL;
   if (!url) return null;
-  pool ??= createNewsPool(url, 3);
+  pool ??= createNewsPool(url, 3, POOL_IDLE_MS);
   return pool;
 }
 
@@ -199,6 +202,11 @@ export async function readTickerNews(p: pg.Pool, ticker: string, opts: { highImp
 
 /** Everything the chart draws for one ticker; the empty shape when it has no prices. Throws only when the price read fails. */
 export async function getStockChart(ticker: string): Promise<StockChartData> {
+  // The reads that need only the ticker start beside the price read (and open the pool's connections meanwhile).
+  const early = db();
+  const symbol = normalizeTicker(ticker);
+  const sharesRead = early && symbol ? settle(readShares(early, symbol), null, "shares") : null;
+  if (early) storyTimes(early).catch(() => undefined);
   const history = await getHistory(ticker, "max");
   if (!history.count || !history.asOf || !history.from) return emptyChartData(ticker);
   const points: ChartPoint[] = history.bars.map((b) => [b[0], b[4]]);
@@ -216,7 +224,7 @@ export async function getStockChart(ticker: string): Promise<StockChartData> {
   const t = history.ticker;
   const from = history.from;
   const [shares, historical, calendar, filings, stories] = await Promise.all([
-    settle(readShares(p, t), null, "shares"),
+    sharesRead && symbol === t ? sharesRead : settle(readShares(p, t), null, "shares"),
     settle(readHistoricalEarnings(p, t, from), [], "historical earnings"),
     settle(readCalendarEarnings(p, t, history.asOf), [], "earnings calendar"),
     settle(readFilings(p, t, from), [], "filings"),

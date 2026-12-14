@@ -230,6 +230,9 @@ export async function readListingStart(db: SupabaseClient, ticker: string): Prom
 export async function getHistory(ticker: string, range: PriceRange = "1y", db: SupabaseClient = getSupabaseAdmin()): Promise<PriceHistory> {
   const t = normalizeTicker(ticker);
   if (!t) return emptyHistory(ticker, range);
+  // The splits read needs only the ticker: it runs beside the first reads (unused, and its error ignored, when there are no bars).
+  const splits = readSplits(db, t);
+  splits.catch(() => undefined);
   const [newest, listedFrom] = await Promise.all([db.from("prices_daily").select("date").eq("ticker", t).order("date", { ascending: false }).limit(1), readListingStart(db, t)]);
   if (newest.error) throw newest.error;
   const asOf = (newest.data?.[0] as { date: string } | undefined)?.date;
@@ -246,7 +249,7 @@ export async function getHistory(ticker: string, range: PriceRange = "1y", db: S
     rows.push(...page.map(toBar));
     if (page.length < PAGE) break;
   }
-  return historyOf(t, range, rows, await readSplits(db, t), listedFrom);
+  return historyOf(t, range, rows, await splits, listedFrom);
 }
 
 /** The last close of `ticker`, its change against the session before, volume and date. Throws on a database error. */

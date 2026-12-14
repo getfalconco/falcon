@@ -49,9 +49,10 @@ const RESERVE = 10;
 /** A batch that may not wait on the limit still waits this long for Finnhub's minute to reset. */
 const SHORT_WAIT_MS = 2_500;
 
-export function createNewsPool(url: string, max = 2): pg.Pool {
+/** `idleMs`: how long an unused connection stays open (a new one costs a TLS handshake and login, ~0.5-0.8 s to the pooler). */
+export function createNewsPool(url: string, max = 2, idleMs = 10_000): pg.Pool {
   const local = /@(localhost|127\.0\.0\.1)(:|\/)/.test(url);
-  const pool = new pg.Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false }, max, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000 });
+  const pool = new pg.Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false }, max, idleTimeoutMillis: idleMs, connectionTimeoutMillis: 8_000 });
   pool.on("error", () => undefined);
   return pool;
 }
