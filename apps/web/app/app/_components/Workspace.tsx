@@ -381,6 +381,8 @@ function WorkspaceScoped({
   // Sightings and Help open in the card without being tabs; any tab action returns to the tab.
   const [section, setSection] = useState<Section>("tab");
   const [guideOpen, setGuideOpen] = useState(false);
+  /** Integrations' connect page is open: it brings its own header, so the page header steps aside. */
+  const [integrationsConnecting, setIntegrationsConnecting] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The section Settings opens on when something asks for one ("All positions" opens Portfolio).
@@ -897,9 +899,11 @@ function WorkspaceScoped({
         return { icon: TAB_ICON.metrics, name: "Metrics", actions };
       case "markets":
         return { icon: TAB_ICON.markets, name: "Markets", actions };
+      case "integrations":
+        if (integrationsConnecting) return null;
+        return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
       case "graph":
       case "calendar":
-      case "integrations":
         return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
       case "strategy":
         return { icon: TAB_ICON.strategy, name: ASSISTANT_NAME, detail: <ChatTitle tabId={tab.id} />, actions };
@@ -959,7 +963,7 @@ function WorkspaceScoped({
     if (tab.kind === "integrations") {
       return (
         <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
-          <IntegrationsView />
+          <IntegrationsView onConnectPage={setIntegrationsConnecting} />
         </div>
       );
     }

@@ -7,6 +7,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { BROKERS, REGIONS, REGION_LABEL, brokerDescription, filterBrokers, type Broker, type BrokerRegion } from "@/lib/integrations";
 import { fetchPortfolioSources, importBrokerHoldings, openBrokerWindow, type PortfolioSources } from "@/lib/portfolio-client";
 import { useWorkspace } from "../context";
+import { ConnectPage } from "./ConnectPage";
 
 /**
  * Integrations: the brokerages Falcon imports from (lib/integrations.ts), as
@@ -19,6 +20,10 @@ import { useWorkspace } from "../context";
  * importBrokerHoldings): a
  * window opens on SnapTrade's Connection Portal at that broker's login; the
  * positions come back into the portfolio and nothing stays linked.
+ *
+ * A card's Connect first opens ConnectPage for that integration in place of
+ * the grid and its top row; `onConnectPage` tells the Workspace so it hides
+ * the page header too. The page's own Connect button runs the import.
  *
  * Entrance: the top row, the heading and the cards fade and rise one after
  * another (.today-in in globals.css; no delays under reduced motion).
@@ -48,7 +53,7 @@ function Hi({ icon, px, className }: { icon: IconSvgElement; px: number; classNa
   return <HugeiconsIcon icon={icon} size={32} strokeWidth={2} color="currentColor" className={className} style={{ width: px, height: px }} aria-hidden />;
 }
 
-export function IntegrationsView() {
+export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boolean) => void } = {}) {
   const { getToken, setPortfolio, saveImport, userId } = useWorkspace();
   const [tab, setTab] = useState<Tab>("browse");
   const [query, setQuery] = useState("");
@@ -56,6 +61,7 @@ export function IntegrationsView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [sources, setSources] = useState<PortfolioSources | null>(null);
+  const [opened, setOpened] = useState<Broker | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const preview = userId === "preview" || userId.startsWith("preview:");
 
@@ -67,6 +73,12 @@ export function IntegrationsView() {
       abortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    onConnectPage?.(opened !== null);
+  }, [onConnectPage, opened]);
+  useEffect(() => () => onConnectPage?.(false), [onConnectPage]);
+  const closePage = useCallback(() => setOpened(null), []);
 
   const shown = useMemo(() => (tab === "browse" ? filterBrokers([FALCON_PAPER, ...BROKERS], query, regions) : []), [tab, query, regions]);
 
@@ -103,6 +115,20 @@ export function IntegrationsView() {
     },
     [busy, getToken, preview, saveImport, setPortfolio, sources],
   );
+
+  if (opened) {
+    const paper = opened === FALCON_PAPER;
+    return (
+      <ConnectPage
+        broker={opened}
+        busy={busy === opened.slug}
+        note={note}
+        onBack={closePage}
+        // Falcon Paper: Connect does nothing for now; its instructions will be added later.
+        onConnect={paper ? () => {} : () => void connect(opened)}
+      />
+    );
+  }
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -147,8 +173,7 @@ export function IntegrationsView() {
                         description={paper ? FALCON_PAPER_DESCRIPTION : undefined}
                         busy={busy === b.slug}
                         disabled={busy !== null}
-                        // Falcon Paper: Connect does nothing for now; its instructions will be added later.
-                        onConnect={paper ? () => {} : () => void connect(b)}
+                        onConnect={() => setOpened(b)}
                       />
                     </li>
                   );
