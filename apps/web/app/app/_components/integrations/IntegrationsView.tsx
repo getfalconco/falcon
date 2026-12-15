@@ -31,6 +31,16 @@ const enter = (step: number) => ({ "--today-delay": `${step * STEP_MS}ms` }) as 
 const SECONDARY =
   "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover";
 
+/** Falcon's own paper account, first in the grid. Not a SnapTrade broker: its Connect does nothing yet. */
+const FALCON_PAPER: Broker = {
+  slug: "falcon-paper",
+  name: "Falcon Paper",
+  regions: REGIONS,
+  icon: { kind: "app", src: "/brand/falcon-icon-on-light.png", inset: true },
+  snaptrade: "",
+};
+const FALCON_PAPER_DESCRIPTION = "Practice trading with a paper account.";
+
 type Tab = "browse" | "connected";
 type Note = { tone: "ok" | "error"; text: string };
 
@@ -58,7 +68,7 @@ export function IntegrationsView() {
     };
   }, []);
 
-  const shown = useMemo(() => (tab === "browse" ? filterBrokers(BROKERS, query, regions) : []), [tab, query, regions]);
+  const shown = useMemo(() => (tab === "browse" ? filterBrokers([FALCON_PAPER, ...BROKERS], query, regions) : []), [tab, query, regions]);
 
   const connect = useCallback(
     async (broker: Broker) => {
@@ -128,11 +138,21 @@ export function IntegrationsView() {
             </h2>
             {shown.length ? (
               <ul className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,272px),1fr))] gap-3">
-                {shown.map((b, i) => (
-                  <li key={b.slug} className="today-in" style={enter(2 + i)}>
-                    <BrokerCard broker={b} busy={busy === b.slug} disabled={busy !== null} onConnect={() => void connect(b)} />
-                  </li>
-                ))}
+                {shown.map((b, i) => {
+                  const paper = b === FALCON_PAPER;
+                  return (
+                    <li key={b.slug} className="today-in" style={enter(2 + i)}>
+                      <BrokerCard
+                        broker={b}
+                        description={paper ? FALCON_PAPER_DESCRIPTION : undefined}
+                        busy={busy === b.slug}
+                        disabled={busy !== null}
+                        // Falcon Paper: Connect does nothing for now; its instructions will be added later.
+                        onConnect={paper ? () => {} : () => void connect(b)}
+                      />
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="mt-2.5 text-fs-13 text-quiet">No brokers match {query.trim() ? `"${query.trim()}"` : "these filters"}.</p>
@@ -292,7 +312,7 @@ function FiltersMenu({ value, onChange }: { value: ReadonlySet<BrokerRegion>; on
   );
 }
 
-function BrokerCard({ broker, busy, disabled, onConnect }: { broker: Broker; busy: boolean; disabled: boolean; onConnect: () => void }) {
+function BrokerCard({ broker, description, busy, disabled, onConnect }: { broker: Broker; description?: string; busy: boolean; disabled: boolean; onConnect: () => void }) {
   return (
     <article className="flex h-full flex-col rounded-xl border border-line/[0.08] bg-surface p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-raised dark:shadow-none">
       <div className="flex items-start justify-between gap-3">
@@ -312,7 +332,7 @@ function BrokerCard({ broker, busy, disabled, onConnect }: { broker: Broker; bus
       <h3 className="mt-3 text-fs-14 font-medium leading-fs-20 text-fore">{broker.name}</h3>
       <p className="mt-0.5 text-fs-13 leading-fs-18 text-quiet">
         {/* "Read-only." never breaks at its hyphen. */}
-        {brokerDescription(broker)
+        {(description ?? brokerDescription(broker))
           .split(/(Read-only\.)/)
           .map((part, i) => (part === "Read-only." ? <span key={i} className="whitespace-nowrap">{part}</span> : part))}
       </p>
