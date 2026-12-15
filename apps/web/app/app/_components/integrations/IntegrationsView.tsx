@@ -36,7 +36,7 @@ const FALCON_PAPER: Broker = {
   slug: "falcon-paper",
   name: "Falcon Paper",
   regions: REGIONS,
-  icon: { kind: "app", src: "/brand/falcon-icon-on-light.png", inset: true },
+  icon: { kind: "app", src: "/brand/falcon-icon-on-light.png", inset: true, zoom: 0.6 },
   snaptrade: "",
 };
 const FALCON_PAPER_DESCRIPTION = "Practice trading with a paper account.";
