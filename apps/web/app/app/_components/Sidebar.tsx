@@ -18,7 +18,7 @@ import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
  *   unless the member collapses it to icons (56px) with the button in its
  *   header. Top to bottom: the Falcon mark and wordmark with that button, the
  *   inline stock search (it widens a collapsed sidebar while it has focus), the workspace selector (off for
- *   now), the views (Dashboard and Markets), then the account row (its menu
+ *   now), the views (Dashboard, Markets, Falcon AI), then the account row (its menu
  *   holds Settings and Sign out).
  * - Without (the admin): icons only (56px); hovering or tabbing into it
  *   grows it in place to the full sidebar (the main area narrows to make
@@ -126,12 +126,12 @@ export const NAV: RailItem<NavId>[] = [
   },
   { id: "markets", label: "Markets", icon: MarketsIcon },
   { id: "sightings", label: "Sightings", icon: Zap },
+  { id: "strategy", label: "Falcon AI", icon: MessageSquareText },
 ];
 
 /**
  * The workspace rail: NAV without Sightings, which opens from See all on the Dashboard.
- * Falcon AI and Integrations have no rail item: Falcon AI opens from the Today composer
- * and "Ask Falcon AI" buttons, Integrations from the Today page's connect card.
+ * Integrations has no rail item: it opens from the Today page's connect card.
  */
 export const RAILS = {
   portfolio: NAV.filter((n) => n.id !== "sightings"),
