@@ -27,8 +27,17 @@
  *
  * Batch requests carry the same parameters as the live call (run.ts
  * opusParams) except the server-side fallback, which batches do not take.
- * Table: public.news_process_batches (migration 20261221, not applied yet);
- * every step does nothing while it is missing.
+ *
+ * Double pay: a story opened (processed live) after it was submitted is
+ * paid twice. Live wins: the batch's answer is discarded at collect time,
+ * and each such row is kept as superseded with the discarded answer's cost
+ * (discarded_cost_usd, at batch prices), the winning attempt (processing_id)
+ * and finished_at, so the monthly total can be read from the table
+ * (research/news-process-cost/report.md has the query).
+ *
+ * Table: public.news_process_batches (migration 20261221, registered in
+ * packages/engine/scripts/migrate.ts); every step does nothing while it is
+ * missing.
  */
 
 import { createHash } from "node:crypto";
@@ -63,7 +72,8 @@ export interface BatchQueue {
   queued(limit: number): Promise<QueueRow[]>;
   submitted(): Promise<QueueRow[]>;
   markSubmitted(rows: readonly { id: string; customId: string; promptSha: string; replay: Replay }[], batchId: string): Promise<void>;
-  settle(id: string, status: "done" | "superseded" | "failed", fields?: { processingId?: string | null; error?: string | null }): Promise<void>;
+  /** discardedCostUsd: a paid answer dropped because the story was processed another way first (double pay). */
+  settle(id: string, status: "done" | "superseded" | "failed", fields?: { processingId?: string | null; error?: string | null; discardedCostUsd?: number | null }): Promise<void>;
 }
 
 /** The part of the Message Batches API used here (client.messages.batches; a mock in the tests). */
@@ -172,10 +182,23 @@ async function prepareStory(deps: BatchDeps, row: QueueRow, step0: { picker?: Pr
   }
 }
 
-export type BatchSummary = { collected: number; stored: number; superseded: number; failed: number; waiting: number; queued: number; submitted: number; direct: number; batchId: string | null };
+export type BatchSummary = {
+  collected: number;
+  stored: number;
+  superseded: number;
+  failed: number;
+  waiting: number;
+  queued: number;
+  submitted: number;
+  direct: number;
+  batchId: string | null;
+  /** Paid batch answers discarded because a live run won (double pay), and their cost. */
+  doublePaid?: number;
+  discardedUsd?: number;
+};
 
 export const batchSummaryLine = (s: BatchSummary) =>
-  `[news-process-batch] collected=${s.collected} stored=${s.stored} superseded=${s.superseded} failed=${s.failed} waiting=${s.waiting} queued=${s.queued} submitted=${s.submitted} stored_without_batch=${s.direct}${s.batchId ? ` batch=${s.batchId}` : ""}`;
+  `[news-process-batch] collected=${s.collected} stored=${s.stored} superseded=${s.superseded} failed=${s.failed} waiting=${s.waiting} queued=${s.queued} submitted=${s.submitted} stored_without_batch=${s.direct}${s.doublePaid ? ` double_paid=${s.doublePaid} discarded=$${(s.discardedUsd ?? 0).toFixed(4)}` : ""}${s.batchId ? ` batch=${s.batchId}` : ""}`;
 
 const claimAuto = (store: ProcessStore, row: { storyId: string; sourceKey: string }) =>
   store.claim({ storyId: row.storyId, sourceKey: row.sourceKey, userId: null, model: PROCESS_MODEL, promptVersion: PROCESS_PROMPT_VERSION, trigger: "auto" });
@@ -202,15 +225,23 @@ export async function collectBatches(deps: BatchDeps, s: BatchSummary): Promise<
         await deps.queue.settle(r.id, "failed", { error: `batch request ${res?.type ?? "missing"}` });
         continue;
       }
-      if (await deps.store.find(r.storyId, r.sourceKey)) {
+      const answer = answerOf(res.message, { batch: true });
+      // Live wins: the story was processed another way (an open, a click) after it was sent; the paid answer is dropped and logged.
+      const discard = async (winner: { id: string; trigger: string }) => {
         s.superseded++;
-        await deps.queue.settle(r.id, "superseded", { error: "processed another way first" });
+        s.doublePaid = (s.doublePaid ?? 0) + 1;
+        s.discardedUsd = (s.discardedUsd ?? 0) + answer.usage.costUsd;
+        log(`[news-process-batch] double pay: story=${r.storyId} batch=${batchId} discarded=$${answer.usage.costUsd.toFixed(4)} live_attempt=${winner.id} live_trigger=${winner.trigger}`);
+        await deps.queue.settle(r.id, "superseded", { processingId: winner.id, error: "processed another way first; the batch answer was discarded", discardedCostUsd: answer.usage.costUsd });
+      };
+      const held = await deps.store.find(r.storyId, r.sourceKey);
+      if (held) {
+        await discard(held);
         continue;
       }
       const { row, created } = await claimAuto(deps.store, r);
       if (!created) {
-        s.superseded++;
-        await deps.queue.settle(r.id, "superseded", { processingId: row.id, error: "processed another way first" });
+        await discard(row);
         continue;
       }
       const rep = replaying(r.replay);
@@ -218,7 +249,7 @@ export async function collectBatches(deps: BatchDeps, s: BatchSummary): Promise<
         pool: deps.pool,
         trigger: "auto",
         log,
-        analyst: batchAnalyst(answerOf(res.message, { batch: true }), r.promptSha ?? "", deps.live),
+        analyst: batchAnalyst(answer, r.promptSha ?? "", deps.live),
         picker: rep.picker,
         origin: rep.origin,
         ...(deps.sameEvent !== undefined ? { sameEvent: deps.sameEvent } : {}),
@@ -401,12 +432,10 @@ export class PgBatchQueue implements BatchQueue {
     }
   }
 
-  async settle(id: string, status: "done" | "superseded" | "failed", fields: { processingId?: string | null; error?: string | null } = {}): Promise<void> {
-    await this.pool.query(`update public.news_process_batches set status = $2, processing_id = coalesce($3::bigint, processing_id), error = $4, finished_at = now() where id = $1 and status in ('queued', 'submitted')`, [
-      id,
-      status,
-      fields.processingId ?? null,
-      fields.error ?? null,
-    ]);
+  async settle(id: string, status: "done" | "superseded" | "failed", fields: { processingId?: string | null; error?: string | null; discardedCostUsd?: number | null } = {}): Promise<void> {
+    await this.pool.query(
+      `update public.news_process_batches set status = $2, processing_id = coalesce($3::bigint, processing_id), error = $4, discarded_cost_usd = $5, finished_at = now() where id = $1 and status in ('queued', 'submitted')`,
+      [id, status, fields.processingId ?? null, fields.error ?? null, fields.discardedCostUsd ?? null],
+    );
   }
 }

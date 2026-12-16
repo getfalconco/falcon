@@ -7,6 +7,8 @@ import { shownByDefault, type NewsListItem, type NewsRelation } from "@/lib/stoc
 import type { StockDescription } from "@/lib/stock/description-server";
 import type { CompanyProfile } from "@/lib/stock/profile";
 import { PublisherBadge } from "./PublisherBadge";
+import { useWorkspace } from "../context";
+import { NewsProcessCard, type ProcessTarget } from "../database/NewsProcessCard";
 
 /**
  * The stock page section under the price chart (TickerTab.tsx StockMain):
@@ -20,7 +22,10 @@ import { PublisherBadge } from "./PublisherBadge";
  *          from GET /api/stock/[symbol]/description (hidden when there is none)
  *   News   recent stories for the ticker (GET /api/stock/[symbol]/news, the
  *          chart's shaping: corrected times, no clickbait or repeats) with a
- *          filter (All, High impact, Filings) and paging
+ *          filter (All, High impact, Filings) and paging; "Analysis" on a
+ *          mid impact or processed story opens its analysis
+ *          (NewsProcessCard, member mode: POST /api/news/process/open, which
+ *          starts a mid story never processed, once for everyone)
  *
  * Metrics and AI Research Assistant have no body yet.
  */
@@ -254,10 +259,19 @@ function useAnalysisLink(): ((storyId: string) => string) | null {
   return admin ? (storyId) => `/admin/news?story=${encodeURIComponent(storyId)}` : null;
 }
 
+/** A story the member can open the analysis of: processed already, or mid impact (processed on open). */
+const canOpenAnalysis = (n: NewsListItem) => n.processed || n.impact === "mid";
+
+/** "news:123" or "filing:45" to the card's target. */
+function targetOf(n: NewsListItem): ProcessTarget | null {
+  const m = /^(news|filing):(\d+)$/.exec(n.id);
+  return m ? { kind: m[1] as "news" | "filing", id: Number(m[2]), headline: n.headline } : null;
+}
+
 const RELATION_LABEL: Record<NewsRelation, string> = { primary: "", competitor: "Competitor", supplier: "Supplier", customer: "Customer" };
 const PILL = "inline-flex h-[18px] items-center rounded px-1.5 text-fs-11 font-medium leading-none";
 
-/** Impact, this ticker's relation and its expected direction, from the stored classification; nothing for what is not known. */
+/** Impact, this ticker's relation and, for the story's own company only, what the news says for it (a summary, not a forecast); nothing for what is not known. */
 function StoryLabels({ n, ticker }: { n: NewsListItem; ticker: string }) {
   return (
     <>
@@ -265,12 +279,12 @@ function StoryLabels({ n, ticker }: { n: NewsListItem; ticker: string }) {
       {n.impact === "mid" ? <span className={`${PILL} bg-line/[0.06] text-quiet`}>Mid</span> : null}
       {n.relation ? <span className={`${PILL} bg-line/[0.06] text-quiet`}>{n.relation === "primary" ? `About ${ticker}` : RELATION_LABEL[n.relation]}</span> : null}
       {n.direction === "positive" ? (
-        <span className="inline-flex text-up" title={`Expected positive for ${ticker}`} aria-label={`Expected positive for ${ticker}`}>
+        <span className="inline-flex text-up" title={`The news reads positive for ${ticker}. A summary of the story, not a forecast.`} aria-label={`The news reads positive for ${ticker}`}>
           <Hi icon={ArrowUp02Icon} px={13} />
         </span>
       ) : null}
       {n.direction === "negative" ? (
-        <span className="inline-flex text-down" title={`Expected negative for ${ticker}`} aria-label={`Expected negative for ${ticker}`}>
+        <span className="inline-flex text-down" title={`The news reads negative for ${ticker}. A summary of the story, not a forecast.`} aria-label={`The news reads negative for ${ticker}`}>
           <Hi icon={ArrowDown02Icon} px={13} />
         </span>
       ) : null}
@@ -289,6 +303,8 @@ function News({ ticker }: { ticker: string }) {
   const [page, setPage] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const analysisLink = useAnalysisLink();
+  const { openTicker } = useWorkspace();
+  const [analysis, setAnalysis] = useState<ProcessTarget | null>(null);
   const data = useJson<{ items: NewsListItem[] }>(`/api/stock/${encodeURIComponent(ticker)}/news?filter=${filter}`);
   const all = data?.items ?? [];
   const gated = filter === "all";
@@ -325,13 +341,14 @@ function News({ ticker }: { ticker: string }) {
       <ul className={`mt-2 transition-opacity ${data === undefined ? "min-h-[176px] opacity-50" : shown.length ? "min-h-[176px]" : ""}`} aria-busy={data === undefined}>
         {shown.map((n) => {
           const href = n.processed && analysisLink ? analysisLink(n.id) : n.url;
+          const target = canOpenAnalysis(n) ? targetOf(n) : null;
           return (
-            <li key={n.id}>
+            <li key={n.id} className="relative">
               <a
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="-mx-2 flex items-start gap-3 rounded-lg px-2 py-2 outline-none transition-colors hover:bg-line/[0.04] focus-visible:ring-2 focus-visible:ring-line/20"
+                className={`-mx-2 flex items-start gap-3 rounded-lg px-2 py-2 outline-none transition-colors hover:bg-line/[0.04] focus-visible:ring-2 focus-visible:ring-line/20 ${target ? "pr-16" : ""}`}
               >
                 <PublisherBadge item={n} size={22} className="mt-px" />
                 <span className="min-w-0 flex-1">
@@ -344,6 +361,15 @@ function News({ ticker }: { ticker: string }) {
                   </span>
                 </span>
               </a>
+              {target ? (
+                <button
+                  type="button"
+                  onClick={() => setAnalysis(target)}
+                  className="absolute bottom-2 right-0 rounded text-fs-12 leading-fs-16 text-quiet outline-none hover:text-fore focus-visible:underline"
+                >
+                  Analysis
+                </button>
+              ) : null}
             </li>
           );
         })}
@@ -362,6 +388,7 @@ function News({ ticker }: { ticker: string }) {
           {showAll ? "Show fewer" : "Show all news"}
         </button>
       ) : null}
+      <NewsProcessCard member target={analysis} start={false} onClose={() => setAnalysis(null)} onStatus={() => undefined} openTicker={openTicker} />
     </div>
   );
 }

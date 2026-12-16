@@ -202,11 +202,12 @@ const ROLE_NAME: Record<string, string> = {
   peer: "peer",
   other: "other company",
 };
-const DIRECTION_NAME: Record<string, string> = { positive: "expected up", negative: "expected down", mixed: "mixed effect", unclear: "effect unclear" };
+/** What the news says for the story's own company: a summary of the story, not a forecast. */
+const DIRECTION_NAME: Record<string, string> = { positive: "news reads positive", negative: "news reads negative", mixed: "news reads mixed", unclear: "news unclear" };
 
-/** "MRVL: primary company, expected down, through sentiment". */
+/** "MRVL: primary company, news reads negative, through sentiment"; a linked company gets no direction ("LITE: supplier, through cost"). */
 function affectedTitle(a: NewsAffected): string {
-  return `${a.ticker}: ${ROLE_NAME[a.role] ?? a.role}, ${DIRECTION_NAME[a.direction] ?? a.direction}, through ${a.channel}`;
+  return a.role === "primary" ? `${a.ticker}: ${ROLE_NAME.primary}, ${DIRECTION_NAME[a.direction] ?? a.direction}, through ${a.channel}` : `${a.ticker}: ${ROLE_NAME[a.role] ?? a.role}, through ${a.channel}`;
 }
 
 function DirectionMark({ direction }: { direction: string }) {
@@ -432,7 +433,7 @@ export function NewsTable() {
                 >
                   <Badge variant="outline" className="gap-0.5 pr-1 font-normal hover:bg-accent" style={{ fontFamily: MONO }}>
                     {a.ticker}
-                    <DirectionMark direction={a.direction} />
+                    {a.role === "primary" ? <DirectionMark direction={a.direction} /> : null}
                   </Badge>
                 </button>
               ))}

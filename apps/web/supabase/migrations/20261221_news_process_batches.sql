@@ -14,7 +14,9 @@
 --                news_processing attempt (processing_id)
 --   superseded   the story was processed another way first (opened by a
 --                member, or the same event processed), so the answer is
---                dropped
+--                dropped; when the batch had already answered (paid), the
+--                answer's cost is kept in discarded_cost_usd and
+--                processing_id names the attempt that won (double pay)
 --   failed       the request errored or expired, or the story's material
 --                changed before the answer came back (error says which)
 -- prompt_sha is the SHA-256 of the user message sent, and replay holds the
@@ -25,8 +27,16 @@
 -- At most one queued or submitted row per story (partial unique index).
 -- Service role only, like news_processing.
 --
--- NOT APPLIED and not registered in packages/engine/scripts/migrate.ts: the
--- batch step tolerates a missing table (it does nothing) until it is applied.
+-- Double pay per month (discarded batch answers):
+--   select date_trunc('month', finished_at) as month, count(*) as stories,
+--          sum(discarded_cost_usd) as usd
+--     from public.news_process_batches
+--    where status = 'superseded' and discarded_cost_usd is not null
+--    group by 1 order by 1 desc;
+--
+-- Registered in packages/engine/scripts/migrate.ts (applied by the
+-- workflows). The batch step tolerates a missing table (it does nothing)
+-- until it is applied.
 
 create table if not exists public.news_process_batches (
   id bigint generated always as identity primary key,
@@ -40,10 +50,13 @@ create table if not exists public.news_process_batches (
   replay jsonb,
   processing_id bigint references public.news_processing (id),
   error text,
+  discarded_cost_usd double precision,
   created_at timestamptz not null default now(),
   submitted_at timestamptz,
   finished_at timestamptz
 );
+
+alter table public.news_process_batches add column if not exists discarded_cost_usd double precision;
 
 create unique index if not exists news_process_batches_live_story_idx
   on public.news_process_batches (story_id) where status in ('queued', 'submitted');

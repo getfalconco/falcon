@@ -186,37 +186,99 @@ Mid processed on demand also gets the Mid-only dedupe rate (28.8%).
   through a batch, against $0.089 live.
 - Failures (12 rows, $0.05) are ignored.
 
-## Unapplied migration
+## Decisions (2026-12-16) and what shipped for them
 
-- `apps/web/supabase/migrations/20261221_news_process_batches.sql` creates
-  the `news_process_batches` table (service role only), which is the queue
-  for item 5. It is **not applied** and **not registered** in
-  `packages/engine/scripts/migrate.ts`. Until it is applied, the batch steps
-  log one line and do nothing. Items 1 to 4 and 6 need no schema change: the
-  trigger values stay `manual` and `auto`, and `duplicateOf` lives in the
-  result JSON.
+1. **Migration 20261221: approved.** It is now registered in
+   `packages/engine/scripts/migrate.ts`, so the workflows apply it after the
+   push. It also gained `discarded_cost_usd` (item 4 below). Until it is
+   applied, the batch steps log one line and do nothing.
+2. **Members open Mid stories themselves.** New endpoint
+   `POST /api/news/process/open` (`app/api/news/process/open/route.ts`,
+   `lib/news/process/server.ts` `openForMember`). It needs a verified Supabase
+   access token, even under `next dev`, and refuses the preview, fixtures and
+   funnel test mode. A stored attempt (done, running, pending or failed) is
+   returned as it is, free and uncounted, so each story runs once and everyone
+   reads that result. Only a Mid story with no attempt starts. The run is
+   stored with `requested_by` = the member. Limits are counted from
+   `news_processing` under one advisory lock, so no new table is needed:
+   - 10 new runs per member in 24 hours. Opening a story that is already
+     analyzed does not count.
+   - The members' own cap, `NEWS_PROCESS_USER_DAILY_CAP_USD` (default $5).
+     Each member run still in flight counts as $0.10.
 
-## Needs approval
+   When a limit is hit the member sees a plain message. If the store cannot
+   count (a table or column is missing), the route answers 503 and nothing
+   runs. In the UI, the stock page's News list shows "Analysis" on Mid and
+   processed stories. It opens the Process card in member mode: the same
+   "Processing..." state, no cost line and no retry. In the preview nothing
+   is sent.
+3. **The admin cap stays $10 and separate.** The admin's clicks and card
+   opens count only attempts without `requested_by`, and members' runs count
+   only their own. Tests cover both directions.
+4. **Double pay is accepted and logged.** At collect time, if the story was
+   already processed live (an open or a click), live wins. The paid batch
+   answer is discarded, and the row is kept as `superseded` with:
+   - `discarded_cost_usd` (its cost at batch prices)
+   - `processing_id` (the attempt that won)
+   - `batch_id`, `story_id` and `finished_at`
 
-1. **Applying migration 20261221.** Item 5 stays inactive until it is
-   applied.
-2. **The member open trigger.** Members see only labels today: the
-   analysis link exists only on the admin card and local admin. So an "open"
-   is the admin card's GET with `open=1`. A member-facing trigger needs a
-   member route and its own cap; it was not added.
-3. **When an open and a batch overlap, the open wins.** If a member opens a
-   holdings story while its batch is running, it is processed live and the
-   batch answer is dropped (superseded), so that story is paid twice. This
-   is rare by construction, because only stories unopened for an hour are
-   batched.
-4. **Member labels lose record-based directions.** A linked company that
-   used to show "likely down" from its own price record now shows unclear
-   on new analyses. The stock page reads `result.affected` direction. Old
-   rows are unchanged.
-5. **On-demand Mid uses the manual cap ($10 a day).** The cap is shared with
-   clicks. Raise `NEWS_PROCESS_DAILY_CAP_USD` if opens should go further.
+   A `double pay:` log line is written, and the run summary shows
+   `double_paid=N discarded=$X`.
+5. **Linked-company direction labels removed.** Only the story's own
+   (primary) company keeps a direction, and it reads as what the news says:
+   - Stock page arrow: the tooltip says "The news reads positive for NVDA. A
+     summary of the story, not a forecast."
+   - Admin News table: the arrow shows on the primary only, and a linked
+     company's tooltip has no direction.
+   - Process card: the column is now "News reads", filled for the primary
+     only. The Affected line reads "NTAP (news reads positive), LITE
+     (supplier)". The priced-in line says "the way the news reads" and no
+     longer says "the expected direction".
+
+   Falcon AI and the Today brief show no news directions, so they are
+   unchanged. Stored data is unchanged.
+
+### Double pay: monthly total
+
+```sql
+select date_trunc('month', finished_at) as month,
+       count(*) as stories,
+       round(sum(discarded_cost_usd)::numeric, 2) as usd
+  from public.news_process_batches
+ where status = 'superseded' and discarded_cost_usd is not null
+ group by 1 order by 1 desc;
+```
+
+Expected size: only Mid holdings stories unopened for an hour are batched,
+and an overlap needs an open during the batch's run (usually under an hour).
+At S1 volumes (about 636 holdings stories a month), even a 5% overlap is
+about 32 stories x $0.043 = **about $1.40 a month**.
+
+### Monthly cost line for item 2
+
+Members' on-demand Mid is bounded by the cap: at most $5 a day, which is
+**$152 a month at the ceiling**. The S1 and S2 estimates above ($26 and $79)
+sit under it. The admin's $10 a day is separate.
 
 ## Tests
+
+Follow-up (decisions above): the new `lib/news/process/member.test.ts` has
+10 tests:
+
+- the $10 and $5 caps kept apart, in both directions
+- 10 a day per member
+- a cached result reused, with no count and no dispatch
+- peek reads only, and High, Low and failed stories never start
+- the Postgres lock and count SQL
+- a missing column refuses
+- double pay discarded and logged with its cost
+- direction labels
+
+`lib/news/process/member-open.test.ts` has 2 tests: a token is required with
+no development pass, and preview, fixture and funnel test mode are refused.
+Existing label tests were updated to the new rule. 77 of 77 pass.
+
+Earlier tests:
 
 - New `lib/news/process/cost.test.ts`, 11 tests, all with mocked clients,
   covering:

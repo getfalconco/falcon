@@ -166,7 +166,7 @@ test("the brief: priced in from the measured move, never from the model", () => 
   const story = { kind: "news" as const, headline: "h", url: "u", publisher: "p", publishedAt: "x", eventAt: "x", primary: "NTAP", symbols: ["NTAP"] };
   assert.match(pricedIn({ story, affected: [primary("positive")], market: { asOf: "x", sessionsSinceNews: 0, note: "", moves: [move(0.05)] } }), /not traded since the news/);
   assert.match(pricedIn({ story, affected: [primary("positive")], market: { asOf: "x", sessionsSinceNews: 2, note: "", moves: [move(0.05)] } }), /At least partly priced in: NTAP \+5\.0% vs its sector \(XLK\)/);
-  assert.match(pricedIn({ story, affected: [primary("positive")], market: { asOf: "x", sessionsSinceNews: 2, note: "", moves: [move(-0.03)] } }), /against the expected direction/);
+  assert.match(pricedIn({ story, affected: [primary("positive")], market: { asOf: "x", sessionsSinceNews: 2, note: "", moves: [move(-0.03)] } }), /against what the news says/);
   assert.match(pricedIn({ story, affected: [primary("unclear")], market: { asOf: "x", sessionsSinceNews: 2, note: "", moves: [move(0.004)] } }), /Little reaction/);
   const lines = briefLines({ summary: "First. Second.", brief: { whatIsNew: "New.", surprise: "Beat." }, surprise: { verdict: "above", versusConsensus: "c", versusGuidance: "g", unverifiedNumbers: [] }, story, affected: [primary("positive")], market: { asOf: "x", sessionsSinceNews: 0, note: "", moves: [] } } as unknown as ProcessResult);
   assert.deepEqual(lines.map((l) => l.label), ["What is new", "The surprise", "Affected"]);

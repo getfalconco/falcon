@@ -10,11 +10,14 @@ import type { ChartNews } from "./chart";
  *   relation   this ticker's role in that classification's affected
  *              companies: primary ("About NVDA"), or its role relative to the
  *              story's company (competitor, supplier, customer); others omitted
- *   direction  the claims-v3 direction for this ticker from the story's
- *              processing (news_processing result.affected, claims-v3
- *              results only); without one, the classification's direction
- *              when the ticker is the primary (claims-v3 keeps the primary's
- *              own); positive or negative only
+ *   direction  only when this ticker is the story's own (primary)
+ *              company: what the news says for it, a summary of the story,
+ *              not a forecast. From the story's processing when it has one
+ *              (news_processing result.affected, claims-v3 results, the
+ *              entry linked as primary), else the classification's
+ *              direction for the primary. A linked company (competitor,
+ *              supplier, customer, peer) never gets one. Positive or
+ *              negative only
  *
  * Pure; type-only TypeScript syntax, so node --test can run it through tsx.
  */
@@ -31,7 +34,7 @@ export type NewsListItem = ChartNews & {
   processed: boolean;
 };
 
-type Affected = { ticker?: unknown; role?: unknown; direction?: unknown; directionBasis?: unknown };
+type Affected = { ticker?: unknown; role?: unknown; link?: unknown; direction?: unknown; directionBasis?: unknown };
 
 const IMPACTS = new Set(["high", "mid", "low", "none"]);
 const RELATIONS = new Set(["primary", "competitor", "supplier", "customer"]);
@@ -52,8 +55,9 @@ export function storyLabels(
   const relation = role && RELATIONS.has(role) ? (role as NewsRelation) : null;
   const processed = processing !== null;
   const done = Array.isArray(processing?.affected) ? (processing!.affected as Affected[]).find((a) => a && sameTicker(a, t)) : undefined;
+  // The story's own company only; linked companies carry no direction label.
   let direction: NewsListItem["direction"] = null;
-  if (done && done.directionBasis !== undefined) direction = signOf(done.direction);
+  if (done && done.directionBasis !== undefined) direction = done.link === "primary" ? signOf(done.direction) : null;
   else if (role === "primary") direction = signOf(mine?.direction);
   return { impact, relation, direction, processed };
 }

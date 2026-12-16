@@ -4,10 +4,12 @@
  *
  *   1. What is new        the model's sentence (ProcessResult.brief), else the summary's first sentence
  *   2. The surprise       the model's sentence, else the verdict and the consensus comparison
- *   3. Who is affected    code: the affected companies with their expected
- *      and priced in      direction, and the primary's measured move since
- *                         the news against its sector ETF (never a number
- *                         the model wrote)
+ *   3. Who is affected    code: the affected companies (what the news
+ *      and priced in      says for the story's own company, a summary and
+ *                         not a forecast; linked companies get their role
+ *                         only), and the primary's measured move since the
+ *                         news against its sector ETF (never a number the
+ *                         model wrote)
  *
  * Pure and client-safe (the card imports it).
  */
@@ -38,14 +40,15 @@ export function pricedIn(r: Pick<ProcessResult, "market" | "affected" | "story">
   if (Math.abs(a) < 0.01) return `Little reaction so far: ${move}.`;
   if (dir === "positive" || dir === "negative") {
     const sameWay = (dir === "positive") === a > 0;
-    return sameWay ? `At least partly priced in: ${move}, the expected way.` : `The market moved against the expected direction: ${move}.`;
+    return sameWay ? `At least partly priced in: ${move}, the way the news reads.` : `The market moved against what the news says: ${move}.`;
   }
   return `Moved since the news: ${move}.`;
 }
 
-/** "NTAP (positive), LITE (supplier, negative), and 2 more". Pure. */
+/** "NTAP (news reads positive), LITE (supplier), and 2 more": a direction for the story's own company only. Pure. */
 export function affectedText(r: Pick<ProcessResult, "affected">, max = 4): string {
-  const shown = r.affected.slice(0, max).map((a) => `${a.ticker} (${a.link === "primary" ? "" : `${a.role}, `}${a.direction})`);
+  const reads = (d: string) => (d === "unclear" ? "news unclear" : `news reads ${d}`);
+  const shown = r.affected.slice(0, max).map((a) => `${a.ticker} (${a.link === "primary" ? reads(a.direction) : a.role})`);
   const more = r.affected.length - shown.length;
   return shown.length ? `${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}` : "No company identified";
 }

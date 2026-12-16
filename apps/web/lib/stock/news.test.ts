@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { shownByDefault, sortNewsList, storyLabels } from "./news";
 
-test("labels: impact, relation to this ticker, claims-v3 direction", () => {
+test("labels: impact, relation to this ticker, a direction for the story's own company only", () => {
   const cls = { impact: "mid", affected: [{ ticker: "OPENAI" }, { ticker: "ANT", role: "competitor", direction: "negative" }] };
-  // A competitor's direction needs the story's claims-v3 processing; the model's own is not used.
+  // A linked company (here a competitor) never gets a direction, from the classification or the processing.
   assert.deepEqual(storyLabels("ANT", cls, null), { impact: "mid", relation: "competitor", direction: null, processed: false });
-  assert.deepEqual(storyLabels("ANT", cls, { affected: [{ ticker: "ANT", direction: "negative", directionBasis: "record" }] }), { impact: "mid", relation: "competitor", direction: "negative", processed: true });
+  assert.deepEqual(storyLabels("ANT", cls, { affected: [{ ticker: "ANT", direction: "negative", directionBasis: "record" }] }), { impact: "mid", relation: "competitor", direction: null, processed: true });
   // The primary keeps the classification's direction; mixed and unclear give none.
   assert.equal(storyLabels("NVDA", { impact: "high", affected: [{ ticker: "NVDA", role: "primary", direction: "positive" }] }, null).direction, "positive");
   assert.equal(storyLabels("NVDA", { impact: "high", affected: [{ ticker: "NVDA", role: "primary", direction: "mixed" }] }, null).direction, null);

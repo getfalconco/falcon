@@ -116,7 +116,7 @@ async function main() {
         log(batch.batchSummaryLine(await batch.runBatchSteps(batch.liveBatchDeps(pool, process.env.ANTHROPIC_API_KEY, log), { dryRun: process.argv.includes("--dry-run") })));
       }
     }
-    if (summary.skippedCap.high + summary.skippedCap.mid > 0) console.log(`::warning title=Auto-processing cap reached::${summary.skippedCap.high} high and ${summary.skippedCap.mid} mid stories skipped (cap $${summary.capUsd.toFixed(2)} a day).`);
+    if (summary.skippedCap.high > 0) console.log(`::warning title=Auto-processing cap reached::${summary.skippedCap.high} high impact stories skipped (cap $${summary.capUsd.toFixed(2)} a day).`);
     if (process.env.GITHUB_STEP_SUMMARY) {
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,

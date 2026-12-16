@@ -46,6 +46,29 @@ export type ClaimInput = { storyId: string; sourceKey: string; userId: string | 
 
 export type Finish = { result: ProcessResult; usage: Usage; timings: Record<string, number>; claims: Claim[] };
 
+/** Who asked for a manual attempt: the admin (no requested_by) or a member opening a story (requested_by is the member's id). */
+export type Requester = "admin" | "member";
+
+/** A member's opens and the members' spend, over the trailing 24 hours (server.ts openForMember). */
+export type MemberUsage = {
+  /** Attempts this member's opens started. */
+  opens: number;
+  /** Model dollars of every member-started attempt (finished ones; a running one costs 0 until it ends). */
+  spentUsd: number;
+  /** Member-started attempts still pending or running. */
+  inFlight: number;
+};
+export type MemberLimits = { perUser: number; capUsd: number; reserveUsd: number };
+export type MemberRefusal = "user_limit" | "cap";
+export type MemberClaim = { row: ProcessRow; created: boolean } | { refused: MemberRefusal; usage: MemberUsage };
+
+/** Why a member's open may not start a run, or null when it may. In-flight runs count at `reserveUsd` each. Pure. */
+export function memberRefusal(u: MemberUsage, l: MemberLimits): MemberRefusal | null {
+  if (u.opens >= l.perUser) return "user_limit";
+  if (u.spentUsd + u.inFlight * l.reserveUsd >= l.capUsd) return "cap";
+  return null;
+}
+
 export interface ProcessStore {
   readonly kind: "db" | "file";
   /** The live attempt (pending, running or done) of the story or of the clicked row; else the latest failed one; else null. */
@@ -58,8 +81,16 @@ export interface ProcessStore {
   fail(id: string, error: string, usage: Usage | null, timings: Record<string, number>): Promise<void>;
   /** Status per source key for a page of rows (live attempts only, else failed). */
   statuses(sourceKeys: string[], storyIds: string[]): Promise<Map<string, ProcessStatus>>;
-  /** Model dollars of attempts created in the last 24 hours (of one trigger when given). */
-  spentLast24h(trigger?: "manual" | "auto"): Promise<number>;
+  /** Model dollars of attempts created in the last 24 hours (of one trigger, and of the admin's or members' manual attempts, when given). */
+  spentLast24h(trigger?: "manual" | "auto", requester?: Requester): Promise<number>;
+  /**
+   * A member's open: under one lock, the live attempt when there is one
+   * (free, not counted), else the member's 24-hour opens and the members'
+   * 24-hour spend are checked against `limits` and a new attempt is claimed
+   * with requested_by = the member. Throws when the store cannot count (the
+   * caller then refuses).
+   */
+  claimForMember(input: ClaimInput & { userId: string }, limits: MemberLimits): Promise<MemberClaim>;
   /** Scored outcomes of a done attempt's claims, by ticker. */
   outcomes(processingId: string): Promise<Map<string, ClaimOutcome>>;
   /** How many stories made each of a done attempt's claims for the same link and event (repeats.ts), by ticker. */
@@ -111,6 +142,13 @@ export const CLAIM_SQL = `insert into public.news_processing (story_id, source_k
   select $1, $2, coalesce(max(attempt), 0) + 1, $3::uuid, $4, $5, $6 from public.news_processing where story_id = $1
   on conflict do nothing
   returning ${COLS}`;
+
+/** A member's opens (attempts they started) and every member's spend and runs in flight, over the trailing 24 hours. */
+export const MEMBER_USAGE_SQL = `select count(*) filter (where requested_by = $1::uuid)::int as opens,
+         coalesce(sum(cost_usd), 0)::float8 as spent,
+         count(*) filter (where status in ('pending', 'running'))::int as in_flight
+    from public.news_processing
+   where trigger = 'manual' and requested_by is not null and created_at > now() - interval '24 hours'`;
 
 export const FIND_SQL = `select ${COLS} from public.news_processing
   where story_id = $1 or source_key = $2
@@ -191,12 +229,46 @@ export class PgProcessStore implements ProcessStore {
     return out;
   }
 
-  async spentLast24h(trigger?: "manual" | "auto"): Promise<number> {
+  async spentLast24h(trigger?: "manual" | "auto", requester?: Requester): Promise<number> {
     const { rows } = await this.pool.query<{ s: number | null }>(
-      `select coalesce(sum(cost_usd), 0)::float8 as s from public.news_processing where created_at > now() - interval '24 hours' and ($1::text is null or trigger = $1)`,
-      [trigger ?? null],
+      `select coalesce(sum(cost_usd), 0)::float8 as s from public.news_processing where created_at > now() - interval '24 hours' and ($1::text is null or trigger = $1)
+          and ($2::text is null or ($2 = 'admin') = (requested_by is null))`,
+      [trigger ?? null, requester ?? null],
     );
     return Number(rows[0]?.s ?? 0);
+  }
+
+  async claimForMember(input: ClaimInput & { userId: string }, limits: MemberLimits): Promise<MemberClaim> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("begin");
+      // One member claim at a time, so parallel opens cannot pass the limits together.
+      await client.query(`select pg_advisory_xact_lock(hashtext('news-process-member-open'))`);
+      const live = (await client.query<DbRow>(FIND_SQL, [input.storyId, input.sourceKey])).rows[0];
+      if (live && live.status !== "failed") {
+        await client.query("commit");
+        return { row: toRow(live), created: false };
+      }
+      const u = (await client.query<{ opens: number; spent: number; in_flight: number }>(MEMBER_USAGE_SQL, [input.userId])).rows[0];
+      const usage: MemberUsage = { opens: Number(u?.opens ?? 0), spentUsd: Number(u?.spent ?? 0), inFlight: Number(u?.in_flight ?? 0) };
+      const refused = memberRefusal(usage, limits);
+      if (refused) {
+        await client.query("commit");
+        return { refused, usage };
+      }
+      const { rows } = await client.query<DbRow>(CLAIM_SQL, [input.storyId, input.sourceKey, input.userId, input.model, input.promptVersion, "manual"]);
+      await client.query("commit");
+      if (rows[0]) return { row: toRow(rows[0]), created: true };
+      // A claim from outside the lock (the admin, the auto job) won: read it.
+      const winner = await this.find(input.storyId, input.sourceKey);
+      if (winner && winner.status !== "failed") return { row: winner, created: false };
+      throw new Error("could not claim the story");
+    } catch (err) {
+      await client.query("rollback").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   async outcomes(processingId: string): Promise<Map<string, ClaimOutcome>> {
@@ -235,7 +307,7 @@ const REPEATS_SQL = `
 
 // ---------------------------------------------------------------- files (development)
 
-type FileStory = { rows: (ProcessRow & { usage?: Usage; timings?: Record<string, number>; claims?: Claim[] })[] };
+type FileStory = { rows: (ProcessRow & { usage?: Usage; timings?: Record<string, number>; claims?: Claim[]; requestedBy?: string | null })[] };
 
 const safe = (key: string) => key.replace(/[^A-Za-z0-9_-]+/g, "_");
 
@@ -316,7 +388,7 @@ export class FileProcessStore implements ProcessStore {
       startedAt: null,
       finishedAt: null,
     };
-    story.rows.push(row);
+    story.rows.push({ ...row, requestedBy: input.userId });
     this.write(input.storyId, story);
     const index = this.sourceIndex();
     index[input.sourceKey] = input.storyId;
@@ -357,19 +429,44 @@ export class FileProcessStore implements ProcessStore {
     return out;
   }
 
-  async spentLast24h(trigger?: "manual" | "auto"): Promise<number> {
+  /** Every stored attempt of the last 24 hours. */
+  private recent(): FileStory["rows"] {
     const since = Date.now() - 86_400_000;
-    let sum = 0;
+    const out: FileStory["rows"] = [];
     for (const f of fs.readdirSync(this.dir)) {
       if (!f.endsWith(".json") || f.startsWith("_")) continue;
       try {
         const s = JSON.parse(fs.readFileSync(path.join(this.dir, f), "utf8")) as FileStory;
-        for (const r of s.rows) if (Date.parse(r.createdAt) > since && (!trigger || (r.trigger ?? "manual") === trigger)) sum += r.costUsd;
+        for (const r of s.rows) if (Date.parse(r.createdAt) > since) out.push(r);
       } catch {
         // a file being written
       }
     }
+    return out;
+  }
+
+  async spentLast24h(trigger?: "manual" | "auto", requester?: Requester): Promise<number> {
+    let sum = 0;
+    for (const r of this.recent()) {
+      if (trigger && (r.trigger ?? "manual") !== trigger) continue;
+      if (requester && (requester === "admin") !== !r.requestedBy) continue;
+      sum += r.costUsd;
+    }
     return sum;
+  }
+
+  async claimForMember(input: ClaimInput & { userId: string }, limits: MemberLimits): Promise<MemberClaim> {
+    const live = await this.find(input.storyId, input.sourceKey);
+    if (live && live.status !== "failed") return { row: live, created: false };
+    const members = this.recent().filter((r) => (r.trigger ?? "manual") === "manual" && r.requestedBy);
+    const usage: MemberUsage = {
+      opens: members.filter((r) => r.requestedBy === input.userId).length,
+      spentUsd: members.reduce((a, r) => a + r.costUsd, 0),
+      inFlight: members.filter((r) => r.status === "pending" || r.status === "running").length,
+    };
+    const refused = memberRefusal(usage, limits);
+    if (refused) return { refused, usage };
+    return this.claim({ ...input, trigger: "manual" });
   }
 
   async outcomes(): Promise<Map<string, ClaimOutcome>> {

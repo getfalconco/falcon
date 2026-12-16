@@ -42,9 +42,10 @@ export const runtime = "nodejs";
  * `next dev`). Member tokens are not accepted. Automatic processing (GitHub
  * Actions, lib/news/process/run.ts) does not come through here. POST: 6 a
  * minute and 30 an hour per IP and per admin email; the spend is capped per
- * day (NEWS_PROCESS_DAILY_CAP_USD) and per story ($1,
- * lib/news/process/prompt.ts). Manual runs are stored without
- * `requested_by` (a member's uuid; admins have none).
+ * day (NEWS_PROCESS_DAILY_CAP_USD, $10 by default, counting the admin's runs
+ * only) and per story ($1, lib/news/process/prompt.ts). The admin's runs are
+ * stored without `requested_by`; members open stories through
+ * /api/news/process/open, which stores their id there and has its own cap.
  */
 
 let pool: pg.Pool | null = null;

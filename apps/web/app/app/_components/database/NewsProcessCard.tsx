@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
-import { SESSION_ENDED } from "@/lib/workspace/api-auth";
+import { SESSION_ENDED, authHeaders } from "@/lib/workspace/api-auth";
 import type { ClaimRepeat } from "@/lib/news/process/repeats";
 import type { AffectedCompany, Claim, Fact, LinkHistory, MarketMove, ProcessResult, ProcessView, ScoredLinkStats } from "@/lib/news/process/types";
 import { MARKET_CLOSED_TEXT, briefLines, marketClosedSinceNews } from "@/lib/news/process/summary";
@@ -26,11 +26,42 @@ import { MONO } from "../parts";
  * event shows the link to the original instead, with "View processed
  * information" for it when it has a result and "Process the original"
  * otherwise. Tickers open the ticker page in the member app (openTicker).
+ *
+ * `member`: the stock page's News list for a signed-in member. Every call
+ * goes to POST /api/news/process/open with the member's token (opening
+ * starts a mid impact story never processed; polls only read), and with no
+ * token (the preview) nothing is sent. Members see no cost and no retry.
  */
 
 const POLL_MS = 3_000;
 
 export type ProcessTarget = { kind: "news" | "filing"; id: number; headline: string };
+
+/** The member's card: no token (the preview) sends nothing. */
+export const MEMBER_SIGN_IN_TEXT = "Sign in to open the analysis.";
+
+const MemberMode = createContext(false);
+
+/** POST /api/news/process/open: `peek` only reads (polls, the follow-up's original). */
+async function memberCall(target: ProcessTarget, peek: boolean): Promise<ProcessView> {
+  const auth = await authHeaders();
+  if (!auth.Authorization) throw new Error(MEMBER_SIGN_IN_TEXT);
+  const res = await fetch("/api/news/process/open", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...auth },
+    body: JSON.stringify({ kind: target.kind, id: target.id, ...(peek ? { peek: true } : {}) }),
+    cache: "no-store",
+  });
+  const body = (await res.json().catch(() => null)) as (ProcessView & { error?: string }) | null;
+  if (res.status === 401) throw new Error(SESSION_ENDED);
+  if (!res.ok || !body || body.error) throw new Error(body?.error ?? `Request failed (HTTP ${res.status})`);
+  return body;
+}
+
+/** The admin's GET/POST, or the member's open (a GET without `open` is a poll: it only reads). */
+function callAs(member: boolean, method: "GET" | "POST", target: ProcessTarget, open = false): Promise<ProcessView> {
+  return member ? memberCall(target, method === "GET" && !open) : call(method, target, open);
+}
 
 async function call(method: "GET" | "POST", target: ProcessTarget, open = false): Promise<ProcessView> {
   // The admin session cookie goes along (same origin); the route is admin only.
@@ -72,6 +103,7 @@ export function NewsProcessCard({
   onClose,
   onStatus,
   openTicker,
+  member = false,
 }: {
   target: ProcessTarget | null;
   /** POST first (the "Process" item); otherwise only read. */
@@ -79,6 +111,8 @@ export function NewsProcessCard({
   onClose: () => void;
   onStatus: (key: string, view: ProcessView) => void;
   openTicker: (ticker: string) => void;
+  /** A member opening the story from the stock page (POST /api/news/process/open). */
+  member?: boolean;
 }) {
   // The card can switch to a follow-up's original event (view it or process it).
   const [inner, setInner] = useState<{ target: ProcessTarget; start: boolean } | null>(null);
@@ -97,7 +131,7 @@ export function NewsProcessCard({
     async (method: "GET" | "POST", open = false) => {
       if (!target) return;
       try {
-        const v = await call(method, target, open);
+        const v = await callAs(member, method, target, open);
         setView(v);
         setError(null);
         onStatusRef.current(`${target.kind}:${target.id}`, v);
@@ -105,7 +139,7 @@ export function NewsProcessCard({
         setError(e instanceof Error ? e.message : "Could not reach Falcon");
       }
     },
-    [target],
+    [member, target],
   );
 
   useEffect(() => {
@@ -130,6 +164,7 @@ export function NewsProcessCard({
   const elapsed = Math.max(0, Math.round((now - (view?.createdAt ? Math.min(Date.parse(view.createdAt), startedAt) : startedAt)) / 1000));
 
   return (
+    <MemberMode.Provider value={member}>
     <BlurOverlay open={target !== null} onClose={onClose} label="Processed news">
       <div className="w-[min(920px,calc(100vw-32px))] rounded-xl border border-line/10 bg-background text-sm shadow-xl">
         <div className="flex items-start gap-3 border-b border-line/10 px-5 py-4">
@@ -149,8 +184,9 @@ export function NewsProcessCard({
               Processing... {elapsed}s. Reading the sources, checking the numbers and measuring the links usually takes 40 to 90 seconds. You can close this card; the run continues and the result is kept.
             </p>
           ) : null}
-          {view?.status === "none" ? <p className="text-muted-foreground">This story has not been processed yet.</p> : null}
-          {view?.status === "failed" ? (
+          {view?.status === "none" ? <p className="text-muted-foreground">{member ? "This story has no analysis yet." : "This story has not been processed yet."}</p> : null}
+          {view?.status === "failed" && member ? <p className="text-muted-foreground">The analysis of this story could not be made.</p> : null}
+          {view?.status === "failed" && !member ? (
             <div className="space-y-2">
               <p className="text-down">Processing failed: {view.error ?? "unknown error"}</p>
               <Button variant="outline" size="sm" onClick={() => void run("POST")}>
@@ -171,6 +207,7 @@ export function NewsProcessCard({
         </div>
       </div>
     </BlurOverlay>
+    </MemberMode.Provider>
   );
 }
 
@@ -357,6 +394,7 @@ function Sources({ r }: { r: ProcessResult }) {
 }
 
 function Processed({ r }: { r: ProcessResult }) {
+  if (useContext(MemberMode)) return <p className="mb-5 text-xs text-muted-foreground">Processed {et(r.processedAt)}. Story published {et(r.story.publishedAt)}.</p>;
   return (
     <p className="mb-5 text-xs text-muted-foreground">
       {r.trigger === "auto" ? "Processed automatically" : "Processed"} {et(r.processedAt)} with {r.model}, {r.usage.costUsd < 0.01 ? "under $0.01" : `$${r.usage.costUsd.toFixed(2)}`}. Story published {et(r.story.publishedAt)}.
@@ -373,10 +411,11 @@ function FollowUpView({ r, openTicker, openStory }: { r: ProcessResult; openTick
   const refKind = f.ref?.kind;
   const refId = f.ref?.id;
   const headline = f.title ?? f.event;
+  const member = useContext(MemberMode);
   useEffect(() => {
     if (!refKind || !refId) return;
     let off = false;
-    void call("GET", { kind: refKind, id: refId, headline })
+    void callAs(member, "GET", { kind: refKind, id: refId, headline })
       .then((v) => {
         if (!off) setOriginal(v);
       })
@@ -384,7 +423,7 @@ function FollowUpView({ r, openTicker, openStory }: { r: ProcessResult; openTick
     return () => {
       off = true;
     };
-  }, [refKind, refId, headline]);
+  }, [member, refKind, refId, headline]);
   const target = refKind && refId ? { kind: refKind, id: refId, headline } : null;
   const date = ET_DATE.format(new Date(f.at));
   return (
@@ -537,7 +576,9 @@ function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t
               <th className={th}>Ticker</th>
               <th className={th}>Source</th>
               <th className={th}>Role</th>
-              <th className={th}>Direction</th>
+              <th className={th} title="What the news says for the story's own company: a summary of the story, not a forecast. Linked companies get none.">
+                News reads
+              </th>
               <th className={th}>Channel</th>
               <th className={th}>Reason</th>
               <th className={th}>Measured history</th>
@@ -554,7 +595,13 @@ function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t
                   {a.sourceLabel ?? LINK_NAME[a.link]}
                 </td>
                 <td className={td}>{a.role}</td>
-                <td className={cn(td, a.direction === "positive" ? "text-up" : a.direction === "negative" ? "text-down" : "text-muted-foreground")}>{DIRECTION_TEXT[a.direction] ?? a.direction}</td>
+                {a.link === "primary" ? (
+                  <td className={cn(td, a.direction === "positive" ? "text-up" : a.direction === "negative" ? "text-down" : "text-muted-foreground")} title="What the news says, not a forecast">
+                    {DIRECTION_TEXT[a.direction] ?? a.direction}
+                  </td>
+                ) : (
+                  <td className={td} />
+                )}
                 <td className={td}>{a.channel}</td>
                 <td className={td}>{a.reason}</td>
                 <td className={cn(td, "whitespace-nowrap")} title={a.history?.reason ?? (a.link === "primary" ? "The primary company is not a link." : undefined)}>

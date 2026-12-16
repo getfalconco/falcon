@@ -29,8 +29,9 @@
  *              (the second waits for the next run and is then reused).
  *   cap        its own daily cap (AUTO_DAILY_CAP_USD, NEWS_PROCESS_AUTO_DAILY_CAP_USD
  *              overrides) on attempts with trigger 'auto' in the trailing 24
- *              hours; newest first. Manual clicks and on-demand opens keep
- *              their own cap (server.ts dailyCap).
+ *              hours; newest first. The admin's clicks and card opens keep
+ *              their own cap (server.ts dailyCap), members' opens theirs
+ *              (server.ts userDailyCap).
  *
  * planAuto and autoSummary are pure; runAuto does the I/O.
  */
@@ -116,8 +117,8 @@ export function autoSummaryLine(s: AutoSummary): string {
 /**
  * Stories classified high (AUTO_IMPACTS) since `from` that no attempt holds yet, with their earliest
  * timestamp, primary and event type; only those whose earliest timestamp is on or after `since` (the age bound) when given.
- * Held and too-old stories are left out here, not after the limit: high impact stories alone
- * pass any fixed limit within a few days, and the mid ones behind them were never read.
+ * Held and too-old stories are left out here, not after the limit: held high impact stories
+ * would otherwise fill any fixed limit within a few days, and the new ones behind them were never read.
  */
 export async function readAutoCandidates(pool: Pick<pg.Pool, "query">, from: string, opts: { since?: string; limit?: number } = {}): Promise<AutoCandidate[]> {
   const { rows } = await pool.query<{ id: string; headline: string; impact: "high" | "mid"; classified_at: Date; earliest: Date; prim: string | null; event_type: string | null }>(
@@ -173,7 +174,7 @@ export async function runAuto(deps: AutoDeps, opts: { from?: string; cap?: numbe
     else throw err;
   }
   // The whole eligible list, not its first perRun: a held story must not take a place in the run
-  // (the newest high ones are all held, so a sliced queue started nothing else and the mid ones waited forever).
+  // (the newest ones are all held, so a sliced queue started nothing else and the older ones waited forever).
   const plan = planAuto(cands, { from, nowMs: now(), maxAgeHours: opts.maxAgeHours, perRun: Number.POSITIVE_INFINITY });
   const perRun = opts.perRun ?? AUTO_PER_RUN;
   let started = 0;
