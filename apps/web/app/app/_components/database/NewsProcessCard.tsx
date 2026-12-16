@@ -14,8 +14,9 @@ import { MONO } from "../parts";
 
 /**
  * The News table's processed-story card (the admin's Database > News): starts the
- * processing of a story (POST /api/news/process) or opens the stored result,
- * polls every 3 seconds while it runs, and shows the analysis
+ * processing of a story (POST /api/news/process) or opens the stored result
+ * (opening a mid impact story never processed starts it on demand: GET with
+ * open=1), polls every 3 seconds while it runs, and shows the analysis
  * (lib/news/process/types.ts ProcessResult): three lines on top (what is
  * new, the surprise, who is affected and whether it is priced in), then
  * sources read, facts and surprise, affected companies with their measured
@@ -31,13 +32,13 @@ const POLL_MS = 3_000;
 
 export type ProcessTarget = { kind: "news" | "filing"; id: number; headline: string };
 
-async function call(method: "GET" | "POST", target: ProcessTarget): Promise<ProcessView> {
+async function call(method: "GET" | "POST", target: ProcessTarget, open = false): Promise<ProcessView> {
   // The admin session cookie goes along (same origin); the route is admin only.
   const headers = { "Content-Type": "application/json" };
   const res =
     method === "POST"
       ? await fetch("/api/news/process", { method, headers, body: JSON.stringify({ kind: target.kind, id: target.id }), cache: "no-store" })
-      : await fetch(`/api/news/process?kind=${target.kind}&id=${target.id}`, { headers, cache: "no-store" });
+      : await fetch(`/api/news/process?kind=${target.kind}&id=${target.id}${open ? "&open=1" : ""}`, { headers, cache: "no-store" });
   const body = (await res.json().catch(() => null)) as (ProcessView & { error?: string }) | null;
   if (res.status === 401) throw new Error(SESSION_ENDED);
   if (!res.ok || !body || body.error) throw new Error(body?.error ?? `Request failed (HTTP ${res.status})`);
@@ -93,10 +94,10 @@ export function NewsProcessCard({
   onStatusRef.current = onStatus;
 
   const run = useCallback(
-    async (method: "GET" | "POST") => {
+    async (method: "GET" | "POST", open = false) => {
       if (!target) return;
       try {
-        const v = await call(method, target);
+        const v = await call(method, target, open);
         setView(v);
         setError(null);
         onStatusRef.current(`${target.kind}:${target.id}`, v);
@@ -111,7 +112,8 @@ export function NewsProcessCard({
     setView(null);
     setError(null);
     setStartedAt(Date.now());
-    if (target) void run(start ? "POST" : "GET");
+    // Opening a mid impact story that was never processed starts it (on demand; GET with open=1).
+    if (target) void run(start ? "POST" : "GET", !start);
   }, [key, run, start, target]);
 
   const active = view?.status === "pending" || view?.status === "running";
@@ -449,6 +451,19 @@ function Result({ r, openTicker, openStory }: { r: ProcessResult; openTicker: (t
         ))}
       </dl>
       <p className="mb-1 text-foreground">{r.summary}</p>
+      {r.duplicateOf ? (
+        <p className="mb-1 text-xs text-muted-foreground">
+          Same event as{" "}
+          {r.duplicateOf.url ? (
+            <a href={r.duplicateOf.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+              {r.duplicateOf.headline}
+            </a>
+          ) : (
+            r.duplicateOf.headline
+          )}{" "}
+          ({et(r.duplicateOf.at)}): its analysis is shown here, with no new model call.
+        </p>
+      ) : null}
       <Processed r={r} />
 
       <Section n={1} title="Sources read">

@@ -9,14 +9,21 @@
  * what to watch. Code checks everything after (run.ts): the numbers against
  * the source text, the quotes, the tickers.
  *
- * The static instructions are the cached system prompt; the story's
- * material goes in the user message. Pure.
+ * The static instructions are the cached system prompt (SYSTEM_BLOCKS, one
+ * breakpoint with the 1-hour TTL: after automatic processing became high
+ * impact only, calls come minutes to an hour apart, past the 5-minute
+ * default); the story's material goes in the user message, after the
+ * breakpoint. Pure.
  */
 
 import { CHANNELS, DIRECTIONS, EVENT_TYPES, ROLES, VERDICTS, copyProblems, type Channel, type Direction, type EventType, type Role, type Verdict } from "./types.ts";
 
-/** claude-opus-5-5 list prices, US dollars per million tokens (cache writes 1.25x input; cache reads as listed). */
-export const OPUS_PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 } as const;
+/** claude-opus-5-5 list prices, US dollars per million tokens (cache writes: 1.25x input for the 5-minute TTL, 2x for the 1-hour TTL; cache reads as listed). */
+export const OPUS_PRICE = { input: 4, output: 20, cacheWrite: 5, cacheWrite1h: 8, cacheRead: 0.2 } as const;
+/** The Message Batches API bills every token at half the standard price. */
+export const BATCH_DISCOUNT = 0.5;
+/** TTL of the system prompt's cache breakpoint. */
+export const SYSTEM_CACHE_TTL = "1h" as const;
 export const MAX_TOKENS = 16_000;
 /** Hard cap on the model spend of one processed story. */
 export const MAX_COST_USD = 1;
@@ -50,7 +57,7 @@ surprise_line: one short sentence (under 25 words) saying what the surprise is a
 - link_type: primary for the company where the event happened; graph when the company is listed in the graph block of the context (a filing link, a peer or a value-chain neighbour); new when the sources name a business relationship with the primary (supplier, customer, competitor, partner) that the graph does not list. Do not list a company that is neither a graph link nor named in the sources.
 - role, always relative to the primary company: supplier sells to it, customer buys from it, competitor competes with it, partner works with it, peer is in the same industry, other is any other counterparty. For a graph link use the relation the context gives. A role says nothing about direction: a competitor can move with the primary and a supplier against it.
 - direction: the expected effect of this news on that company's stock: positive, negative, mixed or unclear. Use unclear when the sources give no reason for a direction.
-- effect_stated: true only when the sources themselves state this news's effect on that specific company (for example it lost or won a contract, gains or loses market share, is the buyer or target in the deal, its product was approved or rejected), and evidence_quote is the exact passage that states it and names that company. false when the direction is your own inference (from the company's role, industry or the primary's results). For a company other than the primary, Falcon sets the direction from that company's own price record unless the effect is stated, so never mark an inference as stated.
+- effect_stated: true only when the sources themselves state this news's effect on that specific company (for example it lost or won a contract, gains or loses market share, is the buyer or target in the deal, its product was approved or rejected), and evidence_quote is the exact passage that states it and names that company. false when the direction is your own inference (from the company's role, industry or the primary's results). For a company other than the primary, Falcon shows a direction only when the effect is stated, so never mark an inference as stated.
 - channel: how the news reaches that company: demand, cost, capital, competition, regulation, sentiment or other.
 - reason: one sentence saying why, grounded in the sources.
 - evidence_source and evidence_quote: when effect_stated is true, the source id and the exact passage that names the company and states the effect; otherwise, for link_type new, an exact passage that names the relationship, and for the others the passage that best supports the reason (or empty strings when none fits).
@@ -61,6 +68,9 @@ surprise_line: one short sentence (under 25 words) saying what the surprise is a
 Copy rules for every text field: plain English for investors. Never use an em dash or an en dash (use a comma, a period or parentheses instead). No emojis, no decorative symbols, no labels such as "AI-generated", "Summary:", "Insight" or "Breaking". No advice to buy or sell, no hype words, no speculation beyond what the sources support. Do not write a number in summary, reason, versus_consensus or versus_guidance unless it appears in the sources or the expectations block exactly as you write it.
 
 Be conservative: when the sources are thin, say less and use unclear.`;
+
+/** The cached static prefix: the system prompt with one breakpoint. Stored usage shows about 3,290 cached tokens a call, more than the system prompt alone, so the output schema is cached with it. */
+export const SYSTEM_BLOCKS = [{ type: "text" as const, text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" as const, ttl: SYSTEM_CACHE_TTL } }];
 
 export const OUTPUT_SCHEMA = {
   type: "object",
@@ -250,9 +260,10 @@ export function retryNote(problems: string[]): string {
   return `Your previous answer was rejected: ${problems.slice(0, 12).join("; ")}. Answer again, following the schema and every rule (no em dashes or en dashes anywhere).`;
 }
 
-/** Dollars of one response at list price. Pure. */
-export function opusCost(u: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }): number {
-  return (u.inputTokens * OPUS_PRICE.input + u.outputTokens * OPUS_PRICE.output + u.cacheWriteTokens * OPUS_PRICE.cacheWrite + u.cacheReadTokens * OPUS_PRICE.cacheRead) / 1e6;
+/** Dollars of one response at list price (cache writes at the 1-hour TTL's price, SYSTEM_BLOCKS' only breakpoint); half of it through the Message Batches API. Pure. */
+export function opusCost(u: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }, opts: { batch?: boolean } = {}): number {
+  const list = (u.inputTokens * OPUS_PRICE.input + u.outputTokens * OPUS_PRICE.output + u.cacheWriteTokens * OPUS_PRICE.cacheWrite1h + u.cacheReadTokens * OPUS_PRICE.cacheRead) / 1e6;
+  return opts.batch ? list * BATCH_DISCOUNT : list;
 }
 
 /** The most one request can cost: its input (estimated from characters, 3.5 per token) at the uncached price plus max_tokens of output. Pure. */

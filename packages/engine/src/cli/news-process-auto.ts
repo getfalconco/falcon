@@ -1,10 +1,13 @@
 /**
  * News processing, automatic (apps/web/lib/news/process/auto.ts): every
- * story classified after the cutover with impact mid or high is processed
- * once, here in the GitHub Actions job (not the Netlify background
- * function), through the same claim and pipeline as the "Process" click.
- * Step zero runs first, so follow-ups of older events cost about $0.001
- * and skip the model analysis.
+ * story classified after the cutover with high impact is processed once,
+ * here in the GitHub Actions job (not the Netlify background function),
+ * through the same claim and pipeline as the "Process" click. Step zero
+ * runs first, so follow-ups of older events cost about $0.001 and skip the
+ * model analysis; a story of an event already analyzed reuses it (dedupe.ts).
+ * Then the Message Batches steps (batch.ts): collect ended batches, queue
+ * mid impact stories on members' tickers nobody opened within the hour,
+ * submit the queue (backfills included) as one batch. No step waits.
  *
  *   pnpm --filter @falcon/engine run news-process-auto [-- options]
  *     --dry-run            list what would be processed; no claim, no model call
@@ -16,6 +19,9 @@
  *     --limit <n>          most stories this run (default 40)
  *     --concurrency <n>    stories in flight (default 2)
  *     --max-minutes <n>    stop starting new stories after this long (default 8)
+ *     --no-batch           skip the Message Batches steps
+ *   pnpm --filter @falcon/engine run news-process-auto -- backfill --from <iso> --to <iso> [--impact high,mid] [--limit <n>] [--dry-run]
+ *     queues older stories never processed for the next run's batch (half price)
  *   pnpm --filter @falcon/engine run news-process-auto -- estimate
  *     read-only: mid and high stories per New York day over the last 3 days
  *
@@ -36,6 +42,14 @@ import type { AutoAttempt } from "../../../../apps/web/lib/news/process/auto.ts"
 // website's Desk modules behind it ("@/" paths, extensionless imports, @falcon/backtest/data) into the engine's
 // type check, about 90 errors. Typed by auto.ts AutoAttempt, which run.ts checks itself against.
 const RUN_MODULE = "../../../../apps/web/lib/news/process/run.ts";
+// batch.ts imports run.ts, so it is loaded the same way; typed by BatchModule.
+const BATCH_MODULE = "../../../../apps/web/lib/news/process/batch.ts";
+type BatchModule = {
+  liveBatchDeps: (pool: unknown, apiKey: string, log: (l: string) => void) => unknown;
+  runBatchSteps: (deps: unknown, opts: { dryRun?: boolean }) => Promise<unknown>;
+  batchSummaryLine: (s: unknown) => string;
+  queueBackfill: (pool: unknown, opts: { from: string; to: string; impacts: string[]; limit: number; dryRun?: boolean }) => Promise<number>;
+};
 
 const log = (l: string) => console.log(l);
 const arg = (name: string) => {
@@ -65,6 +79,15 @@ async function main() {
       for (const r of rows) log(`${r.day} ${r.impact} ${r.n}`);
       return;
     }
+    if (process.argv.includes("backfill")) {
+      const from = arg("from");
+      const to = arg("to") ?? new Date().toISOString();
+      if (!from) throw new Error("backfill needs --from <iso>");
+      const batch = (await import(BATCH_MODULE)) as BatchModule;
+      const n = await batch.queueBackfill(pool, { from, to, impacts: (arg("impact") ?? "high,mid").split(","), limit: num("limit", 500), dryRun: process.argv.includes("--dry-run") });
+      log(`[news-process-auto] backfill ${process.argv.includes("--dry-run") ? "would queue" : "queued"} ${n} stories for the next batch`);
+      return;
+    }
     const fileStore = process.argv.includes("--file-store");
     if (!fileStore && !(await processTablesExist(pool))) {
       log("[news-process-auto] the processing tables are missing (migration 20261209 not applied); nothing to do");
@@ -86,6 +109,13 @@ async function main() {
     );
     const line = autoSummaryLine(summary);
     log(line);
+    if (!fileStore && !process.argv.includes("--no-batch")) {
+      if (!process.env.ANTHROPIC_API_KEY) log("[news-process-batch] ANTHROPIC_API_KEY is not set; batch steps skipped");
+      else {
+        const batch = (await import(BATCH_MODULE)) as BatchModule;
+        log(batch.batchSummaryLine(await batch.runBatchSteps(batch.liveBatchDeps(pool, process.env.ANTHROPIC_API_KEY, log), { dryRun: process.argv.includes("--dry-run") })));
+      }
+    }
     if (summary.skippedCap.high + summary.skippedCap.mid > 0) console.log(`::warning title=Auto-processing cap reached::${summary.skippedCap.high} high and ${summary.skippedCap.mid} mid stories skipped (cap $${summary.capUsd.toFixed(2)} a day).`);
     if (process.env.GITHUB_STEP_SUMMARY) {
       fs.appendFileSync(

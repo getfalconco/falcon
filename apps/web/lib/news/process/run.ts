@@ -19,7 +19,11 @@
  *      (links.ts) with their measured history, and candidate links the text
  *      names that the graph lacks.
  *   4. Market so far (market.ts).
- *   5. Claims and hypotheses (claims.ts).
+ *   5. Claims and hypotheses: removed (process-v1.4). The walk-forward
+ *      study research/direction-after-events found no edge in post-earnings
+ *      drift or in linked companies' moves, so no claim or hypothesis is
+ *      made, and a company other than the primary gets a direction only
+ *      when the story states the effect on it (claims.ts isStated).
  *   6. What to watch: public.calendar_events and earnings_calendar over the
  *      next 30 days for the affected tickers, plus the macro releases of the
  *      next two weeks, and the dated events the sources mention.
@@ -29,7 +33,9 @@
  * older is linked to that event and not analyzed again (no model analysis,
  * no claims; the market move is measured from the original event). When
  * the article cannot be read and no same-day filing carries the event, the
- * company's own press release is looked for (release.ts).
+ * company's own press release is looked for (release.ts). Before step zero,
+ * processAttempt checks for another story of the same event already
+ * analyzed (dedupe.ts) and reuses that analysis without any model call.
  *
  * Server only. processAttempt never throws: a failure is stored on the row.
  */
@@ -51,7 +57,8 @@ import { sectorFor } from "../../../scripts/sic-sectors.mjs";
 import companySic from "../../../../../packages/engine/data/company-sic.json";
 import companyIndustry from "../../../../../packages/engine/data/company-industry.json";
 import pitGraph from "../../../../../packages/engine/data/graph-pit.json";
-import { buildClaims, claimsAllowed, isStated, withRuleDirections, CLAIM_METHOD } from "./claims.ts";
+import { isStated, withRuleDirections } from "./claims.ts";
+import { duplicateResult, sameEventFinder, type SameEventFinder } from "./dedupe.ts";
 import { issuerRelation, type IssuerInfo } from "../../../../../packages/engine/src/news/issuer.ts";
 import { SCORED_LINK_METHOD, linkIdOf, readPromotedEdges, readScoredLinks } from "./learned.ts";
 import { checkOrigin, etDate, haikuOrigin, haikuUsage, type OriginAsker, type OriginCheck } from "./origin.ts";
@@ -60,7 +67,7 @@ import { RATE_MACRO, rateSensitivity } from "./watch.ts";
 import { LINK_METHOD, dotted, historyKinds, measureLinkHistory, roleOfRelation, type PastEvent, type PitEdge } from "./links.ts";
 import { RELATED_METHOD, relatedAsOf, type RelatedCompany } from "./related.ts";
 import { moveSince, referenceSession, sessionsSince } from "./market.ts";
-import { MAX_COST_USD, MAX_TOKENS, OUTPUT_SCHEMA, SYSTEM_PROMPT, checkAnswer, opusCost, retryNote, userPrompt, worstCaseCost, type ModelAnswer, type PromptSource } from "./prompt.ts";
+import { MAX_COST_USD, MAX_TOKENS, OUTPUT_SCHEMA, SYSTEM_BLOCKS, checkAnswer, opusCost, retryNote, userPrompt, worstCaseCost, type ModelAnswer, type PromptSource } from "./prompt.ts";
 import type { ProcessStore } from "./store.ts";
 import type { AutoAttempt } from "./auto.ts";
 import { isMissing, sourceKeyOf } from "./keys.ts";
@@ -431,9 +438,10 @@ async function readConsensus(primary: string | null, eventAt: string, earningsLi
 
 // ---------------------------------------------------------------- the model
 
-function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): Usage {
+/** An Opus response's usage and its dollars (half price for a Message Batches result). */
+export function usageOf(u: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }, opts: { batch?: boolean } = {}): Usage {
   const x = { inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 };
-  return { ...x, costUsd: opusCost(x) };
+  return { ...x, costUsd: opusCost(x, opts) };
 }
 const addUsage = (a: Usage, b: Usage): Usage => ({ inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens, cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens, cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens, costUsd: a.costUsd + b.costUsd });
 const ZERO: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
@@ -441,26 +449,36 @@ const ZERO: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cache
 /** A model behind the analysis (swappable in tests). */
 export type Analyst = (user: string, note?: string) => Promise<{ json: unknown; stopReason: string | null; usage: Usage }>;
 
+/**
+ * The Opus request, shared by the live call and the Message Batches request (batch.ts), so both send the same
+ * cached prefix: the system prompt (SYSTEM_BLOCKS, the one breakpoint), then the story's material.
+ */
+export function opusParams(user: string, note?: string) {
+  return {
+    model: PROCESS_MODEL,
+    max_tokens: MAX_TOKENS,
+    output_config: { effort: "medium" as const, format: { type: "json_schema" as const, schema: OUTPUT_SCHEMA as unknown as Record<string, unknown> } },
+    system: SYSTEM_BLOCKS,
+    messages: [{ role: "user" as const, content: note ? `${user}\n\n${note}` : user }],
+  };
+}
+
+/** An Opus message as the analysis reads it (a Message Batches result bills at half price). */
+export function answerOf(msg: { content: readonly { type: string; text?: string }[]; stop_reason: string | null; usage: Parameters<typeof usageOf>[0] }, opts: { batch?: boolean } = {}): Awaited<ReturnType<Analyst>> {
+  const text = msg.content.flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { json, stopReason: msg.stop_reason, usage: usageOf(msg.usage, opts) };
+}
+
 export function opusAnalyst(client: Anthropic): Analyst {
   return async (user, note) => {
-    const stream = client.beta.messages.stream({
-      model: PROCESS_MODEL,
-      max_tokens: MAX_TOKENS,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "medium", format: { type: "json_schema", schema: OUTPUT_SCHEMA as unknown as Record<string, unknown> } },
-      system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: note ? `${user}\n\n${note}` : user }],
-    });
-    const msg = await stream.finalMessage();
-    const text = msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = undefined;
-    }
-    return { json, stopReason: msg.stop_reason, usage: usageOf(msg.usage) };
+    const stream = client.beta.messages.stream({ ...opusParams(user, note), betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });
+    return answerOf(await stream.finalMessage());
   };
 }
 
@@ -929,18 +947,16 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     );
   });
 
-  // claims-v3 directions: every company other than the primary takes its learned sign or a stated effect, else unclear.
-  const directed = withRuleDirections(affected);
+  // Directions: every company other than the primary takes a stated effect, else unclear. The learned sign of a link's
+  // record (claims-v3) was a directional hypothesis with no measured edge (research/direction-after-events), so it is dropped.
+  const directed = statedDirections(affected);
 
   // 4. Market so far.
   const market = await lap("market", () => marketSoFar(deps.pool, affected.map((x) => x.ticker).slice(0, 16), fromIso));
   if (fromIso !== measureAtIso) market.note = `Measured from ${fromIso === g.releaseAt ? "the company's results release" : "the original event"} (${et(fromIso)}), before this article. ${market.note}`;
 
-  // 5. Claims and hypotheses: made now, scored from the next open; never when processing is more than 24 h after the event.
+  // 5. Claims and hypotheses: removed (NO_CLAIMS).
   const processedAt = new Date(now()).toISOString();
-  const allowed = claimsAllowed(fromIso, processedAt);
-  const claims = allowed.ok ? buildClaims(directed, processedAt, etfOf) : [];
-  if (!allowed.ok) warnings.push(allowed.reason);
 
   // 6. What to watch.
   const macroWhy = rateSensitivity(s.primary ? sicOf(s.primary) : null, `${s.headline}\n${s.body}\n${a.summary}`);
@@ -960,20 +976,20 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
     origin,
     followUp: null,
     trigger: deps.trigger ?? "manual",
-    claimsBlocked: allowed.ok ? null : allowed.reason,
+    claimsBlocked: NO_CLAIMS,
     sources: g.docs,
     facts,
     expectations,
     surprise: { verdict: a.surprise.verdict, versusConsensus: a.surprise.versus_consensus, versusGuidance: a.surprise.versus_guidance, unverifiedNumbers: unverified },
     affected: directed,
     market: { asOf: market.asOf, measuredFrom: fromIso, sessionsSinceNews: sessionsSince(Date.parse(fromIso), Date.parse(processedAt)), note: market.note, moves: market.moves },
-    claims,
+    claims: [],
     watch: { catalysts: cal.catalysts, notes, note: cal.note },
     method: {
       facts: "The model quotes each key number with its source; Falcon AI's citation verifier then looks for the number in that source's text at the precision shown (units and table scales read), and the quote is matched against the text. Verified means both were found. A key fact that is not a number (an approval, a counterparty) is verified when its quote, containing the value, is found in the source text.",
       links: `${RELATED_METHOD} ${LINK_METHOD} ${SCORED_LINK_METHOD}`,
       market: market.note,
-      claims: allowed.ok ? CLAIM_METHOD : `${allowed.reason} ${CLAIM_METHOD}`,
+      claims: NO_CLAIMS,
       watch: cal.note,
       origin: ORIGIN_METHOD,
     },
@@ -985,6 +1001,15 @@ export async function analyzeStory(storyId: string, sourceKey: string, deps: Ana
   if (problems.length) throw Object.assign(new Error(`result failed its checks: ${problems.slice(0, 5).join("; ")}`), { usage: asked.usage });
   return { result, timings };
 }
+
+/** Directions without the link record's learned sign: a company other than the primary keeps a stated effect, else unclear. Pure. */
+export function statedDirections(affected: readonly AffectedCompany[]): AffectedCompany[] {
+  return withRuleDirections(affected).map((x) => (x.directionBasis === "record" ? { ...x, direction: "unclear" as const, directionBasis: "none" as const } : x));
+}
+
+/** Why no claims or hypotheses are made (shown where the card listed them). */
+export const NO_CLAIMS =
+  "No claims or hypotheses: Falcon's walk-forward study of price moves after events (post-earnings drift, and linked companies after a large move) found no edge over a coin flip, so this step was removed. A company other than the primary shows a direction only when the sources state the effect on it.";
 
 const ORIGIN_METHOD = "Before the analysis, Falcon looks for the original event: the company's filings of the last 45 days (Falcon's store and EDGAR), its last earnings report date and earlier stories with similar words, and a small model (Claude Haiku 5.5) classifies the item as a new event or a recap, commentary or follow-up of one of them. The item counts as a follow-up only when the model names no new development (new guidance figures, new deal terms, a new decision), the original event is one of the records found or a date the item itself states, and it is more than 24 hours older than the item. A follow-up is linked to the original event, not analyzed again and makes no claims; its market move is measured from the original event.";
 
@@ -1050,11 +1075,24 @@ async function followUpResult(x: {
  * failed. Returns without doing anything when the attempt is not pending
  * (another worker took it). Never throws.
  */
-export async function processAttempt(store: ProcessStore, id: string, deps: Omit<AnalyzeDeps, "analyst"> & { analyst?: Analyst }): Promise<"done" | "failed" | "skipped"> {
+export async function processAttempt(store: ProcessStore, id: string, deps: Omit<AnalyzeDeps, "analyst"> & { analyst?: Analyst; sameEvent?: SameEventFinder | null }): Promise<"done" | "failed" | "skipped"> {
   const row = await store.start(id).catch(() => null);
   if (!row) return "skipped";
   const t0 = Date.now();
   try {
+    // Dedupe: another story of the same event already analyzed is reused, no model call (dedupe.ts).
+    let found: Awaited<ReturnType<SameEventFinder>> = null;
+    try {
+      found = deps.sameEvent === null ? null : await (deps.sameEvent ?? sameEventFinder(deps.pool))(row.storyId);
+    } catch (err) {
+      deps.log?.(`[news-process] ${row.storyId}: same-event check failed, analyzing: ${errText(err)}`);
+    }
+    if (found) {
+      const result = duplicateResult(found, { trigger: deps.trigger ?? row.trigger, processedAt: new Date((deps.now ?? Date.now)()).toISOString(), claimsNote: NO_CLAIMS });
+      await store.finish(id, { result, usage: result.usage, timings: { total: Date.now() - t0 }, claims: [] });
+      deps.log?.(`[news-process] ${row.storyId}: same event as ${found.root.storyId}, its analysis reused ($0)`);
+      return "done";
+    }
     let analyst = deps.analyst;
     if (!analyst) {
       const key = process.env.ANTHROPIC_API_KEY?.trim();

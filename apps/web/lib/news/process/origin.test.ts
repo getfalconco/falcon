@@ -205,38 +205,42 @@ test("press release: the newsroom link by headline words and date; company names
 
 const cand = (over: Partial<AutoCandidate>): AutoCandidate => ({ storyId: "news:1", headline: "h", impact: "mid", earliestAt: "2026-12-07T12:00:00Z", classifiedAt: "2026-12-07T12:05:00Z", ...over });
 
-test("auto: only after the cutover, never older than a day, high before mid, newest first", () => {
+test("auto: high impact only, after the cutover, never older than a day, newest first", () => {
+  const hi = (over: Partial<AutoCandidate>) => cand({ impact: "high", ...over });
   const plan = planAuto(
     [
-      cand({ storyId: "news:old-cutover", earliestAt: "2026-12-07T08:00:00Z" }),
-      cand({ storyId: "news:reclassified", classifiedAt: "2026-12-07T08:30:00Z" }),
-      cand({ storyId: "news:mid-new", earliestAt: "2026-12-07T14:00:00Z" }),
-      cand({ storyId: "news:high", impact: "high", earliestAt: "2026-12-07T10:00:00Z" }),
-      cand({ storyId: "news:stale", earliestAt: "2026-12-07T09:30:00Z", classifiedAt: "2026-12-08T12:00:00Z" }),
+      hi({ storyId: "news:old-cutover", earliestAt: "2026-12-07T08:00:00Z" }),
+      hi({ storyId: "news:reclassified", classifiedAt: "2026-12-07T08:30:00Z" }),
+      hi({ storyId: "news:new", earliestAt: "2026-12-07T14:00:00Z" }),
+      cand({ storyId: "news:mid", earliestAt: "2026-12-08T12:00:00Z", classifiedAt: "2026-12-08T12:05:00Z" }),
+      hi({ storyId: "news:old", earliestAt: "2026-12-07T10:00:00Z" }),
+      hi({ storyId: "news:stale", earliestAt: "2026-12-07T09:30:00Z", classifiedAt: "2026-12-08T12:00:00Z" }),
     ],
     { from: "2026-12-07T09:00:00Z", nowMs: Date.parse("2026-12-08T13:00:00Z"), perRun: 2 },
   );
+  assert.deepEqual(plan.notAuto.map((c) => c.storyId), ["news:mid"]);
   assert.deepEqual(plan.beforeCutover.map((c) => c.storyId), ["news:old-cutover", "news:reclassified"]);
-  assert.deepEqual(plan.tooOld.map((c) => c.storyId), ["news:high", "news:stale"]);
-  assert.deepEqual(plan.queue.map((c) => c.storyId), ["news:mid-new"]);
-  const p2 = planAuto([cand({ storyId: "a" }), cand({ storyId: "b", impact: "high", earliestAt: "2026-12-07T11:00:00Z" }), cand({ storyId: "c", earliestAt: "2026-12-07T13:00:00Z" })], { from: "2026-12-07T09:00:00Z", nowMs: Date.parse("2026-12-07T14:00:00Z"), perRun: 2 });
-  assert.deepEqual(p2.queue.map((c) => c.storyId), ["b", "c"]);
-  assert.deepEqual(p2.overRun.map((c) => c.storyId), ["a"]);
+  assert.deepEqual(plan.tooOld.map((c) => c.storyId), ["news:old", "news:stale"]);
+  assert.deepEqual(plan.queue.map((c) => c.storyId), ["news:new"]);
+  const p2 = planAuto([hi({ storyId: "a" }), hi({ storyId: "b", earliestAt: "2026-12-07T11:00:00Z" }), hi({ storyId: "c", earliestAt: "2026-12-07T13:00:00Z" })], { from: "2026-12-07T09:00:00Z", nowMs: Date.parse("2026-12-07T14:00:00Z"), perRun: 2 });
+  assert.deepEqual(p2.queue.map((c) => c.storyId), ["c", "a"]);
+  assert.deepEqual(p2.overRun.map((c) => c.storyId), ["b"]);
 });
 
-test("auto: held stories never take a place in the run, so the mid ones behind the processed high ones are reached", async () => {
+test("auto: held stories never take a place in the run, so the newer ones behind them are reached; mid ones never run", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "news-process-auto-"));
   const store = new FileProcessStore(dir);
   const nowMs = Date.parse("2026-12-09T18:00:00Z");
-  const highs = Array.from({ length: 5 }, (_, i) => cand({ storyId: `news:${10 + i}`, impact: "high", earliestAt: `2026-12-09T1${i}:00:00Z`, classifiedAt: `2026-12-09T1${i}:05:00Z` }));
-  const mids = Array.from({ length: 3 }, (_, i) => cand({ storyId: `news:${20 + i}`, earliestAt: `2026-12-09T1${i}:30:00Z`, classifiedAt: `2026-12-09T1${i}:35:00Z` }));
+  const highs = Array.from({ length: 5 }, (_, i) => cand({ storyId: `news:${10 + i}`, impact: "high", earliestAt: `2026-12-09T1${3 + i}:00:00Z`, classifiedAt: `2026-12-09T1${3 + i}:05:00Z` }));
+  const later = Array.from({ length: 3 }, (_, i) => cand({ storyId: `news:${20 + i}`, impact: "high", earliestAt: `2026-12-09T1${i}:30:00Z`, classifiedAt: `2026-12-09T1${i}:35:00Z` }));
+  const mids = [cand({ storyId: "news:30", earliestAt: "2026-12-09T17:00:00Z", classifiedAt: "2026-12-09T17:05:00Z" })];
   for (const h of highs) await store.claim({ storyId: h.storyId, sourceKey: `news_items:${h.storyId.slice(5)}`, userId: null, model: "m", promptVersion: "v", trigger: "auto" });
   // resolveKeys falls back to the story id when no source row is found.
   const pool = { query: async () => ({ rows: [] }) } as unknown as import("pg").Pool;
   const ran: string[] = [];
   const summary = await runAuto(
     { pool, store, now: () => nowMs, process: async (id) => (ran.push(id.slice(0, id.lastIndexOf("#"))), "skipped") },
-    { from: "2026-12-07T09:00:00Z", cap: 40, perRun: 2, concurrency: 1, candidates: [...highs, ...mids] },
+    { from: "2026-12-07T09:00:00Z", cap: 40, perRun: 2, concurrency: 1, candidates: [...highs, ...later, ...mids] },
   );
   assert.equal(summary.alreadyHeld, 5);
   assert.deepEqual(ran, ["news:22", "news:21"]);

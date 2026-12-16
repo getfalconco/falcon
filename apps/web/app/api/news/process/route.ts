@@ -23,8 +23,10 @@ export const runtime = "nodejs";
  *     -> 200 ProcessView (the story's run already exists: pending, running or done)
  *     -> 400 bad body, 401 not signed in, 404 unknown row, 429 rate limit or
  *        daily cap, 503 not configured or the tables missing in production
- *   GET  /api/news/process?kind=news&id=123 | ?storyId=news:123
- *     -> 200 ProcessView ({ status: "none" } when never processed)
+ *   GET  /api/news/process?kind=news&id=123 | ?storyId=news:123 [&open=1]
+ *     -> 200 ProcessView ({ status: "none" } when never processed; with
+ *        open=1, the card opening the story, a mid impact story never
+ *        processed is started on demand and comes back pending)
  *   GET  /api/news/process?rows=news:1,news:2,...   (up to 500)
  *     -> 200 { statuses: { "news:1": "done", ... } } (rows never processed are absent)
  *
@@ -132,7 +134,7 @@ export async function GET(request: Request) {
     }
     const ref = refFrom(params);
     if (!ref) return NextResponse.json({ error: "Give ?kind=news&id=123, ?storyId=news:123 or ?rows=news:1,news:2." }, { status: 400, headers: noStore });
-    const view = await readProcessing(o.pool, o.store, ref, dispatcher(o.store, o.pool, originOf(request)));
+    const view = await readProcessing(o.pool, o.store, ref, dispatcher(o.store, o.pool, originOf(request)), { open: params.get("open") === "1" });
     if (!view) return NextResponse.json({ error: "No such story." }, { status: 404, headers: noStore });
     return NextResponse.json(view, { headers: noStore });
   } catch (err) {

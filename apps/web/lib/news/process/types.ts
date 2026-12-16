@@ -14,7 +14,7 @@
 
 
 export const PROCESS_MODEL = "claude-opus-5-5";
-export const PROCESS_PROMPT_VERSION = "process-v1.3";
+export const PROCESS_PROMPT_VERSION = "process-v1.4";
 /** Fewer past events than this and a link counts as unmeasured. */
 export const MIN_LINK_EVENTS = 10;
 /** Claims are scored over this many sessions after the first open after processing. */
@@ -340,6 +340,18 @@ export type FollowUp = {
   ageHours: number;
 };
 
+/** The analyzed story of the same underlying event whose result a duplicate reuses (dedupe.ts). */
+export type DuplicateOf = {
+  storyId: string;
+  processingId: string;
+  headline: string;
+  /** The analyzed story's earliest time (its event or publication). */
+  at: string;
+  url: string | null;
+  /** The rule that matched, in plain words. */
+  rule: string;
+};
+
 export type ProcessResult = {
   v: 1;
   storyId: string;
@@ -355,6 +367,8 @@ export type ProcessResult = {
   origin?: OriginCheck;
   /** Set when the item is a follow-up of an older event: no analysis, no claims. */
   followUp?: FollowUp | null;
+  /** Set when another story about the same event (dedupe.ts) was already analyzed: its analysis is reused, no model call. */
+  duplicateOf?: DuplicateOf | null;
   /** Who started it: a member's click, or the news-classify job for mid and high impact stories. */
   trigger?: "manual" | "auto";
   /** Why no claims were made at all (claims.ts claimsAllowed), when that rule stopped them. */
@@ -462,6 +476,10 @@ export function resultProblems(r: unknown): string[] {
     if (!isObj(r.followUp) || !isStr(r.followUp.event) || !isStr(r.followUp.at)) p.push("followUp malformed");
     if (Array.isArray(r.claims) && r.claims.length) p.push("a follow-up makes no claims");
     if (Array.isArray(r.facts) && r.facts.length) p.push("a follow-up is not analyzed");
+  }
+  if (r.duplicateOf !== undefined && r.duplicateOf !== null) {
+    if (!isObj(r.duplicateOf) || !isStr(r.duplicateOf.storyId) || !isStr(r.duplicateOf.headline) || !isStr(r.duplicateOf.at)) p.push("duplicateOf malformed");
+    if (Array.isArray(r.claims) && r.claims.length) p.push("a duplicate makes no claims");
   }
   if (r.brief !== undefined && (!isObj(r.brief) || !isStr(r.brief.whatIsNew) || !isStr(r.brief.surprise))) p.push("brief malformed");
   if (!isObj(r.usage) || typeof r.usage.costUsd !== "number") p.push("usage malformed");

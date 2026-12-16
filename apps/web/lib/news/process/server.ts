@@ -6,6 +6,12 @@
  *   startProcessing   resolve the clicked row to its story, return the live
  *                     attempt when there is one, else check the daily cap,
  *                     claim the story (the lock) and start the worker
+ *   readProcessing    GET for one story; with `open` (a member opening the
+ *                     story's card), a mid impact story never processed is
+ *                     claimed and started on demand (high impact ones are
+ *                     processed automatically, auto.ts), under the same lock
+ *                     and daily cap as a click, so every later viewer reads
+ *                     the one stored result
  *   viewOf            the attempt as the client sees it, with stale attempts
  *                     (a worker that died, a start that never arrived)
  *                     failed or re-kicked first, and scored claim outcomes
@@ -18,7 +24,7 @@
  */
 
 import type pg from "pg";
-import { resolveKeys, storyIdsFor, type SubjectRef } from "./keys.ts";
+import { isMissing, resolveKeys, storyIdsFor, type SubjectRef } from "./keys.ts";
 import type { ProcessRow, ProcessStore } from "./store.ts";
 import { PROCESS_MODEL, PROCESS_PROMPT_VERSION, resultProblems, type Claim, type ClaimOutcome, type ProcessStatus, type ProcessView } from "./types.ts";
 import type { ClaimRepeat } from "./repeats.ts";
@@ -120,11 +126,42 @@ export async function startProcessing(pool: pg.Pool, store: ProcessStore, ref: S
   return { ok: true, view: await viewOf(store, keys.storyId, row), started: created };
 }
 
-/** GET for one story. */
-export async function readProcessing(pool: pg.Pool, store: ProcessStore, ref: SubjectRef, dispatch: Dispatch | null): Promise<ProcessView | null> {
+/** Impacts processed on demand when a story is opened (high impact is processed automatically). */
+export const ON_DEMAND_IMPACTS: readonly string[] = ["mid"];
+
+/** The newest ok classification's impact of a story, or null. */
+export async function storyImpact(pool: Pick<pg.Pool, "query">, storyId: string): Promise<string | null> {
+  try {
+    const { rows } = await pool.query<{ impact: string | null }>(`select impact from public.news_classifications where story_id = $1 and status = 'ok' order by created_at desc limit 1`, [storyId]);
+    return rows[0]?.impact ?? null;
+  } catch (err) {
+    if (isMissing(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * GET for one story. With `open` and no attempt at all (a failed one is
+ * retried by a click, never by opening), a mid impact story is claimed and
+ * started: the claim is the lock, so two members opening it at once start
+ * one run and both poll it. Over the daily cap nothing starts.
+ */
+export async function readProcessing(pool: pg.Pool, store: ProcessStore, ref: SubjectRef, dispatch: Dispatch | null, opts: { open?: boolean; userId?: string | null } = {}): Promise<ProcessView | null> {
   const keys = await resolveKeys(pool, ref);
   if (!keys) return null;
   const found = await store.find(keys.storyId, keys.sourceKey);
+  if (!found && opts.open && dispatch && ON_DEMAND_IMPACTS.includes((await storyImpact(pool, keys.storyId)) ?? "") && (await store.spentLast24h("manual")) < dailyCap()) {
+    const { row, created } = await store.claim({ storyId: keys.storyId, sourceKey: keys.sourceKey, userId: opts.userId ?? null, model: PROCESS_MODEL, promptVersion: PROCESS_PROMPT_VERSION });
+    if (created) {
+      try {
+        await dispatch(row.id);
+      } catch (err) {
+        // The row stays pending; a later poll kicks it again or gives it up.
+        console.error("[news-process] dispatch failed", err instanceof Error ? err.message : String(err));
+      }
+    }
+    return viewOf(store, keys.storyId, row);
+  }
   const row = found ? await settleStale(store, found, dispatch) : null;
   return viewOf(store, keys.storyId, row);
 }
