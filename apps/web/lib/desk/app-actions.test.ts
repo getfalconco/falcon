@@ -8,11 +8,8 @@ import {
   actionTicker,
   appContextText,
   cleanAppContext,
-  describeFilterToken,
-  graphFilterTokens,
   parseAppAction,
   portfolioWeightsText,
-  showInGraphFilters,
 } from "./app-actions";
 import { deskToolCommand } from "./tools/command";
 
@@ -27,52 +24,28 @@ test("action tools become checked actions", () => {
   assert.deepEqual(actionFromTool("open_ticker", { ticker: "aapl" }), { type: "open_ticker", ticker: "AAPL" });
   assert.deepEqual(actionFromTool("open_dashboard", {}), { type: "open_dashboard" });
   assert.deepEqual(actionFromTool("open_dashboard", { view: "sightings" }), { type: "open_sightings" });
-  assert.deepEqual(actionFromTool("show_in_graph", { ticker: "NVDA", relations: ["supplier", "peer"] }), { type: "show_in_graph", ticker: "NVDA", relations: ["supplier", "partner"] });
-  assert.throws(() => actionFromTool("show_in_graph", { ticker: "NVDA", relations: ["friend"] }), ActionInputError);
+  assert.throws(() => actionFromTool("show_in_graph", { ticker: "NVDA" }), ActionInputError, "the Graph moved to the admin");
   assert.throws(() => actionFromTool("open_sighting", { card_id: "bad id with spaces" }), ActionInputError);
   assert.throws(() => actionFromTool("delete_everything", {}), ActionInputError);
 });
 
-test("set_graph_filters maps to filter-bar tokens", () => {
-  const { filters, summary } = graphFilterTokens({ sectors: ["Information Technology"], opportunities: true, relations: ["customer"], strength: ["critical"], implied_vol: "high", min_links: 4 });
-  assert.deepEqual(
-    filters.map((f) => [f.field, f.operator, f.values]),
-    [
-      ["sector", "is_any", ["Information Technology"]],
-      ["relation", "is_any", ["1"]],
-      ["strength", "is_any", ["3"]],
-      ["opportunity", "is", ["has"]],
-      ["iv", "is_any", ["high"]],
-      ["size", "at_least", ["3"]],
-    ],
-  );
-  assert.match(summary, /Information Technology/);
-  assert.deepEqual(graphFilterTokens({ clear: true }).filters, []);
-  assert.throws(() => graphFilterTokens({}), ActionInputError);
-  assert.throws(() => graphFilterTokens({ sectors: ["<script>"] }), ActionInputError);
-  assert.throws(() => graphFilterTokens({ implied_vol: "huge" }), ActionInputError);
-});
-
 test("stream and storage actions are re-checked", () => {
-  const a = actionFromTool("set_graph_filters", { sectors: ["Energy"] });
+  const a = actionFromTool("open_sighting", { card_id: "c1", title: "NVDA beat" });
   assert.deepEqual(parseAppAction(JSON.parse(JSON.stringify(a))), a);
   assert.equal(parseAppAction({ type: "trade", ticker: "NVDA" }), null);
   assert.equal(parseAppAction({ type: "open_ticker", ticker: "not a ticker" }), null);
+  assert.equal(parseAppAction({ type: "show_in_graph", ticker: "NVDA" }), null, "stored Graph actions are dropped");
   assert.equal(parseAppAction(null), null);
-  const odd = parseAppAction({ type: "set_graph_filters", filters: [{ field: "evil", operator: "is", values: ["x"] }, { field: "sector", operator: "is_any", values: ["Energy"] }] });
-  assert.equal(odd?.type === "set_graph_filters" && odd.filters.length, 1);
 });
 
-test("labels, graph tokens and commands", () => {
-  const show = actionFromTool("show_in_graph", { ticker: "NVDA" });
-  assert.equal(actionLabel(show), "Showed NVDA in the Graph");
-  assert.deepEqual(showInGraphFilters(show as Extract<typeof show, { type: "show_in_graph" }>), [{ id: "ai-company", field: "company", operator: "is_any", values: ["NVDA"] }]);
-  assert.equal(describeFilterToken({ id: "x", field: "relation", operator: "is_any", values: ["0", "1"] }), "relation is any supplier, customer");
+test("labels and commands", () => {
+  assert.equal(actionLabel(actionFromTool("open_ticker", { ticker: "NVDA" })), "Opened NVDA");
   assert.equal(deskToolCommand("falcon_graph", { ticker: "nvda" }).cmd, "/graph NVDA");
   assert.equal(deskToolCommand("falcon_sightings", { list: "opportunities" }).cmd, "/sightings opportunities");
   assert.equal(deskToolCommand("falcon_options", { ticker: "NVDA" }).cmd, "/options NVDA");
   assert.equal(deskToolCommand("falcon_options", { ticker: "aapl", detail: "surface" }).cmd, "/options AAPL surface");
   assert.equal(deskToolCommand("falcon_options", { ticker: "SOUN", detail: "smile", expiration: "2026-12-18", live: true }).cmd, "/options SOUN smile 2026-12-18 live");
+  // Graph actions from sessions saved before the Graph moved to the admin keep their command line.
   assert.equal(deskToolCommand("show_in_graph", { ticker: "NVDA" }).cmd, "/show-graph NVDA");
 });
 
@@ -86,14 +59,6 @@ test("app context is trimmed and described", () => {
   assert.match(text, /card_id c1/);
   assert.match(text, /Portfolio \(tickers the member imported, or their paper portfolio's\): AAPL/, "the focus field carries the portfolio");
   assert.equal(appContextText(null), "");
-});
-
-test("set_graph_filters takes portfolio, and focus_list as its old name", () => {
-  const on = graphFilterTokens({ portfolio: true });
-  assert.deepEqual(on.filters.map((f) => [f.field, f.operator, f.values]), [["focus", "is", ["in"]]]);
-  assert.equal(on.summary, "portfolio");
-  assert.deepEqual(graphFilterTokens({ focus_list: false }).filters.map((f) => f.operator), ["is_not"]);
-  assert.equal(describeFilterToken(on.filters[0]), "in portfolio");
 });
 
 test("the sizes block gives whole percents only, never amounts, and names the paper portfolio", () => {

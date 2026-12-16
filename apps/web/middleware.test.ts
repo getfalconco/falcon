@@ -50,8 +50,8 @@ const SITE = "getfalcon.co";
 
 /** Only the admin calls these (admin's Database tables). */
 const ADMIN_ONLY = ["/api/news/process", "/api/news/process?rows=news:1", "/api/vessels?bbox=1,1,2,2", "/api/attention", "/api/short-interest", "/api/power-passengers"];
-/** Also public elsewhere: the news-watch workflow reads /api/news, Falcon AI's map card /api/chokepoints. */
-const SHARED = ["/api/news?kind=news&limit=1", "/api/chokepoints?days=90"];
+/** Also public elsewhere: the news-watch workflow reads /api/news, Falcon AI's map card /api/chokepoints, stock pages /api/graph and /api/options. */
+const SHARED = ["/api/news?kind=news&limit=1", "/api/chokepoints?days=90", "/api/graph?all=1", "/api/options?all=1"];
 
 test("admin host: the Database APIs need the admin session", async () => {
   for (const path of [...ADMIN_ONLY, ...SHARED]) {
@@ -97,6 +97,8 @@ test("admin host: the table pages need the session and rewrite under /admin", as
   assert.equal(await outcome(ADMIN, "/news"), "redirect");
   assert.equal(await outcome(ADMIN, "/news", true), "rewrite");
   assert.equal(await outcome(ADMIN, "/vessels", true), "rewrite");
+  assert.equal(await outcome(ADMIN, "/graph"), "redirect");
+  assert.equal(await outcome(ADMIN, "/graph", true), "rewrite");
   assert.equal(await outcome(ADMIN, "/spending"), "redirect");
   assert.equal(await outcome(ADMIN, "/spending", true), "rewrite");
 });
@@ -110,7 +112,7 @@ test("app host and main site: the admin-only APIs do not exist, whatever the coo
   }
 });
 
-test("app host and main site: /api/news and /api/chokepoints stay public", async () => {
+test("app host and main site: /api/news, /api/chokepoints, /api/graph and /api/options stay public", async () => {
   for (const host of [APP, SITE]) {
     for (const path of SHARED) assert.equal(await outcome(host, path), "next", `${host}${path}`);
   }

@@ -65,19 +65,6 @@ function DashboardContext() {
   );
 }
 
-function GraphContext() {
-  return (
-    <section>
-      <SectionTitle>Graph</SectionTitle>
-      <ul className="flex flex-col gap-2 pt-1 text-fs-12 leading-relaxed text-fore-4">
-        <li>Every listed company, linked by what their annual reports say about each other.</li>
-        <li>Bigger dots have more links. Your holdings are a little brighter.</li>
-        <li>Hover to light a company&apos;s links, click to open it, drag a dot to move it, scroll to zoom.</li>
-      </ul>
-    </section>
-  );
-}
-
 function TickerContext({ ticker }: { ticker: string }) {
   const { feed, portfolioSet } = useWorkspace();
   const { hitting } = useMemo(() => cardsForTicker(feed, ticker), [feed, ticker]);
@@ -164,7 +151,6 @@ function SightingContext({ cardId }: { cardId: string }) {
 export function ContextPanel({ tab }: { tab: Tab | null }) {
   let body: React.ReactNode = <p className="text-fs-12 text-faint">No details</p>;
   if (tab?.kind === "dashboard") body = <DashboardContext />;
-  else if (tab?.kind === "graph") body = <GraphContext />;
   else if (tab?.kind === "ticker") body = <TickerContext ticker={tab.ticker} />;
   else if (tab?.kind === "sighting") body = <SightingContext cardId={tab.cardId} />;
   return (

@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Activity, Building2, CircleDot, Layers, Link2, Signal, Target, TrendingUp } from "lucide-react";
+import { Activity, Building2, CircleDot, Layers, Link2, Signal } from "lucide-react";
 import type { Filter, FilterFieldDef, FilterOption } from "@/components/ui/filter-token-bar";
 import type { GraphAll } from "@/lib/workspace/graph";
 import { IV_LEVELS, ivCuts, type GraphFilterContext } from "@/lib/workspace/graph-filter";
 
 /**
- * The fields of the Graph tab's filter bar and where its filters are kept.
- * What each filter does: lib/workspace/graph-filter.ts.
+ * The fields of the admin Graph's filter bar (app/admin/_components/AdminGraph.tsx)
+ * and where its filters are kept. What each filter does: lib/workspace/graph-filter.ts.
+ * The admin has no portfolio or Sightings feed, so Portfolio and Opportunities are not offered.
  */
 
 const icon = (Icon: typeof Link2) => <Icon width={13} height={13} strokeWidth={1.8} aria-hidden />;
@@ -29,11 +30,6 @@ const STRENGTHS: FilterOption[] = [
 ];
 
 const SIZES: FilterOption[] = [1, 3, 5, 10, 20].map((n) => ({ value: String(n), label: `${n} ${n === 1 ? "link" : "links"}` }));
-
-const IS_IS_NOT = [
-  { value: "is", label: "is" },
-  { value: "is_not", label: "is not" },
-];
 
 const COMPANY_LIMIT = 60;
 
@@ -106,30 +102,13 @@ export function graphFilterFields(whole: GraphAll | null | undefined, ctx: Graph
       options: sectors.map((s) => ({ value: s, label: s })),
     });
   }
-  fields.push(
-    {
-      id: "size",
-      label: "Size",
-      icon: icon(CircleDot),
-      operators: [{ value: "at_least", label: "at least" }],
-      options: SIZES,
-    },
-    {
-      // The field id stays "focus" (saved filters and Falcon AI's actions use it); it is the portfolio.
-      id: "focus",
-      label: "Portfolio",
-      icon: icon(Target),
-      operators: IS_IS_NOT,
-      options: [{ value: "in", label: "In my portfolio" }],
-    },
-    {
-      id: "opportunity",
-      label: "Opportunities",
-      icon: icon(TrendingUp),
-      operators: IS_IS_NOT,
-      options: [{ value: "has", label: "Listed today" }],
-    },
-  );
+  fields.push({
+    id: "size",
+    label: "Size",
+    icon: icon(CircleDot),
+    operators: [{ value: "at_least", label: "at least" }],
+    options: SIZES,
+  });
   // Whenever /api/options?all=1 returns data (OPTIONS_DISPLAY decides on the server who gets it).
   if (ctx.iv.size) {
     fields.push({
@@ -143,13 +122,13 @@ export function graphFilterFields(whole: GraphAll | null | undefined, ctx: Graph
   return fields;
 }
 
-/** Fields rebuilt when the graph, today's feed or the options data changes (the company search reads the node list). */
+/** Fields rebuilt when the graph or the options data changes (the company search reads the node list). */
 export function useGraphFilterFields(whole: GraphAll | null | undefined, ctx: GraphFilterContext): FilterFieldDef[] {
   return useMemo(() => graphFilterFields(whole, ctx), [whole, ctx]);
 }
 
 /* ------------------------------------------------------------------ */
-/* Saved per workspace for the browser session                          */
+/* Saved for the browser session                                         */
 /* ------------------------------------------------------------------ */
 
 const KEY_PREFIX = "falcon.graph-filters.v1";
@@ -177,18 +156,9 @@ function readFilters(scope: string): Filter[] {
   }
 }
 
-/** The filter list for this workspace (`scope` is its storage scope), kept in sessionStorage. */
+/** The filter list for `scope` (its storage scope), kept in sessionStorage. */
 export function useGraphFilters(scope: string): [Filter[], (filters: Filter[]) => void] {
   const [filters, setFilters] = useState<Filter[]>(() => readFilters(scope));
-  // Falcon AI sets the filters from the Desk (lab/app-bridge.ts pushGraphFilters).
-  useEffect(() => {
-    const onPush = (e: Event) => {
-      const d = (e as CustomEvent<{ scope?: string; filters?: Filter[] }>).detail;
-      if (d?.scope === scope && Array.isArray(d.filters)) setFilters(d.filters);
-    };
-    window.addEventListener("falcon:graph-filters", onPush);
-    return () => window.removeEventListener("falcon:graph-filters", onPush);
-  }, [scope]);
   useEffect(() => {
     try {
       const key = `${KEY_PREFIX}:${scope}`;

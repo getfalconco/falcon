@@ -9,13 +9,12 @@ import { TICKER_PATTERN } from "@/lib/onboarding";
  */
 
 /** "dashboard" is the Dashboard's Today page (the id predates Metrics); "metrics" is its Metrics page; "markets" is the Markets page. */
-export type TabKind = "dashboard" | "metrics" | "markets" | "graph" | "calendar" | "integrations" | "ticker" | "sighting" | "strategy";
+export type TabKind = "dashboard" | "metrics" | "markets" | "calendar" | "integrations" | "ticker" | "sighting" | "strategy";
 
 export type Tab =
   | { id: string; kind: "dashboard" }
   | { id: string; kind: "metrics" }
   | { id: string; kind: "markets" }
-  | { id: string; kind: "graph" }
   | { id: string; kind: "calendar" }
   | { id: string; kind: "integrations" }
   | { id: string; kind: "ticker"; ticker: string }
@@ -47,7 +46,7 @@ function parseSplit(raw: unknown, tabs: Tab[]): SplitState | null {
   if (!raw || typeof raw !== "object") return null;
   const s = raw as Record<string, unknown>;
   const other = typeof s.other === "string" ? s.other : "";
-  const known = (SPLIT_SECTIONS as readonly string[]).includes(other) || other === "dashboard" || other === "metrics" || other === "markets" || other === "graph" || other === "calendar" || other === "integrations" || tabs.some((t) => t.id === other);
+  const known = (SPLIT_SECTIONS as readonly string[]).includes(other) || other === "dashboard" || other === "metrics" || other === "markets" || other === "calendar" || other === "integrations" || tabs.some((t) => t.id === other);
   if (!known) return null;
   const ratio = typeof s.ratio === "number" && Number.isFinite(s.ratio) ? Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, s.ratio)) : 0.5;
   return { other, side: s.side === "left" ? "left" : "right", ratio };
@@ -83,10 +82,12 @@ function parseTab(raw: unknown): Tab | null {
     case "dashboard":
     case "metrics":
     case "markets":
-    case "graph":
     case "calendar":
     case "integrations":
       return { id: t.kind, kind: t.kind };
+    case "graph":
+      // Graph moved to the admin (Database > Graph); a saved Graph tab opens the Dashboard.
+      return DASHBOARD_TAB;
     case "strategy":
       // One tab per saved strategy (lib/workspace/strategies.ts).
       return typeof t.strategyId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(t.strategyId)
@@ -122,7 +123,8 @@ export function readLayout(userId: string): WorkspaceLayout {
       .map(parseTab)
       .filter((t): t is Tab => t !== null && !seen.has(t.id) && Boolean(seen.add(t.id)))
       .slice(0, MAX_TABS);
-    const activeId = typeof parsed.activeId === "string" && tabs.some((t) => t.id === parsed.activeId) ? parsed.activeId : tabs[0]?.id;
+    const savedActive = parsed.activeId === "graph" ? DASHBOARD_TAB.id : parsed.activeId;
+    const activeId = typeof savedActive === "string" && tabs.some((t) => t.id === savedActive) ? savedActive : tabs[0]?.id;
     return {
       tabs,
       activeId: activeId ?? "",

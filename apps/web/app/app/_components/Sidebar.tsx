@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
-import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, Waypoints, X, Zap } from "lucide-react";
+import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, X, Zap } from "lucide-react";
 import { ChartLineData02Icon, DashboardSquare03Icon, PlugIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
@@ -38,7 +38,7 @@ import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
  * the rail and the top bar (the Dashboard's is Hugeicons' DashboardSquare03).
  */
 
-export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "graph" | "calendar" | "strategy" | "integrations";
+export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "calendar" | "strategy" | "integrations";
 
 /**
  * ICON_STROKE: stroke for the rail's and the top bar's icons (lucide's 2, rounded caps and joins).
@@ -51,7 +51,6 @@ export const TAB_ICON: Record<TabKind, Icon> = {
   dashboard: DashboardIcon,
   metrics: DashboardIcon,
   markets: MarketsIcon,
-  graph: Waypoints,
   calendar: CalendarDays,
   integrations: IntegrationsIcon,
   ticker: LineChart,
@@ -129,7 +128,6 @@ export const NAV: RailItem<NavId>[] = [
   },
   { id: "markets", label: "Markets", icon: MarketsIcon },
   { id: "sightings", label: "Sightings", icon: Zap },
-  { id: "graph", label: "Graph", icon: Waypoints },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "strategy", label: "Falcon AI", icon: MessageSquareText },
   { id: "integrations", label: "Integrations", icon: IntegrationsIcon },

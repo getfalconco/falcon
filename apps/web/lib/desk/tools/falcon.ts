@@ -47,7 +47,7 @@ export const FALCON_DATA_TOOLS = [
   {
     name: "falcon_graph",
     description:
-      "A company's neighbours in Falcon's market-wide filing graph (the Graph tab): its customers, suppliers, competitors and partners as disclosed in SEC filings, each with the relationship (what the neighbour is to this company), strength (critical / important / marginal), disclosed revenue share when given, the filing quote, form and date, and first_seen (the filing date of the first annual report since 2014 that states the link, when its history was read). Strongest first. Free, fast. Use for supply chain, exposure, ripple paths or 'who is connected to X'. Each neighbour also carries scored_record: Falcon's own earlier news claims and hypotheses on that link, scored after their window (n, hit rate, Wilson 95% lower bound, mean abnormal return; measured at n >= 10, null when none). " +
+      "A company's neighbours in Falcon's market-wide filing graph: its customers, suppliers, competitors and partners as disclosed in SEC filings, each with the relationship (what the neighbour is to this company), strength (critical / important / marginal), disclosed revenue share when given, the filing quote, form and date, and first_seen (the filing date of the first annual report since 2014 that states the link, when its history was read). Strongest first. Free, fast. Use for supply chain, exposure, ripple paths or 'who is connected to X'. Each neighbour also carries scored_record: Falcon's own earlier news claims and hypotheses on that link, scored after their window (n, hit rate, Wilson 95% lower bound, mean abnormal return; measured at n >= 10, null when none). " +
       "Point in time: give as_of (YYYY-MM-DD) for the links known on that date (first annual report filed on or before it, not dropped by a later one), with the first report's quote; use it for any question about a past date and for every ripple or link backtest, never today's graph for a past event.",
     input_schema: {
       type: "object",
@@ -67,7 +67,7 @@ export const FALCON_DATA_TOOLS = [
   {
     name: "falcon_company",
     description:
-      "A company's profile in Falcon: name, sector, SEC SIC industry code, how many filing links it has in the graph and its strongest neighbours, whether it is in the member's portfolio, and how many live Sightings cards touch it. Free, fast. Use to check a ticker's sector before filtering the Graph, or for a quick overview.",
+      "A company's profile in Falcon: name, sector, SEC SIC industry code, how many filing links it has in the graph and its strongest neighbours, whether it is in the member's portfolio, and how many live Sightings cards touch it. Free, fast. Use to check a ticker's sector, or for a quick overview.",
     input_schema: { type: "object", properties: { ticker }, required: ["ticker"], additionalProperties: false },
   },
 ] satisfies Anthropic.Beta.BetaTool[];
@@ -77,38 +77,6 @@ export const FALCON_ACTION_TOOLS = [
     name: "open_ticker",
     description: "Opens the company's page in the member's Falcon app (a tab; beside the Falcon AI chat when it is open). App action: read-only navigation.",
     input_schema: { type: "object", properties: { ticker }, required: ["ticker"], additionalProperties: false },
-  },
-  {
-    name: "show_in_graph",
-    description:
-      "Shows the company in the member's Graph tab: the graph narrows to it and its direct neighbours (optionally only some relations) and highlights it. App action. Pair it with falcon_graph when you also describe the neighbours.",
-    input_schema: {
-      type: "object",
-      properties: { ticker, relations: { type: "array", items: { type: "string", enum: [...RELATIONS] }, maxItems: 4, description: "Only these relations (default all)." } },
-      required: ["ticker"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "set_graph_filters",
-    description:
-      "Replaces the filters of the member's Graph tab and shows it. AND across filters. Sectors use the Graph's names (semiconductors and software are Information Technology). `opportunities: true` keeps today's Opportunities and their neighbours; `portfolio: true` the member's portfolio (their imported holdings, or their paper portfolio's tickers). `clear: true` alone removes every filter. App action.",
-    input_schema: {
-      type: "object",
-      properties: {
-        sectors: { type: "array", items: { type: "string", enum: SECTORS }, maxItems: 8 },
-        exclude_sectors: { type: "array", items: { type: "string", enum: SECTORS }, maxItems: 8 },
-        relations: { type: "array", items: { type: "string", enum: [...RELATIONS] }, maxItems: 4 },
-        strength: { type: "array", items: { type: "string", enum: ["critical", "important", "marginal"] }, maxItems: 3 },
-        companies: { type: "array", items: ticker, maxItems: 12, description: "These companies and their direct neighbours." },
-        opportunities: { type: "boolean" },
-        portfolio: { type: "boolean" },
-        implied_vol: { type: "string", enum: ["very_high", "high", "ge40", "ge60", "ge80", "ge100", "any"], description: "very_high = top 10% of the universe, high = top 25%, geN = ATM IV at least N%." },
-        min_links: { type: "integer", enum: [1, 3, 5, 10, 20] },
-        clear: { type: "boolean", description: "True with no other filter: clear the Graph's filters." },
-      },
-      additionalProperties: false,
-    },
   },
   {
     name: "open_sighting",

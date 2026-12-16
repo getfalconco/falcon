@@ -33,8 +33,8 @@ import BrandMark from "../../components/BrandMark";
 import { CompactToday } from "./CompactToday";
 import { HowToReadDialog, HowToReadFirstVisit } from "./explain";
 import { WorkspaceContext, type WorkspaceApi } from "./context";
-import { showInGraphFilters, type AppAction } from "@/lib/desk/app-actions";
-import { pushGraphFilters, useAppBridge } from "./lab/app-bridge";
+import type { AppAction } from "@/lib/desk/app-actions";
+import { useAppBridge } from "./lab/app-bridge";
 import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
@@ -52,7 +52,6 @@ import { StockSearch } from "./StockSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { CalendarView } from "./tabs/CalendarView";
 import { IntegrationsView } from "./integrations/IntegrationsView";
-import { GraphTab } from "./tabs/GraphTab";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
 import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
@@ -320,7 +319,7 @@ const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings", "help"]);
 function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
   const found = tabs.find((t) => t.id === target);
   if (found) return found;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar" || target === "integrations") return { id: target, kind: target };
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "calendar" || target === "integrations") return { id: target, kind: target };
   if (target.startsWith("ticker:")) return { id: target, kind: "ticker", ticker: target.slice(7) };
   if (target.startsWith("sighting:")) return { id: target, kind: "sighting", cardId: target.slice(9) };
   if (target.startsWith("strategy:")) return { id: target, kind: "strategy", strategyId: target.slice(9) };
@@ -329,7 +328,7 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
 
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "graph" || target === "calendar" || target === "integrations" || target === "sightings") return target;
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "calendar" || target === "integrations" || target === "sightings") return target;
   const kind = tabFromTarget(target, tabs)?.kind;
   // A stock page sits under Markets ("Markets > Company" in its header).
   return kind === "strategy" ? "strategy" : kind === "ticker" ? "markets" : null;
@@ -620,8 +619,6 @@ function WorkspaceScoped({
           return "Metrics";
         case "markets":
           return "Markets";
-        case "graph":
-          return "Graph";
         case "calendar":
           return "Calendar";
         case "integrations":
@@ -660,7 +657,6 @@ function WorkspaceScoped({
       if (tab.kind === "dashboard") return "Dashboard (Today)";
       if (tab.kind === "metrics") return "Dashboard (Metrics)";
       if (tab.kind === "markets") return "Markets";
-      if (tab.kind === "graph") return "Graph";
       if (tab.kind === "calendar") return "Calendar";
       if (tab.kind === "integrations") return "Integrations (connect a brokerage)";
       if (tab.kind === "ticker") return `Ticker page for ${tab.ticker}`;
@@ -682,11 +678,11 @@ function WorkspaceScoped({
     };
   }, [viewer.client]);
 
-  // The old tabs, minus Dashboard (Today, Metrics), Markets, Graph and Calendar which are nav items of their own.
+  // The old tabs, minus Dashboard (Today, Metrics), Markets and Calendar which are nav items of their own.
   const openItems: OpenItem[] = useMemo(
     () =>
       layout.tabs
-        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "graph" && t.kind !== "calendar" && t.kind !== "integrations")
+        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "calendar" && t.kind !== "integrations")
         .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? titleFor(t).split(" ")[0] : undefined })),
     [layout.tabs, titleFor],
   );
@@ -773,13 +769,9 @@ function WorkspaceScoped({
             setLayout((l) => withTab(l, tab));
             return showFromDesk(tab.id);
           }
-          case "show_in_graph":
-          case "set_graph_filters":
-            pushGraphFilters(scope, a.type === "show_in_graph" ? showInGraphFilters(a) : a.filters);
-            return showFromDesk("graph");
         }
       },
-      snapshot: () => deskSnapshot(bridgeState.current, lastView.current, scope),
+      snapshot: () => deskSnapshot(bridgeState.current, lastView.current),
       // The Desk opens beside the view the member asked from, so both stay on screen.
       openDesk: () => {
         const t = labTarget();
@@ -788,7 +780,7 @@ function WorkspaceScoped({
         navigate(t);
       },
     }),
-    [isDesk, labTarget, navigate, scope, setLayout, setOther, showFromDesk],
+    [isDesk, labTarget, navigate, setLayout, setOther, showFromDesk],
   );
   useAppBridge(bridge);
 
@@ -902,7 +894,6 @@ function WorkspaceScoped({
       case "integrations":
         if (integrationsConnecting) return null;
         return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
-      case "graph":
       case "calendar":
         return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
       case "strategy":
@@ -978,7 +969,7 @@ function WorkspaceScoped({
     return (
       <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1">
-          <CardBody fill={tab.kind === "graph" || tab.kind === "calendar"}>
+          <CardBody fill={tab.kind === "calendar"}>
             <TabContent tab={tab} />
           </CardBody>
         </div>
@@ -990,7 +981,7 @@ function WorkspaceScoped({
   const primaryTab = !split && primary ? tabFromTarget(primary, layout.tabs) : null;
   const stockTicker = primaryTab?.kind === "ticker" ? primaryTab.ticker : null;
 
-  // What the feedback form says the person is looking at: "Today", "NVDA stock page", "Graph and Calendar".
+  // What the feedback form says the person is looking at: "Today", "NVDA stock page", "Markets and Calendar".
   const pageName = (target: string | null): string => {
     if (!target) return "Workspace";
     const tab = tabFromTarget(target, layout.tabs);
@@ -1281,8 +1272,6 @@ function TabContent({ tab }: { tab: Tab }) {
     case "integrations":
       // Rendered in renderTarget.
       return null;
-    case "graph":
-      return <GraphTab />;
     case "calendar":
       return <CalendarView />;
     case "ticker":
@@ -1294,7 +1283,7 @@ function TabContent({ tab }: { tab: Tab }) {
   }
 }
 
-function NoTabs({ onOpen }: { onOpen: (kind: "dashboard" | "graph") => void }) {
+function NoTabs({ onOpen }: { onOpen: (kind: "dashboard") => void }) {
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center">
       <div className="flex gap-2">
@@ -1304,13 +1293,6 @@ function NoTabs({ onOpen }: { onOpen: (kind: "dashboard" | "graph") => void }) {
           className="inline-flex h-9 items-center rounded-lg bg-solid px-4 text-fs-13 text-solid-ink outline-none transition-colors hover:bg-solid-hover focus-visible:ring-2 focus-visible:ring-line/30"
         >
           Open dashboard
-        </button>
-        <button
-          type="button"
-          onClick={() => onOpen("graph")}
-          className="inline-flex h-9 items-center rounded-lg border border-line/10 px-4 text-fs-13 text-fore outline-none transition-colors hover:bg-surface-hover focus-visible:border-line/40"
-        >
-          Open graph
         </button>
       </div>
     </div>

@@ -41,17 +41,19 @@ const ADMIN_API = /^\/api\/admin(\/|$)/;
 const ADMIN_SESSION_API = /^\/api\/admin\/session\/?$/;
 
 /**
- * The data APIs behind the admin's Database tables (app/admin/(panel)/database).
- * The admin host serves them to a signed-in admin only.
+ * The data APIs behind the admin's Database pages (app/admin/(panel)): the
+ * tables, and the Graph's filing graph and options data (/api/graph,
+ * /api/options). The admin host serves them to a signed-in admin only.
  */
-const DATABASE_API = /^\/api\/(news|news\/process|vessels|chokepoints|attention|short-interest|power-passengers)\/?$/;
+const DATABASE_API = /^\/api\/(news|news\/process|vessels|chokepoints|attention|short-interest|power-passengers|graph|options)\/?$/;
 /**
  * Of those, the ones nothing outside the admin calls: every other host answers
  * 404 (localhost under `next dev` serves them to a signed-in admin, for
  * localhost:3000/admin). /api/news stays public elsewhere (the news-watch
  * workflow reads it on getfalcon.co) and /api/chokepoints too (Falcon AI's map
- * card in the app draws the chokepoints from it). The routes check the admin
- * session again (lib/admin/api.ts).
+ * card in the app draws the chokepoints from it), as do /api/graph and
+ * /api/options (stock pages, Falcon AI and the iPhone app read them). The
+ * admin-only routes check the admin session again (lib/admin/api.ts).
  */
 const ADMIN_ONLY_API = /^\/api\/(news\/process|vessels|attention|short-interest|power-passengers)\/?$/;
 

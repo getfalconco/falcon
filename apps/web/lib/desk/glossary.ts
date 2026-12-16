@@ -86,8 +86,8 @@ export const PLACE_INFO: Record<GlossaryPlace, { tr: string; en: string; command
     en: "/history: returns, highs and lows, drawdown and volatility over a period.",
   },
   graph: {
-    tr: "Graph sekmesi (Ripple): SEC başvurularından şirketlerin müşteri, tedarikçi, rakip ve ortak ilişkileri, ilişki gücü ve başvurudaki alıntıyla.",
-    en: "The Graph tab (Ripple): companies' customers, suppliers, competitors and partners from SEC filings, with strength and the filing quote.",
+    tr: "Hisse sayfasındaki Linked companies (Ripple): SEC başvurularından şirketlerin müşteri, tedarikçi, rakip ve ortak ilişkileri, ilişki gücü ve başvurudaki alıntıyla.",
+    en: "Linked companies on a stock page (Ripple): companies' customers, suppliers, competitors and partners from SEC filings, with strength and the filing quote.",
   },
   sightings: {
     tr: "Sightings: canlı gözlem kartları ve günün Opportunities listesi; her kart bir kanıt etiketi taşır (Measured, Documented, Watch).",

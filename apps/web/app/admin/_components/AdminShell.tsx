@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { Activity, LayoutGrid, Users, Wallet } from "lucide-react";
+import { Activity, LayoutGrid, Users, Wallet, Waypoints } from "lucide-react";
 import BrandMark from "../../components/BrandMark";
 import { Sidebar, type RailItem } from "../../app/_components/Sidebar";
 import { Dropdown, SelectorLabel, selectorClass } from "../../app/_components/shell/ui";
@@ -10,17 +10,17 @@ import { AccountMenu, CRUMB, Crumbs } from "../../app/_components/shell/topbar-p
 import { DATABASE_TABLES, isDatabaseTable, type DatabaseTable } from "../../app/_components/database/tables";
 
 type AdminView = "dashboard" | "health" | "spending" | DatabasePage;
-/** A page of the Database workspace: a stored table, or Users (app/admin/(panel)/users). */
-type DatabasePage = DatabaseTable | "users";
+/** A page of the Database workspace: a stored table, Graph (app/admin/(panel)/graph) or Users (app/admin/(panel)/users). */
+type DatabasePage = DatabaseTable | "graph" | "users";
 
-const DATABASE_RAIL: readonly RailItem<DatabasePage>[] = [...DATABASE_TABLES, { id: "users", label: "Users", icon: Users }];
-const isDatabasePage = (id: string | null | undefined): id is DatabasePage => id === "users" || isDatabaseTable(id);
+const DATABASE_RAIL: readonly RailItem<DatabasePage>[] = [...DATABASE_TABLES, { id: "graph", label: "Graph", icon: Waypoints }, { id: "users", label: "Users", icon: Users }];
+const isDatabasePage = (id: string | null | undefined): id is DatabasePage => id === "graph" || id === "users" || isDatabaseTable(id);
 type WorkspaceId = "main" | "database";
 
 /**
  * The admin's two workspaces, switched from the breadcrumb like the app's
  * workspaces: Main (Dashboard, System Health, Spending) and Database (News, Vessels,
- * Attention, Short Interest, Power and travel, Users). The rail shows only the open
+ * Attention, Short Interest, Power and travel, Graph, Users). The rail shows only the open
  * workspace's pages. Switching to Main opens the Dashboard; switching to
  * Database opens the last table open there (News the first time).
  */

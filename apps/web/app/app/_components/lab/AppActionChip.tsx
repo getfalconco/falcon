@@ -1,15 +1,15 @@
 "use client";
 
-import { ArrowUpRight, Filter, LayoutDashboard, Network, PanelTop } from "lucide-react";
+import { ArrowUpRight, LayoutDashboard, PanelTop } from "lucide-react";
 import { actionLabel, type AppAction } from "@/lib/desk/app-actions";
 import { runAppAction } from "./app-bridge";
 
 /**
- * An app action Falcon AI took, in its reply: "Showed NVDA in the Graph".
+ * An app action Falcon AI took, in its reply: "Opened NVDA".
  * It ran once when it streamed (lab/sessions.ts); a click runs it again.
  */
 export function AppActionChip({ action }: { action: AppAction }) {
-  const Icon = action.type === "show_in_graph" ? Network : action.type === "set_graph_filters" ? Filter : action.type === "open_dashboard" ? LayoutDashboard : PanelTop;
+  const Icon = action.type === "open_dashboard" ? LayoutDashboard : PanelTop;
   const label = actionLabel(action);
   return (
     <button
