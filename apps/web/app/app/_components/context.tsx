@@ -24,7 +24,7 @@ export type WorkspaceApi = {
   openTicker: (ticker: string) => void;
   /** Opens (or focuses) the tab for a Sightings card. */
   openSighting: (cardId: string) => void;
-  /** Dashboard and Calendar focus their tab; Strategy starts a new strategy. */
+  /** Dashboard focuses its tab; Strategy starts a new strategy. */
   openTab: (kind: Exclude<TabKind, "ticker" | "sighting">) => void;
   /** Opens the Sightings list view. */
   openSightings: () => void;

@@ -75,15 +75,14 @@ type Row = { id: string; title: string; render: (labelId: string) => ReactNode }
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/25";
 
-/** `onHelp` closes Settings and opens the help chat (focus goes there, not back to the gear). */
-export function SettingsDialog({ open, onClose, onHelp, initialSection }: { open: boolean; onClose: () => void; onHelp: () => void; initialSection?: "portfolio" | "notifications" }) {
+export function SettingsDialog({ open, onClose, initialSection }: { open: boolean; onClose: () => void; initialSection?: "portfolio" | "notifications" }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (!open || !mounted) return null;
-  return createPortal(<SettingsPanel onClose={onClose} onHelp={onHelp} initialSection={initialSection} />, document.body);
+  return createPortal(<SettingsPanel onClose={onClose} initialSection={initialSection} />, document.body);
 }
 
-function SettingsPanel({ onClose, onHelp, initialSection }: { onClose: () => void; onHelp: () => void; initialSection?: SectionId }) {
+function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initialSection?: SectionId }) {
   const titleId = useId();
   const baseId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -220,15 +219,6 @@ function SettingsPanel({ onClose, onHelp, initialSection }: { onClose: () => voi
                 </Fragment>
               ))}
             </nav>
-
-            <button
-              type="button"
-              onClick={onHelp}
-              className={`mt-2 flex h-[31px] shrink-0 items-center gap-2 rounded-[8px] pl-1 pr-[11px] text-left text-fs-14 text-quiet transition-colors hover:text-fore ${FOCUS}`}
-            >
-              <span className="flex-1">Help center</span>
-              <ArrowUpRight width={16} height={16} strokeWidth={1.5} aria-hidden />
-            </button>
           </div>
 
           <div className="min-w-0 flex-1 overflow-y-auto pb-8 pl-4 pr-[18px] pt-[13px]">

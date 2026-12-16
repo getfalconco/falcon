@@ -15,7 +15,7 @@ export function deskSnapshot(
 ): AppContext {
   const isDesk = (t: string | null | undefined) => !!t && t.startsWith("strategy:");
   const name = (t: string | null) => (isDesk(t) ? "Falcon AI (research chat)" : s.describe(t));
-  const onScreen = [s.primary, s.split?.other ?? null].filter((t): t is string => !!t && !isDesk(t) && t !== "help");
+  const onScreen = [s.primary, s.split?.other ?? null].filter((t): t is string => !!t && !isDesk(t));
   const subject = onScreen[0] ?? lastView;
   const out: AppContext = {};
   if (s.primary) out.view = name(s.primary);

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, ChevronRight, CircleHelp, Loader2, PictureInPicture2, X } from "lucide-react";
+import { BookOpen, ChevronRight, Loader2, X } from "lucide-react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowLeft02Icon } from "@hugeicons/core-free-icons";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -42,7 +42,6 @@ import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton, type Icon } 
 import { ICON_STROKE, RAILS, Sidebar, TAB_ICON, navTarget, type NavId, type OpenItem } from "./Sidebar";
 import { ASSISTANT_NAME } from "./lab/FalconMark";
 import { useOpenChat } from "./lab/open-chat";
-import { FloatingHelp, HelpThread, setHelpFloating, useHelp } from "./help/HelpChat";
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
@@ -50,7 +49,6 @@ import { AppBanner, APP_FRAME, BANNER_BG } from "./shell/AppBanner";
 import { AccountRow } from "./AccountRow";
 import { StockSearch } from "./StockSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
-import { CalendarView } from "./tabs/CalendarView";
 import { IntegrationsView } from "./integrations/IntegrationsView";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
@@ -126,7 +124,7 @@ function useGate(): Gate {
       const session = (await client.auth.getSession().catch(() => null))?.data.session ?? null;
       if (!session || !isVerified(session.user)) return leave("/sign-in?next=/app");
       if (!live) return;
-      // Strategy Lab and Help send the member's token (lib/workspace/api-auth.ts); set before anything can run.
+      // Strategy Lab sends the member's token (lib/workspace/api-auth.ts); set before anything can run.
       setTokenGetter(async () => (await client.auth.getSession()).data.session?.access_token ?? null);
       setGate({ state: "ready", viewer: { userId: session.user.id, email: session.user.email ?? null, client } });
     })();
@@ -312,14 +310,14 @@ function openIn(layout: WorkspaceLayout, tab: Tab): WorkspaceLayout {
   return { ...withTab(layout, tab), activeId: tab.id };
 }
 
-type Section = "tab" | "sightings" | "help";
-const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings", "help"]);
+type Section = "tab" | "sightings";
+const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings"]);
 
 /** The tab a view target names: one already open, or one built from its id. */
 function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
   const found = tabs.find((t) => t.id === target);
   if (found) return found;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "calendar" || target === "integrations") return { id: target, kind: target };
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "integrations") return { id: target, kind: target };
   if (target.startsWith("ticker:")) return { id: target, kind: "ticker", ticker: target.slice(7) };
   if (target.startsWith("sighting:")) return { id: target, kind: "sighting", cardId: target.slice(9) };
   if (target.startsWith("strategy:")) return { id: target, kind: "strategy", strategyId: target.slice(9) };
@@ -328,7 +326,7 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
 
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "calendar" || target === "integrations" || target === "sightings") return target;
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "integrations" || target === "sightings") return target;
   const kind = tabFromTarget(target, tabs)?.kind;
   // A stock page sits under Markets ("Markets > Company" in its header).
   return kind === "strategy" ? "strategy" : kind === "ticker" ? "markets" : null;
@@ -377,7 +375,7 @@ function WorkspaceScoped({
   const holdingsApi = useHoldings({ mode: holdingsMode({ main, preview, signedIn: viewer.client !== null }), tickers: portfolioTickers, enabled: portfolioLoaded }, getToken);
   const [layout, setLayout] = useLayout(scope);
   const strategies = useStrategies(scope);
-  // Sightings and Help open in the card without being tabs; any tab action returns to the tab.
+  // Sightings opens in the card without being a tab; any tab action returns to the tab.
   const [section, setSection] = useState<Section>("tab");
   const [guideOpen, setGuideOpen] = useState(false);
   /** Integrations' connect page is open: it brings its own header, so the page header steps aside. */
@@ -425,7 +423,6 @@ function WorkspaceScoped({
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleTest]);
   const [focusedRole, setFocused] = useState<"primary" | "other">("primary");
-  const help = useHelp();
   const areaRef = useRef<HTMLDivElement>(null);
 
   /* ----------------------------------------------- what is on screen */
@@ -619,8 +616,6 @@ function WorkspaceScoped({
           return "Metrics";
         case "markets":
           return "Markets";
-        case "calendar":
-          return "Calendar";
         case "integrations":
           return "Integrations";
         case "strategy":
@@ -639,25 +634,22 @@ function WorkspaceScoped({
   const labelFor = useCallback(
     (target: string): string => {
       if (target === "sightings") return "Sightings";
-      if (target === "help") return "Help";
       const tab = tabFromTarget(target, layout.tabs);
       return tab ? titleFor(tab) : target;
     },
     [layout.tabs, titleFor],
   );
 
-  /** What the help chat is told the person is looking at. */
+  /** What Falcon AI is told the person is looking at (lab/desk-snapshot.ts). */
   const describe = useCallback(
     (target: string | null): string => {
       if (!target) return "";
       if (target === "sightings") return "Sightings list";
-      if (target === "help") return "";
       const tab = tabFromTarget(target, layout.tabs);
       if (!tab) return "";
       if (tab.kind === "dashboard") return "Dashboard (Today)";
       if (tab.kind === "metrics") return "Dashboard (Metrics)";
       if (tab.kind === "markets") return "Markets";
-      if (tab.kind === "calendar") return "Calendar";
       if (tab.kind === "integrations") return "Integrations (connect a brokerage)";
       if (tab.kind === "ticker") return `Ticker page for ${tab.ticker}`;
       if (tab.kind === "sighting") {
@@ -668,7 +660,6 @@ function WorkspaceScoped({
     },
     [layout.tabs, sightings.feed, titleFor],
   );
-  const helpView = describe(focusedTarget === "help" ? (focused === "other" ? primary : split?.other ?? null) : focusedTarget);
 
   const signOut = useMemo(() => {
     const client = viewer.client;
@@ -678,11 +669,11 @@ function WorkspaceScoped({
     };
   }, [viewer.client]);
 
-  // The old tabs, minus Dashboard (Today, Metrics), Markets and Calendar which are nav items of their own.
+  // The old tabs, minus Dashboard (Today, Metrics), Markets and Integrations which are views of their own.
   const openItems: OpenItem[] = useMemo(
     () =>
       layout.tabs
-        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "calendar" && t.kind !== "integrations")
+        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "integrations")
         .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? titleFor(t).split(" ")[0] : undefined })),
     [layout.tabs, titleFor],
   );
@@ -745,7 +736,7 @@ function WorkspaceScoped({
   /** The last non-Desk view, so "the stock I'm looking at" still works after switching to the Desk. */
   const lastView = useRef<string | null>(null);
   useEffect(() => {
-    const seen = [primary, split?.other].find((t) => t && !isDesk(t) && t !== "help");
+    const seen = [primary, split?.other].find((t) => t && !isDesk(t));
     if (seen) lastView.current = seen;
   }, [isDesk, primary, split]);
   // A Sighting on screen, however it was opened: the Dashboard's setup card counts it as done.
@@ -776,7 +767,7 @@ function WorkspaceScoped({
       openDesk: () => {
         const t = labTarget();
         const p = primaryRef.current;
-        if (p && p !== t && splitRef.current?.other !== t && !isDesk(p) && p !== "help") return setOther(t, "right");
+        if (p && p !== t && splitRef.current?.other !== t && !isDesk(p)) return setOther(t, "right");
         navigate(t);
       },
     }),
@@ -784,41 +775,16 @@ function WorkspaceScoped({
   );
   useAppBridge(bridge);
 
-  const helpOnScreen = primary === "help" || split?.other === "help";
-  const openHelp = useCallback(() => {
-    if (primaryRef.current === "help") return setFocused("primary");
-    if (splitRef.current?.other === "help") return setFocused("other");
-    setHelpFloating(true);
-  }, []);
-  const dockHelp = useCallback(
-    (side: Side = "right") => {
-      if (primaryRef.current === "help") return;
-      setHelpFloating(false);
-      setOther("help", side);
-      setFocused("other");
-    },
-    [setOther],
-  );
-  const undockHelp = useCallback(() => {
-    setHelpFloating(true);
-    if (splitRef.current) closePane("help");
-    else goPrimary("dashboard");
-  }, [closePane, goPrimary]);
-
   const onDrop = useCallback(
     ({ payload, zone }: DropResult) => {
       const t = payload.target;
       const sp = splitRef.current;
       const prim = primaryRef.current;
       if (!zone) {
-        // A pane dragged out of the main area leaves the split; the help chat floats again.
-        if (payload.from === "pane") {
-          if (t === "help") undockHelp();
-          else closePane(t);
-        }
+        // A pane dragged out of the main area leaves the split.
+        if (payload.from === "pane") closePane(t);
         return;
       }
-      if (t === "help") setHelpFloating(false);
       if (!sp) {
         if (t === prim || !prim) return;
         setOther(t, zone);
@@ -834,7 +800,7 @@ function WorkspaceScoped({
         setOther(t);
         setFocused("other");
       } else if (SECTION_TARGETS.has(t) && !SECTION_TARGETS.has(sp.other)) {
-        // Sightings and Help take the saved slot, so a reload keeps them; the tab there moves over.
+        // Sightings takes the saved slot, so a reload keeps them; the tab there moves over.
         goPrimary(sp.other);
         setOther(t, zone);
         setFocused("other");
@@ -843,7 +809,7 @@ function WorkspaceScoped({
         setFocused("primary");
       }
     },
-    [closePane, goPrimary, setOther, swapSides, undockHelp],
+    [closePane, goPrimary, setOther, swapSides],
   );
 
   const status = sightings.status === "loading" && !sightings.loadedAt ? "Loading sightings" : "";
@@ -852,14 +818,11 @@ function WorkspaceScoped({
 
   /** "…" menu and close button for a pane header. */
   const paneActions = (target: string, role: PaneRole) => {
-    // Single view has no pane menu; split panes keep only their undock/close buttons.
+    // Single view has no pane menu; split panes keep only their close button.
     if (role === "single") return null;
     const name = labelFor(target);
     return (
-      <>
-        {target === "help" ? <IconButton label="Undock help chat" icon={PictureInPicture2} onClick={undockHelp} /> : null}
-        <IconButton label={`Close ${name} pane`} icon={X} onClick={() => closePane(target)} />
-      </>
+      <IconButton label={`Close ${name} pane`} icon={X} onClick={() => closePane(target)} />
     );
   };
 
@@ -881,7 +844,6 @@ function WorkspaceScoped({
         ),
       };
     }
-    if (target === "help") return { icon: CircleHelp, name: "Help", actions };
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return null;
     switch (tab.kind) {
@@ -893,8 +855,6 @@ function WorkspaceScoped({
         return { icon: TAB_ICON.markets, name: "Markets", actions };
       case "integrations":
         if (integrationsConnecting) return null;
-        return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
-      case "calendar":
         return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
       case "strategy":
         return { icon: TAB_ICON.strategy, name: ASSISTANT_NAME, detail: <ChatTitle tabId={tab.id} />, actions };
@@ -939,7 +899,6 @@ function WorkspaceScoped({
     }
     // The page header (stripFor) names the page and carries the pane's buttons; the views below add only their own.
     if (target === "sightings") return <SightingsListView />;
-    if (target === "help") return <HelpThread view={helpView} autoFocus />;
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return renderTarget(null, role);
     if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} />;
@@ -969,7 +928,7 @@ function WorkspaceScoped({
     return (
       <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1">
-          <CardBody fill={tab.kind === "calendar"}>
+          <CardBody>
             <TabContent tab={tab} />
           </CardBody>
         </div>
@@ -981,7 +940,7 @@ function WorkspaceScoped({
   const primaryTab = !split && primary ? tabFromTarget(primary, layout.tabs) : null;
   const stockTicker = primaryTab?.kind === "ticker" ? primaryTab.ticker : null;
 
-  // What the feedback form says the person is looking at: "Today", "NVDA stock page", "Markets and Calendar".
+  // What the feedback form says the person is looking at: "Today", "NVDA stock page", "Markets and Sightings".
   const pageName = (target: string | null): string => {
     if (!target) return "Workspace";
     const tab = tabFromTarget(target, layout.tabs);
@@ -1016,10 +975,6 @@ function WorkspaceScoped({
         open={settingsOpen}
         initialSection={settingsSection ?? undefined}
         onClose={closeSettings}
-        onHelp={() => {
-          setSettingsOpen(false);
-          openHelp();
-        }}
       />
       <div className="lg:hidden">
         <CompactToday />
@@ -1041,7 +996,6 @@ function WorkspaceScoped({
                 onSplit: (id) => splitWith(id === "strategy" ? labTarget() : id),
                 onCloseSplit: closePane,
               }}
-              onHelp={openHelp}
               onSignOut={signOut}
               app={{
                 collapsed: sidebarCollapsed,
@@ -1082,7 +1036,6 @@ function WorkspaceScoped({
             )}
           </div>
         </div>
-        {help.floating && !helpOnScreen ? <FloatingHelp userId={viewer.userId} view={helpView} onClose={() => setHelpFloating(false)} onDock={() => dockHelp("right")} /> : null}
       </DragDockProvider>
     </WorkspaceContext.Provider>
   );
@@ -1272,8 +1225,6 @@ function TabContent({ tab }: { tab: Tab }) {
     case "integrations":
       // Rendered in renderTarget.
       return null;
-    case "calendar":
-      return <CalendarView />;
     case "ticker":
       return <TickerTab ticker={tab.ticker} />;
     case "sighting":

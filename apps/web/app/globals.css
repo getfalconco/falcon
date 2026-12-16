@@ -117,8 +117,7 @@
   --destructive-foreground: 0 0% 98%;
 }
 
-/* shadcn tokens for the Table20 data table (components/ui/table-20.tsx), the
-   event calendar (components/ui/shadcn-studio-event-calendar-01.tsx) and
+/* shadcn tokens for the Table20 data table (components/ui/table-20.tsx) and
    their menus (class `table-20` or `falcon-shadcn`), mapped onto the Workspace palette (--f-* below): surface, raised,
    fore, quiet, solid, surface-hover and soft line borders. Scoped so nothing
    else changes; dark follows html.dark like the rest of /app. */

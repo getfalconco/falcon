@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
-import { CalendarDays, ChevronDown, CircleHelp, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, X, Zap } from "lucide-react";
+import { ChevronDown, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, X, Zap } from "lucide-react";
 import { ChartLineData02Icon, DashboardSquare03Icon, PlugIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
@@ -18,16 +18,15 @@ import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
  *   unless the member collapses it to icons (56px) with the button in its
  *   header. Top to bottom: the Falcon mark and wordmark with that button, the
  *   inline stock search (it widens a collapsed sidebar while it has focus), the workspace selector (off for
- *   now), the views, then Help and the account row (its menu holds Settings
- *   and Sign out).
+ *   now), the views (Dashboard and Markets), then the account row (its menu
+ *   holds Settings and Sign out).
  * - Without (the admin): icons only (56px); hovering or tabbing into it
  *   grows it in place to the full sidebar (the main area narrows to make
  *   room), under a small heading.
  *
- * Both list The workspace's views (`items`, from RAILS) and
- * secondary links at the bottom (Help without `onHelp` and the account row
- * with `account={false}` are left out). With `split`, each item has a round split
- * button on the rail's edge; the two items on screen in split view keep
+ * Both list The workspace's views (`items`, from RAILS) and the account
+ * row at the bottom (left out with `account={false}`). With `split`, each
+ * item has a round split button on the rail's edge; the two items on screen in split view keep
  * theirs, marked in violet. An item with `sub` (Dashboard: Today, Metrics)
  * lists its pages under it, indented beside a thin guide line: in the app
  * the group opens and closes with the chevron after its name (open by
@@ -38,7 +37,7 @@ import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
  * the rail and the top bar (the Dashboard's is Hugeicons' DashboardSquare03).
  */
 
-export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "calendar" | "strategy" | "integrations";
+export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "strategy" | "integrations";
 
 /**
  * ICON_STROKE: stroke for the rail's and the top bar's icons (lucide's 2, rounded caps and joins).
@@ -51,7 +50,6 @@ export const TAB_ICON: Record<TabKind, Icon> = {
   dashboard: DashboardIcon,
   metrics: DashboardIcon,
   markets: MarketsIcon,
-  calendar: CalendarDays,
   integrations: IntegrationsIcon,
   ticker: LineChart,
   sighting: Zap,
@@ -128,12 +126,13 @@ export const NAV: RailItem<NavId>[] = [
   },
   { id: "markets", label: "Markets", icon: MarketsIcon },
   { id: "sightings", label: "Sightings", icon: Zap },
-  { id: "calendar", label: "Calendar", icon: CalendarDays },
-  { id: "strategy", label: "Falcon AI", icon: MessageSquareText },
-  { id: "integrations", label: "Integrations", icon: IntegrationsIcon },
 ];
 
-/** The workspace rail: NAV without Sightings, which opens from See all on the Dashboard. */
+/**
+ * The workspace rail: NAV without Sightings, which opens from See all on the Dashboard.
+ * Falcon AI and Integrations have no rail item: Falcon AI opens from the Today composer
+ * and "Ask Falcon AI" buttons, Integrations from the Today page's connect card.
+ */
 export const RAILS = {
   portfolio: NAV.filter((n) => n.id !== "sightings"),
 };
@@ -249,7 +248,6 @@ export function Sidebar<T extends string>({
   current,
   onNav,
   split,
-  onHelp,
   onSignOut,
   account = true,
   pinned = false,
@@ -263,8 +261,6 @@ export function Sidebar<T extends string>({
   onNav: (id: T) => void;
   /** Absent in workspaces without split view. */
   split?: RailSplit<T>;
-  /** Absent: no Help row. */
-  onHelp?: () => void;
   onSignOut: (() => void) | null;
   /** False leaves out the Sign out (or Leave preview) row. */
   account?: boolean;
@@ -599,15 +595,9 @@ export function Sidebar<T extends string>({
         </nav>
 
         {/* Nothing here mounts or unmounts with the width: the divider grows with the rail and the labels fade. */}
-        {onHelp || account ? (
+        {account ? (
         <div className="flex shrink-0 flex-col gap-0.5 pt-3">
           <span className="mx-3 mb-1 h-px bg-line/[0.12]" aria-hidden />
-          {onHelp ? (
-            <button type="button" onClick={onHelp} {...nameTip("Help")} className={`${row} text-fore-3 hover:bg-line/[0.04]`}>
-              <CircleHelp width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0 text-quiet" aria-hidden />
-              <span className={`${LABEL} ${wide}`}>Help</span>
-            </button>
-          ) : null}
           {app?.account ? (
             app.account({ expanded, tip: nameTip("Account") })
           ) : !account ? null : onSignOut ? (

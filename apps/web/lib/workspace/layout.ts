@@ -9,13 +9,12 @@ import { TICKER_PATTERN } from "@/lib/onboarding";
  */
 
 /** "dashboard" is the Dashboard's Today page (the id predates Metrics); "metrics" is its Metrics page; "markets" is the Markets page. */
-export type TabKind = "dashboard" | "metrics" | "markets" | "calendar" | "integrations" | "ticker" | "sighting" | "strategy";
+export type TabKind = "dashboard" | "metrics" | "markets" | "integrations" | "ticker" | "sighting" | "strategy";
 
 export type Tab =
   | { id: string; kind: "dashboard" }
   | { id: string; kind: "metrics" }
   | { id: string; kind: "markets" }
-  | { id: string; kind: "calendar" }
   | { id: string; kind: "integrations" }
   | { id: string; kind: "ticker"; ticker: string }
   | { id: string; kind: "sighting"; cardId: string; title?: string }
@@ -23,9 +22,9 @@ export type Tab =
 
 /**
  * Split view: a second pane next to the view in focus. `other` is a tab id,
- * "sightings" or "help" (a split saved with the old "focus" list view, or
- * with "news" from before News moved to the Database workspace, is dropped
- * on read); `side` is where that pane sits; `ratio` is
+ * or "sightings" (a split saved with the old "focus" list view, with "news"
+ * from before News moved to the Database workspace, or with the removed
+ * Calendar or Help, is dropped on read); `side` is where that pane sits; `ratio` is
  * the left pane's share of the width.
  */
 export type SplitState = { other: string; side: "left" | "right"; ratio: number };
@@ -38,7 +37,7 @@ export type WorkspaceLayout = {
   split?: SplitState | null;
 };
 
-export const SPLIT_SECTIONS = ["sightings", "help"] as const;
+export const SPLIT_SECTIONS = ["sightings"] as const;
 export const MIN_SPLIT_RATIO = 0.2;
 export const MAX_SPLIT_RATIO = 0.8;
 
@@ -46,7 +45,7 @@ function parseSplit(raw: unknown, tabs: Tab[]): SplitState | null {
   if (!raw || typeof raw !== "object") return null;
   const s = raw as Record<string, unknown>;
   const other = typeof s.other === "string" ? s.other : "";
-  const known = (SPLIT_SECTIONS as readonly string[]).includes(other) || other === "dashboard" || other === "metrics" || other === "markets" || other === "calendar" || other === "integrations" || tabs.some((t) => t.id === other);
+  const known = (SPLIT_SECTIONS as readonly string[]).includes(other) || other === "dashboard" || other === "metrics" || other === "markets" || other === "integrations" || tabs.some((t) => t.id === other);
   if (!known) return null;
   const ratio = typeof s.ratio === "number" && Number.isFinite(s.ratio) ? Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, s.ratio)) : 0.5;
   return { other, side: s.side === "left" ? "left" : "right", ratio };
@@ -82,11 +81,11 @@ function parseTab(raw: unknown): Tab | null {
     case "dashboard":
     case "metrics":
     case "markets":
-    case "calendar":
     case "integrations":
       return { id: t.kind, kind: t.kind };
     case "graph":
-      // Graph moved to the admin (Database > Graph); a saved Graph tab opens the Dashboard.
+    case "calendar":
+      // Graph moved to the admin (Database > Graph) and Calendar was removed; a saved tab of either opens the Dashboard.
       return DASHBOARD_TAB;
     case "strategy":
       // One tab per saved strategy (lib/workspace/strategies.ts).
@@ -123,7 +122,7 @@ export function readLayout(userId: string): WorkspaceLayout {
       .map(parseTab)
       .filter((t): t is Tab => t !== null && !seen.has(t.id) && Boolean(seen.add(t.id)))
       .slice(0, MAX_TABS);
-    const savedActive = parsed.activeId === "graph" ? DASHBOARD_TAB.id : parsed.activeId;
+    const savedActive = parsed.activeId === "graph" || parsed.activeId === "calendar" ? DASHBOARD_TAB.id : parsed.activeId;
     const activeId = typeof savedActive === "string" && tabs.some((t) => t.id === savedActive) ? savedActive : tabs[0]?.id;
     return {
       tabs,
