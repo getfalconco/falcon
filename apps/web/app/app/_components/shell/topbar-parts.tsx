@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { LogOut, Settings } from "lucide-react";
+import { LogOut, MessageSquareText, Settings } from "lucide-react";
 import { Dropdown, type TriggerProps } from "./ui";
 
 /**
@@ -44,7 +44,7 @@ export function Crumbs({ crumbs }: { crumbs: Crumb[] }) {
 
 /**
  * The account circle (photo or initial) and its menu: Settings when
- * `onSettings` is given, then Sign out, or Leave preview when there is no
+ * `onSettings` is given, Send feedback when `onFeedback` is, then Sign out, or Leave preview when there is no
  * account (`onSignOut` null). With Settings, the circle is also where focus
  * returns when Settings closes (`data-settings-trigger`). `button` swaps the
  * circle for another trigger (the sidebar's account row), which spreads the
@@ -57,6 +57,7 @@ export function AccountMenu({
   onSignOut,
   onSettings,
   settingsHint,
+  onFeedback,
   button,
   side = "bottom",
   align = "right",
@@ -69,6 +70,7 @@ export function AccountMenu({
   onSettings?: () => void;
   /** Keyboard shortcut shown beside Settings, e.g. "Ctrl+,". */
   settingsHint?: string;
+  onFeedback?: () => void;
   button?: (state: { open: boolean; props: TriggerProps & { "data-settings-trigger"?: string }; initial: string }) => ReactNode;
   side?: "bottom" | "top";
   align?: "left" | "right";
@@ -86,6 +88,7 @@ export function AccountMenu({
           label: "Account",
           items: [
             ...(onSettings ? [{ id: "settings", label: "Settings", icon: Settings, hint: settingsHint }] : []),
+            ...(onFeedback ? [{ id: "feedback", label: "Send feedback", icon: MessageSquareText }] : []),
             onSignOut
               ? { id: "out", label: "Sign out", icon: LogOut, description: email ?? undefined }
               : { id: "leave", label: "Leave preview", icon: LogOut, description: "Preview, no account" },
@@ -93,8 +96,9 @@ export function AccountMenu({
         },
       ]}
       onSelect={(id) => {
-        // After the menu hands focus back to the circle, so Settings keeps it.
+        // After the menu hands focus back to the circle, so Settings (or the feedback form) keeps it.
         if (id === "settings") setTimeout(() => onSettings?.(), 0);
+        else if (id === "feedback") setTimeout(() => onFeedback?.(), 0);
         else if (id === "out" && onSignOut) onSignOut();
         else window.location.assign("/");
       }}

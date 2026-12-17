@@ -3,7 +3,6 @@
 import { TestTube01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ListChecks } from "lucide-react";
-import { FeedbackButton } from "./FeedbackButton";
 
 /**
  * What the app's top banner says. Static for now; the setup part is where a
@@ -30,12 +29,10 @@ export const APP_FRAME = "mx-2 mb-2 rounded-xl outline outline-1 outline-offset-
 
 /**
  * The dark strip (40px) across the top of the desktop app: the notice on the
- * left (with the Send Feedback button, FeedbackButton.tsx; `page` is what
- * the person is looking at, sent with the feedback), the setup step with a
- * small progress bar on the right. Its color is
+ * left, the setup step with a small progress bar on the right. Its color is
  * also the backdrop the app frame (APP_FRAME) sits on.
  */
-export function AppBanner({ page }: { page: string }) {
+export function AppBanner() {
   const { notice, setup } = APP_BANNER;
   const share = setup ? Math.min(1, Math.max(0, setup.step / setup.total)) : 0;
   return (
@@ -52,7 +49,6 @@ export function AppBanner({ page }: { page: string }) {
           aria-hidden
         />
         <span className="truncate">{notice}</span>
-        <FeedbackButton page={page} />
       </div>
       {setup ? (
         <div role="status" className="flex shrink-0 items-center gap-2">

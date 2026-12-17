@@ -985,7 +985,7 @@ function WorkspaceScoped({
       <DragDockProvider areaRef={areaRef} onDrop={onDrop}>
         {/* The dark banner on top; under it the app (sidebar and main frame) in a rounded card on the banner's dark backdrop. */}
         <div className={`hidden h-[100dvh] flex-col overflow-hidden lg:flex ${BANNER_BG}`} style={{ fontFamily: GEIST }}>
-          <AppBanner page={feedbackPage} />
+          <AppBanner />
           <div className={`flex min-h-0 flex-1 overflow-hidden bg-page text-fore ${APP_FRAME}`}>
             <Sidebar
               items={RAILS.portfolio}
@@ -1004,7 +1004,7 @@ function WorkspaceScoped({
                 onToggleCollapsed: toggleSidebar,
                 search: ({ expanded, tip }) => <StockSearch expanded={expanded} hint={mac ? "⌘K" : "Ctrl K"} tip={tip} />,
                 // The selector is off for now (the app stays on the current workspace); flip SHOW_WORKSPACE_SWITCHER to bring it back.
-                account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} />,
+                account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} feedbackPage={feedbackPage} />,
                 workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,
               }}
               status={

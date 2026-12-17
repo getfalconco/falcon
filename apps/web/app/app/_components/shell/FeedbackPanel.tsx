@@ -24,8 +24,9 @@ import {
 import { SESSION_ENDED, authHeaders } from "@/lib/workspace/api-auth";
 
 /**
- * The banner's "Send Feedback" pill and its form: a small panel under the
- * pill (category, message, optional contact consent, Send / Cancel) posted to
+ * The feedback form, opened from "Send feedback" in the account menu
+ * (AccountRow.tsx): a small panel above the sidebar's account row (category,
+ * message, optional contact consent, Send / Cancel) posted to
  * POST /api/feedback, which forwards it to Discord. The page, theme and app
  * version go along unseen (Discord fields only). Escape or a click outside
  * closes it, Tab stays inside, and the draft is kept in sessionStorage until
@@ -167,38 +168,12 @@ function Hi({ icon, px, className }: { icon: IconSvgElement; px: number; classNa
 
 const themeNow = (): "light" | "dark" => (document.documentElement.classList.contains("dark") ? "dark" : "light");
 
-export function FeedbackButton({ page }: { page: string }) {
-  const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const close = useCallback((refocus = true) => {
-    setOpen(false);
-    if (refocus) buttonRef.current?.focus({ preventScroll: true });
-  }, []);
-  return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
-        className={`ml-1 inline-flex h-6 shrink-0 cursor-pointer select-none items-center rounded-full border px-2.5 text-fs-12 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-          open ? "border-white/[0.3] bg-white/[0.14] text-white" : "border-white/[0.18] bg-white/[0.06] text-white/80 hover:border-white/[0.28] hover:bg-white/[0.12] hover:text-white"
-        }`}
-      >
-        Send Feedback
-      </button>
-      {open ? <FeedbackPanel anchor={buttonRef} page={page} onClose={close} /> : null}
-    </>
-  );
-}
-
 type Phase = { kind: "edit" } | { kind: "sending" } | { kind: "sent" } | { kind: "error"; message: string };
 
-function FeedbackPanel({ anchor, page, onClose }: { anchor: React.RefObject<HTMLButtonElement>; page: string; onClose: (refocus?: boolean) => void }) {
+export function FeedbackPanel({ anchor, page, onClose }: { anchor: React.RefObject<HTMLElement>; page: string; onClose: (refocus?: boolean) => void }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; font: string } | null>(null);
+  const [pos, setPos] = useState<{ bottom: number; left: number; maxHeight: number; font: string } | null>(null);
   const [draft, setDraft] = useState<Draft>(readDraft);
   const [phase, setPhase] = useState<Phase>({ kind: "edit" });
   const [theme] = useState(themeNow);
@@ -260,14 +235,19 @@ function FeedbackPanel({ anchor, page, onClose }: { anchor: React.RefObject<HTML
     textRef.current?.focus({ preventScroll: true });
   };
 
-  // Under the pill, kept inside the window.
+  // Above the account row, left edges lined up, kept inside the window (it scrolls if the window is short).
   useLayoutEffect(() => {
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
-      // The portal sits outside the workspace, so it takes the app's font from the pill.
+      // The portal sits outside the workspace, so it takes the app's font from the account row.
       const font = anchor.current ? getComputedStyle(anchor.current).fontFamily : "inherit";
-      setPos({ top: r.bottom + 8, left: Math.max(8, Math.min(r.left, window.innerWidth - PANEL_W - 8)), font });
+      setPos({
+        bottom: Math.max(8, window.innerHeight - r.top + 8),
+        left: Math.max(8, Math.min(r.left, window.innerWidth - PANEL_W - 8)),
+        maxHeight: Math.max(160, r.top - 16),
+        font,
+      });
     };
     place();
     window.addEventListener("resize", place);
@@ -288,16 +268,15 @@ function FeedbackPanel({ anchor, page, onClose }: { anchor: React.RefObject<HTML
     if (phase.kind !== "sent") saveDraft(draft);
   }, [draft, phase.kind]);
 
-  // A click outside (the pill toggles on its own) closes without stealing focus back.
+  // A click outside closes without stealing focus back.
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (panelRef.current?.contains(t) || anchor.current?.contains(t)) return;
+      if (panelRef.current?.contains(e.target as Node)) return;
       onCloseRef.current(false);
     };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
-  }, [anchor]);
+  }, []);
 
   // Sending disables the fields; an error hands focus back to the message.
   useEffect(() => {
@@ -381,8 +360,8 @@ function FeedbackPanel({ anchor, page, onClose }: { anchor: React.RefObject<HTML
       aria-modal="true"
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
-      style={{ top: pos.top, left: pos.left, width: PANEL_W, fontFamily: pos.font }}
-      className="fixed z-[90] rounded-xl border [color-scheme:light] dark:[color-scheme:dark] border-line/[0.1] bg-surface text-fore shadow-[0_12px_32px_rgba(0,0,0,0.16),0_2px_6px_rgba(0,0,0,0.06)] dark:border-line/[0.14] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
+      style={{ bottom: pos.bottom, left: pos.left, width: PANEL_W, maxHeight: pos.maxHeight, fontFamily: pos.font }}
+      className="fixed z-[90] overflow-y-auto rounded-xl border [color-scheme:light] dark:[color-scheme:dark] border-line/[0.1] bg-surface text-fore shadow-[0_12px_32px_rgba(0,0,0,0.16),0_2px_6px_rgba(0,0,0,0.06)] dark:border-line/[0.14] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
     >
       {phase.kind === "sent" ? (
         <div role="status" className="flex min-h-[120px] items-center justify-center px-5 py-8 text-center">

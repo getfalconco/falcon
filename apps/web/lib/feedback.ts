@@ -3,8 +3,8 @@ import { checkFiles, type CheckedFile } from "./feedback-files";
 import { APP_VERSION, FEEDBACK_CATEGORIES, FEEDBACK_UNAVAILABLE, MESSAGE_MAX, MESSAGE_MIN, type FeedbackCategory } from "./feedback-copy";
 
 /**
- * Member feedback from the app banner's "Send Feedback" button
- * (app/app/_components/shell/FeedbackButton.tsx), posted by POST /api/feedback
+ * Member feedback from "Send feedback" in the app's account menu
+ * (app/app/_components/shell/FeedbackPanel.tsx), posted by POST /api/feedback
  * to a Discord channel through a webhook.
  *
  * Server-only env (never NEXT_PUBLIC_*):

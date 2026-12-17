@@ -15,7 +15,7 @@ import { userFromAccessToken } from "@/lib/auth-server";
  *      502 { code: "delivery_failed" },
  *      503 { code: "feedback_unavailable" } (FEEDBACK_DISCORD_WEBHOOK_URL unset)
  *
- * The banner's feedback form, posted to Discord (lib/feedback.ts). The same
+ * The account menu's feedback form, posted to Discord (lib/feedback.ts). The same
  * checks as lib/strategy/guard.ts `guard` (origin allowlist, a verified
  * member's bearer token; the development preview, no token under `next dev`
  * only, is sent marked "preview"), with a multipart body allowed.
