@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { ArrowRight, ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
@@ -17,7 +17,8 @@ import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { askFalconAI, showFalconChats } from "../lab/app-bridge";
 import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
 import { ICON_STROKE } from "../Sidebar";
-import { TodayGlobe } from "./TodayGlobe";
+import HedgeFundBanner, { HEDGE_FUND_CARD_HEIGHT, HEDGE_FUND_CARD_WIDTH } from "../HedgeFundBanner";
+import { TodayGlobe, globeBottom } from "./TodayGlobe";
 
 /**
  * The top of the Today page: a greeting by the member's local time, a
@@ -73,14 +74,19 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
   // The connect card (or the holdings section in its place), when shown on arrival, is the first step and the rest
   // come one step later. Fixed at mount: a delay changed under a running entrance would restart it.
   const [first] = useState(() => (showConnect || showHoldings ? 1 : 0));
+  const pageRef = useRef<HTMLDivElement>(null);
+  const blockRef = useRef<HTMLDivElement>(null);
+  const corner = useCornerCard(pageRef, blockRef);
+  const cardDelay = entranceDelay(first + 4);
+  // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 3.5% of the window
+  // down (24 to 48px; the globe is placed from the frame, not from this padding), text up to 760px with a narrower composer; above any decoration on the page. The page is a
+  // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
+  // one after another and the globe fades in (.today-in / .today-page in globals.css).
   return (
-    // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 3.5% of the window
-    // down (24 to 48px; the globe is placed from the frame, not from this padding), text up to 760px with a narrower composer; above any decoration on the page. The page is a
-    // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
-    // one after another and the globe fades in (.today-in / .today-page in globals.css).
-    <div className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)] dark:bg-surface-3">
+    <>
+    <div ref={pageRef} className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)] dark:bg-surface-3">
       <TodayGlobe />
-      <div className="relative z-10 ml-[11.5%] max-w-[760px]">
+      <div ref={blockRef} className="relative z-10 ml-[11.5%] max-w-[760px]">
         {showConnect ? (
           <div className="today-in mb-8">
             <ConnectBrokerageCard />
@@ -109,8 +115,54 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
           </div>
         ) : null}
       </div>
+      {/* Below the text, at the page's right edge (its end, the bottom right of the dashboard). */}
+      {corner?.mode === "inline" ? <HedgeFundBanner className="today-in relative z-10 ml-auto mt-14" style={cardDelay} /> : null}
     </div>
+    {corner?.mode === "float" ? (
+      // Pinned to the pane's corner, outside the scrolling page, so it stays put while the page scrolls.
+      <HedgeFundBanner className="today-in absolute bottom-8 z-20" style={{ ...cardDelay, right: corner.right }} />
+    ) : null}
+    </>
   );
+}
+
+/* --------------------------------------------------- hedge fund card */
+
+/** Margin from the pane's edges (the page's own right padding), and the least gap kept between the text block and the card. */
+const CORNER_EDGE = 32;
+const CORNER_TEXT_GAP = 48;
+
+type CornerPlace = { mode: "float" | "inline"; right: number };
+
+/**
+ * Where the hedge fund card goes (HedgeFundBanner): pinned to the Today
+ * pane's bottom right corner when the column right of the text block is wide
+ * enough for it and the pane tall enough to hold it under the globe, so it
+ * never covers the text; otherwise at the end of the page, below the Daily
+ * summary at the page's right edge. `right` keeps the pinned card clear of the scrollbar.
+ * Null until measured.
+ */
+function useCornerCard(pageRef: RefObject<HTMLDivElement>, blockRef: RefObject<HTMLDivElement>): CornerPlace | null {
+  const [place, setPlace] = useState<CornerPlace | null>(null);
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    const block = blockRef.current;
+    if (!page || !block) return;
+    const measure = () => {
+      const scrollbar = page.offsetWidth - page.clientWidth;
+      const free = page.getBoundingClientRect().right - scrollbar - block.getBoundingClientRect().right;
+      const beside = free >= HEDGE_FUND_CARD_WIDTH + CORNER_EDGE + CORNER_TEXT_GAP;
+      const below = page.clientHeight - CORNER_EDGE - HEDGE_FUND_CARD_HEIGHT >= globeBottom(page.offsetWidth) + CORNER_EDGE;
+      const next: CornerPlace = { mode: beside && below ? "float" : "inline", right: CORNER_EDGE + scrollbar };
+      setPlace((p) => (p && p.mode === next.mode && p.right === next.right ? p : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(page);
+    ro.observe(block);
+    return () => ro.disconnect();
+  }, [pageRef, blockRef]);
+  return place;
 }
 
 /* ------------------------------------------------------- connect card */

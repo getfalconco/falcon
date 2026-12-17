@@ -18,8 +18,7 @@ import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
  *   unless the member collapses it to icons (56px) with the button in its
  *   header. Top to bottom: the Falcon mark and wordmark with that button, the
  *   inline stock search (it widens a collapsed sidebar while it has focus), the workspace selector (off for
- *   now), the views (Dashboard, Markets, Falcon AI), the hedge fund card (`promo`,
- *   expanded only), then the account row (its menu
+ *   now), the views (Dashboard, Markets, Falcon AI), then the account row (its menu
  *   holds Settings and Sign out).
  * - Without (the admin): icons only (56px); hovering or tabbing into it
  *   grows it in place to the full sidebar (the main area narrows to make
@@ -221,8 +220,6 @@ export type AppSidebar = {
   workspace?: (state: { expanded: boolean; tip: TipHandlers }) => ReactNode;
   /** The account row at the bottom (it takes the Sign out row's place), with the rail's tooltip while collapsed. */
   account?: (state: { expanded: boolean; tip: TipHandlers }) => ReactNode;
-  /** A card above the account row (the hedge fund banner), shown only while the sidebar is expanded; `expanded` lets it pause when hidden. */
-  promo?: (state: { expanded: boolean }) => ReactNode;
 };
 
 export type TipHandlers = {
@@ -596,25 +593,6 @@ export function Sidebar<T extends string>({
             })}
           </ul>
         </nav>
-
-        {app?.promo ? (
-          // Laid out at the full width and clipped, so it never reflows while the rail animates; collapsed, its height
-          // folds to nothing (rows 1fr to 0fr) and nothing inside takes focus.
-          <div
-            ref={(el) => {
-              el?.toggleAttribute("inert", !expanded);
-            }}
-            aria-hidden={!expanded || undefined}
-            className={`grid shrink-0 overflow-hidden transition-[grid-template-rows,opacity] ${APP_MOTION} ${wide}`}
-            style={{ gridTemplateRows: expanded ? "1fr" : "0fr" }}
-          >
-            <div className="min-h-0">
-              <div className="pt-3" style={{ width: APP_EXPANDED - 16 }}>
-                {app.promo({ expanded })}
-              </div>
-            </div>
-          </div>
-        ) : null}
 
         {/* Nothing here mounts or unmounts with the width: the divider grows with the rail and the labels fade. */}
         {account ? (
