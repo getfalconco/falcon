@@ -243,15 +243,24 @@ const ROW = "flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text
 /** The app's rows are a little tighter, as in a document sidebar. */
 /** The app's nested rows: 28px tall, 1px apart; the guide line's dark segment moves by this step. */
 const APP_SUB_STEP = 29;
-const APP_ROW = "flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-fs-14 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
+const APP_ROW = `flex h-8 items-center gap-2.5 overflow-hidden rounded-lg text-left text-fs-14 font-medium outline-none transition-[width,margin,padding,color,background-color] ${APP_MOTION} focus-visible:ring-2 focus-visible:ring-line/20`;
+/**
+ * The app's rail icons are 18px. Expanded, a row spans the rail with the icon
+ * 11px in; collapsed, it is a 32px square centered in the 40px column, icon 7px
+ * in. Either way the icon's center stays on the rail's axis (8 + 11 + 9 = 28,
+ * half of the collapsed 56px), where the Falcon mark and the account avatar sit.
+ */
+const APP_ICON = 18;
+const appRowBox = (expanded: boolean) => (expanded ? "ml-0 w-full px-[11px]" : "ml-1 w-8 px-[7px]");
 
 /**
- * The app's rail header is 48px and the views start 8px under it, so the
+ * The app's rail header is 56px with the Falcon mark centered in it (18px
+ * above and below the 20px mark), and the views start right under it, so the
  * Dashboard row's top sits 56px below the rail's top. The main panel beside
  * the rail (Workspace.tsx) starts at the same height: PANEL_TOP is its top
  * margin. Change both together.
  */
-const APP_HEADER = "h-12";
+const APP_HEADER = "h-14";
 export const PANEL_TOP = "mt-14";
 
 /** The member app's sidebar header and workspace selector (see the Sidebar's comment). */
@@ -479,7 +488,8 @@ export function Sidebar<T extends string>({
             <div className={`flex ${APP_HEADER} shrink-0 items-center`}>
               {expanded ? (
                 <>
-                  <span className="flex min-w-0 flex-1 items-center gap-2 pl-2">
+                  {/* 11px in, so the mark's left edge lines up with the view icons below (APP_ROW). */}
+                  <span className="flex min-w-0 flex-1 items-center gap-2 pl-[11px]">
                     <BrandMark size={20} />
                     <span className="truncate text-fs-14 font-semibold tracking-tight text-fore">Falcon</span>
                     <WorkspaceChip />
@@ -502,7 +512,7 @@ export function Sidebar<T extends string>({
                   {...nameTip("Expand sidebar")}
                   className="group/mark flex h-10 w-10 items-center justify-center rounded-lg outline-none transition-colors hover:bg-line/[0.05] focus-visible:ring-2 focus-visible:ring-line/20"
                 >
-                  <span className="group-hover/mark:hidden group-focus-visible/mark:hidden">
+                  <span className="flex group-hover/mark:hidden group-focus-visible/mark:hidden">
                     <BrandMark size={20} />
                   </span>
                   <PanelLeft width={17} height={17} strokeWidth={ICON_STROKE} className="hidden text-fore-3 group-hover/mark:block group-focus-visible/mark:block" aria-hidden />
@@ -521,7 +531,7 @@ export function Sidebar<T extends string>({
         )}
 
         {/* Wider than the panel by the round buttons' overhang, so the scroll box never clips them. */}
-        <nav aria-label={app ? "Views" : heading} className={`-mr-[22px] flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden pr-[22px] ${app ? "mt-2" : ""}`}>
+        <nav aria-label={app ? "Views" : heading} className="-mr-[22px] flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden pr-[22px]">
           <ul className={`flex flex-col ${app ? "gap-px" : "mt-0.5 gap-0.5"}`}>
             {items.map(({ id, label, icon: I, sub }) => {
               // An item with pages under it is "on" while one of them is current; shown, the page row carries the fill.
@@ -543,7 +553,7 @@ export function Sidebar<T extends string>({
                     {app && sub ? (
                       // The whole row navigates; the chevron after the name, on top of it, opens and closes the group.
                       <div
-                        className={`relative flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-fs-14 font-medium transition-colors ${rowTone(on, groupOn)}`}
+                        className={`relative ${APP_ROW} ${appRowBox(expanded)} ${rowTone(on, groupOn)}`}
                       >
                         <button
                           type="button"
@@ -557,7 +567,7 @@ export function Sidebar<T extends string>({
                           {...nameTip(label)}
                           className="absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-line/20"
                         />
-                        <I width={16} height={16} strokeWidth={ICON_STROKE} className={`pointer-events-none relative shrink-0 ${on || groupOn ? "text-fore" : "text-quiet"}`} aria-hidden />
+                        <I width={APP_ICON} height={APP_ICON} strokeWidth={ICON_STROKE} className={`pointer-events-none relative shrink-0 ${on || groupOn ? "text-fore" : "text-quiet"}`} aria-hidden />
                         <span className={`pointer-events-none relative ${LABEL} ${wide}`} aria-hidden>
                           {label}
                         </span>
@@ -591,9 +601,9 @@ export function Sidebar<T extends string>({
                         aria-current={on ? "page" : undefined}
                         aria-expanded={sub ? showSub : undefined}
                         {...nameTip(label)}
-                        className={`${row} ${rowTone(on, groupOn)}`}
+                        className={`${row} ${app ? appRowBox(expanded) : ""} ${rowTone(on, groupOn)}`}
                       >
-                        <I width={16} height={16} strokeWidth={ICON_STROKE} className={`shrink-0 ${on || groupOn ? "text-fore" : "text-quiet"}`} aria-hidden />
+                        <I width={app ? APP_ICON : 16} height={app ? APP_ICON : 16} strokeWidth={ICON_STROKE} className={`shrink-0 ${on || groupOn ? "text-fore" : "text-quiet"}`} aria-hidden />
                         <span className={`${LABEL} ${wide}`}>{label}</span>
                       </button>
                     )}
