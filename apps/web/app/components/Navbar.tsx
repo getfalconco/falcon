@@ -34,7 +34,6 @@ const FEATURE_MENU: { title: string; href: string }[] = [
 const TABS: { label: string; href: string }[] = [
   { label: "Product", href: "/" },
   { label: "Features", href: "#" },
-  { label: "Download", href: "/download" },
   { label: "FAQ", href: "/faq" },
   { label: "About", href: "/about" },
 ];
