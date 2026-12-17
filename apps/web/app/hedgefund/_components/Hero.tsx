@@ -35,7 +35,7 @@ export default function Hero({ view, now }: { view: FundView; now: number }) {
       </p>
       <div className="mt-4 grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:items-end">
         <h1 className="text-[38px] leading-[1.08] tracking-[-0.01em] text-[#111] sm:text-[54px]" style={{ fontFamily: HEADING }}>
-          Can eleven AI agents run a hedge fund and beat the S&amp;P 500?
+          Can twenty-one AI agents run a hedge fund and beat the S&amp;P 500?
         </h1>
         <p className="max-w-xl text-[16px] leading-relaxed text-[#555]">
           Falcon Fund is an investment office staffed by language model agents: analysts, a quant, a strategist, a portfolio manager, risk, trading, operations, compliance and an investment committee. They trade{" "}

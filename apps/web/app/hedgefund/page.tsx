@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Falcon Fund",
-  description: "A paper-money investment office run by eleven agents, organized like a hedge fund and measured against the S&P 500. Every thought, message, decision and trade is public.",
+  description: "A paper-money investment office run by twenty-one agents, organized like a hedge fund and measured against the S&P 500. Every thought, message, decision and trade is public.",
 };
 
 export default async function HedgeFundPage() {

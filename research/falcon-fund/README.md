@@ -1,6 +1,6 @@
 # Falcon Fund
 
-The page is getfalcon.co/hedgefund (local: http://localhost:3000/hedgefund). It shows an investment office of eleven language model agents, organized like a hedge fund. They trade $1,000,000 of paper money on live prices and are compared with the S&P 500 (SPY). The page shows everything the agents read, think, say and decide. Every number is computed by code.
+The page is getfalcon.co/hedgefund (local: http://localhost:3000/hedgefund). It shows an investment office of twenty-one language model agents (eleven departments, with Research split into eleven sector analysts), organized like a hedge fund. They trade $1,000,000 of paper money on live prices and are compared with the S&P 500 (SPY). The page shows everything the agents read, think, say and decide. Every number is computed by code.
 
 Status on 2026-12-17: built, tested, and seeded with one real local day. It is not deployed, and the migration is not applied.
 
@@ -253,4 +253,4 @@ Expected cost with eleven analysts: about $0.75 to $1.5 a trading day. The resea
 
 ## Questions for Kuzey
 
-1. The hero asks "Can eleven AI agents run a hedge fund...", but the office now has 21 agents (11 departments, 11 sector analysts). Keep the line, or change it to "twenty-one"?
+None open. Decided 2026-12-17: the hero says twenty-one agents; the eleven-analyst cost ($0.75 to $1.5 a trading day) is fine.
