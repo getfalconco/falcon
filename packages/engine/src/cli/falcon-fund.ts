@@ -9,6 +9,7 @@
  *   pnpm --filter @falcon/engine run falcon-fund -- status               state, spend today, latest slots
  *   pnpm --filter @falcon/engine run falcon-fund -- retest --idea <doc id> --why "<reason>"   Quant tests an idea again after a correction (sector ETF from the current map); the old report is kept, marked superseded
  *   pnpm --filter @falcon/engine run falcon-fund -- audit                Compliance flags past fills made on a bad quote (code, no model)
+ *   pnpm --filter @falcon/engine run falcon-fund -- estimate [--day YYYY-MM-DD] [--also <file store dir>]   the next day's model spend from a real day's stories and measured runs (read-only, no model)
  *   pnpm --filter @falcon/engine run falcon-fund -- import-files         copies the local file store (.falcon-fund) into the Postgres tables and checks the counts (no model)
  *   pnpm --filter @falcon/engine run falcon-fund -- ready                prints ready=1 when the fund tables exist in Postgres (no other output)
  *
@@ -24,7 +25,7 @@
 
 import path from "node:path";
 import { env } from "../env.ts";
-import { DEFAULT_CAPITAL, DEFAULT_DAILY_CAP_USD } from "../fund/config.ts";
+import { ACTIVE_SECTORS, DEFAULT_CAPITAL, DEFAULT_DAILY_CAP_USD } from "../fund/config.ts";
 import { spentOn, type FundCtx } from "../fund/context.ts";
 import { pgFundData } from "../fund/data.ts";
 import { committeeStep } from "../fund/desk-close.ts";
@@ -33,9 +34,14 @@ import { anthropicModel, mockModel } from "../fund/llm.ts";
 import { quoteRequests } from "../fund/market.ts";
 import { runDay, runSlot, tick, wake } from "../fund/orchestrator.ts";
 import { auditFills } from "../fund/desk-trade.ts";
-import { retestIdea } from "../fund/desk-morning.ts";
+import { analystStories, planAnalysts, retestIdea, sincePriorClose } from "../fund/desk-morning.ts";
+import { activeAnalysts, estimateDay, estimateTable, fitAnalystTokens, wakeBuckets } from "../fund/estimate.ts";
+import { snapshot } from "../fund/portfolio.ts";
+import { sectorOfTicker } from "../fund/sectors.ts";
+import { nyInstantMs } from "../study/abnormal.ts";
+import type { AgentRun, FundDoc } from "../fund/types.ts";
 import { ensureInception } from "../fund/portfolio.ts";
-import { marketStatus, nextSlot, nyDay } from "../fund/schedule.ts";
+import { closeMinutes, marketStatus, nextSession, nextSlot, nyDay } from "../fund/schedule.ts";
 import { copyStore, fundTablesReady, openStore, pgStore, type StoreChoice } from "../fund/store.ts";
 import type { SlotId } from "../fund/types.ts";
 
@@ -71,8 +77,8 @@ async function main() {
     }
     return;
   }
-  if (!["tick", "run", "day", "wake", "inception", "status", "audit", "retest"].includes(cmd)) {
-    console.log("usage: falcon-fund tick | run --slot <0800|0830|0900|0915|0930|1600|weekly> | day [--close] [--weekly] | wake [--story <id>] [--force] | inception | status | audit | retest --idea <id> --why <text> | import-files [--dir <path>] | ready   [--dry-run] [--store auto|file|pg] [--cap <usd>]");
+  if (!["tick", "run", "day", "wake", "inception", "status", "audit", "retest", "estimate"].includes(cmd)) {
+    console.log("usage: falcon-fund tick | run --slot <0800|0830|0900|0915|0930|1600|weekly> | day [--close] [--weekly] | wake [--story <id>] [--force] | inception | status | audit | retest --idea <id> --why <text> | estimate [--day <YYYY-MM-DD>] [--also <dir>] | import-files [--dir <path>] | ready   [--dry-run] [--store auto|file|pg] [--cap <usd>]");
     process.exitCode = cmd ? 1 : 0;
     return;
   }
@@ -86,7 +92,7 @@ async function main() {
   const capUsd = Number(arg("cap") ?? env("FALCON_FUND_DAILY_CAP_USD") ?? DEFAULT_DAILY_CAP_USD);
   if (!Number.isFinite(capUsd) || capUsd < 0) throw new Error("the daily cap must be a number of dollars");
   let model = mockModel();
-  if (!dryRun && cmd !== "status" && cmd !== "audit") {
+  if (!dryRun && cmd !== "status" && cmd !== "audit" && cmd !== "estimate") {
     const key = env("ANTHROPIC_API_KEY");
     if (!key) throw new Error("ANTHROPIC_API_KEY is not set (or pass --dry-run)");
     model = anthropicModel(key);
@@ -125,6 +131,8 @@ async function main() {
       await ensureInception(ctx);
       const doc = await committeeStep(ctx, { kind: "manual", note: "inception meeting" });
       console.log(doc ? `committee: ${doc.title}` : "committee did not run");
+    } else if (cmd === "estimate") {
+      await printEstimate(ctx, arg("day") ?? day, arg("also"));
     } else if (cmd === "status") {
       const st = await store.state();
       const m = marketStatus(Date.now());
@@ -138,6 +146,76 @@ async function main() {
     await data.close();
     await store.close();
   }
+}
+
+const EARNINGS = new Set(["earnings_result", "guidance_change"]);
+
+/** When a story published at `ms` is labeled with a current classifier: its next run (news-classify.yml, minutes 7, 22, 37 and 52). Pure. */
+function classifiedByMs(ms: number): number {
+  const minute = Math.ceil(ms / 60_000) * 60_000;
+  const m = new Date(minute).getUTCMinutes();
+  const next = [7, 22, 37, 52, 67].find((x) => x >= m)!;
+  return minute + (next - m) * 60_000;
+}
+
+/**
+ * The next day's model spend from a real day: the stories published since
+ * the prior close up to 08:30 (the morning pool) and those published during
+ * the session, by sector, and that day's measured runs (`--also` adds the
+ * research runs and ideas of a trial file store, such as the split test).
+ * Labels are counted as of now and session stories are timed by when a
+ * classifier that keeps up would label them, so a day when labeling ran late
+ * (2026-12-17: nothing labeled before 09:00) still measures the news volume.
+ * Read-only.
+ */
+async function printEstimate(ctx: FundCtx, day: string, alsoDir: string | undefined) {
+  const at0830 = new Date(nyInstantMs(day, 8 * 60 + 30)).toISOString();
+  const orders = nyInstantMs(day, 9 * 60 + 31);
+  const close = nyInstantMs(day, Math.min(16 * 60, closeMinutes(day)));
+  const end = Math.min(Date.now(), close);
+  const snap = await snapshot(ctx, at0830, null);
+  const held = snap.positions.map((p) => p.ticker);
+  const docs = await ctx.store.list("docs", { from: day, to: day });
+  const openIdeas = docs.filter((d) => d.kind === "idea" && d.body.status === "open").map((d) => String(d.body.ticker));
+  const watched = new Set([...held, ...openIdeas]);
+  const nowIso = new Date().toISOString();
+  const { stories: pool } = await analystStories(ctx, sincePriorClose(day), at0830, held, snap.limits.minPrice, nowIso);
+  const earnings = (await ctx.data.earnings(day, nextSession(day), at0830)).filter((e) => watched.has(e.ticker)).map((e) => e.ticker);
+  const plan = planAnalysts({ stories: pool, held, earnings, wake: false, sectorOf: sectorOfTicker });
+  // Session stories that would wake an analyst: high impact, or mid impact earnings on watched names; not in the morning pool.
+  const seen = new Set(pool.map((s) => s.id));
+  const session = (await ctx.data.stories({ from: at0830, to: new Date(end).toISOString(), asOf: nowIso, impacts: ["high", "mid"] })).filter(
+    (s) => s.ticker && s.eventType !== "macro" && !seen.has(s.id) && Date.parse(s.publishedAt) > Date.parse(at0830) && (s.impact === "high" || (watched.has(s.ticker) && EARNINGS.has(s.eventType))),
+  );
+  const analysts = activeAnalysts(ACTIVE_SECTORS).map((agent) => {
+    const p = plan.run.find((x) => x.agent.id === agent.id);
+    const mine = session.filter((s) => agent.coverage?.includes(sectorOfTicker(s.ticker!) ?? ""));
+    return { agent, morningStories: p?.stories.length ?? 0, morningRuns: Boolean(p), wakes: wakeBuckets(mine.map((s) => classifiedByMs(Date.parse(s.publishedAt))), orders, close) };
+  });
+  const measured = (await ctx.store.list("runs", { from: day, to: day })).filter((r) => r.model && !r.dryRun && r.status !== "skipped");
+  let research: AgentRun[] = measured.filter((r) => r.department === "research");
+  let ideaDocs: FundDoc[] = docs.filter((d) => d.kind === "idea");
+  if (alsoDir) {
+    const extra = fileStore(alsoDir);
+    research = research.concat((await extra.list("runs", { from: day, to: day })).filter((r) => r.department === "research" && r.model && r.status === "ok"));
+    ideaDocs = ideaDocs.concat((await extra.list("docs", { from: day, to: day })).filter((d) => d.kind === "idea"));
+    await extra.close();
+  }
+  const fit = fitAnalystTokens(research.map((r) => ({ stories: r.inputs.filter((i) => i.kind === "story").length, attempts: r.attempts, usage: r.usage })));
+  const rate = (wake: boolean) => {
+    const runs = research.filter((r) => (r.trigger.kind === "wake") === wake);
+    const ideas = ideaDocs.filter((d) => runs.some((r) => r.id === d.runId)).length;
+    return runs.length ? ideas / runs.length : 0;
+  };
+  const pm = measured.filter((r) => r.department === "pm");
+  const proposeRate = pm.length ? pm.filter((r) => docs.some((d) => d.kind === "proposal" && d.runId === r.id)).length / pm.length : 0;
+  const seenMs = end - orders;
+  const wakeScale = seenMs > 0 && end < close ? (close - orders) / seenMs : 1;
+  const e = estimateDay({ capUsd: ctx.capUsd, analysts, fit, ideaRate: { morning: rate(false), wake: rate(true) }, proposeRate, runs: measured, wakeScale });
+  console.log(`Estimate from ${day}: ${pool.length} stories in the 08:30 pool, ${session.length} session stories that would wake an analyst (any sector), published up to ${new Date(end).toISOString()}.`);
+  console.log(`Active sectors: ${ACTIVE_SECTORS.join(", ")}. Not covered: ${plan.notCovered.map((n) => `${n.sector} (${n.tickers.length} name${n.tickers.length === 1 ? "" : "s"})`).join(", ") || "none"}.`);
+  console.log(`Analyst tokens per attempt: ${Math.round(fit.base)} + ${Math.round(fit.perStory)} per story in, ${Math.round(fit.out)} out; ${fit.attempts.toFixed(2)} attempts a run; ${fit.samples} measured runs. Ideas per run: morning ${rate(false).toFixed(2)}, wake ${rate(true).toFixed(2)}. PM runs that proposed: ${(proposeRate * 100).toFixed(0)}%.`);
+  console.log(estimateTable(e));
 }
 
 main().catch((err) => {

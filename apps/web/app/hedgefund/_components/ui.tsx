@@ -38,6 +38,7 @@ const STATUS_STYLE: Record<string, { dot: string; text: string; label: string }>
   waiting: { dot: "bg-[#d9a400]", text: "text-[#8a6a00]", label: "Waiting" },
   idle: { dot: "bg-[#2f9e5b]", text: "text-[#23794a]", label: "Idle" },
   sleeping: { dot: "bg-[#c4c4c4]", text: "text-[#8a8a8a]", label: "Sleeping" },
+  later: { dot: "bg-[#e2e2e2]", text: "text-[#9a9a9a]", label: "Starts later" },
 };
 
 export function StatusPill({ status }: { status: string }) {

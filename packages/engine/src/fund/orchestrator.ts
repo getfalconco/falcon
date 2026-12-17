@@ -6,10 +6,10 @@
  * the desk.
  */
 
-import { MAX_WAKE_STORIES, WAKE_HOURS } from "./config.ts";
+import { ACTIVE_SECTORS, MAX_WAKE_STORIES, sectorActive, WAKE_HOURS } from "./config.ts";
 import { newId, sendMessage, type FundCtx } from "./context.ts";
 import { committeeStep, irStep, opsStep } from "./desk-close.ts";
-import { dataStep, macroStep, quantStep, researchStep } from "./desk-morning.ts";
+import { dataStep, macroStep, quantStep, researchStep, STARTS_LATER } from "./desk-morning.ts";
 import { auditFills, complianceStep, pmStep, riskStep, tradingStep } from "./desk-trade.ts";
 import { ensureInception, snapshot } from "./portfolio.ts";
 import { dueSlots, inWakeHours, marketStatus, nyDay, slotInstantMs, SLOTS } from "./schedule.ts";
@@ -45,9 +45,11 @@ export async function runSlot(ctx: FundCtx, slot: SlotId, opts: { lateMinutes?: 
     } else if (slot === "0830") {
       const r = await researchStep(ctx, trigger);
       notes.push(`${r.ideas.length} idea${r.ideas.length === 1 ? "" : "s"}`);
-      notes.push(`${r.ran.length} of ${r.ran.length + r.skipped.length} analysts had input`);
+      const working = r.skipped.filter((x) => x.reason !== STARTS_LATER).length + r.ran.length;
+      notes.push(`${r.ran.length} of ${working} active analysts ran`);
       rec.skippedAgents = r.skipped;
       if (r.uncovered.length) rec.uncovered = r.uncovered;
+      if (r.notCovered.length) rec.notCovered = r.notCovered;
     } else if (slot === "0900") {
       const reps = await quantStep(ctx, trigger);
       notes.push(`${reps.length} test report${reps.length === 1 ? "" : "s"}`);
@@ -91,8 +93,13 @@ export type WakeRoute = {
   routedTo: DepartmentId[];
   /** The sector analysts the stories go to (agent ids), by each story's sector. */
   analysts: string[];
+  /** Stories that met the wake rules in sectors with no working analyst (not active yet, or no known sector): recorded, not read. */
+  notCovered: { sector: string; tickers: string[]; storyIds: string[] }[];
   reason: string;
 };
+
+/** The label for stories whose ticker has no known sector. */
+export const NO_SECTOR = "No known sector";
 
 const EARNINGS = new Set(["earnings_result", "guidance_change"]);
 
@@ -101,20 +108,35 @@ const EARNINGS = new Set(["earnings_result", "guidance_change"]);
  * goes to Research and the PM; mid impact earnings or guidance on a held or
  * watched name does too. Risk, Compliance and Trading are woken only if the
  * PM proposes a trade (decided later). Within Research, each story goes to
- * the analyst of its sector. Pure given `sectorOf`.
+ * the analyst of its sector. Only sectors in `active` have a working
+ * analyst: stories elsewhere wake nobody and are listed in `notCovered`. Pure
+ * given `sectorOf`.
  */
-export function routeWake(stories: readonly StoryRow[], watch: ReadonlySet<string>, alreadyWoken: ReadonlySet<string>, sectorOf: (ticker: string) => string | null = sectorOfTicker): WakeRoute {
+export function routeWake(stories: readonly StoryRow[], watch: ReadonlySet<string>, alreadyWoken: ReadonlySet<string>, sectorOf: (ticker: string) => string | null = sectorOfTicker, active: readonly string[] = ACTIVE_SECTORS): WakeRoute {
   const fresh = stories.filter((s) => !alreadyWoken.has(s.id) && s.ticker && s.eventType !== "macro");
-  const picked = fresh.filter((s) => s.impact === "high" || (s.impact === "mid" && watch.has(s.ticker!) && EARNINGS.has(s.eventType)));
+  const meets = fresh.filter((s) => s.impact === "high" || (s.impact === "mid" && watch.has(s.ticker!) && EARNINGS.has(s.eventType)));
+  const picked = meets.filter((s) => sectorActive(sectorOf(s.ticker!), active) && analystFor(sectorOf(s.ticker!)));
+  const bySector = new Map<string, { sector: string; tickers: string[]; storyIds: string[] }>();
+  for (const s of meets.filter((x) => !picked.includes(x))) {
+    const sector = sectorOf(s.ticker!) ?? NO_SECTOR;
+    const v = bySector.get(sector) ?? { sector, tickers: [], storyIds: [] };
+    if (!v.tickers.includes(s.ticker!)) v.tickers.push(s.ticker!);
+    v.storyIds.push(s.id);
+    bySector.set(sector, v);
+  }
+  const notCovered = [...bySector.values()];
+  const outside = notCovered.reduce((n, x) => n + x.storyIds.length, 0);
+  const outsideNote = outside ? `${outside} stor${outside === 1 ? "y" : "ies"} in sectors not covered yet` : "";
   const watched = picked.filter((s) => watch.has(s.ticker!));
-  if (!picked.length) return { stories: [], watched: [], routedTo: [], analysts: [], reason: fresh.length ? "no story met the wake rules" : "no new stories" };
+  if (!picked.length) return { stories: [], watched: [], routedTo: [], analysts: [], notCovered, reason: outsideNote || (fresh.length ? "no story met the wake rules" : "no new stories") };
   const analysts = [...new Set(picked.map((s) => analystFor(sectorOf(s.ticker!))?.id).filter((x): x is string => Boolean(x)))];
   return {
     stories: picked,
     watched,
     routedTo: ["research", "pm"],
     analysts,
-    reason: `${picked.length} new stor${picked.length === 1 ? "y" : "ies"}${watched.length ? `, ${watched.length} on held or watched names` : ""}`,
+    notCovered,
+    reason: `${picked.length} new stor${picked.length === 1 ? "y" : "ies"}${watched.length ? `, ${watched.length} on held or watched names` : ""}${outsideNote ? `; ${outsideNote}` : ""}`,
   };
 }
 
@@ -145,13 +167,19 @@ export async function wake(ctx: FundCtx, opts: { storyIds?: string[]; force?: bo
   const stories = simulated ? await ctx.data.storiesById(opts.storyIds!, t0) : await ctx.data.wakeStories(state.lastWakeCursor, t0, MAX_WAKE_STORIES, [...watch]);
   const route = routeWake(stories, watch, simulated ? new Set() : woken);
   const cursor = stories.reduce((m, s) => (s.classifiedAt > m ? s.classifiedAt : m), state.lastWakeCursor ?? "");
+  const notCovered = route.notCovered.map(({ sector, tickers }) => ({ sector, tickers }));
   if (!route.stories.length) {
+    // Stories in sectors not covered yet wake nobody, but the day's record shows them (inside wake hours; outside them the morning scan records them).
+    if (route.notCovered.length && (simulated || inWakeHours(Date.parse(t0), WAKE_HOURS))) {
+      const ids = route.notCovered.flatMap((n) => n.storyIds);
+      await ctx.store.put("wakes", { id: newId("wake", new Date(t0)), at: t0, day, storyIds: ids, heldStoryIds: [], routedTo: [], analysts: [], notCovered, status: "skipped", reason: `${route.reason}; no analyst works on them yet`, runIds: [], simulated });
+    }
     if (!simulated && cursor) await ctx.store.setState({ lastWakeCursor: cursor });
     if (simulated) ctx.log(`wake: ${route.reason} (${stories.length} found of ${opts.storyIds!.length} asked)`);
     return null;
   }
   if (opts.hold && !simulated) return null; // wait for the morning process; the cursor stays so the next check reads them
-  const w: Wake = { id: newId("wake", new Date(t0)), at: t0, day, storyIds: route.stories.map((s) => s.id), heldStoryIds: route.watched.map((s) => s.id), routedTo: route.routedTo, analysts: route.analysts, status: "queued", reason: route.reason, runIds: [], simulated };
+  const w: Wake = { id: newId("wake", new Date(t0)), at: t0, day, storyIds: route.stories.map((s) => s.id), heldStoryIds: route.watched.map((s) => s.id), routedTo: route.routedTo, analysts: route.analysts, ...(notCovered.length ? { notCovered } : {}), status: "queued", reason: route.reason, runIds: [], simulated };
   if (!opts.force && !inWakeHours(Date.parse(t0), WAKE_HOURS)) {
     // Outside wake hours the stories wait for the morning scan, which reads everything since the prior close.
     w.status = "skipped";

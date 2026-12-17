@@ -4,7 +4,7 @@ import { useContext, useState, type ReactNode } from "react";
 import type { FundView } from "@/lib/fund/server";
 import type { AgentRun } from "../../../../../packages/engine/src/fund/types.ts";
 import { DocTitles, Prose, Tag, plainText } from "./ui";
-import { MONO, modelLabel, nyDateTime, nyTime, titleCase, usd4 } from "./format";
+import { MONO, modelLabel, nyDateTime, nyTime, tidyMoney, titleCase, usd4 } from "./format";
 
 function triggerText(r: AgentRun): string {
   if (r.trigger.kind === "schedule") return r.trigger.slot === "weekly" ? "Weekly meeting" : `Scheduled step, ${r.trigger.slot.slice(0, 2)}:${r.trigger.slot.slice(2)}`;
@@ -39,7 +39,7 @@ export function AnswerView({ value, depth = 0 }: { value: unknown; depth?: numbe
       return (
         <ul className="list-disc space-y-1 pl-5 text-[14px] text-[#333]">
           {value.map((v, i) => (
-            <li key={i}>{v as string}</li>
+            <li key={i}>{tidyMoney(v as string)}</li>
           ))}
         </ul>
       );
@@ -136,7 +136,7 @@ export default function RunCard({ run, view, defaultOpen = false, showAgent = fa
                 {outputs.map((d) => (
                   <li key={d.id}>
                     <a href={`#doc-${d.id}`} className="underline decoration-[#ccc] underline-offset-2 hover:decoration-[#111]">
-                      {d.title}
+                      {tidyMoney(d.title)}
                     </a>
                   </li>
                 ))}
@@ -165,11 +165,11 @@ export default function RunCard({ run, view, defaultOpen = false, showAgent = fa
               <ul className="space-y-1.5 text-[13px] text-[#444]">
                 {run.error ? <li className="text-[#b23a2c]">Error: {run.error}</li> : null}
                 {run.notes.map((n, i) => (
-                  <li key={`n${i}`}>{n}</li>
+                  <li key={`n${i}`}>{tidyMoney(n)}</li>
                 ))}
                 {run.issues.map((x, i) => (
                   <li key={`i${i}`}>
-                    <Tag tone={x.severity === "halt" ? "bad" : "warn"}>{x.rule.replace(/_/g, " ")}</Tag> {x.detail}
+                    <Tag tone={x.severity === "halt" ? "bad" : "warn"}>{x.rule.replace(/_/g, " ")}</Tag> {tidyMoney(x.detail)}
                   </li>
                 ))}
               </ul>

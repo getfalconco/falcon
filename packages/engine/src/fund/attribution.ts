@@ -6,7 +6,7 @@
  * website.
  */
 
-import { agentById, agentsOf } from "./roster.ts";
+import { agentById, agentsOf, byGeneralist, GENERALIST_ROW } from "./roster.ts";
 import type { DepartmentId } from "./roster.ts";
 import type { FundDoc, Trade } from "./types.ts";
 
@@ -15,8 +15,13 @@ export type Attribution = {
   sources: { key: string; label: string; ideas: number; trades: number }[];
   eventTypes: { key: string; ideas: number; trades: number }[];
   verdicts: { key: string; ideas: number; proposed: number; traded: number }[];
-  /** Per sector analyst: ideas written, tested by Quant, proposed by the PM, traded. */
-  analysts: { agentId: string; sector: string | null; ideas: number; tested: number; proposed: number; traded: number }[];
+  /**
+   * Per sector analyst: ideas written, tested by Quant, proposed by the PM,
+   * traded. Day 1's generalist (before the split) has its own row
+   * (`agentId` GENERALIST_ROW.id, `label` set), first, so day-1 ideas never
+   * count under a sector.
+   */
+  analysts: { agentId: string; label?: string; sector: string | null; ideas: number; tested: number; proposed: number; traded: number }[];
   funnel: { stories: number; ideas: number; tested: number; proposed: number; approved: number; cleared: number; executed: number };
 };
 
@@ -133,17 +138,17 @@ export function attribution(docs: readonly FundDoc[], trades: readonly Trade[]):
     sources: [...sources.values()].sort((a, b) => b.ideas - a.ideas),
     eventTypes: [...types.values()].sort((a, b) => b.ideas - a.ideas),
     verdicts: [...verdicts.values()].sort((a, b) => b.ideas - a.ideas),
-    analysts: agentsOf("research").map((a) => {
-      const mine = ideas.filter((i) => i.agentId === a.id);
-      return {
-        agentId: a.id,
-        sector: a.coverage?.[0] ?? null,
+    analysts: (() => {
+      const row = (mine: FundDoc[]) => ({
         ideas: mine.length,
         tested: mine.filter((i) => reportsOf.has(i.id)).length,
         proposed: mine.filter((i) => proposedIdeas.has(i.id)).length,
         traded: mine.filter((i) => tradedIdeas.has(i.id)).length,
-      };
-    }),
+      });
+      const generalist = ideas.filter(byGeneralist);
+      const sectors = agentsOf("research").map((a) => ({ agentId: a.id, sector: a.coverage?.[0] ?? null, ...row(ideas.filter((i) => i.agentId === a.id && !byGeneralist(i))) }));
+      return generalist.length ? [{ agentId: GENERALIST_ROW.id, label: GENERALIST_ROW.label, sector: null, ...row(generalist) }, ...sectors] : sectors;
+    })(),
     funnel: {
       stories: storyIds.size,
       ideas: ideas.length,

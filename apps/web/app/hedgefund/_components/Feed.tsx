@@ -36,7 +36,7 @@ export default function Feed({ view, now, onAgent }: { view: FundView; now: numb
         kind: "run",
         agentId: r.agentId,
         dept: r.department,
-        title: `${a?.name ?? r.agentId} ${r.status === "running" ? "is working" : r.status === "failed" ? "failed" : r.status === "skipped" ? "was skipped" : "finished"}${r.trigger.kind === "wake" ? " (news wake-up)" : ""}`,
+        title: `${a?.name ?? r.agentId} ${r.status === "running" ? "is working" : r.status === "failed" ? "failed" : r.status === "skipped" ? (r.skipReason === "daily_cap" ? `was skipped: daily cap ${view.method.capLabel} reached` : "was skipped") : "finished"}${r.trigger.kind === "wake" ? " (news wake-up)" : ""}`,
         body: runHeadline(r, doc?.title),
         onOpen: () => onAgent(r.agentId, r.id),
         tone: r.status === "failed" ? "bad" : r.status === "skipped" ? "warn" : r.status === "running" ? "accent" : "neutral",

@@ -64,8 +64,9 @@ export default function FlowDiagram({ view, now, onAgent }: { view: FundView; no
   const deptOfAgent = new Map(view.agents.map((a) => [a.id, a.department as string]));
   const workingDepts = new Set(view.agents.filter((a) => a.status === "working").map((a) => a.department as string));
   const ranToday = new Set(view.runs.filter((r) => r.day === today && r.status === "ok").map((r) => r.department as string));
-  const lastRun = new Map<string, string>();
-  for (const r of view.runs) if (r.day === today) lastRun.set(r.department, r.finishedAt ?? r.startedAt);
+  // The agent who last ran in each department today (runs are sorted by start), so Research shows the analyst who actually worked.
+  const lastRun = new Map<string, { agentId: string; at: string }>();
+  for (const r of view.runs) if (r.day === today && r.status !== "skipped") lastRun.set(r.department, { agentId: r.agentId, at: r.finishedAt ?? r.startedAt });
   const active = new Set<string>();
   for (const m of view.messages) {
     if (m.day !== today) continue;
@@ -107,7 +108,10 @@ export default function FlowDiagram({ view, now, onAgent }: { view: FundView; no
             <path key={`c-${t}`} d={`M${pos("compliance").x + NW / 2},${pos("compliance").y + NH} L${pos(t).x + NW / 2},${pos(t).y}`} stroke="#e6e6e6" strokeDasharray="2 5" fill="none" />
           ))}
           {NODES.map((n) => {
-            const agent = view.agents.find((a) => a.department === n.id);
+            const staff = view.agents.filter((a) => a.department === n.id);
+            const last = lastRun.get(n.id);
+            const agent = (last && staff.find((a) => a.id === last.agentId)) ?? staff[0];
+            const who = last ? `${agent?.name ?? ""}, ${nyTime(last.at)}` : staff.length > 1 ? `${staff.length} sector analysts` : (agent?.name ?? "");
             const working = workingDepts.has(n.id);
             const ran = ranToday.has(n.id);
             return (
@@ -116,7 +120,7 @@ export default function FlowDiagram({ view, now, onAgent }: { view: FundView; no
                 transform={`translate(${n.x},${n.y})`}
                 role="button"
                 tabIndex={0}
-                aria-label={`${n.label}: ${agent?.name ?? ""}, ${working ? "working" : ran ? "worked today" : "not yet today"}`}
+                aria-label={`${n.label}: ${last ? `${agent?.name ?? ""} ran last` : who}, ${working ? "working" : ran ? "worked today" : "not yet today"}`}
                 onClick={() => agent && onAgent(agent.id)}
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && agent && onAgent(agent.id)}
                 className="cursor-pointer focus:outline-none"
@@ -127,8 +131,7 @@ export default function FlowDiagram({ view, now, onAgent }: { view: FundView; no
                   {n.label}
                 </text>
                 <text x="12" y="43" fontSize="11" fill="#8a8a8a" style={{ fontFamily: MONO }}>
-                  {agent?.name ?? ""}
-                  {lastRun.get(n.id) ? `, ${nyTime(lastRun.get(n.id)!)}` : ""}
+                  {who}
                 </text>
               </g>
             );

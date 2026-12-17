@@ -58,7 +58,7 @@ export default function AgentDrawer({ view, agentId, focusRun, now, onClose, onA
             </h2>
             <p className="text-[14px] text-[#555]">{agent.title}</p>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[#8a8a8a]">
-              <StatusPill status={agent.status} />
+              <StatusPill status={agent.startsLater ? "later" : agent.status} />
               <span>{agent.statusNote}</span>
             </div>
           </div>
@@ -149,7 +149,7 @@ export default function AgentDrawer({ view, agentId, focusRun, now, onClose, onA
                         {d.kind.replace(/_/g, " ")}, {nyDateTime(d.at)}
                       </p>
                       <a href={`#doc-${d.id}`} onClick={onClose} className="mt-1 block text-[14px] font-medium text-[#111] underline decoration-[#ddd] underline-offset-2 hover:decoration-[#111]">
-                        {d.title}
+                        {plainText(d.title, titles)}
                       </a>
                       <p className="mt-1 text-[13px] text-[#555]">{clipSentences(plainText(d.summary, titles), 320)}</p>
                     </li>

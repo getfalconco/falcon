@@ -12,11 +12,12 @@ import { cleanCopy, copyProblems, unsourcedNumbers } from "./copy.ts";
 import { citedFacts, factLines, renderFacts } from "./facts.ts";
 import { worstCaseCost, type ModelClient } from "./llm.ts";
 import { PROMPT_VERSION, SCHEMAS, shapeProblems, systemFor, ROLE_PROMPTS, type Role } from "./prompts.ts";
-import type { AgentSpec } from "./roster.ts";
+import { capLabel } from "./config.ts";
+import { leadOf, type AgentSpec } from "./roster.ts";
 import { nyDay } from "./schedule.ts";
 import type { FundStore } from "./store-types.ts";
 import type { FundData } from "./data.ts";
-import { ZERO_USAGE, addUsage, type AgentRun, type ComplianceIssue, type Fact, type FundDoc, type FundMessage, type InputRef, type MessageKind, type Trigger, type Usage } from "./types.ts";
+import { ZERO_USAGE, addUsage, type AgentRun, type ComplianceIssue, type Fact, type FundDoc, type FundMessage, type InputRef, type MessageKind, type SlotId, type Trigger, type Usage } from "./types.ts";
 
 export type Log = (line: string) => void;
 
@@ -93,6 +94,54 @@ export function answerProblems(role: Role, json: unknown, facts: readonly Fact[]
   return out;
 }
 
+/** The reason a step is skipped by the spend cap, as every record writes it: "Daily cap $15 reached". Pure. */
+export function capReason(capUsd: number): string {
+  return `Daily cap ${capLabel(capUsd)} reached`;
+}
+
+const STEP_NAMES: Record<SlotId, string> = {
+  "0800": "08:00 data pack and macro",
+  "0830": "08:30 analysts",
+  "0900": "09:00 quant tests",
+  "0915": "09:15 PM, Risk and Compliance",
+  "0930": "09:30 trading",
+  "1600": "16:00 close",
+  weekly: "weekly committee and letter",
+};
+
+/** The step a run belongs to, as the page names it. Pure. */
+export function stepName(t: Trigger): string {
+  if (t.kind === "schedule") return STEP_NAMES[t.slot];
+  if (t.kind === "wake") return "news wake-up";
+  const slot = /slot (\w+)/.exec(t.note)?.[1] as SlotId | undefined;
+  return slot && STEP_NAMES[slot] ? `${STEP_NAMES[slot]} (by hand)` : t.note;
+}
+
+/**
+ * The record of a step the cap skipped, so nothing is skipped silently:
+ * Compliance files it (it shows in the activity feed and the library) and
+ * tells Operations.
+ */
+async function recordCapSkip(ctx: FundCtx, run: AgentRun, agent: AgentSpec, spent: number, ceiling: number): Promise<void> {
+  const compliance = leadOf("compliance");
+  const step = stepName(run.trigger);
+  const reason = capReason(ctx.capUsd);
+  const summary = `${agent.name} (${agent.title}) did not run the ${step}: ${reason.toLowerCase()}. Spent $${spent.toFixed(2)} today; the call could have cost up to $${ceiling.toFixed(2)}. Nothing was decided in its place.`;
+  await saveDoc(ctx, {
+    kind: "compliance_record",
+    agentId: compliance.id,
+    runId: null,
+    title: `${reason}: ${agent.name}, ${step} skipped`,
+    summary,
+    body: { capSkip: true, skippedRunId: run.id, skippedAgentId: agent.id, step, capUsd: ctx.capUsd, spentUsd: spent, ceilingUsd: ceiling },
+    facts: [],
+    sources: [],
+    parents: [],
+    status: "cap_skip",
+  });
+  await sendMessage(ctx, { from: compliance.id, to: "operations", kind: "alert", subject: `${reason}: ${agent.name} skipped`, body: summary, refs: [run.id] });
+}
+
 export type AskResult<T> = { run: AgentRun; answer: T | null; raw: T | null };
 
 /**
@@ -148,10 +197,12 @@ export async function askAgent<T>(
   const ceiling = worstCaseCost(x.agent.model, system.length + user.length, x.agent.maxTokens);
   if (!ctx.model.dryRun && spent + ceiling > ctx.capUsd) {
     run.status = "skipped";
+    run.skipReason = "daily_cap";
     run.model = null;
     run.finishedAt = ctx.now().toISOString();
-    run.notes.push(`Skipped: the day's model spend would pass the $${ctx.capUsd.toFixed(2)} cap (spent $${spent.toFixed(2)}, this call could cost up to $${ceiling.toFixed(2)}).`);
+    run.notes.push(`${capReason(ctx.capUsd)}: ${stepName(x.trigger)} skipped (spent $${spent.toFixed(2)} today; this call could cost up to $${ceiling.toFixed(2)}).`);
     await ctx.store.put("runs", run);
+    await recordCapSkip(ctx, run, x.agent, spent, ceiling);
     ctx.log(`${x.agent.name}: skipped (daily cap)`);
     return { run, answer: null, raw: null };
   }

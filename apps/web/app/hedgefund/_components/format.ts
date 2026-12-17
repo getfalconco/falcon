@@ -67,7 +67,12 @@ export function ago(iso: string | null | undefined, now: number): string {
   return `${Math.round(h / 24)} d ago`;
 }
 
+/** A figure as the page shows it. Market values stored before 2026-12-17 evening were plain levels labeled "US$ billions" (34.40); they show as dollars ($34.4B). Pure. */
 export function factValue(f: Fact): string {
+  if (f.unit === "level" && typeof f.value === "number") {
+    if (/US\$ billions/i.test(f.label)) return compactUsd(f.value * 1e9);
+    if (/US\$ millions/i.test(f.label)) return compactUsd(f.value * 1e6);
+  }
   return formatFact(f);
 }
 
@@ -96,9 +101,13 @@ export function compactUsd(v: number): string {
 
 /**
  * Stored agent text written before the compact money format (2026-12-17
- * evening) shows "$502,580,364", "$2.01 billion" or "34.40 US$ billions";
- * this shows them as $502.6M, $2.01B and $34.4B. Text inside double quotes is
- * a verbatim source quote and is left exactly as written. Pure.
+ * evening) shows "$502,580,364", "$2.01 billion" or "34.40 US$ billions", and
+ * a market value written from a bare figure ("market value was 34.40", the
+ * figure in US$ billions); this shows them as $502.6M, $2.01B and $34.4B.
+ * Applied at render time to every agent text on the page (idea notes, tests,
+ * proposals, reviews, letters, reports, messages, runs); stored history is
+ * never rewritten. Text inside double quotes is a verbatim source quote and is
+ * left exactly as written. Pure.
  */
 export function tidyMoney(text: string): string {
   return text
@@ -113,7 +122,8 @@ export function tidyMoney(text: string): string {
             .replace(/\$(\d{1,3}(?:,\d{3})+)(\.\d+)?/g, (m: string, a: string) => {
               const v = Number(a.replace(/,/g, ""));
               return v >= 1e7 ? compactUsd(v) : m;
-            }),
+            })
+            .replace(/\b(market (?:value|cap|capitalization))(,?\s+(?:was|is|of|at|near|around|about|stood at)\s+)(\d{1,4}\.\d{1,2})(?![\d.]|\s*(?:US\$|%|x\b|times\b|billion|million|B\b|M\b))/gi, (_, what: string, mid: string, n: string) => `${what}${mid}${compactUsd(Number(n) * 1e9)}`),
     )
     .join("");
 }

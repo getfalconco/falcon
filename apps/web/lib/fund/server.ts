@@ -14,9 +14,9 @@ import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import { attribution, type Attribution } from "../../../../packages/engine/src/fund/attribution.ts";
-import { BENCHMARK, DEFAULT_CAPITAL, DEFAULT_DAILY_CAP_USD, DEFAULT_LIMITS, EXPERIMENT_RULES, FILL_MODEL, LIMIT_BOUNDS, PRICE_SOURCE, STRESS, rulesApplied } from "../../../../packages/engine/src/fund/config.ts";
+import { ACTIVE_SECTORS, BENCHMARK, DEFAULT_CAPITAL, DEFAULT_DAILY_CAP_USD, DEFAULT_LIMITS, EXPERIMENT_RULES, FILL_MODEL, LIMIT_BOUNDS, PRICE_SOURCE, STRESS, capLabel, rulesApplied } from "../../../../packages/engine/src/fund/config.ts";
 import { readCollection, readState } from "../../../../packages/engine/src/fund/file-store.ts";
-import { AGENTS, DEPARTMENTS, type AgentSpec, type DepartmentId } from "../../../../packages/engine/src/fund/roster.ts";
+import { AGENTS, DEPARTMENTS, isActiveAgent, type AgentSpec, type DepartmentId } from "../../../../packages/engine/src/fund/roster.ts";
 import { marketStatus, nextSlot, nyClock, nyDay, SLOTS, slotInstantMs, inWakeHours } from "../../../../packages/engine/src/fund/schedule.ts";
 import { COLLECTIONS, listSql, READY_SQL, STATE_SELECT_SQL, type Collection } from "../../../../packages/engine/src/fund/sql.ts";
 import { EMPTY_STATE, type AgentRun, type FundDoc, type FundMessage, type FundState, type NavPoint, type SlotRecord, type Trade, type Wake } from "../../../../packages/engine/src/fund/types.ts";
@@ -107,7 +107,12 @@ export type AgentView = Pick<AgentSpec, "id" | "name" | "department" | "title" |
   costUsd: number;
   /** Sent a message in the last two minutes (the avatar "speaks"). */
   speaking: boolean;
+  /** A sector analyst whose sector is not active yet (config.ts ACTIVE_SECTORS): listed, never runs. */
+  startsLater: boolean;
 };
+
+/** A step the daily spend cap skipped: who, and the reason as recorded. */
+export type CapSkip = { runId: string; agentId: string; note: string };
 
 export type SlotView = {
   id: string;
@@ -130,6 +135,8 @@ export type SlotView = {
   retries: { runId: string; at: string }[];
   /** Every run of the step today, the retries included. */
   runIds: string[];
+  /** Runs of the step the daily spend cap skipped. */
+  capSkipped: CapSkip[];
 };
 
 export type PositionView = { ticker: string; shares: number; avgCost: number; price: number | null; priceAt: string | null; priceSource: string | null; value: number; weight: number; unrealized: number; unrealizedPct: number | null; sector: string | null; openedAt: string };
@@ -173,7 +180,7 @@ export type FundView = {
   messages: FundMessage[];
   docs: FundDoc[];
   trades: Trade[];
-  wakes: (Wake & { stories: { id: string; label: string }[] })[];
+  wakes: (Wake & { stories: { id: string; label: string }[]; capSkipped: CapSkip[] })[];
   positions: PositionView[];
   sectors: { sector: string; long: number; short: number }[];
   attribution: Attribution;
@@ -187,6 +194,9 @@ export type FundView = {
     defaultLimits: typeof DEFAULT_LIMITS;
     limitBounds: typeof LIMIT_BOUNDS;
     experimentRules: typeof EXPERIMENT_RULES;
+    activeSectors: readonly string[];
+    /** The daily cap as records write it ("$15"). */
+    capLabel: string;
   };
 };
 
@@ -233,7 +243,12 @@ function positionsOf(raw: Raw, capital: number): { positions: PositionView[]; ca
   return { positions: rows, cash };
 }
 
+/** Whether a skipped run was skipped by the spend cap (records before 2026-12-17 evening carry only the note). */
+const cappedRun = (r: AgentRun) => r.status === "skipped" && (r.skipReason === "daily_cap" || /model spend would pass|daily cap/i.test(r.notes[0] ?? ""));
+const capSkipsOf = (runs: AgentRun[]): CapSkip[] => runs.filter(cappedRun).map((r) => ({ runId: r.id, agentId: r.agentId, note: r.notes[0] ?? "Daily cap reached" }));
+
 function agentStatus(a: AgentSpec, raw: Raw, now: number, today: string): Pick<AgentView, "status" | "statusNote"> {
+  if (!isActiveAgent(a)) return { status: "sleeping", statusNote: `Starts later: ${a.coverage?.join(", ")} is not covered yet, so this analyst does not run and gets no wake-ups` };
   const runs = raw.runs.filter((r) => r.agentId === a.id);
   const running = runs.find((r) => r.status === "running" && now - Date.parse(r.startedAt) < 15 * 60_000);
   if (running) return { status: "working", statusNote: running.trigger.kind === "wake" ? "Working on a news wake-up" : "Working on the scheduled step" };
@@ -333,7 +348,8 @@ export function buildView(raw: Raw, source: FundView["source"], now: number): Fu
       const fills = raw.trades.filter((t) => t.day === today).sort((a, b) => (a.at < b.at ? -1 : 1));
       outcome = fills.length ? `${fills.length} fill${fills.length === 1 ? "" : "s"} in the trade record, the last at ${nyHHMM(fills[fills.length - 1]!.at)}` : "No fills in the trade record";
     }
-    return { id: s.id, label: s.label, departments: s.departments, atMs, status, record: rec, ranAt, finishedAt: rec?.finishedAt ?? null, lateMinutes, manual, outcome, retries, runIds: [...(rec?.runIds ?? []), ...retries.map((r) => r.runId)] };
+    const runIds = [...(rec?.runIds ?? []), ...retries.map((r) => r.runId)];
+    return { id: s.id, label: s.label, departments: s.departments, atMs, status, record: rec, ranAt, finishedAt: rec?.finishedAt ?? null, lateMinutes, manual, outcome, retries, runIds, capSkipped: capSkipsOf(raw.runs.filter((r) => runIds.includes(r.id))) };
   }).filter((s) => s.atMs !== null || s.record);
 
   const runsSorted = [...raw.runs].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
@@ -356,6 +372,7 @@ export function buildView(raw: Raw, source: FundView["source"], now: number): Fu
       runsToday: mine.filter((r) => r.day === today && r.model).length,
       costUsd: mine.reduce((s, r) => s + (r.usage?.costUsd ?? 0), 0),
       speaking: raw.messages.some((m) => m.from === a.id && now - Date.parse(m.at) >= 0 && now - Date.parse(m.at) < 2 * 60_000),
+      startsLater: !isActiveAgent(a),
     };
   });
 
@@ -415,12 +432,12 @@ export function buildView(raw: Raw, source: FundView["source"], now: number): Fu
     messages: [...raw.messages].sort((a, b) => (a.at < b.at ? -1 : 1)),
     docs: [...raw.docs].sort((a, b) => (a.at < b.at ? -1 : 1)),
     trades: [...raw.trades].sort((a, b) => (a.at < b.at ? -1 : 1)),
-    wakes: [...raw.wakes].sort((a, b) => (a.at < b.at ? -1 : 1)).map((w) => ({ ...w, stories: w.storyIds.map((id) => ({ id, label: storyLabels.get(id) ?? id })) })),
+    wakes: [...raw.wakes].sort((a, b) => (a.at < b.at ? -1 : 1)).map((w) => ({ ...w, stories: w.storyIds.map((id) => ({ id, label: storyLabels.get(id) ?? id })), capSkipped: capSkipsOf(raw.runs.filter((r) => w.runIds.includes(r.id))) })),
     positions,
     sectors: [...sectorMap.entries()].map(([sector, v]) => ({ sector, ...v })).sort((a, b) => b.long + b.short - (a.long + a.short)),
     attribution: attribution(raw.docs, raw.trades),
     costs: { totalUsd, todayUsd, byAgent, byModel, calls, days },
-    method: { priceSource: PRICE_SOURCE, fill: FILL_MODEL, stress: STRESS, defaultCapital: DEFAULT_CAPITAL, dailyCapUsd: DEFAULT_DAILY_CAP_USD, defaultLimits: DEFAULT_LIMITS, limitBounds: LIMIT_BOUNDS, experimentRules: EXPERIMENT_RULES },
+    method: { priceSource: PRICE_SOURCE, fill: FILL_MODEL, stress: STRESS, defaultCapital: DEFAULT_CAPITAL, dailyCapUsd: DEFAULT_DAILY_CAP_USD, defaultLimits: DEFAULT_LIMITS, limitBounds: LIMIT_BOUNDS, experimentRules: EXPERIMENT_RULES, activeSectors: ACTIVE_SECTORS, capLabel: capLabel(DEFAULT_DAILY_CAP_USD) },
   };
 }
 

@@ -3,9 +3,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { FundView } from "@/lib/fund/server";
 import type { FundDoc } from "../../../../../packages/engine/src/fund/types.ts";
+import { byGeneralist } from "../../../../../packages/engine/src/fund/roster.ts";
 import AgentAvatar from "./AgentAvatar";
 import { Card, Empty, Label, Prose, Section, Tag } from "./ui";
-import { MONO, factValue, money, nyDateTime, pct, signedPct, titleCase } from "./format";
+import { MONO, factValue, money, nyDateTime, pct, signedPct, tidyMoney, titleCase } from "./format";
 
 type TabId = "ideas" | "macro" | "data" | "committee" | "letters" | "reports" | "controls";
 
@@ -145,7 +146,7 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
           </div>
           {((b.corrections as { at: string; field: string; from: unknown; to: unknown; why: string }[] | undefined) ?? []).map((c, i) => (
             <p key={i} className="mt-2 text-[12px] text-[#8a6a00]">
-              Corrected {nyDateTime(c.at)}: {c.field === "sectorEtf" ? "sector ETF" : c.field} {String(c.from)} to {String(c.to)}. {c.why}
+              Corrected {nyDateTime(c.at)}: {c.field === "sectorEtf" ? "sector ETF" : c.field} {String(c.from)} to {String(c.to)}. {tidyMoney(c.why)}
             </p>
           ))}
           <Field label="Thesis">
@@ -170,7 +171,7 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
           ) : null}
           {rep ? (
             <Field label={`Quant test, ${view.agents.find((a) => a.id === rep.agentId)?.name ?? ""}, ${nyDateTime(rep.at)}${rep.body.supersedes ? ", retest" : ""}`}>
-              {rep.body.retestReason ? <p className="mb-2 text-[12px] text-[#8a6a00]">Retest: {String(rep.body.retestReason)}</p> : null}
+              {rep.body.retestReason ? <p className="mb-2 text-[12px] text-[#8a6a00]">Retest: {tidyMoney(String(rep.body.retestReason))}</p> : null}
               <Prose text={rep.summary} />
               <TestsTable tests={(rep.body.tests as Test[]) ?? []} />
               <p className="mt-2 text-[11px] text-[#9a9a9a]">Code&apos;s own reading: {String(rep.body.codeVerdict)}. Outcomes are moves against the sector ETF, entered at the open, using only events whose outcome was known before the test ran.</p>
@@ -179,7 +180,7 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
           {older.map((o) => (
             <details key={o.id} className="mt-3 rounded-lg border border-[#f0f0f0] bg-[#fcfcfc] p-3">
               <summary className="cursor-pointer text-[12px] text-[#555]">
-                <Tag tone="warn">superseded</Tag> Earlier test, {nyDateTime(o.at)}: {String(o.body.verdict)}. {o.body.supersededWhy ? String(o.body.supersededWhy) : ""}
+                <Tag tone="warn">superseded</Tag> Earlier test, {nyDateTime(o.at)}: {String(o.body.verdict)}. {o.body.supersededWhy ? tidyMoney(String(o.body.supersededWhy)) : ""}
               </summary>
               <Prose text={o.summary} className="mt-2" />
               <TestsTable tests={(o.body.tests as Test[]) ?? []} />
@@ -199,7 +200,7 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
               <ul className="space-y-1">
                 {(b.tilts as { sector: string; tilt: string; why: string }[]).map((t) => (
                   <li key={t.sector}>
-                    <Tag tone={t.tilt === "overweight" ? "good" : t.tilt === "underweight" ? "bad" : "neutral"}>{t.tilt}</Tag> <span className="font-medium">{t.sector}</span>: {t.why}
+                    <Tag tone={t.tilt === "overweight" ? "good" : t.tilt === "underweight" ? "bad" : "neutral"}>{t.tilt}</Tag> <span className="font-medium">{t.sector}</span>: {tidyMoney(t.why)}
                   </li>
                 ))}
               </ul>
@@ -232,7 +233,7 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
             <ul className="space-y-1">
               {issues.map((i, k) => (
                 <li key={k}>
-                  <Tag tone={i.severity === "critical" ? "bad" : i.severity === "warning" ? "warn" : "neutral"}>{i.severity}</Tag> {i.text}
+                  <Tag tone={i.severity === "critical" ? "bad" : i.severity === "warning" ? "warn" : "neutral"}>{i.severity}</Tag> {tidyMoney(i.text)}
                 </li>
               ))}
               {!issues.length ? <li>Every check passed.</li> : null}
@@ -246,7 +247,7 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
                   return (
                     <li key={h.story_id}>
                       <span className="font-medium">{s ? `${s.ticker ?? ""} ${s.headline}` : h.story_id}</span>
-                      <span className="block text-[13px] text-[#555]">{h.why}</span>
+                      <span className="block text-[13px] text-[#555]">{tidyMoney(h.why)}</span>
                     </li>
                   );
                 })}
@@ -338,7 +339,7 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
             <ul className="space-y-1">
               {issues.map((i, k) => (
                 <li key={k}>
-                  <Tag tone={i.severity === "critical" ? "bad" : i.severity === "warning" ? "warn" : "good"}>{i.severity}</Tag> {i.text}
+                  <Tag tone={i.severity === "critical" ? "bad" : i.severity === "warning" ? "warn" : "good"}>{i.severity}</Tag> {tidyMoney(i.text)}
                 </li>
               ))}
             </ul>
@@ -377,10 +378,10 @@ export function DocCard({ doc, view, onAgent }: { doc: FundDoc; view: FundView; 
           <p className="text-[11px] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
             {titleCase(doc.kind)}, {nyDateTime(doc.at)} New York
           </p>
-          <h3 className="mt-0.5 text-[17px] font-medium leading-snug text-[#111]">{doc.title}</h3>
+          <h3 className="mt-0.5 text-[17px] font-medium leading-snug text-[#111]">{tidyMoney(doc.title)}</h3>
           {a ? (
             <button type="button" onClick={() => onAgent(a.id, doc.runId ?? undefined)} className="text-[12px] text-[#555] underline decoration-[#ddd] underline-offset-2 hover:text-[#111]">
-              {a.name}, {a.title}: see the run
+              {a.name}, {byGeneralist(doc) ? "Research generalist on day 1, before the sector split" : a.title}: see the run
             </button>
           ) : null}
         </div>

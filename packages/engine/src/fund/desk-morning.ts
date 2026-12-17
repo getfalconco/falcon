@@ -5,7 +5,7 @@
  */
 
 import { addDays, nyInstantMs } from "../study/abnormal.ts";
-import { BENCHMARK, MAX_IDEAS_PER_RUN, MAX_WAKE_IDEAS } from "./config.ts";
+import { ACTIVE_SECTORS, BENCHMARK, MAX_IDEAS_PER_RUN, MAX_WAKE_IDEAS } from "./config.ts";
 import { askAgent, finishRun, saveDoc, sendMessage, type FundCtx } from "./context.ts";
 import { lastReadableBarDate, type StoryRow } from "./data.ts";
 import { FactBook } from "./facts.ts";
@@ -14,7 +14,7 @@ import { barsInput, docInput, docLine, priceContext, priceFacts, primaryDirectio
 import { snapshot } from "./portfolio.ts";
 import type { DataAnswer, IdeaAnswer, MacroAnswer, QuantAnswer, ResearchAnswer } from "./prompts.ts";
 import { testIdea, type Horizon, type TestResult } from "./quant.ts";
-import { agentsOf, leadOf, type AgentSpec } from "./roster.ts";
+import { agentsOf, isActiveAgent, leadOf, type AgentSpec } from "./roster.ts";
 import { closeMinutes, nextSession, nyDay, previousSession } from "./schedule.ts";
 import { etfOfTicker, SECTOR_ETFS, sectorOfTicker } from "./sectors.ts";
 import type { FundDoc, InputRef, Trigger } from "./types.ts";
@@ -293,9 +293,9 @@ export async function macroStep(ctx: FundCtx, trigger: Trigger, pack: FundDoc | 
 
 const TRADE_TYPES_SKIP = new Set(["macro"]);
 
-/** The stories an analyst reads: high impact since `from`, plus mid impact on held names; tradable names only. */
-export async function analystStories(ctx: FundCtx, from: string, t0: string, held: readonly string[], minPrice: number): Promise<{ stories: StoryRow[]; prices: Awaited<ReturnType<typeof priceContext>> }> {
-  const all = await ctx.data.stories({ from, to: t0, asOf: t0, impacts: ["high", "mid"] });
+/** The stories an analyst reads: high impact since `from`, plus mid impact on held names; tradable names only. `classifiedBy` (the spend estimate only) counts labels added after `t0`. */
+export async function analystStories(ctx: FundCtx, from: string, t0: string, held: readonly string[], minPrice: number, classifiedBy: string = t0): Promise<{ stories: StoryRow[]; prices: Awaited<ReturnType<typeof priceContext>> }> {
+  const all = await ctx.data.stories({ from, to: t0, asOf: classifiedBy, impacts: ["high", "mid"] });
   const heldSet = new Set(held);
   const picked = all.filter((s) => s.ticker && !TRADE_TYPES_SKIP.has(s.eventType) && (s.impact === "high" || heldSet.has(s.ticker)));
   const tickers = [...new Set(picked.map((s) => s.ticker!))];
@@ -312,25 +312,33 @@ export type ResearchResult = {
   runId: string | null;
   /** Analysts who ran (agent ids). */
   ran: string[];
-  /** Analysts with nothing in their sector, who did not run. */
+  /** Analysts who did not run, and why: "no input today", "starts later" (sector not active yet), or the daily cap. */
   skipped: { agentId: string; reason: string }[];
   /** Story tickers with no known sector, so no analyst covers them. */
   uncovered: string[];
+  /** Stories and held names in sectors whose analyst starts later: recorded, not read. */
+  notCovered: { sector: string; tickers: string[] }[];
 };
 
 export type AnalystInput = { agent: AgentSpec; stories: StoryRow[]; held: string[]; earnings: string[] };
+
+/** Why an analyst whose sector is not active did not run. */
+export const STARTS_LATER = "starts later";
 
 /**
  * Which sector analysts work: each gets the stories, held positions and
  * watched names reporting earnings in its own sector, and runs only when
  * there is something there. On a wake-up only the stories count (held names
- * wait for the morning). Pure.
+ * wait for the morning). Analysts of sectors not in `active` never run; what
+ * their sector had is listed in `notCovered`. Pure.
  */
-export function planAnalysts(x: { stories: readonly StoryRow[]; held: readonly string[]; earnings: readonly string[]; wake: boolean; sectorOf: (ticker: string) => string | null; agents?: readonly AgentSpec[] }): { run: AnalystInput[]; skipped: { agentId: string; reason: string }[]; uncovered: string[] } {
+export function planAnalysts(x: { stories: readonly StoryRow[]; held: readonly string[]; earnings: readonly string[]; wake: boolean; sectorOf: (ticker: string) => string | null; agents?: readonly AgentSpec[]; active?: readonly string[] }): { run: AnalystInput[]; skipped: { agentId: string; reason: string }[]; uncovered: string[]; notCovered: { sector: string; tickers: string[] }[] } {
   const agents = x.agents ?? agentsOf("research");
+  const active = x.active ?? ACTIVE_SECTORS;
   const coversOf = (a: AgentSpec) => (t: string) => !a.coverage?.length || a.coverage.includes(x.sectorOf(t) ?? "");
   const run: AnalystInput[] = [];
   const skipped: { agentId: string; reason: string }[] = [];
+  const notCovered: { sector: string; tickers: string[] }[] = [];
   for (const agent of agents) {
     const covers = coversOf(agent);
     const input: AnalystInput = {
@@ -339,11 +347,16 @@ export function planAnalysts(x: { stories: readonly StoryRow[]; held: readonly s
       held: x.held.filter(covers),
       earnings: x.wake ? [] : [...new Set(x.earnings.filter(covers))],
     };
-    if (input.stories.length || (!x.wake && (input.held.length || input.earnings.length))) run.push(input);
+    const has = input.stories.length > 0 || (!x.wake && (input.held.length > 0 || input.earnings.length > 0));
+    if (!isActiveAgent(agent, active)) {
+      skipped.push({ agentId: agent.id, reason: STARTS_LATER });
+      const tickers = [...new Set([...x.stories.filter((s) => s.ticker && covers(s.ticker)).map((s) => s.ticker!), ...input.held])];
+      if (tickers.length) notCovered.push({ sector: agent.coverage?.join(", ") ?? "", tickers });
+    } else if (has) run.push(input);
     else skipped.push({ agentId: agent.id, reason: "no input today" });
   }
   const uncovered = [...new Set(x.stories.filter((s) => s.ticker && !agents.some((a) => coversOf(a)(s.ticker!))).map((s) => s.ticker!))];
-  return { run, skipped, uncovered };
+  return { run, skipped, uncovered, notCovered };
 }
 
 export async function researchStep(ctx: FundCtx, trigger: Trigger, opts: { wakeStories?: StoryRow[] } = {}): Promise<ResearchResult> {
@@ -351,7 +364,7 @@ export async function researchStep(ctx: FundCtx, trigger: Trigger, opts: { wakeS
   const day = nyDay(Date.parse(t0));
   const snap = await snapshot(ctx, t0, null);
   const held = snap.positions.map((p) => p.ticker);
-  const out: ResearchResult = { ideas: [], flagged: [], runId: null, ran: [], skipped: [], uncovered: [] };
+  const out: ResearchResult = { ideas: [], flagged: [], runId: null, ran: [], skipped: [], uncovered: [], notCovered: [] };
   let pool: StoryRow[];
   let prices: Awaited<ReturnType<typeof priceContext>>;
   if (opts.wakeStories) {
@@ -368,8 +381,11 @@ export async function researchStep(ctx: FundCtx, trigger: Trigger, opts: { wakeS
   const plan = planAnalysts({ stories: pool, held, earnings: earningsAll.filter((e) => watched.has(e.ticker)).map((e) => e.ticker), wake: Boolean(opts.wakeStories), sectorOf: sectorOfTicker });
   out.skipped = plan.skipped;
   out.uncovered = plan.uncovered;
+  out.notCovered = plan.notCovered;
   if (plan.uncovered.length) ctx.log(`Research: no sector known for ${plan.uncovered.join(", ")}; no analyst covers them`);
-  ctx.log(`Research: ${plan.run.map((p) => p.agent.name).join(", ") || "nobody"} ${plan.run.length === 1 ? "has" : "have"} input; ${plan.skipped.length} analyst${plan.skipped.length === 1 ? "" : "s"} with no input today`);
+  if (plan.notCovered.length) ctx.log(`Research: not covered yet (analyst starts later): ${plan.notCovered.map((n) => `${n.sector} ${n.tickers.join(" ")}`).join("; ")}`);
+  const idle = plan.skipped.filter((x) => x.reason !== STARTS_LATER).length;
+  ctx.log(`Research: ${plan.run.map((p) => p.agent.name).join(", ") || "nobody"} ${plan.run.length === 1 ? "has" : "have"} input; ${idle} analyst${idle === 1 ? "" : "s"} with no input today`);
   const missing = [...new Set(plan.run.flatMap((p) => [...p.held, ...p.earnings]))].filter((t) => !prices.ctx.has(t));
   if (missing.length) {
     const more = await priceContext(ctx.data, missing, t0);
@@ -422,6 +438,10 @@ export async function researchStep(ctx: FundCtx, trigger: Trigger, opts: { wakeS
       mock: () => mockResearch(stories, myHeld, maxIdeas),
     });
     out.runId = res.run.id;
+    if (res.run.skipReason === "daily_cap") {
+      out.skipped.push({ agentId: agent.id, reason: res.run.notes[0] ?? "daily cap reached" });
+      continue;
+    }
     out.ran.push(agent.id);
     const a = res.answer;
     if (!a) continue;

@@ -8,6 +8,12 @@ export default function Method({ view }: { view: FundView }) {
   const m = view.method;
   const L = view.fund.limits;
   const models = Object.entries(view.costs.byModel);
+  // Departments by model, from the roster ("Research, the Portfolio Manager and the Investment Committee").
+  const byModel = (model: string) => {
+    const names = view.departments.filter((d) => view.agents.some((a) => a.department === d.id && a.model === model)).map((d) => (d.id === "research" ? "Research (every sector analyst)" : d.name));
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "Nobody");
+    return list;
+  };
   const rules: [string, string][] = [
     ["Paper money", `The fund starts with ${money(view.fund.capital)} of paper money${view.fund.inceptionAt ? ` on ${nyDateTime(view.fund.inceptionAt)} New York` : ""} and is measured against ${view.fund.benchmark.name} from the same moment. No real orders are ever placed.`],
     ["Live prices", `${m.priceSource.live}. ${m.priceSource.delay}. ${m.priceSource.close}. ${m.priceSource.limits}.`],
@@ -28,7 +34,10 @@ export default function Method({ view }: { view: FundView }) {
         ? `Largest position ${pct(L.maxPositionPct, 1)} of NAV, gross ${pct(L.maxGrossPct, 0)}, ${L.maxShortPct > 0 ? `shorts ${pct(L.maxShortPct, 0)}` : "no shorts"}, one sector ${pct(L.maxSectorPct, 0)}, at most ${L.maxNames} names, cash at least ${pct(L.minCashPct, 1)}, no new risk after a ${pct(L.dailyLossLimitPct, 1)} daily loss, no stock under ${money(L.minPrice, 2)}, positions at most ${pct(L.maxAdvPct, 1)} of 20-day dollar volume, and a worst case per position of ${pct(L.maxStressLossPct, 1)} of NAV (the larger of a ${pct(m.stress.gap, 0)} gap or ${m.stress.sigmas} daily moves). Set by ${L.setBy}.`
         : "Set by the Investment Committee at its first meeting.",
     ],
-    ["Models and cost", `Stronger models for judgment (the PM, the Committee, Compliance), mid-size for analysis, small for routine work. Model spend is capped at ${money(m.dailyCapUsd)} a day; a step that would pass the cap is skipped and recorded. The website only reads what the office stored: it never runs an agent.`],
+    [
+      "Models and cost",
+      `${byModel("claude-opus-5-5")} on ${modelLabel("claude-opus-5-5")}, where ideas start and capital is committed. ${byModel("claude-sonnet-5-5")} on ${modelLabel("claude-sonnet-5-5")}, for judgment over reports that code computes (Compliance's look-ahead, source and limit checks run in code; it reads their report and decides). ${byModel("claude-haiku-5-5")} on ${modelLabel("claude-haiku-5-5")}, for routine summaries of computed records. ${(["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "All"][m.activeSectors.length] ?? m.activeSectors.length)} of the eleven sectors have a working analyst for now (${m.activeSectors.join(", ")}); the others start later, and their stories are recorded as not covered. Model spend is capped at ${m.capLabel} a day: a step that would pass the cap is skipped, and the schedule, the activity feed and a Compliance record name the step and the reason. The website only reads what the office stored: it never runs an agent.`,
+    ],
   ];
   return (
     <Section id="method" label="Rules" title="How the experiment is run">

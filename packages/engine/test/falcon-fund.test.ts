@@ -11,22 +11,23 @@ import { attribution } from "../src/fund/attribution.ts";
 import { lookAheadIssues, textIssues, unknownSourceIssues, hasHalt } from "../src/fund/compliance.ts";
 import { answerProblems, mapTexts, textsOf, type FundCtx } from "../src/fund/context.ts";
 import { cleanCopy, copyProblems, unsourcedNumbers } from "../src/fund/copy.ts";
-import { DEFAULT_LIMITS } from "../src/fund/config.ts";
+import { ACTIVE_SECTORS, DEFAULT_LIMITS } from "../src/fund/config.ts";
 import { clampLimits, contributions } from "../src/fund/desk-close.ts";
-import { planAnalysts, verdictByCode } from "../src/fund/desk-morning.ts";
+import { planAnalysts, STARTS_LATER, verdictByCode } from "../src/fund/desk-morning.ts";
+import { analystRunCost, estimateDay, fitAnalystTokens, wakeBuckets } from "../src/fund/estimate.ts";
 import { FactBook, renderFacts } from "../src/fund/facts.ts";
 import { fileStore } from "../src/fund/file-store.ts";
 import { costOf, mockModel } from "../src/fund/llm.ts";
 import { yahooSymbol } from "../src/fund/market.ts";
-import { routeWake, runDay, wake } from "../src/fund/orchestrator.ts";
+import { NO_SECTOR, routeWake, runDay, runSlot, wake } from "../src/fund/orchestrator.ts";
 import { bookTrades, fillFor, navPoint, orderFor, quoteProblem, valuation, versusBenchmark, type Quote } from "../src/fund/paper.ts";
 import { earningsGapObservations, openToCloseAbnormal, score } from "../src/fund/quant.ts";
 import { maxWeightFor, passesAll, riskChecks } from "../src/fund/risk.ts";
-import { AGENTS, DEPARTMENTS, analystFor, agentsOf } from "../src/fund/roster.ts";
+import { AGENTS, DEPARTMENTS, GENERALIST_ROW, analystFor, agentsOf, isActiveAgent } from "../src/fund/roster.ts";
 import { dueSlots, inWakeHours, isLastSessionOfWeek, marketStatus, nextSlot, slotMinutes } from "../src/fund/schedule.ts";
 import { copyStore, memoryStore, openStore } from "../src/fund/store.ts";
 import type { Bar, FundData, StoryRow } from "../src/fund/data.ts";
-import type { FundDoc, Limits, Trade } from "../src/fund/types.ts";
+import { ZERO_USAGE, type AgentRun, type FundDoc, type Limits, type Trade } from "../src/fund/types.ts";
 import { WAKE_HOURS } from "../src/fund/config.ts";
 // @ts-expect-error plain .mjs without types
 import { SECTORS } from "../../../apps/web/scripts/sic-sectors.mjs";
@@ -114,7 +115,8 @@ test("roster: Research is eleven sector analysts, one per GICS sector, each with
 test("analyst plan: only sectors with stories, held names or watched earnings run; the rest are recorded as no input today", () => {
   const sectorOf = (t: string) => ({ AAPL: "Information Technology", XOM: "Energy", CTAS: "Industrials", JPM: "Financials" } as Record<string, string>)[t] ?? null;
   const stories = [story({ id: "news:1", ticker: "AAPL" }), story({ id: "news:2", ticker: "AAPL" }), story({ id: "news:3", ticker: "NOSIC" })];
-  const morning = planAnalysts({ stories, held: ["CTAS"], earnings: ["JPM"], wake: false, sectorOf });
+  const all = SECTORS as string[];
+  const morning = planAnalysts({ stories, held: ["CTAS"], earnings: ["JPM"], wake: false, sectorOf, active: all });
   const ran = Object.fromEntries(morning.run.map((r) => [r.agent.coverage![0], r]));
   assert.deepEqual(Object.keys(ran).sort(), ["Financials", "Industrials", "Information Technology"]);
   assert.deepEqual(ran["Information Technology"]!.stories.map((x: StoryRow) => x.id), ["news:1", "news:2"]);
@@ -124,9 +126,36 @@ test("analyst plan: only sectors with stories, held names or watched earnings ru
   assert.ok(morning.skipped.every((x) => x.reason === "no input today"));
   assert.deepEqual(morning.uncovered, ["NOSIC"]);
   // A wake-up wakes only the analysts whose sector has a story; held names wait for the morning.
-  const w = planAnalysts({ stories: [story({ id: "news:4", ticker: "XOM" })], held: ["CTAS"], earnings: ["JPM"], wake: true, sectorOf });
+  const w = planAnalysts({ stories: [story({ id: "news:4", ticker: "XOM" })], held: ["CTAS"], earnings: ["JPM"], wake: true, sectorOf, active: all });
   assert.deepEqual(w.run.map((r) => r.agent.coverage![0]), ["Energy"]);
   assert.equal(w.skipped.length, 10);
+});
+
+test("active sectors: four analysts work; the other seven start later, never run, and their sectors' stories are recorded as not covered", () => {
+  assert.deepEqual([...ACTIVE_SECTORS].sort(), ["Financials", "Health Care", "Industrials", "Information Technology"]);
+  const working = agentsOf("research").filter((a) => isActiveAgent(a));
+  assert.deepEqual(working.map((a) => a.coverage![0]).sort(), [...ACTIVE_SECTORS].sort());
+  assert.ok(AGENTS.filter((a) => a.department !== "research").every((a) => isActiveAgent(a)));
+  const sectorOf = (t: string) => ({ AAPL: "Information Technology", XOM: "Energy", CVX: "Energy", NUE: "Materials", CTAS: "Industrials" } as Record<string, string>)[t] ?? null;
+  const morning = planAnalysts({ stories: [story({ id: "news:1", ticker: "AAPL" }), story({ id: "news:2", ticker: "XOM" }), story({ id: "news:3", ticker: "CVX" })], held: ["CTAS", "NUE"], earnings: [], wake: false, sectorOf });
+  assert.deepEqual(morning.run.map((r) => r.agent.coverage![0]).sort(), ["Industrials", "Information Technology"]);
+  const later = morning.skipped.filter((x) => x.reason === STARTS_LATER);
+  assert.equal(later.length, 7);
+  assert.ok(later.every((x) => !isActiveAgent(AGENTS.find((a) => a.id === x.agentId)!)));
+  assert.deepEqual(morning.skipped.filter((x) => x.reason === "no input today").map((x) => AGENTS.find((a) => a.id === x.agentId)!.coverage![0]).sort(), ["Financials", "Health Care"]);
+  assert.deepEqual(morning.notCovered, [{ sector: "Energy", tickers: ["XOM", "CVX"] }, { sector: "Materials", tickers: ["NUE"] }]);
+  // A wake-up never reaches an analyst who starts later.
+  const w = planAnalysts({ stories: [story({ id: "news:4", ticker: "XOM" })], held: [], earnings: [], wake: true, sectorOf });
+  assert.deepEqual(w.run, []);
+  const r = routeWake([story({ id: "news:4", ticker: "XOM" }), story({ id: "news:5", ticker: "NOSIC" })], new Set(), new Set(), sectorOf);
+  assert.deepEqual(r.stories, []);
+  assert.deepEqual(r.analysts, []);
+  assert.deepEqual(r.notCovered, [{ sector: "Energy", tickers: ["XOM"], storyIds: ["news:4"] }, { sector: NO_SECTOR, tickers: ["NOSIC"], storyIds: ["news:5"] }]);
+  assert.match(r.reason, /2 stories in sectors not covered yet/);
+  const mixed = routeWake([story({ id: "news:6", ticker: "AAPL" }), story({ id: "news:7", ticker: "XOM" })], new Set(), new Set(), sectorOf);
+  assert.deepEqual(mixed.stories.map((x) => x.id), ["news:6"]);
+  assert.deepEqual(mixed.analysts, [analystFor("Information Technology")!.id]);
+  assert.deepEqual(mixed.notCovered.map((n) => n.sector), ["Energy"]);
 });
 
 test("wake routing: each story goes to the analyst of its sector", () => {
@@ -169,11 +198,12 @@ test("wake routing: high stories go to Research and the PM; mid earnings only on
     ],
     watch,
     new Set(),
+    () => "Industrials",
   );
   assert.deepEqual(r.stories.map((s) => s.id), ["news:1", "news:2"]);
   assert.deepEqual(r.watched.map((s) => s.id), ["news:2"]);
   assert.deepEqual(r.routedTo, ["research", "pm"]);
-  assert.deepEqual(routeWake([story({ id: "news:1" })], watch, new Set(["news:1"])).stories, []);
+  assert.deepEqual(routeWake([story({ id: "news:1" })], watch, new Set(["news:1"]), () => "Industrials").stories, []);
 });
 
 // ------------------------------------------------------------------ copy, facts, compliance
@@ -464,10 +494,10 @@ test("storage: trades are insert-only in memory too", async () => {
 function fakeData(now: string, opts: { badQuote?: boolean; fetches?: { fresh: boolean }[] } = {}): FundData {
   const days = sessions("2026-01-02", 400).filter((d) => d <= "2026-12-16");
   const mk = (seed: number, drift: number) => series(days, 50 + seed, (i) => drift + 0.01 * Math.sin(i * 0.7 + seed));
-  const bars: Record<string, Bar[]> = { AAPL: mk(1, 0.001), SPY: mk(2, 0.0005), XOM: mk(3, -0.0005) };
+  const bars: Record<string, Bar[]> = { AAPL: mk(1, 0.001), SPY: mk(2, 0.0005), JPM: mk(3, -0.0005) };
   const stories = [
     story({ id: "news:1", ticker: "AAPL", publishedAt: "2026-12-16T22:00:00Z", classifiedAt: "2026-12-16T22:01:00Z", headline: "AAPL beats and raises" }),
-    story({ id: "news:2", ticker: "XOM", publishedAt: "2026-12-17T15:20:00Z", classifiedAt: "2026-12-17T15:21:00Z", headline: "XOM cuts guidance", eventType: "guidance_change", affected: [{ ticker: "XOM", role: "primary", direction: "negative" }] }),
+    story({ id: "news:2", ticker: "JPM", publishedAt: "2026-12-17T15:20:00Z", classifiedAt: "2026-12-17T15:21:00Z", headline: "JPM cuts guidance", eventType: "guidance_change", affected: [{ ticker: "JPM", role: "primary", direction: "negative" }] }),
   ];
   const visible = (asOf: string) => stories.filter((s) => s.classifiedAt <= asOf);
   const cut = (asOf: string) => {
@@ -534,7 +564,7 @@ test("a mocked day: data to trades, every step recorded, nothing after the run t
   const kinds = new Set(docs.map((d) => d.kind));
   for (const k of ["data_pack", "macro_view", "idea", "quant_report", "proposal", "risk_review", "compliance_record", "execution"]) assert.ok(kinds.has(k as never), k);
   const trades = await store.list("trades");
-  assert.equal(trades.length, 1); // the one positive story (AAPL); XOM's story is not out yet at 10:00
+  assert.equal(trades.length, 1); // the one positive story (AAPL); JPM's story is not out yet at 10:00
   assert.equal(trades[0]!.ticker, "AAPL");
   assert.equal(trades[0]!.side, "buy");
   const runs = await store.list("runs");
@@ -549,7 +579,7 @@ test("a mocked day: data to trades, every step recorded, nothing after the run t
   assert.ok(att.departments.find((d) => d.id === "research")!.inTrades === 1);
   assert.ok(att.departments.find((d) => d.id === "quant")!.inTrades === 1);
 
-  // At 10:30 a new high story arrives on XOM: the wake reaches the Energy analyst and the PM (a short idea, which the fund cannot trade).
+  // At 10:30 a new high story arrives on JPM: the wake reaches the Financials analyst and the PM (a short idea, which the fund cannot trade).
   clock = ms("2026-12-17T15:30:00Z");
   ctx.data = fakeData("2026-12-17T15:30:00Z");
   const w = await wake(ctx);
@@ -626,4 +656,82 @@ test("retest: a corrected idea is tested again and the old report is kept, marke
   assert.equal(after.body.supersededBy, r.report!.id);
   assert.deepEqual(docs.find((d) => d.id === r.report!.id)!.body.supersedes, [old.id]);
   assert.equal(docs.filter((d) => d.kind === "quant_report").length, 2);
+});
+
+// ------------------------------------------------------------------ the daily cap, attribution, the estimate
+
+test("daily cap: a step the cap stops is skipped with its name and the reason, on the run, the slot, a Compliance record and a message to Operations", async () => {
+  let clock = ms("2026-12-17T13:30:00Z"); // 08:30 New York
+  const store = memoryStore();
+  const live = { ...mockModel(), dryRun: false }; // a model that counts as real, so the cap applies
+  const ctx: FundCtx = { store, data: fakeData("2026-12-17T13:30:00Z"), model: live, now: () => new Date((clock += 1000)), capUsd: 0.01, log: () => undefined, capital: 1_000_000 };
+  const rec = await runSlot(ctx, "0830");
+  const runs = await store.list("runs");
+  const capped = runs.filter((r) => r.skipReason === "daily_cap");
+  assert.ok(capped.length >= 1);
+  for (const r of capped) {
+    assert.equal(r.status, "skipped");
+    assert.match(r.notes[0]!, /^Daily cap \$0\.01 reached: 08:30 analysts skipped/);
+  }
+  assert.ok(capped.every((r) => rec.runIds.includes(r.id)));
+  assert.ok(rec.skippedAgents?.some((x) => capped.some((r) => r.agentId === x.agentId) && /Daily cap/.test(x.reason)));
+  assert.match(rec.note, /0 of \d+ active analysts ran/);
+  const records = (await store.list("docs")).filter((d) => d.kind === "compliance_record" && d.body.capSkip);
+  assert.equal(records.length, capped.length);
+  assert.equal(records[0]!.agentId, agentsOf("compliance")[0]!.id);
+  assert.match(records[0]!.title, /^Daily cap \$0\.01 reached: .+, 08:30 analysts skipped$/);
+  const msgs = (await store.list("messages")).filter((m) => m.to === "operations" && m.kind === "alert");
+  assert.equal(msgs.length, capped.length);
+});
+
+test("attribution: day 1's generalist ideas count on their own row, not under the Industrials analyst", () => {
+  const idea = (id: string, at: string): FundDoc => ({ id, at, day: at.slice(0, 10), kind: "idea", agentId: "theo-marsh", runId: null, title: id, summary: "", body: { ticker: id }, facts: [], sources: [], parents: [] });
+  const att = attribution([idea("ESLT", "2026-12-17T15:37:28Z"), idea("CTAS", "2026-12-17T15:37:28Z"), idea("MRNA", "2026-12-17T15:51:37Z"), idea("GE", "2026-12-18T13:31:00Z")], []);
+  assert.equal(att.analysts[0]!.agentId, GENERALIST_ROW.id);
+  assert.equal(att.analysts[0]!.label, "Generalist, day 1");
+  assert.equal(att.analysts[0]!.ideas, 3);
+  assert.equal(att.analysts.find((a) => a.agentId === "theo-marsh")!.ideas, 1);
+  assert.equal(att.analysts.length, 12);
+  // No generalist ideas: no generalist row.
+  assert.equal(attribution([idea("GE", "2026-12-18T13:31:00Z")], []).analysts.length, 11);
+});
+
+test("estimate: analyst tokens fit from measured runs, wakes grouped by the 5-minute check, and the day priced step by step", () => {
+  const usage = (inTok: number, out: number) => ({ ...ZERO_USAGE, cacheWriteTokens: inTok, outputTokens: out });
+  const fit = fitAnalystTokens([
+    { stories: 2, attempts: 1, usage: usage(3000, 1000) },
+    { stories: 10, attempts: 2, usage: usage(14000, 2000) },
+  ]);
+  assert.equal(Math.round(fit.base), 2000);
+  assert.equal(Math.round(fit.perStory), 500);
+  assert.equal(fit.out, 1000);
+  assert.equal(fit.attempts, 1.5);
+  // Opus 5.5: 7,000 tokens written at $5 and 1,000 out at $20 a million, times 1.5 attempts.
+  assert.ok(Math.abs(analystRunCost(fit, 10, "claude-opus-5-5") - 1.5 * (7000 * 5 + 1000 * 20) / 1e6) < 1e-9);
+  // Checks at minutes 1, 6, 11: two stories before 09:31 go to the 09:31 check; 09:32 and 09:35 share the 09:36 check; after 16:00 nothing.
+  const at = (hhmm: string) => ms(`2026-12-17T${hhmm}:00Z`);
+  assert.deepEqual(wakeBuckets([at("14:10"), at("14:20"), at("14:32"), at("14:35"), at("14:50"), at("21:05")], at("14:31"), at("21:00")), [2, 2, 1]);
+  const run = (department: AgentRun["department"], agentId: string, cost: number, kind: "schedule" | "wake" = "schedule"): AgentRun => ({ id: `r_${agentId}_${kind}`, agentId, department, day: "2026-12-17", trigger: kind === "wake" ? { kind: "wake", wakeId: "w", storyIds: [] } : { kind: "schedule", slot: "0800" }, startedAt: "2026-12-17T13:00:00Z", finishedAt: null, status: "ok", model: "claude-sonnet-5-5", effort: "medium", promptVersion: "fund-v2", usage: { ...ZERO_USAGE, cacheWriteTokens: (cost / 2.5) * 1e6, costUsd: cost }, thinking: "", reasoning: "", inputs: [], outputs: [], error: null, dryRun: false, notes: [], issues: [], attempts: 1 });
+  const e = estimateDay({
+    capUsd: 15,
+    analysts: [{ agent: analystFor("Industrials")!, morningStories: 4, morningRuns: true, wakes: [1, 3] }],
+    fit,
+    ideaRate: { morning: 0.5, wake: 0.5 },
+    proposeRate: 1,
+    runs: [run("data", "nora-vale", 0.01), run("pm", "marcus-hale", 0.05), run("pm", "marcus-hale", 0.04, "wake"), run("quant", "iris-kato", 0.02)],
+  });
+  const steps = e.rows.map((r) => r.step);
+  assert.ok(steps.includes("08:30 analysts") && steps.includes("Wake-ups, analysts") && steps.includes("Wake-ups, PM"));
+  assert.equal(e.rows.find((r) => r.step === "Wake-ups, analysts")!.runs, 2);
+  assert.ok(Math.abs(e.totalUsd - e.rows.reduce((t, r) => t + r.costUsd, 0)) < 1e-12);
+  assert.ok(e.shareOfCap > 0 && e.shareOfCap < 1);
+});
+
+test("page money format: a bare market value figure from day 1 shows as dollars at render time; quotes stay as written", async () => {
+  const { factValue, tidyMoney } = await import("../../../apps/web/app/hedgefund/_components/format.ts");
+  assert.equal(tidyMoney("The company's market value was 34.40, so the award is large"), "The company's market value was $34.4B, so the award is large");
+  assert.equal(tidyMoney("against a market value of 34.40 US$ billions and"), "against a market value of $34.4B and");
+  assert.equal(tidyMoney("market value was 12.5% higher"), "market value was 12.5% higher");
+  assert.equal(tidyMoney('"market value was 34.40"'), '"market value was 34.40"');
+  assert.equal(factValue({ id: "F85", label: "ESLT market value, US$ billions", value: 34.4, unit: "level", source: "", asOf: "" }), "$34.4B");
 });

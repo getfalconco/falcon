@@ -15,6 +15,23 @@ const STATUS: Record<string, { text: string; tone: "neutral" | "good" | "bad" | 
 
 const DEPT_NAME: Record<string, string> = { data: "Data", macro: "Macro", research: "Research", quant: "Quant", pm: "PM", risk: "Risk", compliance: "Compliance", trading: "Trading", operations: "Operations", committee: "Committee", ir: "Investor Relations" };
 
+/** Who the daily cap stopped, with the recorded reason ("Daily cap $15 reached: 09:15 PM, Risk and Compliance skipped ..."). */
+function CapSkips({ view, skips }: { view: FundView; skips: FundView["schedule"]["slots"][number]["capSkipped"] }) {
+  if (!skips.length) return null;
+  const reason = skips[0]!.note.split(":")[0] || `Daily cap ${view.method.capLabel} reached`;
+  return (
+    <p className="mt-1 text-[12px] text-[#8a6a00]">
+      {reason}, skipped: {skips.map((x) => view.agents.find((a) => a.id === x.agentId)?.name ?? x.agentId).join(", ")}
+    </p>
+  );
+}
+
+/** Stories in sectors whose analyst starts later, by sector. */
+function NotCovered({ items }: { items: { sector: string; tickers: string[] }[] | undefined }) {
+  if (!items?.length) return null;
+  return <p className="mt-1 text-[12px] text-[#8a8a8a]">Not covered yet (analyst starts later): {items.map((n) => `${n.sector} ${n.tickers.join(", ")}`).join("; ")}</p>;
+}
+
 export default function Today({ view, now, onAgent }: { view: FundView; now: number; onAgent: (id: string, runId?: string) => void }) {
   const { slots, day } = view.schedule;
   const wakes = [...view.wakes].reverse().slice(0, 8);
@@ -57,12 +74,19 @@ export default function Today({ view, now, onAgent }: { view: FundView; now: num
                   <p className="mt-2 text-[12px] text-[#8a8a8a]">{s.departments.map((d) => DEPT_NAME[d] ?? d).join(", ")}</p>
                   {s.outcome ? <p className="mt-2 text-[12px] text-[#555]">{s.outcome}</p> : null}
                   {s.status === "skipped" && s.record?.note ? <p className="mt-2 text-[12px] text-[#555]">{s.record.note}</p> : null}
-                  {s.record?.skippedAgents?.length ? (
+                  {s.record?.skippedAgents?.some((x) => x.reason === "no input today") ? (
                     <p className="mt-1 text-[12px] text-[#8a8a8a]">
-                      No input today, did not run: {s.record.skippedAgents.map((x) => view.agents.find((a) => a.id === x.agentId)?.coverage?.[0] ?? x.agentId).join(", ")}
+                      No input today, did not run: {s.record.skippedAgents.filter((x) => x.reason === "no input today").map((x) => view.agents.find((a) => a.id === x.agentId)?.coverage?.[0] ?? x.agentId).join(", ")}
                     </p>
                   ) : null}
+                  {s.record?.skippedAgents?.some((x) => x.reason === "starts later") ? (
+                    <p className="mt-1 text-[12px] text-[#8a8a8a]">
+                      {s.record.skippedAgents.filter((x) => x.reason === "starts later").length} analysts start later: {s.record.skippedAgents.filter((x) => x.reason === "starts later").map((x) => view.agents.find((a) => a.id === x.agentId)?.coverage?.[0] ?? x.agentId).join(", ")}
+                    </p>
+                  ) : null}
+                  <NotCovered items={s.record?.notCovered} />
                   {s.record?.uncovered?.length ? <p className="mt-1 text-[12px] text-[#8a8a8a]">No sector known, not covered: {s.record.uncovered.join(", ")}</p> : null}
+                  <CapSkips view={view} skips={s.capSkipped} />
                   {s.retries.length ? (
                     <p className="mt-1 text-[12px] text-[#555]">
                       Deferred orders offered again at {s.retries.map((r) => nyTime(r.at)).join(", ")}
@@ -93,19 +117,21 @@ export default function Today({ view, now, onAgent }: { view: FundView; now: num
         <Label>News wake-ups</Label>
         {wakes.length ? (
           <ul className="mt-4 space-y-3">
-            {wakes.map((w) => (
+            {wakes.map((w) => {
+              const notCoveredOnly = w.status === "skipped" && !w.routedTo.length && Boolean(w.notCovered?.length);
+              return (
               <li key={w.id}>
                 <Card className="p-4">
                   <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#8a8a8a]">
                     <span style={{ fontFamily: MONO }}>{nyDateTime(w.at)}</span>
-                    <Tag tone={w.status === "done" ? "good" : w.status === "skipped" ? "warn" : "neutral"}>{w.status === "done" ? "Handled" : w.status === "skipped" ? "Left for the morning" : "Queued"}</Tag>
+                    <Tag tone={w.status === "done" ? "good" : w.status === "skipped" ? "warn" : "neutral"}>{w.status === "done" ? "Handled" : notCoveredOnly ? "Not covered yet" : w.status === "skipped" ? "Left for the morning" : "Queued"}</Tag>
                     {w.simulated ? <Tag tone="accent">Replayed story</Tag> : null}
-                    <span>
+                    {notCoveredOnly ? null : <span>
                       Woke:{" "}
                       {w.routedTo
                         .map((d) => (d === "research" && w.analysts?.length ? w.analysts.map((id) => view.agents.find((a) => a.id === id)?.name ?? id).join(", ") : DEPT_NAME[d] ?? d))
                         .join(", ")}
-                    </span>
+                    </span>}
                   </div>
                   <ul className="mt-2 space-y-1 text-[14px] text-[#333]">
                     {w.stories.slice(0, 5).map((s) => (
@@ -119,9 +145,12 @@ export default function Today({ view, now, onAgent }: { view: FundView; now: num
                     {w.stories.length > 5 ? <li className="text-[12px] text-[#8a8a8a]">and {w.stories.length - 5} more</li> : null}
                   </ul>
                   <p className="mt-2 text-[12px] text-[#8a8a8a]">{w.reason}</p>
+                  <NotCovered items={w.notCovered} />
+                  <CapSkips view={view} skips={w.capSkipped} />
                 </Card>
               </li>
-            ))}
+              );
+            })}
           </ul>
         ) : (
           <p className="mt-3 text-[14px] text-[#8a8a8a]">No wake-ups yet. High impact stories during the session will show here with what they set in motion.</p>

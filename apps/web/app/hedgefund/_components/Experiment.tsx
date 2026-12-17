@@ -136,8 +136,11 @@ export default function Experiment({ view }: { view: FundView }) {
               <tbody>
                 {(a.analysts ?? []).map((x) => (
                   <tr key={x.agentId} className="border-t border-[#f4f4f4]">
-                    <td className="py-1.5 text-[#111]">{view.agents.find((g) => g.id === x.agentId)?.name ?? x.agentId}</td>
-                    <td className="py-1.5 text-[#555]">{x.sector ?? "All sectors"}</td>
+                    <td className="py-1.5 text-[#111]">{x.label ?? view.agents.find((g) => g.id === x.agentId)?.name ?? x.agentId}</td>
+                    <td className="py-1.5 text-[#555]">
+                      {x.sector ?? "All sectors"}
+                      {view.agents.find((g) => g.id === x.agentId)?.startsLater ? <span className="text-[#9a9a9a]">, starts later</span> : null}
+                    </td>
                     <td className="py-1.5 text-right tabular-nums">{x.ideas}</td>
                     <td className="py-1.5 text-right tabular-nums">{x.tested}</td>
                     <td className="py-1.5 text-right tabular-nums">{x.proposed}</td>
@@ -147,7 +150,7 @@ export default function Experiment({ view }: { view: FundView }) {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-[11px] text-[#9a9a9a]">Day 1 (Dec 17) ran with one analyst covering every sector; his ideas count under Industrials, the sector he took when Research was split.</p>
+          <p className="mt-3 text-[11px] text-[#9a9a9a]">Day 1 (Dec 17) ran with one generalist covering every sector (Theo Marsh, before Research was split). His ideas count on their own row, not under Industrials, the sector he took after the split.</p>
         </Card>
       </div>
     </Section>

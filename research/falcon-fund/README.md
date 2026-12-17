@@ -55,7 +55,7 @@ Departments and agents: one agent per department, except Research, which has one
 | Investor Relations | Clara Bennett | Sonnet 5.5 | Weekly and monthly letters |
 | Compliance | Owen Shah | Sonnet 5.5 | Code halts (look-ahead, unknown sources, limits); he reviews the chain and can halt |
 
-Sector analysts (Research). Theo Marsh covered every sector on day 1 and took Industrials, so his day-1 ideas stay his:
+Sector analysts (Research). Theo Marsh covered every sector on day 1 as a generalist and took Industrials after the split. His day-1 ideas (ESLT, CTAS, MRNA) count on their own "Generalist, day 1" row in the attribution, not under Industrials (`RESEARCH_SPLIT_AT` in roster.ts):
 
 | Sector | Analyst |
 |---|---|
@@ -72,7 +72,8 @@ Sector analysts (Research). Theo Marsh covered every sector on day 1 and took In
 | Utilities | Grace Holloway |
 
 - The sector comes from the fixed SIC map (sic-sectors.mjs with its overrides). Stories on names with no known sector are listed on the slot as not covered.
-- To control cost, an analyst runs only when its sector has input: a high impact story, a mid impact story on a held name, a held position, or a watched name (held or open idea) reporting earnings today or the next session. The others are recorded on the 08:30 slot as "no input today" (`planAnalysts` in desk-morning.ts).
+- Active sectors (since 2026-12-17 evening): Information Technology, Health Care, Industrials and Financials, the one list `ACTIVE_SECTORS` in config.ts. The other seven analysts stay on the roster, marked "Starts later" on the page; they never run and get no wake-ups. Stories and held names in their sectors are recorded as not covered: on the 08:30 slot, and on a wake record of their own ("Not covered yet") when a story would otherwise have woken the desk.
+- To control cost, an active analyst runs only when its sector has input: a high impact story, a mid impact story on a held name, a held position, or a watched name (held or open idea) reporting earnings today or the next session. The others are recorded on the 08:30 slot as "no input today" (`planAnalysts` in desk-morning.ts).
 - A news wake-up goes only to the analyst of each story's sector; held positions wait for the morning.
 - Each analyst's prompt names its sector and what to watch there (`focus` in roster.ts). Attribution counts ideas, tests, proposals and trades per analyst (the Experiment section).
 
@@ -176,6 +177,7 @@ pnpm run falcon-fund -- day [--close] [--weekly]   # all of today's slots in ord
 pnpm run falcon-fund -- wake --story news:144690042 --force   # simulated wake with stored stories
 pnpm run falcon-fund -- audit                # Compliance checks past fills against the quote check (no model call)
 pnpm run falcon-fund -- retest --idea <id> --why "<reason>"   # quant test again after a correction; old report marked superseded
+pnpm run falcon-fund -- estimate [--day YYYY-MM-DD] [--also <file store>]   # the next day's spend from a real day's stories and measured runs (no model call)
 pnpm run falcon-fund -- import-files         # copy the local file store into Postgres and check the counts (no model call)
 pnpm run falcon-fund -- status | ready
 # with the tables in place, --store auto (the default) writes to Postgres; --store file for a local trial
@@ -197,7 +199,7 @@ It runs only when all of these hold:
 
 Spend controls:
 - `FALCON_FUND_DAILY_CAP_USD` (default 15) caps model spend per New York day.
-- Before each call, code checks the worst case cost of that call against what is left. A step that would pass the cap is skipped and recorded.
+- Before each call, code checks the worst case cost of that call against what is left. A step that would pass the cap is skipped, never silently: the run is marked skipped with "Daily cap $15 reached: <step> skipped" and what was spent; the schedule card and the wake card name who was skipped; the activity feed shows "<agent> was skipped: daily cap $15 reached"; and Compliance files a record ("Daily cap $15 reached: <agent>, <step> skipped") and alerts Operations.
 
 
 
@@ -224,7 +226,39 @@ Measured on 2026-12-17 (real calls, local store):
 | Split analysts, research slot on 2026-12-17 data (scratch store): 8 of 11 had input, 39 stories, 1 idea | $0.2658 |
 | Close 16:00 and weekly (see below) | filled in after the close |
 
-Expected cost with eleven analysts: about $0.75 to $1.5 a trading day. The research slot costs about $0.15 to $0.35, depending on how many sectors have news (8 of 11 on day 1; each analyst about $0.01 to $0.05). The rest of the morning is about $0.35; add the close and a few wakes, more when wakes reach Risk, Compliance and Trading. Add about $0.3 a week for the committee and the letter. That comes to roughly $18 to $35 a month at list price, well under the $15 daily cap.
+Estimate for the next trading day, made on 2026-12-17 at 13:40 New York with `falcon-fund -- estimate --also <split test store>`, four active sectors, every analyst on Opus:
+- News volume from that day's stored stories: 31 in the 08:30 pool (16 in the four active sectors) and 19 session stories that would wake an analyst by 13:40, scaled by 1.56 to the full session. Labels were counted as of now and session stories timed by when a classifier that keeps up would label them (that day nothing was labeled before 09:00; with the labels as they actually came, the same day prices at $3.09).
+- Analyst tokens from 11 measured research runs (3 day-1 runs and 8 runs of the split test): 2,192 plus 499 per story in, 1,231 out per attempt, 1.73 attempts per run (answers are often sent back once), priced on Opus 5.5. Ideas per run 0.33 in the morning and 0.5 on a wake; the PM proposed on half its runs.
+- Other departments from their measured runs on 2026-12-17, priced on their current model (Compliance's Opus run priced on Sonnet). Operations and IR have not run yet; their rows use Trading's and Macro's tokens.
+
+| Step | Who | Model | Runs | Cost | Basis |
+|---|---|---|---:|---:|---|
+| 08:00 data pack | Nora Vale | Haiku 5.5 | 1 | $0.004 | 1 measured run, priced on its model |
+| 08:00 macro | Elena Ruiz | Sonnet 5.5 | 1 | $0.063 | 1 measured run, priced on its model |
+| 08:30 analysts | Priya Raman (Financials) | Opus 5.5 | 1 | $0.070 | 2 stories in today's morning pool |
+| 08:30 analysts | Lena Novak (Health Care) | Opus 5.5 | 1 | $0.083 | 5 stories in today's morning pool |
+| 08:30 analysts | Theo Marsh (Industrials) | Opus 5.5 | 1 | $0.070 | 2 stories in today's morning pool |
+| 08:30 analysts | Arjun Mehta (Information Technology) | Opus 5.5 | 1 | $0.092 | 7 stories in today's morning pool |
+| 09:00 quant tests | Iris Kato | Sonnet 5.5 | 1 | $0.023 | 2 measured runs, priced on its model |
+| 09:15 PM | Marcus Hale | Opus 5.5 | 1 | $0.064 | 1 measured run, priced on its model |
+| 09:15 Risk | Victor Stein | Sonnet 5.5 | 1 | $0.019 | 1 measured run, priced on its model |
+| 09:15 Compliance | Owen Shah | Sonnet 5.5 | 1 | $0.037 | 1 measured run, priced on its model |
+| 09:30 trading and retries | Sam Reyes | Haiku 5.5 | 2 | $0.002 | 2 measured runs, priced on its model |
+| Wake-ups, analysts | Priya Raman (Financials) | Opus 5.5 | 2 | $0.103 | 1 story in 1 check, x1.56 for the rest of the session |
+| Wake-ups, analysts | Lena Novak (Health Care) | Opus 5.5 | 2 | $0.103 | 1 story in 1 check, x1.56 for the rest of the session |
+| Wake-ups, analysts | Theo Marsh (Industrials) | Opus 5.5 | 5 | $0.355 | 10 stories in 3 checks, x1.56 for the rest of the session |
+| Wake-ups, analysts | Arjun Mehta (Information Technology) | Opus 5.5 | 2 | $0.116 | 3 stories in 1 check, x1.56 for the rest of the session |
+| Wake-ups, quant | Iris Kato | Sonnet 5.5 | 5 | $0.059 | 1 measured run, priced on its model |
+| Wake-ups, PM | Marcus Hale | Opus 5.5 | 5 | $0.206 | 1 measured run, priced on its model |
+| Wake-ups, Risk | Victor Stein | Sonnet 5.5 | 3 | $0.056 | 1 measured run, priced on its model |
+| Wake-ups, Compliance | Owen Shah | Sonnet 5.5 | 3 | $0.111 | 1 measured run, priced on its model |
+| Wake-ups, Trading | Sam Reyes | Haiku 5.5 | 3 | $0.003 | 2 measured runs, priced on its model |
+| 16:00 close | June Park | Haiku 5.5 | 1 | $0.001 | not measured yet; Trading's tokens on Operations' model |
+| Weekly committee (a fifth a day) | Ruth Okafor | Opus 5.5 | 0.2 | $0.023 | 1 measured run, priced on its model |
+| Weekly letter (a fifth a day) | Clara Bennett | Sonnet 5.5 | 0.2 | $0.013 | not measured yet; Macro's tokens on IR's model |
+| Total | | | | $1.68 | 11% of the $15 daily cap |
+
+About $1.7 a trading day, 11% of the $15 cap, roughly $35 a month at list price with the weekly committee and letter. The wake-up chain is most of the variable part: a day with four times the news would come to roughly $5 to $6, still well under the cap. Each further active sector adds about $0.07 to $0.09 for its morning run plus its wakes.
 
 ## What is left
 

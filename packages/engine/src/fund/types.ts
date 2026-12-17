@@ -80,6 +80,8 @@ export type AgentRun = {
   attempts: number;
   /** The agent's whole answer as the page shows it (copy cleaned, facts rendered). */
   answer?: unknown;
+  /** Why a skipped run made no model call: "daily_cap" when the call would have passed the day's spend cap. Absent before 2026-12-17 evening. */
+  skipReason?: "daily_cap";
 };
 
 export type ComplianceIssue = {
@@ -216,6 +218,8 @@ export type Wake = {
   simulated: boolean;
   /** The sector analysts the stories were routed to (agent ids, by each story's sector). Absent before the Research split. */
   analysts?: string[];
+  /** Stories in sectors whose analyst starts later: recorded, not read (by sector, tickers). */
+  notCovered?: { sector: string; tickers: string[] }[];
 };
 
 export type SlotRecord = {
@@ -235,6 +239,8 @@ export type SlotRecord = {
   skippedAgents?: { agentId: string; reason: string }[];
   /** Story tickers no analyst covers (no known sector). */
   uncovered?: string[];
+  /** Stories and held names in sectors whose analyst starts later (by sector). */
+  notCovered?: { sector: string; tickers: string[] }[];
 };
 
 export type Limits = {

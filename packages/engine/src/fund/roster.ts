@@ -11,6 +11,8 @@
  * (all of them while there is one quant).
  */
 
+import { ACTIVE_SECTORS } from "./config.ts";
+
 export type DepartmentId =
   | "data"
   | "research"
@@ -403,6 +405,29 @@ export function leadOf(dep: DepartmentId): AgentSpec {
 export function analystFor(sector: string | null): AgentSpec | null {
   if (!sector) return null;
   return AGENTS.find((a) => a.department === "research" && a.coverage?.includes(sector)) ?? null;
+}
+
+/**
+ * When Research was split into sector analysts. Before it one generalist
+ * (Theo Marsh, now the Industrials analyst) covered every sector: day 1's
+ * ideas (ESLT, CTAS, MRNA on 2026-12-17) are his as a generalist and count
+ * on their own row, not under Industrials. His last generalist run started at
+ * 15:51 UTC; the split went live that evening.
+ */
+export const RESEARCH_SPLIT_AT = "2026-12-17T17:00:00.000Z";
+
+/** The attribution row of the day-1 generalist. */
+export const GENERALIST_ROW = { id: "generalist-day-1", label: "Generalist, day 1" } as const;
+
+/** Whether a Research document was written by the day-1 generalist (before the split). Pure. */
+export function byGeneralist(doc: { agentId: string; at: string }): boolean {
+  return doc.at < RESEARCH_SPLIT_AT && AGENTS.find((a) => a.id === doc.agentId)?.department === "research";
+}
+
+/** Whether an agent works: everyone outside Research, and the analysts of the active sectors (config.ts ACTIVE_SECTORS). Pure. */
+export function isActiveAgent(a: AgentSpec, active: readonly string[] = ACTIVE_SECTORS): boolean {
+  if (a.department !== "research" || !a.coverage?.length) return true;
+  return a.coverage.some((s) => active.includes(s));
 }
 
 export function departmentById(id: DepartmentId): Department {

@@ -15,6 +15,25 @@ export const BENCHMARK = { symbol: "SPY", name: "S&P 500 (SPDR S&P 500 ETF, SPY)
 /** Dollars of model calls allowed per New York day (FALCON_FUND_DAILY_CAP_USD overrides it). */
 export const DEFAULT_DAILY_CAP_USD = 15;
 
+/** The cap as the page and the records write it: "$15", or "$12.50". Pure. */
+export function capLabel(capUsd: number): string {
+  return Number.isInteger(capUsd) ? `$${capUsd}` : `$${capUsd.toFixed(2)}`;
+}
+
+/**
+ * The sectors whose analysts work. The one list: the analysts of the other
+ * sectors stay on the roster, marked "starts later"; they never run and get
+ * no wake-ups, and stories in their sectors are recorded as not covered.
+ * Four sectors first (2026-12-17), to keep the daily spend well under the cap
+ * while every analyst runs on Opus; see `falcon-fund -- estimate`.
+ */
+export const ACTIVE_SECTORS: readonly string[] = ["Information Technology", "Health Care", "Industrials", "Financials"];
+
+/** Whether a sector's analyst works (a sector-less name has no analyst). Pure. */
+export function sectorActive(sector: string | null | undefined, active: readonly string[] = ACTIVE_SECTORS): boolean {
+  return Boolean(sector) && active.includes(sector!);
+}
+
 /**
  * The fill model (paper.ts fillFor). A market order fills at the live quote's
  * ask (buy, cover) or bid (sell, short) when the quote has a two-sided market

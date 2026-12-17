@@ -174,7 +174,7 @@ export default function Portfolio({ view }: { view: FundView }) {
                 <li key={d.id} id={`doc-${d.id}`} className="scroll-mt-28">
                   <Card className="h-full p-4">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[14px] font-medium text-[#111]">{d.title}</span>
+                      <span className="text-[14px] font-medium text-[#111]">{tidyMoney(d.title)}</span>
                       <Tag tone={tone}>{b.status}</Tag>
                     </div>
                     <p className="mt-1 text-[11px] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
