@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
 import { ChevronDown, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, X, Zap } from "lucide-react";
-import { ChartLineData02Icon, DashboardSquare03Icon, PlugIcon } from "@hugeicons/core-free-icons";
+import { DashboardSquare03Icon, MarketAnalysisIcon, PlugIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
 import type { TabKind } from "@/lib/workspace/layout";
@@ -84,11 +84,11 @@ export function DashboardIcon({ width = 16, className }: SVGProps<SVGSVGElement>
   );
 }
 
-/** The Markets rail icon: Hugeicons' ChartLineData02 (free stroke-rounded set), drawn and fitted like DashboardIcon. */
+/** The Markets rail icon: Hugeicons' MarketAnalysis (free stroke-rounded set), drawn and fitted like DashboardIcon. */
 export function MarketsIcon({ width = 16, className }: SVGProps<SVGSVGElement>) {
   return (
     <HugeiconsIcon
-      icon={ChartLineData02Icon}
+      icon={MarketAnalysisIcon}
       size={32}
       strokeWidth={ICON_STROKE}
       color="currentColor"
