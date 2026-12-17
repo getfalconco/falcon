@@ -28,7 +28,9 @@ import {
   type MacroRelease,
   type ProcessedStory,
 } from "./brief.ts";
-import { statedVerdict } from "./brief-events.ts";
+import { epsPair, moveReason, statedVerdict } from "./brief-events.ts";
+import { isMarketWrap, marketDriver } from "./brief.ts";
+import { storyHref, storyTarget } from "../workspace/ticker-link.ts";
 import { portfolioLine, weekWindow } from "./brief-portfolio.ts";
 import { resolveEdition, tradedSince } from "./market-session.ts";
 
@@ -239,7 +241,7 @@ test("quiet day: no stories, the market line and the calendar stay", () => {
   assert.equal(b.quietText, "No major market-moving news today.");
   assert.ok(b.market && /S&P 500/.test(partsText(b.market)));
   const next = b.next.map(partsText).join("\n");
-  assert.match(next, /COST after the close \(Falcon expects 2\.4%, options imply 3\.2%\)/);
+  assert.match(next, /COST after the close \(Expected move: 2\.4% either direction; options imply 3\.2%\)/);
   assert.match(next, /ZZZ after the close \(no options data\)/);
   assert.doesNotMatch(next, /largest|biggest/);
   assert.equal(b.source, "template");
@@ -252,7 +254,7 @@ test("assembly: model text is used when valid and falls back per section when no
   const output = {
     market: "The {spx} {spx_move} {market_basis}, and the {other} {other_move}.",
     stories: [
-      { id: "a", text: "{a_event}. The stock {a_reaction}." },
+      { id: "a", text: "{a_event}. {a_reaction}." },
       { id: "b", text: "{b_event} after selling 3 units." },
     ],
   };
@@ -261,7 +263,7 @@ test("assembly: model text is used when valid and falls back per section when no
   assert.equal(b.stories[0]!.source, "model");
   assert.equal(b.stories[1]!.source, "template");
   assert.ok(b.problems.some((p) => p.startsWith("story b")));
-  assert.match(partsText(b.stories[0]!.parts), /^Aaa \(AAA\) reported quarterly EPS of \$1\.20, above the \$1\.10 consensus\. The stock outperformed its sector by 3\.0%\.$/);
+  assert.match(partsText(b.stories[0]!.parts), /^Aaa \(AAA\) reported quarterly EPS of \$1\.20, above the \$1\.10 consensus\. AAA \+3\.0% against its sector\.$/);
   assert.match(partsText(b.market!), /fell 1\.8%/);
   // No digit in any model-written text: every digit shown is in a bold (code-filled) part.
   for (const s of b.stories.filter((x) => x.source === "model")) for (const p of s.parts) if (!p.bold) assert.doesNotMatch(p.text, /\d/);
@@ -314,22 +316,19 @@ test("market line: the S&P 500 and at most one notable other mover", () => {
   assert.equal(f.values.rut, "Russell 2000");
 });
 
-test("word range is hard: affected names go first, then second sentences", () => {
-  const aff = [
-    { ticker: "PEER1", role: "peer", direction: "up", measured: true },
-    { ticker: "PEER2", role: "supplier", direction: "up", measured: true },
-  ];
-  const stories = ["AAA", "BBB", "CCC"].map((tk, i) => story({ storyId: `news:${i + 1}`, primary: tk, moves: { [tk]: 0.05 - i * 0.01 }, affected: aff }));
-  const f = buildFacts(inputs(stories, { sharedUniverse: new Set(["AAA", "BBB", "CCC"]) }));
-  const long = "{x_event} after a long and detailed quarter with many moving parts and a busy call. The stock {x_reaction}, and {x_also} are also exposed.";
-  const output = { market: "The {spx} {spx_move} {market_basis}.", stories: ["a", "b", "c"].map((id) => ({ id, text: long.replaceAll("x_", `${id}_`) })) };
+test("word range: related companies are trimmed first; the figures, the move and the reason never", () => {
+  const stories = ["AAA", "BBB", "CCC"].map((tk, i) => story({ storyId: `news:${i + 1}`, primary: tk, moves: { [tk]: 0.05 - i * 0.01 } }));
+  const related = Object.fromEntries(stories.map((s) => [s.storyId, [{ ticker: "PEER1", role: "peer", stock: 0.04, etf: 0.01 }, { ticker: "PEER2", role: "supplier", stock: -0.03, etf: 0.01 }]]));
+  const f = buildFacts(inputs(stories, { sharedUniverse: new Set(["AAA", "BBB", "CCC"]), related }));
+  const pad = Array.from({ length: 40 }, () => "and").join(" ").replace(/^/, "after a long quarter with a busy call ");
+  const long = `{x_event} ${pad} parts. {x_reaction}. Also affected: {x_also}.`;
+  const output = { market: "The {spx} {spx_move} {market_basis}. {market_driver}.", stories: ["a", "b", "c"].map((id) => ({ id, text: long.replaceAll("x_", `${id}_`) })) };
   const b = assembleBrief(f, output, at("2026-12-10T16:30:00Z"));
-  assert.ok(b.words <= WORD_RANGE[1], `${b.words} words`);
-  assert.ok(b.problems.some((p) => p.startsWith("trimmed")));
+  assert.ok(b.problems.some((p) => p.startsWith("trimmed")), b.problems.join("; "));
   for (const s of b.stories.slice(0, 3)) {
     const x = partsText(s.parts);
     assert.ok(!(x.includes("PEER1") && x.includes("PEER2")), x);
-    assert.doesNotMatch(x, /\) are also/);
+    assert.match(x, /[A-Z]{3} \+\d\.\d% against its sector\./, x);
   }
 });
 
@@ -527,7 +526,7 @@ test("what happened: every event type names the change from stored facts, or the
     if (c.want === null) assert.equal(text, null, c.name);
     else {
       assert.ok(text, `${c.name}: left out`);
-      assert.equal(text!.split(/(?<=\.) (?=The stock|Also affected)/)[0], `${c.want}.`, c.name);
+      assert.equal(text!.split(/(?<=\.) (?=[A-Z]{2,5} (?:[+\u2212]|has not)|Also affected)/)[0], `${c.want}.`, c.name);
     }
   }
 });
@@ -535,12 +534,12 @@ test("what happened: every event type names the change from stored facts, or the
 test("what happened: the model must write around the clause, never its parts", () => {
   const st = story({ storyId: "news:1", primary: "KBH", primaryName: "KB Home", eventType: "analyst_rating", consensus: null, headline: "Barclays Downgrades KB Home to Equal Weight", facts: facts({ label: "New rating", value: "Equal Weight" }), moves: { KBH: -0.03 } });
   const f = buildFacts(inputs([st], { sharedUniverse: new Set(["KBH"]) }));
-  const ok = assembleBrief(f, { market: "The {spx} {spx_move} {market_basis}.", stories: [{ id: "a", text: "{a_event}. The stock {a_reaction}." }] }, at("2026-12-10T16:30:00Z"));
+  const ok = assembleBrief(f, { market: "The {spx} {spx_move} {market_basis}.", stories: [{ id: "a", text: "{a_event}. {a_reaction}." }] }, at("2026-12-10T16:30:00Z"));
   assert.equal(ok.stories[0]!.source, "model");
-  assert.equal(partsText(ok.stories[0]!.parts), "Barclays downgraded KB Home (KBH) to Equal Weight. The stock underperformed its sector by 3.0%.");
+  assert.equal(partsText(ok.stories[0]!.parts), "Barclays downgraded KB Home (KBH) to Equal Weight. KBH \u22123.0% against its sector.");
   // Only the clause's parts are bold, never its connecting words.
   assert.deepEqual(ok.stories[0]!.parts.filter((p) => p.bold).map((p) => p.text).slice(0, 3), ["Barclays", "KB Home", "Equal Weight"]);
-  for (const text of ["{a_company} (KBH) was downgraded. The stock {a_reaction}.", "{a_firm} cut {a_company}. The stock {a_reaction}.", "The stock {a_reaction}."]) {
+  for (const text of ["{a_company} (KBH) was downgraded. {a_reaction}.", "{a_firm} cut {a_company}. {a_reaction}.", "{a_reaction}.", "{a_event}. The stock {a_reaction}.", "{a_event}."]) {
     const b = assembleBrief(f, { market: "The {spx} {spx_move} {market_basis}.", stories: [{ id: "a", text }] }, at("2026-12-10T16:30:00Z"));
     assert.equal(b.stories[0]!.source, "template", text);
   }
@@ -674,6 +673,123 @@ test("grammar: every story, market and calendar variant reads cleanly", () => {
   for (const x of texts) assert.deepEqual(grammarProblems(x), [], x);
 });
 
+/* ------------------------------------------------------------ the 2026-12-17 summary fixes */
+
+const F = (...xs: [string, string][]) => xs.map(([label, value]) => ({ kind: "number" as const, label, value }));
+
+test("move: the stock's own move first, then its sector's; not traded says so", () => {
+  const st = story({ storyId: "news:1", primary: "LEN", primaryName: "Lennar Corp", moves: { LEN: -0.061 }, returns: { LEN: { stock: -0.0493, etf: 0.0117 } }, consensus: { epsActual: 0.79, epsEstimate: 1.434 }, facts: F(["Q4 adjusted EPS", "$0.79"]) });
+  const f = buildFacts(inputs([st], { sharedUniverse: new Set(["LEN"]) }));
+  assert.equal(f.values.a_reaction, "LEN \u22124.9% (sector +1.2%)");
+  const text = partsText(assembleBrief(f, null, at("2026-12-10T16:30:00Z")).stories[0]!.parts);
+  // Adjusted against the consensus, the basis named; a miss that fell needs no reason.
+  assert.equal(text, "Lennar (LEN) reported Q4 adjusted EPS of $0.79, below the $1.43 consensus. LEN \u22124.9% (sector +1.2%).");
+  const m = buildMetrics(f).find((x) => x.id === "story:a")!;
+  assert.equal(m.value, "\u22124.9%");
+  assert.equal(m.label, "LEN earnings, sector +1.2%");
+  const pre = story({ storyId: "news:2", primary: "BBB", sessionsSinceNews: 0, eventAtMs: at("2026-12-10T21:30:00Z"), finishedAtMs: at("2026-12-10T21:40:00Z"), impact: "high" });
+  const after = at("2026-12-10T21:50:00Z");
+  const g = buildFacts(inputs([pre], { edition: resolveEdition(after), nowMs: after, sharedUniverse: new Set(["BBB"]) }));
+  assert.equal(g.values.a_reaction, "BBB has not traded since the news");
+});
+
+test("reason: a beat that fell gives the reason from verified figures, else says it is not clear", () => {
+  const acn = F(["Q1 GAAP diluted EPS", "$4.06"], ["Q2 revenue outlook", "$17.850 billion-$18.500 billion"], ["Q2 revenue analyst estimate", "$18.661 billion"], ["Q1 new bookings", "$21.45 billion"]);
+  const mk = (facts: ReturnType<typeof F>, stock: number) =>
+    buildFacts(inputs([story({ storyId: "news:1", primary: "ACN", primaryName: "Accenture plc", moves: { ACN: stock - 0.0127 }, returns: { ACN: { stock, etf: 0.0127 } }, consensus: { epsActual: 4.06, epsEstimate: 3.933 }, facts })], { sharedUniverse: new Set(["ACN"]) }));
+  const f = mk(acn, -0.0409);
+  assert.equal(f.values.a_reason, "the stock fell despite the beat: Q2 revenue outlook of $17.850 billion to $18.500 billion, below the $18.661 billion estimate");
+  const text = partsText(assembleBrief(f, null, at("2026-12-10T16:30:00Z")).stories[0]!.parts);
+  assert.match(text, /^Accenture \(ACN\) reported Q1 EPS of \$4\.06, above the \$3\.93 consensus\. ACN \u22124\.1% \(sector \+1\.3%\)\. The stock fell despite the beat: Q2 revenue outlook/);
+  // No such figure: said, never guessed.
+  assert.equal(mk(F(["Q1 GAAP diluted EPS", "$4.06"]), -0.0409).values.a_reason, "the stock fell despite the beat; reason not clear yet");
+  // A beat that rose: nothing to explain.
+  assert.equal(mk(acn, 0.02).values.a_reason, undefined);
+  // A miss that rose: the side that explains a rise.
+  assert.equal(moveReason({ facts: F(["FY revenue guidance", "$2.0 billion"], ["Prior FY revenue guidance", "$1.8 billion"]) }, "above"), "FY revenue guidance of $2.0 billion, above the $1.8 billion prior guidance");
+  // The model must keep the reason.
+  const b = assembleBrief(f, { market: "The {spx} {spx_move} {market_basis}. {market_driver}.", stories: [{ id: "a", text: "{a_event}. {a_reaction}." }] }, at("2026-12-10T16:30:00Z"));
+  assert.equal(b.stories[0]!.source, "template");
+  assert.ok(b.problems.includes("story a: must use {a_reason} once"));
+});
+
+test("EPS: actual and estimate on one basis, revenue when the data has it, rounding respected", () => {
+  // The repeats of one event are read together: the wire story has the estimate the release lacks.
+  const gis = [
+    story({ storyId: "news:1", primary: "GIS", primaryName: "General Mills, Inc.", consensus: null, verdict: "mixed", moves: { GIS: 0.012 }, facts: F(["Q2 adjusted diluted EPS", "$1.06"], ["Q2 revenue", "$4.7 billion"]) }),
+    story({ storyId: "news:2", primary: "GIS", primaryName: "General Mills, Inc.", consensus: null, verdict: "mixed", eventAtMs: at("2026-12-10T12:00:00Z"), facts: F(["Q2 EPS estimate cited by article", "$0.94"], ["Q2 revenue estimate cited by article", "$4.71 billion"]) }),
+  ];
+  const f = buildFacts(inputs(gis, { sharedUniverse: new Set(["GIS"]) }));
+  assert.equal(partsText(fill("{a_event}", f.values)), "General Mills (GIS) reported Q2 adjusted EPS of $1.06, above the $0.94 estimate, and Q2 revenue of $4.7 billion, compared with the $4.71 billion estimate");
+  // GAAP against an adjusted estimate is never compared.
+  assert.equal(epsPair({ facts: F(["Q4 GAAP EPS", "$0.06"], ["Q4 adjusted EPS estimate", "$1.43"]), consensus: null }), null);
+  // Yahoo's actual equal to the GAAP figure while the release gives another adjusted one: not compared on Yahoo's numbers.
+  assert.equal(epsPair({ facts: F(["Q4 GAAP EPS", "$0.06"], ["Q4 adjusted EPS", "$0.79"]), consensus: { epsActual: 0.06, epsEstimate: 1.43 } }), null);
+  // "$0.06 ($0.79 excluding ...)": the adjusted figure is the one Yahoo matched.
+  const len = epsPair({ facts: F(["Q4 diluted EPS (adjusted in parentheses)", "$0.06 ($0.79 excluding mark-to-market losses)"]), consensus: { epsActual: 0.79, epsEstimate: 1.434 } })!;
+  assert.equal(len.actual.basis, "adjusted");
+});
+
+test("related: only companies that moved at least 1% more than their sector, with their moves", () => {
+  const st = story({ storyId: "news:1", primary: "LEN", primaryName: "Lennar Corp", moves: { LEN: -0.06 }, returns: { LEN: { stock: -0.049, etf: 0.012 } }, consensus: { epsActual: 0.79, epsEstimate: 1.434 } });
+  const related = { "news:1": [
+    { ticker: "DHI", role: "peer", stock: -0.023, etf: 0.012 },
+    { ticker: "IBP", role: "supplier", stock: -0.031, etf: 0.012 },
+    { ticker: "PHM", role: "peer", stock: 0.015, etf: 0.012 },
+    { ticker: "TOL", role: "peer", stock: -0.012, etf: 0.012 },
+  ] };
+  const f = buildFacts(inputs([st], { sharedUniverse: new Set(["LEN"]), related }));
+  assert.equal(f.values.a_also, "IBP (supplier) \u22123.1% (sector +1.2%) and DHI (peer) \u22122.3% (sector +1.2%)");
+  const none = buildFacts(inputs([st], { sharedUniverse: new Set(["LEN"]), related: { "news:1": [{ ticker: "PHM", role: "peer", stock: 0.015, etf: 0.012 }] } }));
+  assert.equal(none.values.a_also, undefined);
+});
+
+test("market driver: a move of 1% or more names the story the market wraps cite most, else says it is not clear", () => {
+  assert.ok(isMarketWrap("Stock Futures Rise Amid Tech Rebound as Traders Await Micron Earnings"));
+  assert.ok(isMarketWrap("Chipmakers Pull Wall Street Off the Mat as Micron Lands an $8.5 Billion Apple Deal"));
+  assert.ok(!isMarketWrap("Delta Air Lines (DAL) Stock Declines While Market Improves: Some Information for Investors"));
+  assert.ok(!isMarketWrap("Micron and SK Hynix Stocks Are Cheap Now"));
+  const mu = story({ storyId: "news:7", primary: "MU", primaryName: "MICRON TECHNOLOGY INC", eventType: "contract_win_loss", headline: "Apple and Micron agree $8.5bn deal for US-made memory chips", impact: "high", eventAtMs: at("2026-12-09T09:00:00Z") });
+  const wraps = [
+    "Stock Futures Rise Amid Tech Rebound as Traders Await Micron Earnings",
+    "Chipmakers Pull Wall Street Off the Mat as Micron Lands an $8.5 Billion Apple Deal",
+    "Stock Market Today: Dow Jones, S&P 500, Nasdaq 100 Futures Rise as Trump Expands White House AI Accord, MU, LEN, NKE in Focus",
+  ].map((headline) => ({ headline, atMs: at("2026-12-10T13:00:00Z") }));
+  assert.equal(marketDriver([mu], wraps, window)?.cites, 3);
+  const f = buildFacts(inputs([mu], { wraps }));
+  assert.equal(f.driver?.ticker, "MU");
+  const line = partsText(assembleBrief(f, null, at("2026-12-10T16:30:00Z")).market!);
+  assert.equal(line.split(". ")[1], 'The main driver named in market wrap headlines is Micron Technology (MU): "Apple and Micron agree $8.5bn deal for US-made memory chips".');
+  assert.match(partsText(assembleBrief(buildFacts(inputs([])), null, at("2026-12-10T16:30:00Z")).market!), /\. The main driver is not clear yet\.$/);
+  // A small move names none.
+  const calm = inputs([mu], { wraps });
+  calm.market = { ...calm.market!, indexes: { spx: { level: 6800, changePct: 0.4 } } };
+  assert.equal(buildFacts(calm).values.market_driver, undefined);
+});
+
+test("next: the expected move either direction, the straddle's own implied move, its snapshot day when stale", () => {
+  const f = buildFacts(
+    inputs([], {
+      calendar: [
+        { type: "earnings", ticker: "MU", title: "", date: "2026-12-10", start: "2026-12-10", allDay: true, timeLabel: null, details: { time: "after_close", expectedMove: { expected: 0.0367, optionsImplied: 0.0306, straddleImplied: 0.0924, optionsExpiry: "2026-12-11", optionsSnapshot: "2026-12-08" } } },
+        { type: "earnings", ticker: "NKE", title: "", date: "2026-12-10", start: "2026-12-10", allDay: true, timeLabel: null, details: { time: "after_close", expectedMove: { expected: 0.0505, optionsImplied: 0.072, straddleImplied: 0.08, optionsSnapshot: "2026-12-09" } } },
+      ],
+    }),
+  );
+  const next = assembleBrief(f, null, at("2026-12-10T16:30:00Z")).next.map(partsText).join("\n");
+  assert.match(next, /MU after the close \(Expected move: 3\.7% either direction; options imply 9\.2%, priced Dec 8\)/);
+  assert.match(next, /NKE after the close \(Expected move: 5\.1% either direction; options imply 8\.0%\)/);
+  assert.doesNotMatch(next, /Falcon expects/);
+});
+
+test("links: a story leads to the member app with a relative URL, never the admin or a host", () => {
+  assert.equal(storyHref("filing:1162828026079770"), "/app?story=filing%3A1162828026079770");
+  assert.deepEqual(storyTarget("filing:1162828026079770"), { kind: "filing", id: 1162828026079770 });
+  assert.deepEqual(storyTarget("news:144690515"), { kind: "news", id: 144690515 });
+  assert.equal(storyTarget("admin:1"), null);
+  assert.doesNotMatch(storyHref("news:1"), /admin|localhost|https?:/);
+});
+
 /* ------------------------------------------------------------ length on real data */
 
 /** Real inputs read from the database (lib/today/fixtures: the ranked stories' groups, the calendar, the quotes). */
@@ -682,14 +798,13 @@ function fixture(name: string): BriefInputs {
   return { ...j, edition: resolveEdition(j.nowMs), sharedUniverse: new Set(j.sharedUniverse) };
 }
 
-test("length: the real weekend and weekday briefs fit 80 to 120 words, reactions kept", () => {
+test("length: the real weekend and weekday briefs fit the word range, reactions kept", () => {
   for (const name of ["weekend-2026-12-12", "afterclose-2026-12-10"]) {
     const inp = fixture(name);
     const b = assembleBrief(buildFacts(inp), null, inp.nowMs);
     assert.ok(b.words >= WORD_RANGE[0] && b.words <= WORD_RANGE[1], `${name}: ${b.words} words`);
-    // The calendar is shortened before the stories, and the stories lose affected names before their reaction.
-    assert.ok(!b.problems.some((p) => /step 3/.test(p)), `${name}: ${b.problems.join("; ")}`);
-    for (const s of b.stories.slice(0, SHOWN)) if (s.ticker) assert.match(partsText(s.parts), /The stock /, `${name}: ${partsText(s.parts)}`);
+    // Every shown story keeps its move.
+    for (const s of b.stories.slice(0, SHOWN)) if (s.ticker) assert.match(partsText(s.parts), new RegExp(`\\b${s.ticker} (?:[+\u2212]\\d|has not traded)`), `${name}: ${partsText(s.parts)}`);
     for (const x of [b.market, ...b.stories.map((s) => s.parts), ...b.next]) if (x) assert.deepEqual(grammarProblems(partsText(x)), [], partsText(x));
   }
 });
@@ -698,7 +813,7 @@ test("calendar: at most three earnings over a week; lock-ups only for holders, a
   const inp = fixture("weekend-2026-12-12");
   const b = assembleBrief(buildFacts(inp), null, inp.nowMs);
   const shared = b.next.map(partsText).join("\n");
-  assert.equal((shared.match(/\(Falcon expects|\(no options data\)/g) ?? []).length, 3);
+  assert.equal((shared.match(/\(Expected move: |\(no options data\)/g) ?? []).length, 3);
   assert.match(shared, /among others\./);
   assert.doesNotMatch(shared, /lock-up/);
   assert.match(shared, /OGN leaves the S&P SmallCap 600 Wed/);

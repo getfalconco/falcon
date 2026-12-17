@@ -44,8 +44,8 @@ export type EventInput = {
   affected: readonly { ticker: string; name?: string | null; link?: string; role: string }[];
 };
 
-/** The clause (a template over this story's placeholders, no final period) and the values it adds. */
-export type EventClause = { template: string; values: Record<string, string> };
+/** The clause (a template over this story's placeholders, no final period) and the values it adds; `surprise`: EPS against the estimate, when the clause compares them. */
+export type EventClause = { template: string; values: Record<string, string>; surprise?: "above" | "below" | null };
 
 /* ================================================================== values */
 
@@ -80,7 +80,7 @@ export function cleanValue(raw: string): string {
   v = v.replace(/([$€£]\s?\d[\d,]*(?:\.\d+)?)\s?([MB]|bn|mn)\b/g, (_, n: string, u: string) => `${n} ${/^[Mm]/.test(u) ? "million" : "billion"}`);
   v = v.replace(/^between (.+?) and (.+)$/i, "$1 to $2");
   // A range dash between numbers ("5-6%", "$40-$60 million") reads "to"; dashes never reach the page.
-  v = v.replace(/(\d%?)\s*[-‒–—]\s*(?=[$€£]?\d)/g, "$1 to ");
+  v = v.replace(/(\d%?|\d (?:million|billion|trillion|thousand))\s*[-‒–—]\s*(?=[$€£]?\d)/g, "$1 to ");
   return v;
 }
 
@@ -318,19 +318,148 @@ export function statedVerdict(c: Pick<EventInput, "verdict" | "headline" | "what
   return factBeat && factMiss ? "mixed" : null;
 }
 
-function earnings(c: Ctx): string | null {
+/* ---- figures against estimates, on one basis */
+
+const EPS_LABEL = /\b(?:EPS|earnings per share)\b/i;
+const REV_LABEL = /\b(?:revenues?|net sales|sales)\b/i;
+const EST_LABEL = /\b(?:estimates?|consensus|expected|expectations?|analysts?'?|street|forecast by)\b/i;
+const ACTUAL_NOT = /outlook|guidance|forecast|prior|previous|year[- ]ago|last year|growth|change|versus|\bvs\b|impact|range|per (?:active|client|member)|organic|comparable|segment|backlog/i;
+const ADJ_RE = /\b(?:adjusted|adj\.?|non-GAAP|core|excluding|ex-items|normalized|operating)\b/i;
+
+export type Basis = "adjusted" | "gaap" | null;
+/** "adjusted" or "gaap" when a label says so (a parenthesised remark aside), else null. Pure. */
+export function basisOf(label: string): Basis {
+  const l = label.replace(/\([^)]*\)/g, " ");
+  if (ADJ_RE.test(l)) return "adjusted";
+  if (/\bGAAP\b/.test(l)) return "gaap";
+  return null;
+}
+/** "Q2", "FY2027", "FY": the period a label names, or null. Pure. */
+export function periodOf(label: string): string | null {
+  const m = /\b(Q[1-4]|FY\s?'?\d{2,4}|fiscal (?:year )?\d{4}|full[- ]year)\b/i.exec(label);
+  if (!m) return null;
+  const p = m[1]!.toUpperCase().replace(/\s|'/g, "");
+  if (/^FISCAL/.test(p)) return `FY${p.replace(/\D/g, "")}`;
+  if (/^FULL/.test(p)) return "FY";
+  return p.replace(/^FY20(\d{2})$/, "FY$1");
+}
+const samePeriod = (a: string | null, b: string | null) => !a || !b || a === b || (a === "FY" && b.startsWith("FY")) || (b === "FY" && a.startsWith("FY"));
+
+type Figure = { label: string; value: string; n: number; basis: Basis; period: string | null; decimals: number };
+
+const decimalsOf = (v: string) => /\d[\d,]*\.(\d+)/.exec(v)?.[1]!.length ?? 0;
+
+/** Single-amount figures of the facts whose labels match (and do not match `not`); "$0.06 ($0.79 excluding ...)" gives both, the second adjusted. */
+function figures(c: Pick<EventInput, "facts">, label: RegExp, not: RegExp | null, wantEstimate: boolean): Figure[] {
+  const out: Figure[] = [];
+  for (const f of c.facts) {
+    if (!label.test(f.label) || (not && not.test(f.label))) continue;
+    if (EST_LABEL.test(f.label.replace(/\([^)]*\)/g, " ")) !== wantEstimate) continue;
+    const raw = cleanValue(f.value);
+    const two = /^([$€£]?\s?-?\d[\d,]*(?:\.\d+)?)\s*\(([$€£]?\s?-?\d[\d,]*(?:\.\d+)?)\s+(?:excluding|adjusted|before|ex-)[^)]*\)$/i.exec(raw);
+    const label2 = f.label.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+    if (two) {
+      for (const [v, basis] of [[two[1]!, "gaap"], [two[2]!, "adjusted"]] as const) {
+        const n = numberOf(v);
+        if (n !== null) out.push({ label: label2, value: v.replace(/\s/g, ""), n, basis, period: periodOf(f.label), decimals: decimalsOf(v) });
+      }
+      continue;
+    }
+    if (!isSingleAmount(raw)) continue;
+    const n = numberOf(raw);
+    if (n === null) continue;
+    out.push({ label: label2, value: raw, n, basis: basisOf(f.label), period: periodOf(f.label), decimals: decimalsOf(raw) });
+  }
+  return out;
+}
+
+/** An actual against an estimate: above / below, or null when the actual's own rounding could hide the difference. Pure. */
+export function against(actual: number, estimate: number, actualDecimals: number, scale = 1): "above" | "below" | null {
+  const half = (0.5 * 10 ** -actualDecimals) * scale;
+  const d = actual - estimate;
+  if (Math.abs(d) < 1e-12 || Math.abs(d) <= half + 1e-12) return null;
+  return d > 0 ? "above" : "below";
+}
+
+const scaleOf = (v: string) => (/billion/i.test(v) ? 1e9 : /million/i.test(v) ? 1e6 : /thousand/i.test(v) ? 1e3 : 1);
+/** "Q2 adjusted EPS" from "Q2 adjusted diluted EPS"; the basis word kept. Pure. */
+const epsName = (f: Pick<Figure, "label" | "basis" | "period">) => {
+  const base = f.basis === "adjusted" ? "adjusted EPS" : f.basis === "gaap" ? "GAAP EPS" : "EPS";
+  return f.period ? `${f.period} ${base}` : `quarterly ${base}`;
+};
+
+/**
+ * EPS against the estimate on one basis: Yahoo's actual and estimate (one
+ * source, one basis), the actual's basis named from the verified fact that
+ * has the same figure; else a verified actual and a verified estimate of the
+ * same period whose labels do not name different bases (adjusted against
+ * GAAP is never compared). Null when there is no such pair. Pure.
+ */
+export function epsPair(c: Pick<EventInput, "facts" | "consensus">): { actual: Figure; estimate: Figure; source: "consensus" | "estimate" } | null {
+  const actuals = figures(c, EPS_LABEL, ACTUAL_NOT, false);
   const a = c.consensus?.epsActual;
   const e = c.consensus?.epsEstimate;
   if (typeof a === "number" && typeof e === "number" && Number.isFinite(a) && Number.isFinite(e)) {
     const ra = Math.round(a * 100) / 100;
-    const re = Math.round(e * 100) / 100;
-    const eps = put(c, "eps", money2(ra));
-    const est = put(c, "eps_consensus", money2(re));
-    if (ra < 0 && re < 0) return `${c.co} reported a quarterly loss of ${eps} per share against the ${est} loss expected`;
-    if (ra < 0) return `${c.co} reported a quarterly loss of ${eps} per share against the ${est} profit expected`;
-    if (re < 0) return `${c.co} reported quarterly EPS of ${eps} against the ${est} loss expected`;
-    const cmp = ra > re ? "above" : ra < re ? "below" : "in line with";
-    return `${c.co} reported quarterly EPS of ${eps}, ${cmp} the ${est} consensus`;
+    const match = actuals.find((f) => Math.abs(f.n - ra) < 0.005);
+    // Yahoo's actual matches a GAAP figure while the release gives a different adjusted one: the estimate's basis is unclear.
+    const otherAdj = actuals.find((f) => f.basis === "adjusted" && Math.abs(f.n - ra) >= 0.005);
+    if (!(match?.basis === "gaap" && otherAdj)) {
+      return {
+        actual: { label: match?.label ?? "EPS", value: money2(ra), n: ra, basis: match?.basis ?? null, period: match?.period ?? null, decimals: 2 },
+        estimate: { label: "consensus", value: money2(Math.round(e * 100) / 100), n: Math.round(e * 100) / 100, basis: null, period: null, decimals: 2 },
+        source: "consensus",
+      };
+    }
+  }
+  const estimates = figures(c, EPS_LABEL, /outlook|guidance|prior|previous|year[- ]ago|growth|change|range/i, true);
+  for (const act of [...actuals].sort((x, y) => Number(y.basis === "adjusted") - Number(x.basis === "adjusted"))) {
+    const est = estimates.find((x) => samePeriod(act.period, x.period) && !(act.basis && x.basis && act.basis !== x.basis));
+    // An estimate is a consensus on the adjusted basis unless it says otherwise: a GAAP actual pairs only when no adjusted one is given.
+    if (est && !(act.basis === "gaap" && !est.basis && actuals.some((x) => x.basis === "adjusted"))) return { actual: act, estimate: est, source: "estimate" };
+  }
+  return null;
+}
+
+/** Revenue against the estimate: a verified actual and estimate of the same period. Pure. */
+export function revenuePair(c: Pick<EventInput, "facts">): { actual: Figure; estimate: Figure } | null {
+  const actuals = figures(c, REV_LABEL, ACTUAL_NOT, false);
+  const estimates = figures(c, REV_LABEL, /outlook|guidance|prior|previous|year[- ]ago|growth|change|range/i, true);
+  for (const act of actuals) {
+    const est = estimates.find((x) => samePeriod(act.period, x.period) && (act.period !== null || x.period === null));
+    if (est) return { actual: act, estimate: est };
+  }
+  return null;
+}
+
+function earnings(c: Ctx): { template: string; surprise: "above" | "below" | null } | null {
+  const eps = epsPair(c);
+  if (eps) {
+    const { actual: a, estimate: e } = eps;
+    // GAAP is named only beside an adjusted figure; a company that reports one EPS has one basis.
+    const name = put(c, "eps_label", epsName(a.basis === "gaap" && !figures(c, EPS_LABEL, ACTUAL_NOT, false).some((f) => f.basis === "adjusted") ? { ...a, basis: null } : a));
+    const av = put(c, "eps", a.value);
+    const ev = put(c, "eps_consensus", e.value);
+    const noun = eps.source === "consensus" ? "consensus" : "estimate";
+    let s: string;
+    let surprise: "above" | "below" | null = null;
+    if (a.n < 0 && e.n < 0) s = `${c.co} reported a quarterly loss of ${av} per share against the ${ev} loss expected`;
+    else if (a.n < 0) s = `${c.co} reported a quarterly loss of ${av} per share against the ${ev} profit expected`;
+    else if (e.n < 0) s = `${c.co} reported ${name} of ${av} against the ${ev} loss expected`;
+    else {
+      surprise = a.n > e.n ? "above" : a.n < e.n ? "below" : null;
+      s = `${c.co} reported ${name} of ${av}, ${surprise ?? "in line with"} the ${ev} ${noun}`;
+    }
+    if (a.n < 0 || e.n < 0) surprise = a.n > e.n ? "above" : a.n < e.n ? "below" : null;
+    const rev = revenuePair(c);
+    if (rev) {
+      const cmp = against(rev.actual.n, rev.estimate.n, rev.actual.decimals, scaleOf(rev.actual.value));
+      const rn = put(c, "rev_label", metricName(rev.actual.label));
+      const rv = put(c, "rev", rev.actual.value);
+      const re = put(c, "rev_estimate", rev.estimate.value);
+      s += `, and ${rn} of ${rv}, ${cmp ?? "compared with"} the ${re} estimate`;
+    }
+    return { template: s, surprise };
   }
   if (!PLURAL_VS[c.verdict]) return null;
   const stated = statedVerdict(c);
@@ -343,7 +472,72 @@ function earnings(c: Ctx): string | null {
   );
   if (!m) return null;
   const figure = `${c.co} reported ${put(c, "metric", metricName(m.label))} of ${put(c, "metric_value", m.value)}`;
-  return vs ? `${figure}, and results ${put(c, "vs", vs)}` : figure;
+  return { template: vs ? `${figure}, and results ${put(c, "vs", vs)}` : figure, surprise: null };
+}
+
+/* ---- why the stock moved against the result */
+
+const GUIDE_RE = /\b(?:outlook|guidance|forecast|guide)\b/i;
+const PRIOR_RE = /\b(?:prior|previous|old|earlier)\b/i;
+// Margin first: "gross margin on home sales" is a margin, not sales.
+const METRICS: [string, RegExp][] = [
+  ["margin", /\bmargin\b/i],
+  ["revenue", /\b(?:revenues?|net sales|sales)\b/i],
+  ["eps", /\b(?:EPS|earnings per share)\b/i],
+  ["bookings", /\bbookings?\b|\border(?:s| intake)\b/i],
+  ["deliveries", /\bdeliver(?:y|ies)\b|\bshipments?\b/i],
+];
+const metricKey = (label: string) => METRICS.find(([, re]) => re.test(label))?.[0] ?? null;
+
+type Num = { label: string; value: string; lo: number; hi: number; mid: number; period: string | null; key: string };
+
+/** Verified numeric facts (amounts, percents, ranges) with their metric and period. */
+function numbers(c: Pick<EventInput, "facts">): Num[] {
+  const out: Num[] = [];
+  for (const f of c.facts) {
+    const key = metricKey(f.label);
+    if (!key) continue;
+    const v = cleanValue(f.value).replace(/\s*\(.*\)$/, "");
+    if (!(isAmount(v) || isPercent(v))) continue;
+    const parts = v.split(/ to /);
+    const lo = numberOf(parts[0]! + (parts.length > 1 && !/billion|million|thousand/i.test(parts[0]!) ? ` ${/billion|million|thousand/i.exec(parts[1]!)?.[0] ?? ""}` : ""));
+    const hi = parts.length > 1 ? numberOf(parts[1]!) : lo;
+    if (lo === null || hi === null) continue;
+    out.push({ label: f.label, value: v, lo, hi, mid: (lo + hi) / 2, period: periodOf(f.label), key });
+  }
+  return out;
+}
+
+/**
+ * Why a stock moved against its result (a beat that fell, a miss that rose),
+ * from verified figures only: guidance against the estimate, guidance against
+ * the prior guidance, a result against the prior guidance, then revenue
+ * against its estimate. A clause such as "Q2 revenue outlook of $17.850
+ * billion to $18.500 billion, below the $18.661 billion estimate", or null
+ * when the facts give none (the brief then says the reason is not clear yet).
+ * `want` is the side that explains the move: "below" for a fall. Pure.
+ */
+export function moveReason(c: Pick<EventInput, "facts">, want: "above" | "below"): string | null {
+  const ns = numbers(c);
+  const guide = ns.filter((n) => GUIDE_RE.test(n.label) && !PRIOR_RE.test(n.label) && !EST_LABEL.test(n.label));
+  const est = ns.filter((n) => EST_LABEL.test(n.label) && !GUIDE_RE.test(n.label));
+  const prior = ns.filter((n) => PRIOR_RE.test(n.label) && GUIDE_RE.test(n.label));
+  const actual = ns.filter((n) => !GUIDE_RE.test(n.label) && !EST_LABEL.test(n.label) && !PRIOR_RE.test(n.label));
+  // Two single figures: the first one's rounding may hide the difference ($4.7 billion against $4.71 billion says nothing).
+  const side = (a: Num, b: Num) => (a.lo === a.hi && b.lo === b.hi ? against(a.lo, b.lo, decimalsOf(a.value), scaleOf(a.value)) : a.hi < b.lo ? "below" : a.lo > b.hi ? "above" : null);
+  const pairs: [Num[], Num[], string][] = [
+    [guide, est, "estimate"],
+    [guide, prior, "prior guidance"],
+    [actual, prior, "guidance"],
+    [actual.filter((n) => n.key === "revenue"), est, "estimate"],
+  ];
+  for (const [as, bs, noun] of pairs) {
+    for (const a of as) {
+      const b = bs.find((x) => x.key === a.key && samePeriod(a.period, x.period) && (a.period !== null || x.period === null) && x !== a);
+      if (b && side(a, b) === want) return `${metricName(a.label)} of ${a.value}, ${want} the ${b.value} ${noun}`;
+    }
+  }
+  return null;
 }
 
 const GUIDANCE_LABEL = /\b(?:outlook|guidance|forecast)\b/i;
@@ -651,7 +845,7 @@ function macroPolicy(c: Ctx): string | null {
   return verb === "held" ? `${subject} held rates at ${range}${r}` : `${subject} ${verb} rates to ${range}${r}`;
 }
 
-const BUILDERS: Record<string, (c: Ctx) => string | null> = {
+const BUILDERS: Record<string, (c: Ctx) => string | { template: string; surprise: "above" | "below" | null } | null> = {
   analyst_rating: analystRating,
   earnings_result: earnings,
   guidance_change: guidance,
@@ -687,7 +881,8 @@ export function storyEvent(input: EventInput): EventClause | null {
   const c: Ctx = { ...input, text: `${input.headline} ${input.whatIsNew ?? ""}`, co, v: {} };
   // A macro story without a company names the bank instead.
   if (!input.ticker && input.eventType !== "macro_policy") return null;
-  const template = build(c);
-  if (!template) return null;
-  return { template, values: c.v };
+  const built = build(c);
+  if (!built) return null;
+  if (typeof built === "string") return { template: built, values: c.v };
+  return { template: built.template, values: c.v, surprise: built.surprise };
 }

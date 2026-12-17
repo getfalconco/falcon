@@ -22,7 +22,7 @@ import {
 import { setTokenGetter } from "@/lib/workspace/api-auth";
 import { MAX_TABS, readLayout, readSidebarCollapsed, tabId, writeLayout, writeSidebarCollapsed, type Tab, type WorkspaceLayout } from "@/lib/workspace/layout";
 import { markSightingOpened } from "@/lib/workspace/own-card";
-import { takeTickerParam } from "@/lib/workspace/ticker-link";
+import { hasStoryParam, takeTickerParam } from "@/lib/workspace/ticker-link";
 import { TEST_PORTFOLIO_ON, holdingsMode, useHoldings } from "@/lib/workspace/holdings";
 import { FIXTURE_TICKERS } from "@/lib/workspace/fixture-positions";
 import { useSightings } from "@/lib/workspace/sightings";
@@ -601,9 +601,11 @@ function WorkspaceScoped({
   );
 
   // `/app?ticker=AAPL` (the admin's ticker links, lib/workspace/ticker-link.ts) opens that ticker page once.
+  // `/app?story=news:123` (the Daily summary's links) opens Today, which opens the story's analysis.
   useEffect(() => {
     const ticker = takeTickerParam();
     if (ticker) api.openTicker(ticker);
+    else if (hasStoryParam()) api.openTab("dashboard");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

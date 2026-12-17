@@ -3,7 +3,11 @@
  *
  *   loadBriefInputs   the index quotes (Yahoo), the processed stories of the
  *                     window (public.news_processing, with the latest
- *                     classification's impact) and the calendar ahead
+ *                     classification's impact), the related companies of the
+ *                     top stories (related.ts, the processing's own source)
+ *                     with their moves, the market wrap headlines since the
+ *                     last close (news_items, for a large move's driver) and
+ *                     the calendar ahead
  *                     (lib/calendar/server.ts loadCalendar: earnings with
  *                     Falcon's expected and the options-implied move, macro
  *                     releases, lock-ups, index changes). `replay` reads the
@@ -36,11 +40,14 @@ import {
   BRIEF_PROMPT_VERSION,
   BRIEF_SCHEMA,
   BRIEF_SYSTEM,
+  DRIVER_MIN_MOVE,
   INDEX_SYMBOL,
+  CANDIDATES,
   assembleBrief,
   briefSignature,
   buildFacts,
   groupStories,
+  rankStories,
   sharedEligible,
   modelFacts,
   type Brief,
@@ -52,8 +59,16 @@ import {
   type MarketInput,
   type ModelOutput,
   type ProcessedStory,
+  type RelatedMove,
+  type Returns,
+  type WrapHeadline,
 } from "./brief.ts";
 import { lastCloseBefore, mondayOf, nyDateOf, resolveEdition, tradedSince, type EditionInfo } from "./market-session.ts";
+import { dotted, type PitEdge } from "../news/process/links.ts";
+import { relatedAsOf } from "../news/process/related.ts";
+import { etfOf } from "../news/process/sector-etf.ts";
+import type { IssuerInfo } from "../../../../packages/engine/src/news/issuer.ts";
+import pitGraph from "../../../../packages/engine/data/graph-pit.json";
 
 /** Short writing with placeholders: the repo's small model for titles and the origin check. */
 export const BRIEF_MODEL = "claude-haiku-5-5";
@@ -187,7 +202,7 @@ type StoryRow = {
   follow_up: { storyId?: string | null; at?: string } | null;
   measured_from: string | null;
   sessions: number | null;
-  moves: { ticker?: string; etf?: string | null; abnormalReturn?: number | null; status?: string }[] | null;
+  moves: { ticker?: string; etf?: string | null; abnormalReturn?: number | null; stockReturn?: number | null; etfReturn?: number | null; status?: string }[] | null;
   affected: { ticker?: string; name?: string | null; link?: string; role?: string; direction?: string; history?: { status?: string } | null; scored?: { status?: string } | null }[] | null;
   impact: string | null;
   facts: { kind?: string; label?: string; value?: string; status?: string }[] | null;
@@ -203,7 +218,14 @@ export function storyOfRow(r: StoryRow): ProcessedStory | null {
   const eventAtMs = Date.parse(r.measured_from ?? s.eventAt ?? s.publishedAt ?? "");
   if (!Number.isFinite(eventAtMs)) return null;
   const moves: Record<string, number> = {};
-  for (const m of r.moves ?? []) if (m.ticker && m.status === "ok" && typeof m.abnormalReturn === "number" && Number.isFinite(m.abnormalReturn)) moves[m.ticker] = m.abnormalReturn;
+  const returns: Record<string, Returns> = {};
+  for (const m of r.moves ?? []) {
+    if (!m.ticker || m.status !== "ok") continue;
+    if (typeof m.abnormalReturn === "number" && Number.isFinite(m.abnormalReturn)) moves[m.ticker] = m.abnormalReturn;
+    const stock = fin(m.stockReturn);
+    const etf = fin(m.etfReturn);
+    if (stock !== null && etf !== null) returns[m.ticker] = { stock, etf };
+  }
   const affected = r.affected ?? [];
   const primary = s.primary ?? affected.find((a) => a.link === "primary")?.ticker ?? null;
   const fu = r.follow_up && typeof r.follow_up === "object" && r.follow_up.at ? { storyId: r.follow_up.storyId ?? null, atMs: Date.parse(r.follow_up.at) } : null;
@@ -221,6 +243,7 @@ export function storyOfRow(r: StoryRow): ProcessedStory | null {
     followUp: fu && Number.isFinite(fu.atMs) ? fu : null,
     sessionsSinceNews: typeof r.sessions === "number" ? r.sessions : null,
     moves,
+    returns,
     etf: (primary && (r.moves ?? []).find((m) => m.ticker === primary)?.etf) || null,
     affected: affected
       .filter((a) => a.link !== "primary" && a.ticker && a.ticker !== primary)
@@ -257,16 +280,81 @@ export async function loadStories(pool: pg.Pool, fromMs: number, nowMs: number):
 
 /** Stories whose reaction is measured again per run (most recent high impact first). */
 export const MAX_REACTIONS = 30;
+/** Stories whose related companies are measured (the top of the ranking: the shown ones and the reader's promotions). */
+export const RELATED_STORIES = CANDIDATES + 2;
+/** Related companies measured per story (related.ts' order: graph links, value chain, then industry peers). */
+export const RELATED_PER_STORY = 12;
+
+type MoveAsk = { key: string; ticker: string; etf: string; ref: string };
+/** A Yahoo symbol: BRK-B for BRK.B. */
+const ySym = (t: string) => t.toUpperCase().replace(/\./g, "-");
 
 /**
- * The primary's abnormal move (stock minus its sector ETF, the analysis' own
- * benchmark) from the last close before the event to now (open), today's
- * close (after the close) or the week's last close, for the shared
- * universe's stories of the window that have traded since. Keyed by story
- * id. A symbol Yahoo does not price is left out.
+ * Each ask's own return and its ETF's from the close of `ref` (the last
+ * close before the event) to now (open), today's close (after the close) or
+ * the week's last close. Live: one quote call when the reference is the
+ * previous session; charts otherwise, unless `charts` is false (then the ask
+ * is left out). A symbol Yahoo does not price is left out.
  */
-export async function measureReactions(stories: readonly ProcessedStory[], edition: EditionInfo, nowMs: number, mode: "live" | "replay", universe: ReadonlySet<string>, signal?: AbortSignal): Promise<Record<string, number>> {
-  if (edition.edition === "premarket") return {};
+async function measureMoves(asks: readonly MoveAsk[], edition: EditionInfo, nowMs: number, mode: "live" | "replay", opts: { charts: boolean; signal?: AbortSignal }): Promise<Map<string, Returns>> {
+  const out = new Map<string, Returns>();
+  if (!asks.length || edition.edition === "premarket") return out;
+  const symbols = [...new Set(asks.flatMap((a) => [ySym(a.ticker), ySym(a.etf)]))];
+  const liveOpen = mode === "live" && (edition.edition === "open" || edition.edition === "afterclose");
+  // Quotes: the price now and the previous close (the reference of overnight and today's news).
+  const quote = new Map<string, { price: number; prev: number }>();
+  if (liveOpen) {
+    for (let i = 0; i < symbols.length; i += 150) {
+      const rows = await yahooQuotes(symbols.slice(i, i + 150), opts.signal).catch(() => []);
+      for (const r of rows) {
+        const price = fin(r.regularMarketPrice);
+        const prev = fin(r.regularMarketPreviousClose);
+        if (price && prev) quote.set(String(r.symbol).toUpperCase(), { price, prev });
+      }
+    }
+  }
+  // Charts for the rest: daily closes (references, closes) and, replaying the open, the 5-minute bar.
+  const closes = new Map<string, Map<string, number>>();
+  const bars = new Map<string, number | null>();
+  const chartSyms = opts.charts ? [...new Set(asks.filter((a) => !liveOpen || a.ref !== edition.prevSession).flatMap((a) => [ySym(a.ticker), ySym(a.etf)]))] : [];
+  let i = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(6, chartSyms.length) }, async () => {
+      while (i < chartSyms.length) {
+        const sym = chartSyms[i++]!;
+        closes.set(sym, await dailyCloses(sym, opts.signal).catch(() => new Map()));
+        if (mode === "replay" && edition.edition === "open") bars.set(sym, (await intradayAt(sym, nowMs, opts.signal).catch(() => null))?.price ?? null);
+      }
+    }),
+  );
+  const endDate = edition.edition === "open" ? null : edition.session;
+  const priceOf = (sym: string, ref: string): { end: number; ref: number } | null => {
+    const q = quote.get(sym);
+    if (q && ref === edition.prevSession) return { end: q.price, ref: q.prev };
+    const c = closes.get(sym);
+    const r = c?.get(ref);
+    const e = endDate ? c?.get(endDate) : mode === "replay" ? bars.get(sym) : q?.price;
+    return r && e ? { end: e, ref: r } : null;
+  };
+  for (const a of asks) {
+    const s = priceOf(ySym(a.ticker), a.ref);
+    const e = priceOf(ySym(a.etf), a.ref);
+    if (s && e) out.set(a.key, { stock: s.end / s.ref - 1, etf: e.end / e.ref - 1 });
+  }
+  return out;
+}
+
+/**
+ * The primary's move and its sector ETF's (the analysis' own benchmark) from
+ * the last close before the event to now (open), today's close (after the
+ * close) or the week's last close, for the shared universe's stories of the
+ * window that have traded since. Keyed by story id: `abnormal` (stock minus
+ * ETF) and `returns` (each on its own).
+ */
+export async function measureReactions(stories: readonly ProcessedStory[], edition: EditionInfo, nowMs: number, mode: "live" | "replay", universe: ReadonlySet<string>, signal?: AbortSignal): Promise<{ abnormal: Record<string, number>; returns: Record<string, Returns> }> {
+  const abnormal: Record<string, number> = {};
+  const returns: Record<string, Returns> = {};
+  if (edition.edition === "premarket") return { abnormal, returns };
   const eligible = sharedEligible(universe);
   const reps = groupStories(stories, { fromMs: edition.storiesFromMs, nowMs })
     .map((g) => ({ rep: g.rep, high: g.members.some((m) => m.impact === "high") }))
@@ -274,53 +362,84 @@ export async function measureReactions(stories: readonly ProcessedStory[], editi
     .sort((a, b) => Number(b.high) - Number(a.high) || b.rep.eventAtMs - a.rep.eventAtMs)
     .slice(0, MAX_REACTIONS)
     .map((x) => x.rep);
-  if (!reps.length) return {};
-  const symbols = [...new Set(reps.flatMap((r) => [r.primary!, r.etf!]))];
-  const liveOpen = mode === "live" && (edition.edition === "open" || edition.edition === "afterclose");
+  const got = await measureMoves(
+    reps.map((r) => ({ key: r.storyId, ticker: r.primary!, etf: r.etf!, ref: lastCloseBefore(r.eventAtMs) })),
+    edition,
+    nowMs,
+    mode,
+    { charts: true, signal },
+  );
+  for (const [k, v] of got) {
+    returns[k] = v;
+    abnormal[k] = v.stock - v.etf;
+  }
+  return { abnormal, returns };
+}
 
-  // Quotes: the price now and the previous close (the reference of overnight and today's news).
-  const quote = new Map<string, { price: number; prev: number }>();
-  if (liveOpen) {
-    const rows = await yahooQuotes(symbols, signal).catch(() => []);
-    for (const r of rows) {
-      const price = fin(r.regularMarketPrice);
-      const prev = fin(r.regularMarketPreviousClose);
-      if (price && prev) quote.set(String(r.symbol).toUpperCase(), { price, prev });
+const PIT_EDGES = (pitGraph as unknown as { edges: PitEdge[] }).edges;
+
+/** The news universe and ticker -> CIK and SEC name (news_sweep_state, filing_sweep_state), as the processing reads them. */
+async function readUniverse(pool: pg.Pool): Promise<{ tickers: Set<string> | null; issuer: IssuerInfo | undefined }> {
+  const u = await pool.query<{ universe: string[] }>(`select universe from public.news_sweep_state where id = 1`).catch(() => null);
+  const c = await pool.query<{ ciks: Record<string, [string, string[]]> }>(`select ciks from public.filing_sweep_state where id = 1`).catch(() => null);
+  const names = new Map<string, string>();
+  const cikOf = new Map<string, string>();
+  for (const [cik, [name, tickers]] of Object.entries(c?.rows[0]?.ciks ?? {})) {
+    for (const t of tickers ?? []) {
+      const d = dotted(t);
+      if (!names.has(d)) names.set(d, name);
+      if (!cikOf.has(d)) cikOf.set(d, cik);
     }
   }
-  // Charts for the rest: daily closes (references, closes) and, replaying the open, the 5-minute bar.
-  const closes = new Map<string, Map<string, number>>();
-  const bars = new Map<string, number | null>();
-  const needCharts = reps.some((r) => !liveOpen || lastCloseBefore(r.eventAtMs) !== edition.prevSession);
-  if (needCharts) {
-    let i = 0;
-    await Promise.all(
-      Array.from({ length: Math.min(6, symbols.length) }, async () => {
-        while (i < symbols.length) {
-          const sym = symbols[i++]!;
-          closes.set(sym, await dailyCloses(sym, signal).catch(() => new Map()));
-          if (mode === "replay" && edition.edition === "open") bars.set(sym, (await intradayAt(sym, nowMs, signal).catch(() => null))?.price ?? null);
-        }
-      }),
-    );
+  const list = u?.rows[0]?.universe ?? [];
+  return { tickers: list.length ? new Set(list.map(dotted)) : null, issuer: cikOf.size ? { cikOf: (t) => cikOf.get(dotted(t)) ?? null, nameOf: (t) => names.get(dotted(t)) ?? null } : undefined };
+}
+
+/**
+ * The related companies (related.ts: filing-graph links, curated value-chain
+ * neighbours and industry peers checked against the graph, the same source
+ * the processing uses) of the top RELATED_STORIES ranked stories, each with
+ * its move and its sector ETF's since the last close before the event. Keyed
+ * by the story group's representative. `charts` false: live quotes only.
+ */
+export async function measureRelated(
+  pool: pg.Pool | null,
+  inputs: Pick<BriefInputs, "edition" | "nowMs" | "stories" | "sharedUniverse" | "reactions" | "reactionReturns">,
+  mode: "live" | "replay",
+  opts: { charts: boolean; signal?: AbortSignal },
+): Promise<Record<string, RelatedMove[]>> {
+  const { edition, nowMs } = inputs;
+  if (edition.edition === "premarket") return {};
+  const ranked = rankStories(inputs.stories, { fromMs: edition.storiesFromMs, nowMs, eligible: sharedEligible(inputs.sharedUniverse), reactions: inputs.reactions, reactionReturns: inputs.reactionReturns })
+    .filter((r) => r.ticker && r.traded)
+    .slice(0, RELATED_STORIES);
+  if (!ranked.length) return {};
+  const u = pool ? await readUniverse(pool) : { tickers: null, issuer: undefined };
+  const asks: (MoveAsk & { storyId: string; role: string })[] = [];
+  for (const r of ranked) {
+    const eventMs = Date.parse(r.eventAt);
+    const links = relatedAsOf(PIT_EDGES, r.ticker!, nyDateOf(eventMs), { ...(u.tickers ? { universe: u.tickers } : {}), ...(u.issuer ? { issuer: u.issuer } : {}) }).slice(0, RELATED_PER_STORY);
+    for (const l of links) asks.push({ key: `${r.storyId}|${l.ticker}`, storyId: r.storyId, ticker: l.ticker, etf: etfOf(l.ticker), ref: lastCloseBefore(eventMs), role: l.relation === "peer" || l.relation === "supplier" || l.relation === "customer" || l.relation === "competitor" || l.relation === "partner" ? l.relation : "related" });
   }
-  const endDate = edition.edition === "open" ? null : edition.session;
-  const priceOf = (sym: string, ref: string): { end: number; ref: number } | null => {
-    const q = quote.get(sym.toUpperCase());
-    if (q && ref === edition.prevSession) return { end: q.price, ref: q.prev };
-    const c = closes.get(sym);
-    const r = c?.get(ref);
-    const e = endDate ? c?.get(endDate) : mode === "replay" ? bars.get(sym) : q?.price;
-    return r && e ? { end: e, ref: r } : null;
-  };
-  const out: Record<string, number> = {};
-  for (const rep of reps) {
-    const ref = lastCloseBefore(rep.eventAtMs);
-    const s = priceOf(rep.primary!, ref);
-    const e = priceOf(rep.etf!, ref);
-    if (s && e) out[rep.storyId] = s.end / s.ref - 1 - (e.end / e.ref - 1);
+  const got = await measureMoves(asks, edition, nowMs, mode, opts);
+  const out: Record<string, RelatedMove[]> = {};
+  for (const a of asks) {
+    const m = got.get(a.key);
+    (out[a.storyId] ??= []).push(...(m ? [{ ticker: a.ticker, role: a.role, stock: m.stock, etf: m.etf }] : []));
   }
   return out;
+}
+
+/** News_items headlines that report on the whole market, from `fromMs` to `nowMs` (a coarse filter here; brief.ts isMarketWrap decides). */
+export async function loadWraps(pool: pg.Pool, fromMs: number, nowMs: number): Promise<WrapHeadline[]> {
+  const r = await pool.query<{ headline: string; published_at: Date }>(
+    `select headline, published_at from public.news_items
+      where published_at >= $1 and published_at <= $2
+        and headline ~* '(futures|wall street|stock market|stocks|s&p 500|nasdaq|dow jones|markets?|closing bell)'
+      order by published_at limit 2000`,
+    [new Date(fromMs).toISOString(), new Date(nowMs).toISOString()],
+  );
+  return r.rows.map((x) => ({ headline: x.headline, atMs: new Date(x.published_at).getTime() }));
 }
 
 /* ------------------------------------------------------------------ calendar */
@@ -393,13 +512,30 @@ export async function loadBriefInputs(pool: pg.Pool | null, nowMs: number, mode:
   const macro = calendar.filter((e) => e.type === "macro" && (weekly ? e.date >= recapFrom && e.date <= edition.session : e.date === edition.today)).map(releaseOf);
   const universe = sp500();
   let reactions: Record<string, number> = {};
+  let reactionReturns: Record<string, Returns> = {};
   if (opts.reactions !== false) {
-    reactions = await measureReactions(stories, edition, nowMs, mode, universe, signal).catch((err) => {
+    const got = await measureReactions(stories, edition, nowMs, mode, universe, signal).catch((err) => {
       notes.push(`Reactions could not be measured now (${msg(err)}); the analyses' own measures stand.`);
-      return {};
+      return { abnormal: {}, returns: {} };
     });
+    reactions = got.abnormal;
+    reactionReturns = got.returns;
   }
-  return { edition, nowMs, market, macro, stories, calendar, sharedUniverse: universe, reactions, notes };
+  // Related companies' moves (charts only where the reactions are measured too; the page's template reads quotes alone).
+  const related = await measureRelated(pool, { edition, nowMs, stories, sharedUniverse: universe, reactions, reactionReturns }, mode, { charts: opts.reactions !== false, signal }).catch((err) => {
+    notes.push(`Related companies could not be measured (${msg(err)}).`);
+    return {} as Record<string, RelatedMove[]>;
+  });
+  // Market wrap headlines since the last close: a large move's driver (read only when the S&P 500 moved that much).
+  const spx = market?.indexes.spx?.changePct;
+  const wraps =
+    pool && (edition.edition === "open" || edition.edition === "afterclose") && typeof spx === "number" && Math.abs(spx) >= DRIVER_MIN_MOVE
+      ? await loadWraps(pool, edition.storiesFromMs, nowMs).catch((err) => {
+          notes.push(`Market wrap headlines could not be read (${msg(err)}).`);
+          return [] as WrapHeadline[];
+        })
+      : [];
+  return { edition, nowMs, market, macro, stories, calendar, sharedUniverse: universe, reactions, reactionReturns, related, wraps, notes };
 }
 
 /* ------------------------------------------------------------------ the model */

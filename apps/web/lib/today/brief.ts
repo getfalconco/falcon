@@ -2,24 +2,38 @@
  * The Today brief: a short analyst-style note (what happened, why it matters,
  * what's next), in this order:
  *
- *   a. Market line    one sentence: the S&P 500, Nasdaq-100, Russell 2000, the
- *                     10-year yield and the VIX against the previous close (the
- *                     week on weekends), plus the day's most important macro
- *                     release when there is one: with its result once out (a
- *                     report out without a result in Falcon's data is left out),
- *                     as scheduled before.
- *   b. Top stories    up to 3, one or two sentences each, from the stored
- *                     Process analyses (news_processing): what happened, against
- *                     expectations, the market's reaction and who else is
- *                     affected. Up to CANDIDATES are written so the reader's own
- *                     holdings can be promoted (rule 1) without another model call.
- *                     Each names the actual change from the analysis' verified
- *                     facts (./brief-events.ts: who upgraded whom to what, who
- *                     signed with whom and for how much); a story whose stored
- *                     data does not say is left out, never written vaguely.
- *   c. Next           the calendar ahead: earnings with Falcon's expected move and
- *                     the options-implied move ("no options data" when missing),
- *                     macro releases, lock-ups and index changes. Code only.
+ *   a. Market line    the S&P 500, Nasdaq-100, Russell 2000, the 10-year yield
+ *                     and the VIX against the previous close (the week on
+ *                     weekends), plus the day's most important macro release
+ *                     when there is one: with its result once out (a report out
+ *                     without a result in Falcon's data is left out), as
+ *                     scheduled before. When the S&P 500 moves DRIVER_MIN_MOVE or
+ *                     more and no released report explains it, a second sentence
+ *                     names the main driver: the processed story whose company
+ *                     the day's market wrap headlines cite most (marketDriver),
+ *                     else "The main driver is not clear yet".
+ *   b. Top stories    up to 3, from the stored Process analyses
+ *                     (news_processing): what happened against expectations
+ *                     (EPS against the estimate on one basis, revenue when the
+ *                     data has it), the stock's own move then its sector's
+ *                     ("LEN −4.9% (sector +1.2%)"), why it moved against the
+ *                     result when it did (a beat that fell, a miss that rose:
+ *                     guidance or margins against estimates from the verified
+ *                     facts, else "reason not clear yet"), and related companies
+ *                     (industry peers, suppliers and graph links, related.ts)
+ *                     that moved at least MIN_MOVE more than their sector, with
+ *                     their moves. Up to CANDIDATES are written so the reader's
+ *                     own holdings can be promoted (rule 1) without another model
+ *                     call. Each names the actual change from the analysis'
+ *                     verified facts (./brief-events.ts), merged over the
+ *                     event's repeats; a story whose stored data does not say is
+ *                     left out, never written vaguely.
+ *   c. Next           the calendar ahead: earnings with Falcon's expected move
+ *                     ("Expected move: 3.7% either direction") and the options
+ *                     straddle's implied move to the first expiry after the
+ *                     report, with the snapshot day when it is older than the
+ *                     last session ("no options data" when missing), macro
+ *                     releases, lock-ups and index changes. Code only.
  *   d. Your portfolio one line, per reader, code only (./brief-portfolio.ts).
  *
  * Numbers come from code; a model only writes sentences. It is given a facts
@@ -38,10 +52,10 @@
  */
 
 import { copyProblems } from "../news/process/types.ts";
-import { storyEvent, type StoredConsensus, type StoredFact } from "./brief-events.ts";
+import { moveReason, storyEvent, type StoredConsensus, type StoredFact } from "./brief-events.ts";
 import { EDITION_LABEL, closeName, etClock, nyDateOf, tradedSince, weekday, type Edition, type EditionInfo } from "./market-session.ts";
 
-export const BRIEF_PROMPT_VERSION = "brief-v4";
+export const BRIEF_PROMPT_VERSION = "brief-v5";
 /** Stories written per brief (3 shown; the rest let the reader's holdings be promoted). */
 export const CANDIDATES = 6;
 export const SHOWN = 3;
@@ -53,11 +67,15 @@ export const MAX_EARNINGS_WEEK = 3;
 /** Lock-ups kept in the facts; a reader sees at most MAX_HELD_LOCKUPS, and only of stocks they hold. */
 const MAX_LOCKUPS = 10;
 export const MAX_HELD_LOCKUPS = 2;
-/** Words of a + the shown b + c: the upper bound is hard (code trims to it); the lower one is noted. */
-export const WORD_RANGE = [80, 120] as const;
+/** Words of a + the shown b + c: past the top, related companies are trimmed (never a story's figures, move or reason); the bounds are noted. */
+export const WORD_RANGE = [80, 220] as const;
 /** A model section longer than this once filled is rejected (its template is shorter). */
-export const MAX_MARKET_WORDS = 35;
-export const MAX_STORY_WORDS = 45;
+export const MAX_MARKET_WORDS = 60;
+export const MAX_STORY_WORDS = 90;
+/** An S&P 500 move (percent) at least this large needs its main driver named. */
+export const DRIVER_MIN_MOVE = 1;
+/** Market wrap headlines that must cite a story's company for it to be named the driver. */
+export const DRIVER_MIN_CITES = 2;
 
 /* ================================================================== types */
 
@@ -119,6 +137,8 @@ export type ProcessedStory = {
   sessionsSinceNews: number | null;
   /** Abnormal moves (stock minus sector ETF, fractions) at processing, by ticker; status ok only. */
   moves: Record<string, number>;
+  /** The stock's own return and its sector ETF's (fractions) at processing, by ticker; status ok only. */
+  returns?: Record<string, Returns>;
   /** The primary's sector ETF (the analysis' benchmark), for measuring the reaction again later. */
   etf: string | null;
   /** Non-primary affected companies, in the analysis' order; link "candidate" when only the text names them. */
@@ -129,6 +149,15 @@ export type ProcessedStory = {
   /** Yahoo's EPS estimate and actual matched to an earnings report. */
   consensus?: StoredConsensus | null;
 };
+
+/** A stock's own return and its sector ETF's over the same window (fractions). */
+export type Returns = { stock: number; etf: number };
+
+/** A related company of a story (related.ts) with its move since the last close before the event. */
+export type RelatedMove = { ticker: string; role: string; stock: number; etf: number };
+
+/** A market wrap headline (news_items) of the recap window. */
+export type WrapHeadline = { headline: string; atMs: number };
 
 /** A calendar event as the brief reads it (packages/engine calendar MarketEvent, trimmed). */
 export type CalendarEntry = {
@@ -156,6 +185,12 @@ export type BriefInputs = {
   sharedUniverse: ReadonlySet<string>;
   /** Abnormal reactions measured now by story id (the primary against its ETF since the last close before the event). */
   reactions?: Record<string, number>;
+  /** The same reactions as the stock's own return and its ETF's, by story id. */
+  reactionReturns?: Record<string, Returns>;
+  /** Related companies' moves by story id (the group's representative), measured now; without it, the analyses' stored moves. */
+  related?: Record<string, RelatedMove[]>;
+  /** Market wrap headlines since the last close, for naming a large move's driver. */
+  wraps?: WrapHeadline[];
   notes: string[];
 };
 
@@ -175,6 +210,8 @@ export type StoryFact = {
   verdict: string;
   /** Abnormal move of the primary at processing (fraction); null when not measured. */
   move: number | null;
+  /** The primary's own return and its sector ETF's over the same window; null when not measured. */
+  own: Returns | null;
   traded: boolean;
   ripple: { ticker: string; move: number } | null;
   /** Primary and every affected ticker (rule 1 on the client). */
@@ -183,7 +220,8 @@ export type StoryFact = {
   score: number;
 };
 
-export type NextEarnings = { ticker: string; date: string; time: "before_open" | "after_close" | "during" | "unknown"; falcon: number | null; options: number | null };
+/** options: the straddle's implied move to the first expiry after the report; optionsAsOf: its snapshot session when older than the last one. */
+export type NextEarnings = { ticker: string; date: string; time: "before_open" | "after_close" | "during" | "unknown"; falcon: number | null; options: number | null; optionsAsOf?: string | null };
 export type NextFacts = {
   heading: string;
   /** Several days: earnings and releases carry their day. */
@@ -204,6 +242,8 @@ export type BriefFacts = {
   asOf: string;
   market: (MarketInput & { label: string }) | null;
   macro: (MacroRelease & { released: boolean; comparison: Comparison | null }) | null;
+  /** The large move's main driver (marketDriver), when one was looked for and found. */
+  driver?: MarketDriver | null;
   stories: StoryFact[];
   quiet: boolean;
   next: NextFacts;
@@ -307,12 +347,19 @@ export function macroResultClause(r: MacroRelease, c: Comparison | null, day = "
   return `the ${macroName(r.name)} ${withDay}`;
 }
 
-/** The reaction as a predicate ("The stock {a_reaction}") from the measured abnormal move. Pure. */
-export function reactionText(move: number | null, traded: boolean): string | null {
-  if (!traded) return "has not traded since the news";
+/** "+1.8%", "−4.2%" (a fraction). Pure. */
+export const pctSigned = (fraction: number) => signed(fraction * 100, 1, "%");
+
+/**
+ * The stock's move, its own first, then its sector's: "LEN −4.2% (sector
+ * +1.8%)"; "LEN −4.2% against its sector" when only the difference was
+ * stored; "LEN has not traded since the news". Pure.
+ */
+export function reactionText(ticker: string, own: Returns | null, move: number | null, traded: boolean): string | null {
+  if (!traded) return `${ticker} has not traded since the news`;
+  if (own) return `${ticker} ${pctSigned(own.stock)} (sector ${pctSigned(own.etf)})`;
   if (move === null) return null;
-  if (Math.abs(move) < 0.005) return "moved in line with its sector";
-  return `${move > 0 ? "outperformed" : "underperformed"} its sector by ${pctText(move)}`;
+  return `${ticker} ${pctSigned(move)} against its sector`;
 }
 
 /** "Broadcom" from "Broadcom Inc.", "Adobe" from "ADOBE INC". Pure. */
@@ -375,7 +422,7 @@ const eventRank = (t: string) => EVENT_RANK[t] ?? 8;
  */
 export function rankStories(
   stories: readonly ProcessedStory[],
-  opts: { fromMs: number; nowMs: number; eligible: (s: ProcessedStory) => boolean; reactions?: Readonly<Record<string, number>> },
+  opts: { fromMs: number; nowMs: number; eligible: (s: ProcessedStory) => boolean; reactions?: Readonly<Record<string, number>>; reactionReturns?: Readonly<Record<string, Returns>> },
 ): Ranked[] {
   const groups = groupStories(stories, opts);
   const out: Ranked[] = [];
@@ -390,6 +437,7 @@ export function rankStories(
     const atProcessing = latest.sessionsSinceNews === null ? true : latest.sessionsSinceNews > 0;
     const traded = fresh !== undefined || atProcessing || tradedSince(rep.eventAtMs, opts.nowMs);
     const move = fresh !== undefined ? fresh : atProcessing && rep.primary && typeof latest.moves[rep.primary] === "number" ? latest.moves[rep.primary]! : null;
+    const own = fresh !== undefined ? (opts.reactionReturns?.[rep.storyId] ?? null) : atProcessing && rep.primary ? (latest.returns?.[rep.primary] ?? null) : null;
     let ripple: Ranked["ripple"] = null;
     // Linked companies' moves count only when the analysis measured them after the market traded.
     if (atProcessing) for (const a of latest.affected) {
@@ -414,6 +462,7 @@ export function rankStories(
       whatIsNew: rep.whatIsNew,
       verdict: rep.verdict,
       move,
+      own,
       traded,
       ripple,
       tickers: [...new Set([...(rep.primary ? [rep.primary] : []), ...affected.map((a) => a.ticker)])],
@@ -452,16 +501,85 @@ export function groupStories(stories: readonly ProcessedStory[], opts: { fromMs:
 /** Stories that may lead the shared brief: macro policy, or a primary in the shared universe (the S&P 500). Pure. */
 export const sharedEligible = (universe: ReadonlySet<string>) => (s: ProcessedStory) => s.eventType === "macro_policy" || (!!s.primary && universe.has(s.primary));
 
-/** "TSM (supplier) and MU (peer)": measured links first, up to two. Pure. */
-export function alsoAffected(s: Pick<ProcessedStory, "affected">, max = 2): string | null {
-  const list = [...s.affected]
-    .filter((a) => a.ticker)
-    .sort((a, b) => Number(b.measured) - Number(a.measured) || ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role))
+/**
+ * "DHI (peer) −2.3% (sector +1.2%) and IBP (supplier) −3.1% (sector +1.2%)":
+ * related companies that moved at least MIN_MOVE more (or less) than their
+ * sector, largest first, up to `max`; null when none did. Pure.
+ */
+export function alsoAffected(related: readonly RelatedMove[], max = 2): string | null {
+  const list = related
+    .filter((a) => a.ticker && Math.abs(a.stock - a.etf) >= MIN_MOVE)
+    .sort((a, b) => Math.abs(b.stock - b.etf) - Math.abs(a.stock - a.etf) || ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || a.ticker.localeCompare(b.ticker))
     .slice(0, max)
-    .map((a) => `${a.ticker} (${a.role})`);
+    .map((a) => `${a.ticker} (${a.role}) ${pctSigned(a.stock)} (sector ${pctSigned(a.etf)})`);
   if (!list.length) return null;
   return list.length === 1 ? list[0]! : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 }
+
+/** A story's related companies with the moves its analysis stored (measured links only), when none were measured now. Pure. */
+export function storedRelated(s: Pick<ProcessedStory, "affected" | "returns">): RelatedMove[] {
+  return s.affected.flatMap((a) => {
+    const r = s.returns?.[a.ticker];
+    return a.measured && r ? [{ ticker: a.ticker, role: a.role, stock: r.stock, etf: r.etf }] : [];
+  });
+}
+
+/* ================================================================== the market's driver */
+
+/** The day's driver: a processed story and how many market wrap headlines cite its company. */
+export type MarketDriver = { storyId: string; ticker: string; company: string; headline: string; cites: number };
+
+const WRAP_RE =
+  /\b(?:stock futures|(?:dow(?: jones)?|s&p 500|nasdaq)(?:,? [a-z&0-9 ,]+)? futures|futures (?:rise|fall|climb|slip|gain|jump|edge|point|rally|drop|surge|advance|higher|lower)|wall street (?:extends|rall|falls|rises|climbs|slides|gains|drops|opens|closes|ends|off)|stock market today|stocks? (?:rise|rally|rallies|climb|jump|gain|fall|slide|drop|surge|rebound|open|set|head|extend)|markets? (?:rally|rise|gain|bounce|rebound|fall|slide)|market (?:bounce|rally|rebound|selloff|sell-off)|closing bell|pull wall street)/i;
+/** A single stock's note against the market ("Delta Air Lines (DAL) Stock Declines While Market Improves"), not a wrap. */
+const ONE_STOCK_RE = /\([A-Z.]{1,6}\) (?:stock|outpaces|laps|beats|rises|falls|sinks|dips|slides|declines|moves)|\bwhy \S+ (?:\([A-Z.]+\) )?(?:outpaced|stock)/i;
+
+/** Whether a headline reports on the whole market (a wrap, a futures or a closing-bell note). Pure. */
+export const isMarketWrap = (headline: string) => WRAP_RE.test(headline) && !ONE_STOCK_RE.test(headline);
+
+/** Words too common to name a company in a headline by themselves. */
+const COMMON_FIRST = /^(?:general|american|united|first|national|international|global|advanced|applied|royal|western|eastern|southern|northern|new|great|digital|first|the)$/i;
+
+/** Whether a headline cites a company: its name, its first word when distinctive, or its ticker in capitals. Pure. */
+export function citesCompany(headline: string, ticker: string, company: string): boolean {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (company && new RegExp(`\\b${esc(company)}\\b`, "i").test(headline)) return true;
+  const first = company.split(/\s+/)[0] ?? "";
+  if (first.length >= 4 && !COMMON_FIRST.test(first) && new RegExp(`\\b${esc(first)}(?:'s|’s)?\\b`, "i").test(headline)) return true;
+  return ticker.length >= 2 && new RegExp(`(?<![A-Za-z$])${esc(ticker)}(?![A-Za-z])`).test(headline);
+}
+
+/**
+ * The processed story whose company the market wrap headlines of the window
+ * cite most (at least DRIVER_MIN_CITES), among high-impact stories processed
+ * by now (one per company: the latest). Null when none is cited enough. Pure.
+ */
+export function marketDriver(stories: readonly ProcessedStory[], wraps: readonly WrapHeadline[], opts: { fromMs: number; nowMs: number }): MarketDriver | null {
+  const heads = wraps.filter((w) => w.atMs >= opts.fromMs && w.atMs <= opts.nowMs && isMarketWrap(w.headline)).map((w) => w.headline);
+  if (!heads.length) return null;
+  const latest = new Map<string, ProcessedStory>();
+  for (const s of stories) {
+    if (!s.primary || s.impact !== "high" || s.finishedAtMs > opts.nowMs) continue;
+    const prev = latest.get(s.primary);
+    if (!prev || s.finishedAtMs > prev.finishedAtMs) latest.set(s.primary, s);
+  }
+  let best: MarketDriver | null = null;
+  for (const s of latest.values()) {
+    const company = shortCompany(s.primaryName, s.primary);
+    const cites = heads.filter((h) => citesCompany(h, s.primary!, company)).length;
+    if (cites >= DRIVER_MIN_CITES && (!best || cites > best.cites)) best = { storyId: s.storyId, ticker: s.primary!, company, headline: s.headline, cites };
+  }
+  return best;
+}
+
+/** A headline as quoted text: dashes and double quotes normalized, no final period. Pure. */
+export const quotedHeadline = (h: string) =>
+  h
+    .replace(/\s*[—–]\s*/g, ", ")
+    .replace(/["“”]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.!]+$/, "");
 
 /** A typical day's move, for picking the market line's second mover: percent for indexes, basis points for the yield, percent of its level for the VIX. */
 export const TYPICAL_MOVE = { ndx: 1.1, rut: 1.3, ten_year: 5, vix: 6 } as const;
@@ -520,12 +638,16 @@ export function nextFacts(calendar: readonly CalendarEntry[], edition: EditionIn
     .map((e): NextEarnings => {
       const em = e.details.expectedMove as Record<string, unknown> | undefined;
       const t = e.details.time;
+      // The straddle's own implied move (to the first expiry after the report); the event-only figure only when a
+      // calendar stored before the straddle field is read. Its snapshot day shows when it is older than the last session.
+      const snap = typeof em?.optionsSnapshot === "string" ? em.optionsSnapshot : null;
       return {
         ticker: e.ticker!,
         date: e.date,
         time: t === "before_open" || t === "after_close" || t === "during" ? t : "unknown",
         falcon: fraction(em?.expected),
-        options: fraction(em?.optionsImplied),
+        options: fraction(em?.straddleImplied) ?? fraction(em?.optionsImplied),
+        optionsAsOf: snap && snap < edition.prevSession ? snap : null,
       };
     })
     // Both moves first (never by size), then by day and time, then ticker.
@@ -555,6 +677,8 @@ export function nextFacts(calendar: readonly CalendarEntry[], edition: EditionIn
 const b = (text: string): Part => ({ text, bold: true });
 const t = (text: string): Part => ({ text });
 const shortDay = (ymd: string) => weekday(ymd).slice(0, 3);
+/** "Dec 15". Pure. */
+const monthDay = (ymd: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${ymd}T12:00:00Z`));
 const WHEN: Record<NextEarnings["time"], string> = { before_open: "before the open", after_close: "after the close", during: "during the session", unknown: "" };
 
 /** "a, b and c" over part lists. Pure. */
@@ -578,8 +702,11 @@ export function nextParts(n: NextFacts): NextParts {
     const items = n.earnings.map((e) => {
       const p: Part[] = [b(e.ticker), ...day(e.date)];
       if (WHEN[e.time]) p.push(t(` ${WHEN[e.time]}`));
-      if (e.falcon !== null && e.options !== null) p.push(t(" (Falcon expects "), b(pctText(e.falcon)), t(", options imply "), b(pctText(e.options)), t(")"));
-      else p.push(t(" (no options data)"));
+      if (e.falcon !== null && e.options !== null) {
+        p.push(t(" (Expected move: "), b(pctText(e.falcon)), t(" either direction; options imply "), b(pctText(e.options)));
+        if (e.optionsAsOf) p.push(t(", priced "), b(monthDay(e.optionsAsOf)));
+        p.push(t(")"));
+      } else p.push(t(" (no options data)"));
       return p;
     });
     lines.push([t("Earnings: "), ...andJoin(items, n.earningsMore ? ", " : " and "), t(n.earningsMore ? ", among others." : ".")]);
@@ -681,8 +808,19 @@ export function buildFacts(input: BriefInputs): BriefFacts {
     }
   }
 
+  // The main driver of a large move today (open, after the close), when no released report explains it: the story
+  // the market wraps since the last close cite most.
+  let driver: MarketDriver | null = null;
+  const spxMove = input.market?.indexes.spx?.changePct;
+  if ((edition.edition === "open" || edition.edition === "afterclose") && typeof spxMove === "number" && Math.abs(spxMove) >= DRIVER_MIN_MOVE && !values.macro_result) {
+    driver = marketDriver(input.stories, input.wraps ?? [], { fromMs: edition.storiesFromMs, nowMs });
+    values.market_driver = driver
+      ? `the main driver named in market wrap headlines is ${driver.company} (${driver.ticker}): "${quotedHeadline(driver.headline)}"`
+      : "the main driver is not clear yet";
+  }
+
   // b. Stories.
-  const ranked = rankStories(input.stories, { fromMs: edition.storiesFromMs, nowMs, eligible: sharedEligible(input.sharedUniverse), reactions: input.reactions });
+  const ranked = rankStories(input.stories, { fromMs: edition.storiesFromMs, nowMs, eligible: sharedEligible(input.sharedUniverse), reactions: input.reactions, reactionReturns: input.reactionReturns });
   // Each story says what happened (brief-events.ts) or is left out: never a vague line.
   const byId = new Map(input.stories.map((s) => [s.storyId, s]));
   const stories: StoryFact[] = [];
@@ -691,7 +829,17 @@ export function buildFacts(input: BriefInputs): BriefFacts {
     if (stories.length >= CANDIDATES) break;
     const id = STORY_IDS[stories.length]!;
     const src = byId.get(r.storyId)!;
-    const event = storyEvent({ id, eventType: r.eventType, ticker: r.ticker, company: r.company, headline: r.headline, whatIsNew: r.whatIsNew, verdict: r.verdict, facts: src.facts ?? [], consensus: src.consensus ?? null, affected: src.affected });
+    // The event's repeats (the release, the wire stories) each verified some figures: read them together, the representative's first.
+    const members = r.members.map((m) => byId.get(m)).filter((m): m is ProcessedStory => !!m);
+    const seen = new Set<string>();
+    const facts = [src, ...members.filter((m) => m !== src)]
+      .flatMap((m) => m.facts ?? [])
+      .filter((f) => {
+        const k = `${f.label}|${f.value}`;
+        return !seen.has(k) && (seen.add(k), true);
+      });
+    const consensus = src.consensus ?? members.find((m) => m.consensus)?.consensus ?? null;
+    const event = storyEvent({ id, eventType: r.eventType, ticker: r.ticker, company: r.company, headline: r.headline, whatIsNew: r.whatIsNew, verdict: r.verdict, facts, consensus, affected: src.affected });
     if (!event) {
       dropped.push({ storyId: r.storyId, ticker: r.ticker, eventType: r.eventType });
       continue;
@@ -701,9 +849,20 @@ export function buildFacts(input: BriefInputs): BriefFacts {
     if (r.ticker && /\d/.test(r.ticker)) values[`${id}_ticker`] = r.ticker;
     Object.assign(values, event.values);
     values[`${id}_event`] = event.template;
-    const reaction = reactionText(r.move, r.traded);
-    if (reaction && r.ticker) values[`${id}_reaction`] = reaction;
-    const also = alsoAffected(src);
+    const reaction = r.ticker ? reactionText(r.ticker, r.own, r.move, r.traded) : null;
+    if (reaction) values[`${id}_reaction`] = reaction;
+    // A beat that fell or a miss that rose: why, from the verified figures, else said to be unclear.
+    const moved = r.own ? r.own.stock : r.move;
+    if (r.traded && moved !== null && event.surprise) {
+      const fell = moved <= -MIN_MOVE;
+      const rose = moved >= MIN_MOVE;
+      if ((event.surprise === "above" && fell) || (event.surprise === "below" && rose)) {
+        const why = moveReason({ facts }, fell ? "below" : "above");
+        const lead = fell ? "the stock fell despite the beat" : "the stock rose despite the miss";
+        values[`${id}_reason`] = why ? `${lead}: ${why}` : `${lead}; reason not clear yet`;
+      }
+    }
+    const also = alsoAffected(input.related ? (input.related[r.storyId] ?? []) : storedRelated(src));
     if (also) values[`${id}_also`] = also;
   }
   if (dropped.length) notes.push(`Left out for lack of specifics: ${dropped.map((d) => `${d.ticker ?? d.storyId} (${d.eventType})`).join(", ")}.`);
@@ -724,6 +883,7 @@ export function buildFacts(input: BriefInputs): BriefFacts {
     asOf: new Date(nowMs).toISOString(),
     market,
     macro,
+    driver,
     stories,
     quiet: stories.length === 0,
     next: nextFacts(input.calendar, edition, nowMs),
@@ -746,10 +906,12 @@ export function briefSignature(f: Pick<BriefFacts, "key" | "stories">): string {
 /* ================================================================== the model's view */
 
 /** The market line's placeholders: the S&P 500, one other mover and the release (the rest stay in the facts). */
-const MARKET_KEYS = new Set(["market_basis", "spx", "spx_move", "other", "other_move", "macro", "macro_when", "macro_result"]);
+const MARKET_KEYS = new Set(["market_basis", "spx", "spx_move", "other", "other_move", "macro", "macro_when", "macro_result", "market_driver"]);
 
-/** A story's placeholders the model may use: the clause saying what happened, the reaction and who else is affected (the clause's own parts stay inside it). */
-const STORY_KEYS = ["event", "reaction", "also"];
+/** A story's placeholders the model may use: the clause saying what happened, the reaction, why it moved against the result and who else moved (the clause's own parts stay inside it). */
+const STORY_KEYS = ["event", "reaction", "reason", "also"];
+/** Placeholders a story's text must keep, each once, when the facts have them. */
+const STORY_REQUIRED = ["event", "reaction", "reason"];
 
 /** Placeholders a section may use. Pure. */
 export function allowedPlaceholders(values: Record<string, string>, section: "market" | string): Set<string> {
@@ -778,6 +940,7 @@ export function modelFacts(f: BriefFacts): Record<string, unknown> {
           basis: "{market_basis}",
           sp500: v.spx ? { name: "{spx}", move: "{spx_move}", direction: flag(f.market.indexes.spx?.changePct) } : null,
           other_mover: v.other ? { name: "{other}", move: "{other_move}" } : null,
+          main_driver: ph("market_driver", v),
         }
       : null,
     macro_release: f.macro ? (f.macro.released ? { status: "released", result: ph("macro_result", v) } : { status: "scheduled", name: "{macro}", when: "{macro_when}" }) : null,
@@ -788,6 +951,7 @@ export function modelFacts(f: BriefFacts): Record<string, unknown> {
       event_type: s.eventType.replace(/_/g, " "),
       what_happened: `{${s.id}_event}`,
       market_reaction: ph(`${s.id}_reaction`, v),
+      move_against_result: ph(`${s.id}_reason`, v),
       also_affected: ph(`${s.id}_also`, v),
       placeholders: readsAs(v, allowedPlaceholders(v, s.id)),
     })),
@@ -803,11 +967,11 @@ Hard rules (an answer that breaks one is thrown away):
 4. No filler, no hype, no em dashes, no emoji, no exclamation marks. Do not mention Falcon, AI or the facts object.
 5. Placeholder texts show numbers as [number]; never copy [number] or any bracket.
 
-Placeholders: "market_placeholders" and each story's "placeholders" map every placeholder you may use to the exact text code puts in its place (numbers shown as [number]). A move placeholder is already a full verb phrase ("rose [number]", "was little changed", "outperformed its sector by [number]", "has not traded since the news"), so never put a verb or "to" in front of it. Read your sentence with each placeholder replaced by its text: it must be correct English. Your answer must contain the placeholders themselves, in braces ("{spx_move}", "{a_event}"), never the text they stand for: that text is shown only so your grammar fits. An answer that writes "[number]" or a move in words instead of its placeholder is thrown away.
+Placeholders: "market_placeholders" and each story's "placeholders" map every placeholder you may use to the exact text code puts in its place (numbers shown as [number]). A move placeholder is already a full verb phrase ("rose [number]", "was little changed"), so never put a verb or "to" in front of it; a story's {x_reaction} is a ticker with its move and its sector's ("LEN [number] (sector [number])") and stands as a sentence of its own. Read your sentence with each placeholder replaced by its text: it must be correct English. Your answer must contain the placeholders themselves, in braces ("{spx_move}", "{a_event}"), never the text they stand for: that text is shown only so your grammar fits. An answer that writes "[number]" or a move in words instead of its placeholder is thrown away.
 
 What to write:
-- "market": ONE sentence, at most 25 words. Shape: "The {spx} {spx_move} {market_basis}", then ", and the {other} {other_move}" only when other_mover is given, then the main reason only when the facts give one: a released macro report with its result (", after {macro_result}"), a scheduled one (", with {macro} {macro_when}") or a top story that plainly explains the move. Never write "ahead of" or "awaiting" a released report. Name no other index, yield or volatility gauge.
-- "stories": for EVERY story in the facts, keyed by its id, at most TWO sentences and 45 words in all. Sentence one is the what_happened placeholder ({x_event}) exactly once: it is already a full clause naming the company, its ticker and what changed (who, what, with the figures), so add nothing before it and no other company name, rating or figure. Sentence two: "The stock {x_reaction}" when a reaction placeholder is given, then who else is affected with the also_affected placeholder when given (it names one or two companies; name no others). Example: "{a_event}. The stock {a_reaction}, and {a_also} are also exposed." A story whose text lacks its {x_event} is thrown away.`;
+- "market": at most TWO sentences, 55 words in all. Sentence one: "The {spx} {spx_move} {market_basis}", then ", and the {other} {other_move}" only when other_mover is given, then a released macro report with its result (", after {macro_result}") or a scheduled one (", with {macro} {macro_when}") when given. Never write "ahead of" or "awaiting" a released report. Name no other index, yield or volatility gauge. When main_driver is given, sentence two is "{market_driver}." exactly, and give no other reason for the move.
+- "stories": for EVERY story in the facts, keyed by its id, at most FOUR sentences and 85 words in all, in this order: "{x_event}." (a full clause naming the company, its ticker and the figures: add nothing before it and no other company name, rating or figure), then "{x_reaction}." when given, then "{x_reason}." when given, then "Also affected: {x_also}." when given (it names one or two companies with their moves; name no others). Example: "{a_event}. {a_reaction}. {a_reason}. Also affected: {a_also}." A story whose text lacks its {x_event}, or a given {x_reaction} or {x_reason}, is thrown away.`;
 
 /** The JSON schema of the model's answer. */
 export const BRIEF_SCHEMA = {
@@ -892,14 +1056,15 @@ export function marketTemplate(f: BriefFacts): string | null {
   if (v.spx && v.other) s += `, and the {other} {other_move}`;
   if (v.macro_result) s += `, after {macro_result}`;
   else if (v.macro) s += `, with {macro} {macro_when}`;
-  return `${s}.`;
+  return v.market_driver ? `${s}. {market_driver}.` : `${s}.`;
 }
 
-/** One story's template: what happened, the stock's reaction, who else is affected. Pure. */
+/** One story's template: what happened, the stock's move, why it moved against the result, who else moved. Pure. */
 export function storyTemplate(s: StoryFact, values: Record<string, string>): string {
   const id = s.id;
   let x = `{${id}_event}.`;
-  if (values[`${id}_reaction`]) x += ` The stock {${id}_reaction}.`;
+  if (values[`${id}_reaction`]) x += ` {${id}_reaction}.`;
+  if (values[`${id}_reason`]) x += ` {${id}_reason}.`;
   if (values[`${id}_also`]) x += ` Also affected: {${id}_also}.`;
   return x;
 }
@@ -954,8 +1119,9 @@ export function assembleBrief(f: BriefFacts, output: ModelOutput | null, generat
   const mt = marketTemplate(f);
   if (mt) {
     const own = output?.market;
-    const pr = output ? templateProblems(own, allowedPlaceholders(v, "market"), 1) : [];
+    const pr = output ? templateProblems(own, allowedPlaceholders(v, "market"), v.market_driver ? 2 : 1) : [];
     if (output && f.macro?.released && /\b(ahead of|awaiting|before)\b[^.;]*\{macro\}/i.test(own ?? "")) pr.push("calls a released report upcoming");
+    if (output && v.market_driver && ((own ?? "").match(/\{market_driver\}/g) ?? []).length !== 1) pr.push("must use {market_driver} once");
     if (output && !pr.length && /\{market_basis\}/.test(own!) && wordCount(fill(own!, v)) <= MAX_MARKET_WORDS) {
       market = fill(own!, v);
       used++;
@@ -971,8 +1137,13 @@ export function assembleBrief(f: BriefFacts, output: ModelOutput | null, generat
   // Each story's text: the model's when it passes, else the template; `own` is kept for trimming.
   const base = f.stories.map((s) => {
     const own = output?.stories.find((x) => x.id === s.id)?.text;
-    const pr = output ? templateProblems(own, allowedPlaceholders(v, s.id), 2) : [];
-    if (output && !pr.length && (own!.match(new RegExp(`\\{${s.id}_event\\}`, "g")) ?? []).length !== 1) pr.push(`must use {${s.id}_event} once`);
+    const pr = output ? templateProblems(own, allowedPlaceholders(v, s.id), 4) : [];
+    for (const k of STORY_REQUIRED) {
+      const name = `${s.id}_${k}`;
+      if (output && !pr.length && v[name] !== undefined && (own!.match(new RegExp(`\\{${name}\\}`, "g")) ?? []).length !== 1) pr.push(`must use {${name}} once`);
+    }
+    // The move ("LEN −4.2% (sector +1.8%)") is a sentence of its own, never the object of a verb.
+    if (output && !pr.length && v[`${s.id}_reaction`] !== undefined && !new RegExp(`(?:^|[.?]\\s+)\\{${s.id}_reaction\\}`).test(own!)) pr.push(`{${s.id}_reaction} must start a sentence`);
     if (output && !pr.length && wordCount(fill(own!, v)) > MAX_STORY_WORDS) pr.push(`more than ${MAX_STORY_WORDS} words`);
     if (output && !pr.length) {
       used++;
@@ -985,15 +1156,15 @@ export function assembleBrief(f: BriefFacts, output: ModelOutput | null, generat
     return { s, text: storyTemplate(s, v), source: "template" as const };
   });
 
-  // The word range is hard: past its top, trim every story alike (the reader may see promoted ones) until it fits:
-  // 1. one affected company, 2. none, 3. the first sentence only.
+  // Past the word range's top, trim every story alike (the reader may see promoted ones): 1. one related company,
+  // 2. none. A story's figures, its move and the reason for it are never cut.
   const parts = nextParts(f.next);
   const next = composeNext(parts);
   const fixed = (market ? wordCount(market) : 0) + (f.quiet ? wordCount([t(QUIET_TEXT)]) : 0) + next.reduce((n, l) => n + wordCount(l), 0);
   let stories: BriefStory[] = [];
   let words = 0;
   let level = 0;
-  for (; level <= 3; level++) {
+  for (; level <= 2; level++) {
     stories = base.map(({ s, text, source }) => {
       const tx = trimStory(text, s, v, level, source);
       return { id: s.id, storyId: s.storyId, ticker: s.ticker, tickers: s.tickers, parts: fill(tx.text, tx.values), source: tx.source };
@@ -1001,7 +1172,7 @@ export function assembleBrief(f: BriefFacts, output: ModelOutput | null, generat
     words = fixed + stories.slice(0, SHOWN).reduce((n, x) => n + wordCount(x.parts), 0);
     if (words <= WORD_RANGE[1]) break;
   }
-  if (level > 0) problems.push(`trimmed to fit ${WORD_RANGE[1]} words (step ${Math.min(level, 3)})`);
+  if (level > 0) problems.push(`trimmed to fit ${WORD_RANGE[1]} words (step ${Math.min(level, 2)})`);
   if (words > WORD_RANGE[1]) problems.push(`${words} words after trimming (more than ${WORD_RANGE[1]})`);
   if (!f.quiet && words < WORD_RANGE[0]) problems.push(`${words} words (fewer than ${WORD_RANGE[0]})`);
   return {
@@ -1031,29 +1202,25 @@ export function assembleBrief(f: BriefFacts, output: ModelOutput | null, generat
 const sentencesOf = (text: string) => text.trim().split(/(?<=[.?])\s+(?=[A-Z{])/).filter(Boolean);
 
 /**
- * One story at a trim level: 0 as written; 1 one affected company; 2 none
+ * One story at a trim level: 0 as written; 1 one related company; 2 none
  * (the template drops its "Also affected" sentence, the model's text the
  * sentence naming them, or falls back to the template when that is its
- * first); 3 the first sentence only. Pure.
+ * first). Pure.
  */
 export function trimStory(text: string, s: StoryFact, values: Record<string, string>, level: number, source: "model" | "template"): { text: string; values: Record<string, string>; source: "model" | "template" } {
   const key = `${s.id}_also`;
-  if (level === 0 || values[key] === undefined) {
-    if (level < 3) return { text, values, source };
-  }
+  if (level === 0 || values[key] === undefined) return { text, values, source };
   const one = values[key]?.split(/, | and /)[0];
   const vals = level === 1 && one ? { ...values, [key]: one } : values;
   // One company now: "{a_also} are also exposed" becomes "is".
   if (level === 1) return { text: text.replace(new RegExp(`\\{${key}\\} are\\b`), `{${key}} is`), values: vals, source };
   const tag = `{${key}}`;
   if (source === "template") {
-    const own = storyTemplate(s, values).replace(/ Also affected: \{[a-f]_also\}\.$/, "");
-    return { text: level >= 3 ? sentencesOf(own)[0]! : own, values, source };
+    return { text: storyTemplate(s, values).replace(/ Also affected: \{[a-f]_also\}\.$/, ""), values, source };
   }
-  let ss = sentencesOf(text);
-  if (ss[0]!.includes(tag)) return trimStory(storyTemplate(s, values), s, values, level, "template");
-  ss = ss.filter((x) => !x.includes(tag));
-  return { text: (level >= 3 ? ss.slice(0, 1) : ss).join(" "), values, source };
+  const ss = sentencesOf(text);
+  if (ss.some((x) => x.includes(tag) && STORY_REQUIRED.some((k) => x.includes(`{${s.id}_${k}}`)))) return trimStory(storyTemplate(s, values), s, values, level, "template");
+  return { text: ss.filter((x) => !x.includes(tag)).join(" "), values, source };
 }
 
 /** The reader's top stories: their holdings or watchlist first (rule 1), then the shared order; at most SHOWN. Pure. */
@@ -1076,7 +1243,7 @@ export type Metric = {
   /** One plain-English line: what the number is and as of when. */
   label: string;
   tone: "up" | "down" | "level";
-  /** Where it leads: the story (its analysis for admins, else the stock page), a stock page, the calendar, or nowhere. */
+  /** Where it leads: the story (its analysis, /app?story=), a stock page, the calendar, or nowhere. */
   link: { kind: "story"; storyId: string; ticker: string } | { kind: "ticker"; ticker: string } | { kind: "calendar" } | null;
 };
 
@@ -1142,7 +1309,10 @@ export function buildMetrics(f: BriefFacts): Metric[] {
   const stories: Metric[] = [];
   for (const s of f.stories.slice(0, SHOWN)) {
     if (!s.ticker) continue;
-    if (s.move !== null) {
+    if (s.own) {
+      // The stock's own move first, its sector's beside it.
+      stories.push({ id: `story:${s.id}`, value: pctSigned(s.own.stock), label: `${s.ticker} ${EVENT_SHORT[s.eventType] ?? "news"}, sector ${pctSigned(s.own.etf)}`, tone: toneOf(s.own.stock * 100, 1), link: { kind: "story", storyId: s.storyId, ticker: s.ticker } });
+    } else if (s.move !== null) {
       stories.push({ id: `story:${s.id}`, value: signed(s.move * 100, 1, "%"), label: `${s.ticker} vs sector, ${EVENT_SHORT[s.eventType] ?? "news"}`, tone: toneOf(s.move * 100, 1), link: { kind: "story", storyId: s.storyId, ticker: s.ticker } });
     } else if (s.ripple) {
       stories.push({ id: `story:${s.id}`, value: signed(s.ripple.move * 100, 1, "%"), label: `${s.ripple.ticker} after ${s.company}'s news`, tone: toneOf(s.ripple.move * 100, 1), link: { kind: "story", storyId: s.storyId, ticker: s.ripple.ticker } });

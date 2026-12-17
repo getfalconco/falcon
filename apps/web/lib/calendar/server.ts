@@ -130,6 +130,11 @@ export function expectedMoveDetails(card: EarningsMoveCard): Record<string, unkn
     optionsImplied: card.traders,
     optionsImpliedText: card.text.traders,
     optionsAsOf: card.text.optionsAsOf,
+    // The straddle itself (to the first expiry after the report), its expiry and snapshot session: the brief shows
+    // the straddle, since the event-only figure above subtracts ordinary days at trailing volatility.
+    straddleImplied: card.inputs?.straddle ?? null,
+    optionsExpiry: card.inputs?.expiry ?? null,
+    optionsSnapshot: card.inputs?.snapshot ?? null,
     when: card.when,
     source: "Falcon v2 (ticker page earnings card)",
   };

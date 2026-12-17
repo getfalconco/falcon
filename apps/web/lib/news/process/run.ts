@@ -52,8 +52,7 @@ import { yahooChart, yahooQuotes } from "../../desk/tools/yahoo.ts";
 import { dataNumbers, verifyCitation, type SourceEntry } from "../../desk/citations.ts";
 import { primaryTicker } from "../../../../../packages/engine/src/news/stories.ts";
 import { addDays, nyseSessions } from "../../../../../packages/engine/src/study/abnormal.ts";
-import { MARKET_ETF, SECTOR_ETF } from "../../../../../packages/engine/src/study/earnings-events.ts";
-import { sectorFor } from "../../../scripts/sic-sectors.mjs";
+import { etfOf } from "./sector-etf.ts";
 import companySic from "../../../../../packages/engine/data/company-sic.json";
 import companyIndustry from "../../../../../packages/engine/data/company-industry.json";
 import pitGraph from "../../../../../packages/engine/data/graph-pit.json";
@@ -206,12 +205,7 @@ async function readUniverse(pool: pg.Pool): Promise<Universe> {
   return out;
 }
 
-/** A ticker's sector ETF (SPY when unknown). */
-export function etfOf(ticker: string): string {
-  const dashed = ticker.replace(/\./g, "-");
-  const sector = (sectorFor as (t: string, sic: number | undefined) => string | null)(dashed, SIC[dashed]);
-  return (sector && SECTOR_ETF[sector]) || MARKET_ETF;
-}
+export { etfOf };
 
 const NY_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
 const nyDay = (ms: number | string) => NY_DAY.format(new Date(ms));

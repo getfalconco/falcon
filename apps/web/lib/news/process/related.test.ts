@@ -105,6 +105,41 @@ test("helper: graph links first, every source labelled, one slot per company, ca
   assert.ok(!relatedAsOf([edge("GGG", "AAA", "competitor", "marginal", "2026-06-01")], "AAA", "2026-01-01", { industry: TABLE }).some((x) => x.source === "graph"));
 });
 
+test("helper: the filing graph corrects SIC peers: a supplier to the industry, a company of another sector, a broad code", () => {
+  const T: Record<string, readonly [number, number | null]> = {
+    HOME: [1520, 50],
+    BLDR: [1531, 40], // homebuilder under the other code: a peer through the group
+    INSL: [1520, 5], // insulation installer filed as a builder; names BLDR a customer
+    JAIL: [1520, 4], // prison operator filed as a builder; names PRSN a competitor
+    PRSN: [8744, 3],
+    CONS: [7389, 60], // consultant under the broad business-services code
+    PAY: [7389, 500], // a payments network under the same broad code
+    ITA: [7371, 30],
+    ITB: [7371, 20],
+    ITC: [7371, 10],
+  };
+  const edges = [
+    edge("INSL", "BLDR", "customer"),
+    edge("JAIL", "PRSN", "competitor"),
+    edge("CONS", "ITA", "competitor"),
+    edge("CONS", "ITB", "competitor"),
+    edge("ITA", "ITC", "competitor"),
+    edge("ITB", "ITC", "competitor"),
+    edge("ITA", "ITB", "competitor"),
+  ];
+  const graph = (t: string) => linksAsOf(edges, t, "2026-01-01");
+  const home = industryPeers("HOME", T, () => true, graph);
+  assert.deepEqual(home.map((x) => `${x.ticker}:${x.relation}`), ["BLDR:peer", "INSL:supplier"]);
+  assert.match(home[1]!.why, /name BLDR, in HOME's industry, as customers/);
+  // Without the graph the SIC code alone decides, as before.
+  assert.deepEqual(industryPeers("HOME", T, () => true).map((x) => x.ticker), ["INSL", "JAIL", "BLDR"]);
+  // A broad code makes no peers alone; with the graph, the companies its competitors name.
+  assert.deepEqual(industryPeers("CONS", T, () => true), []);
+  assert.deepEqual(industryPeers("CONS", T, () => true, graph).map((x) => x.ticker), ["ITC"]);
+  const r = relatedAsOf(edges, "HOME", "2026-01-01", { industry: T });
+  assert.deepEqual(r.map((x) => `${x.ticker}:${x.relation}`), ["BLDR:peer", "INSL:supplier"]);
+});
+
 test("helper: value-chain neighbours come round robin over a theme's groups and respect the universe", () => {
   const all = valueChainNeighbours("TSLA", () => true).map((x) => x.ticker);
   assert.deepEqual(all.slice(0, 3), ["RIVN", "ALB", "CHPT"]);
@@ -133,6 +168,23 @@ test("helper on the real graph: TSLA gets EV makers, lithium and charging", () =
 });
 
 // ---------------------------------------------------------------- link hygiene
+
+test("helper on the real graph: homebuilders, IT services and packaged foods, with their suppliers labelled", () => {
+  const rel = (t: string) => relatedAsOf(PIT, t, "2026-12-17", { issuer: issuerInfo({ "920760": ["LENNAR CORP", ["LEN", "LEN.B"]] }) });
+  const has = (t: string, want: string[], role = "peer") => {
+    const r = rel(t);
+    for (const w of want) assert.equal(r.find((x) => x.ticker === w)?.relation, role, `${t}: ${w} not a ${role} in ${r.map((x) => `${x.ticker}:${x.relation}`).join(" ")}`);
+    return r;
+  };
+  const len = has("LEN", ["DHI", "PHM", "TOL", "KBH"]);
+  assert.equal(len.find((x) => x.ticker === "IBP")?.relation, "supplier");
+  assert.ok(!len.some((x) => x.ticker === "GEO"), "GEO is a prison operator");
+  const acn = rel("ACN");
+  for (const w of ["IBM", "CTSH", "INFY", "EPAM"]) assert.ok(acn.some((x) => x.ticker === w), `ACN: ${w} missing`);
+  assert.ok(!acn.some((x) => ["V", "MA", "UBER"].includes(x.ticker)), "ACN is not a payments peer");
+  const gis = has("GIS", ["KHC", "POST"]);
+  assert.equal(gis.find((x) => x.ticker === "INGR")?.relation, "supplier");
+});
 
 test("hygiene: another share class of the primary is never related; a spin-off is marked a corporate relation", () => {
   const industry = { WLY: [2731, 2.5], WLYB: [2731, 2.5], SCHL: [2731, 2.6], FDX: [4513, 60], FDXF: [4513, 15], UPS: [4513, 90] } as const;

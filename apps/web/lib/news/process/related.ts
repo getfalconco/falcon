@@ -8,10 +8,22 @@
  *                customer, supplier, competitor and partner links stated in
  *                annual reports, known on the story's date, ticker-audited.
  *   peer         "peer (same industry)": companies with the primary's SEC SIC
- *                code, then (when that gives too few) the same industry
- *                group (INDUSTRY_GROUPS, a few SIC codes GICS puts in one
- *                industry), ranked by market cap, at least $2B or a tenth of
+ *                code or in its industry group (INDUSTRY_GROUPS, a few SIC
+ *                codes GICS puts in one industry), at least $2B or a tenth of
  *                the primary's (packages/engine/data/company-industry.json).
+ *                With the filing graph (industryPeers' `graph`), SIC codes
+ *                are checked against what companies' own annual reports say:
+ *                a company that names a customer in the primary's industry
+ *                is listed as a supplier to it, not a peer (IBP sells
+ *                insulation to homebuilders); one whose reports name only
+ *                competitors outside the industry is no peer (GEO, a prison
+ *                operator filed under SIC 1520); peers sharing graph
+ *                counterparties or competitors with the primary rank first,
+ *                then by market cap. A broad code (BROAD_SIC: 7389 "business
+ *                services", blank checks) never makes peers by itself: the
+ *                industry is the SIC codes of the primary's own graph
+ *                competitors, and a peer there must be named a competitor by
+ *                two of them (ACN: INFY, EPAM, not V and MA).
  *   value_chain  "Falcon's curated value-chain map" (VALUE_CHAIN below): a
  *                handful of well-known supply chains (storage systems buy
  *                memory and drives; fabless chips are made by foundries; EV
@@ -47,6 +59,7 @@
 import industryFile from "../../../../../packages/engine/data/company-industry.json";
 import { issuerRelation, type IssuerInfo } from "../../../../../packages/engine/src/news/issuer.ts";
 import { dotted, formerNameOf, linksAsOf, type PitEdge, type PrimaryLink } from "./links.ts";
+import { sectorForSic } from "../../../scripts/sic-sectors.mjs";
 
 export type RelatedSource = "graph" | "peer" | "value_chain";
 
@@ -110,7 +123,18 @@ export const INDUSTRY_GROUPS: { name: string; sic: number[] }[] = [
   { name: "pharmaceuticals and biotechnology", sic: [2834, 2836] },
   { name: "banks", sic: [6021, 6022] },
   { name: "electric utilities", sic: [4911, 4931] },
+  // GICS Homebuilding: EDGAR files some builders under 1520 (general building contractors), most under 1531.
+  { name: "homebuilders", sic: [1520, 1531] },
+  // GICS Packaged Foods & Meats: SIC 2000 to 2069 and 2090 to 2099 (2070s fats and oils are agricultural products, 2080s beverages).
+  { name: "packaged foods", sic: [...range(2000, 2069), ...range(2090, 2099)] },
 ];
+
+function range(from: number, to: number): number[] {
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
+/** SIC codes too broad to make peers by themselves (7389 puts Accenture with Visa and Uber); the graph names the industry instead. */
+export const BROAD_SIC: readonly number[] = [6770, 7389, 9995];
 
 type Neighbour = {
   label: string;
@@ -219,6 +243,18 @@ export const VALUE_CHAIN: Theme[] = [
     ],
   },
   {
+    id: "packaged_foods",
+    name: "packaged food makers",
+    members: ["GIS", "KHC", "CPB", "CAG", "POST", "K", "SJM", "MDLZ", "HRL", "MKC", "HSY", "LW", "BRBR", "FLO", "THS", "TWNK", "SMPL"],
+    groups: [
+      {
+        label: "starch and sweetener makers that supply packaged food makers",
+        relation: "supplier",
+        tickers: ["INGR"],
+      },
+    ],
+  },
+  {
     id: "lithium",
     name: "lithium producers",
     members: ["ALB", "SQM", "LAC"],
@@ -261,12 +297,19 @@ export function sameIndustry(a: number | null | undefined, b: number | null | un
   return !!g && g.sic.includes(b);
 }
 
-/** Graph links in ripple order (see the header). Pure. */
-export function rankGraphLinks(links: readonly PrimaryLink[], primarySic: number | null, sicOf: (t: string) => number | null): PrimaryLink[] {
+/** Graph links in ripple order (see the header). `opts`: the primary's industry when its SIC code is broad, and how many graph counterparties a link shares with the primary (more first, after the relation). Pure. */
+export function rankGraphLinks(
+  links: readonly PrimaryLink[],
+  primarySic: number | null,
+  sicOf: (t: string) => number | null,
+  opts: { inIndustry?: (t: string) => boolean; shared?: (t: string) => number } = {},
+): PrimaryLink[] {
+  const inIndustry = opts.inIndustry ?? ((t: string) => sameIndustry(primarySic, sicOf(t)));
   const key = (l: PrimaryLink) => [
     (TIER_RANK[l.tier] ?? 3) + (l.relation === "partner" ? 1 : 0),
-    sameIndustry(primarySic, sicOf(l.ticker)) ? 0 : 1,
+    inIndustry(l.ticker) ? 0 : 1,
     REL_RANK[l.relation] ?? 3,
+    -(opts.shared?.(l.ticker) ?? 0),
     l.basis === "history" ? 0 : 1,
   ];
   return [...links].sort((a, b) => {
@@ -277,8 +320,43 @@ export function rankGraphLinks(links: readonly PrimaryLink[], primarySic: number
   });
 }
 
-/** Industry peers of `primary`: same SIC code by market cap, then the same industry group by market cap. Pure. */
-export function industryPeers(primary: string, table: Readonly<Record<string, IndustryRow>>, allowed: (t: string) => boolean): { ticker: string; sic: number; cap: number | null; why: string }[] {
+/** A company's filing-graph links known on the story's date (links.ts linksAsOf, bound to the edges and the day). */
+export type GraphLookup = (ticker: string) => readonly PrimaryLink[];
+
+/**
+ * The SIC codes of the primary's industry: its group's (or its own code), or,
+ * for a broad code (BROAD_SIC), the codes at least two of its graph
+ * competitors share (none without the graph). Pure.
+ */
+export function primaryIndustry(primary: string, table: Readonly<Record<string, IndustryRow>>, graph?: GraphLookup): { sics: ReadonlySet<number>; broad: boolean } {
+  const me = industryOf(table, primary);
+  if (!me) return { sics: new Set(), broad: false };
+  if (!BROAD_SIC.includes(me[0])) return { sics: new Set(groupOf(me[0])?.sic ?? [me[0]]), broad: false };
+  const count = new Map<number, number>();
+  for (const l of graph?.(dotted(primary)) ?? []) {
+    if (l.relation !== "competitor") continue;
+    const sic = industryOf(table, l.ticker)?.[0];
+    if (sic && !BROAD_SIC.includes(sic)) count.set(sic, (count.get(sic) ?? 0) + 1);
+  }
+  return { sics: new Set([...count].filter(([, n]) => n >= 2).map(([sic]) => sic)), broad: true };
+}
+
+/** The GICS-like sector of a company's SIC code (scripts/sic-sectors.mjs), or null. */
+function sectorOfTicker(table: Readonly<Record<string, IndustryRow>>, t: string): string | null {
+  const sic = industryOf(table, t)?.[0];
+  return sic ? ((sectorForSic as (s: number) => string | null)(sic) ?? null) : null;
+}
+
+export type IndustryPeer = { ticker: string; sic: number; cap: number | null; why: string; relation: "peer" | "supplier" | "customer" };
+
+/**
+ * Industry peers of `primary` (see the header). Without `graph`: same SIC code
+ * by market cap, then the same industry group by market cap. With it: the
+ * graph corrects the SIC code (suppliers to the industry relabelled,
+ * companies whose reports name competitors only in another sector left out) and ranks peers by the counterparties they share with the primary,
+ * then same SIC code first, then market cap. Pure.
+ */
+export function industryPeers(primary: string, table: Readonly<Record<string, IndustryRow>>, allowed: (t: string) => boolean, graph?: GraphLookup): IndustryPeer[] {
   const me = industryOf(table, primary);
   if (!me) return [];
   const p = dotted(primary);
@@ -288,24 +366,60 @@ export function industryPeers(primary: string, table: Readonly<Record<string, In
   const rows = Object.entries(table)
     .map(([t, [sic, cap]]) => ({ ticker: dotted(t), sic, cap }))
     .filter((r) => r.ticker !== p && allowed(r.ticker) && (floor === 0 || (r.cap !== null && r.cap >= floor)));
-  const same = rows
-    .filter((r) => r.sic === me[0])
-    .sort(byCap)
-    .map((r) => ({
-      ...r,
-      why: `same SEC industry code (SIC ${r.sic}) as ${p}`,
-    }));
+  const ind = primaryIndustry(p, table, graph);
   const g = groupOf(me[0]);
-  const group = g
-    ? rows
-        .filter((r) => r.sic !== me[0] && g.sic.includes(r.sic))
-        .sort(byCap)
-        .map((r) => ({
-          ...r,
-          why: `same industry as ${p} (${g.name}: SIC ${r.sic} and ${me[0]})`,
-        }))
-    : [];
-  return [...same, ...group];
+
+  if (!graph) {
+    if (ind.broad) return [];
+    const same = rows.filter((r) => r.sic === me[0]).sort(byCap).map((r) => ({ ...r, relation: "peer" as const, why: `same SEC industry code (SIC ${r.sic}) as ${p}` }));
+    const group = g
+      ? rows
+          .filter((r) => r.sic !== me[0] && g.sic.includes(r.sic))
+          .sort(byCap)
+          .map((r) => ({ ...r, relation: "peer" as const, why: `same industry as ${p} (${g.name}: SIC ${r.sic} and ${me[0]})` }))
+      : [];
+    return [...same, ...group];
+  }
+
+  const sicOf = (t: string) => industryOf(table, t)?.[0] ?? null;
+  const inIndustry = (t: string) => {
+    const s = sicOf(t);
+    return s !== null && ind.sics.has(s);
+  };
+  const mySector = sectorOfTicker(table, p);
+  const mine = graph(p);
+  const myCounterparties = new Set(mine.map((l) => l.ticker));
+  const myCompetitors = new Set(mine.filter((l) => l.relation === "competitor").map((l) => l.ticker));
+  const out: (IndustryPeer & { shared: number })[] = [];
+  for (const r of rows) {
+    if (!ind.sics.has(r.sic)) continue;
+    const links = graph(r.ticker).filter((l) => l.ticker !== p);
+    const inside = links.filter((l) => l.ticker !== r.ticker && inIndustry(l.ticker));
+    const shared = links.filter((l) => myCounterparties.has(l.ticker)).length;
+    const competesInside = inside.some((l) => l.relation === "competitor") || myCompetitors.has(r.ticker);
+    const base = ind.broad
+      ? `named a competitor by ${links.filter((l) => l.relation === "competitor" && myCompetitors.has(l.ticker)).map((l) => l.ticker).slice(0, 3).join(", ")}, competitors of ${p} in its annual reports (SIC ${r.sic})`
+      : r.sic === me[0]
+        ? `same SEC industry code (SIC ${r.sic}) as ${p}`
+        : `same industry as ${p} (${g?.name ?? "industry group"}: SIC ${r.sic} and ${me[0]})`;
+    // A broad code: the industry comes from the graph, so a peer must be named a competitor by two of the primary's competitors.
+    if (ind.broad && links.filter((l) => l.relation === "competitor" && myCompetitors.has(l.ticker)).length < 2) continue;
+    if (!competesInside) {
+      // It sells to companies of the primary's industry and buys from none: a supplier to the industry (IBP to homebuilders).
+      const sells = inside.filter((l) => l.relation === "customer").map((l) => l.ticker);
+      if (sells.length && !inside.some((l) => l.relation === "supplier")) {
+        out.push({ ...r, relation: "supplier", shared, why: `${base}, but its annual reports name ${sells.slice(0, 2).join(" and ")}, in ${p}'s industry, as customers: a supplier to the industry` });
+        continue;
+      }
+      // Its own reports place it in another sector: every competitor they name is outside the primary's (GEO, a prison operator under SIC 1520, names CXW).
+      const comps = links.filter((l) => l.relation === "competitor");
+      if (comps.length && !inside.length && comps.every((l) => sectorOfTicker(table, l.ticker) !== mySector)) continue;
+    }
+    out.push({ ...r, relation: "peer", shared, why: base });
+  }
+  return out
+    .sort((a, b) => Number(a.relation !== "peer") - Number(b.relation !== "peer") || b.shared - a.shared || Number(b.sic === me[0]) - Number(a.sic === me[0]) || byCap(a, b))
+    .map(({ shared: _shared, ...x }) => x);
 }
 
 /** Value-chain neighbours of `primary` from VALUE_CHAIN, round robin over each theme's groups. Pure. */
@@ -357,9 +471,22 @@ export function relatedAsOf(edges: readonly PitEdge[], primary: string, asOf: st
   const sicOf = (t: string) => industryOf(table, t)?.[0] ?? null;
   const capOf = (t: string) => industryOf(table, t)?.[1] ?? null;
 
-  const graph = rankGraphLinks(linksAsOf(edges, p, asOf), sicOf(p), sicOf).filter((l) => relationOf(l.ticker)?.kind !== "same_issuer");
+  // Every company's own links on the day: they check SIC codes against the annual reports (industryPeers) and rank links by shared counterparties.
+  const memo = new Map<string, PrimaryLink[]>();
+  const lookup: GraphLookup = (t) => {
+    const k = dotted(t);
+    let v = memo.get(k);
+    if (!v) memo.set(k, (v = linksAsOf(edges, k, asOf)));
+    return v;
+  };
+  const mine = new Set(lookup(p).map((l) => l.ticker));
+  const ind = primaryIndustry(p, table, lookup);
+  const graph = rankGraphLinks(lookup(p), sicOf(p), sicOf, {
+    ...(ind.broad ? { inIndustry: (t: string) => ind.sics.has(sicOf(t) ?? -1) } : {}),
+    shared: (t) => lookup(t).filter((l) => mine.has(l.ticker)).length,
+  }).filter((l) => relationOf(l.ticker)?.kind !== "same_issuer");
   const graphBy = new Map(graph.map((l) => [l.ticker, l]));
-  const peers = industryPeers(p, table, allowed);
+  const peers = industryPeers(p, table, allowed, lookup);
   const peerBy = new Map(peers.map((x) => [x.ticker, x]));
   const chain = valueChainNeighbours(p, allowed);
   const chainBy = new Map(chain.map((x) => [x.ticker, x]));
@@ -377,7 +504,9 @@ export function relatedAsOf(edges: readonly PitEdge[], primary: string, asOf: st
   for (const x of chain) if (n < (opts.valueChainFirst ?? 4) && take(x.ticker)) n++;
   const maxPeers = opts.maxPeers ?? 8;
   const peerCount = () => [...picked.keys()].filter((t) => !graphBy.has(t) && !chainBy.has(t)).length;
-  for (const x of peers) if (peerCount() < maxPeers && !picked.has(x.ticker)) take(x.ticker);
+  for (const x of peers) if (x.relation === "peer" && peerCount() < maxPeers && !picked.has(x.ticker)) take(x.ticker);
+  // Suppliers and customers of the industry the SIC code would have called peers.
+  for (const x of peers) if (x.relation !== "peer") take(x.ticker);
   for (const l of graph) take(l.ticker);
   for (const x of chain) take(x.ticker);
 
@@ -393,8 +522,8 @@ export function relatedAsOf(edges: readonly PitEdge[], primary: string, asOf: st
     const base: PrimaryLink = g ?? {
       ticker: t,
       name: null,
-      // A curated supplier or customer says more than a shared industry code.
-      relation: vc && vc.relation !== "peer" ? vc.relation : "peer",
+      // A curated supplier or customer says more than a shared industry code; the graph may relabel a same-code company too.
+      relation: vc && vc.relation !== "peer" ? vc.relation : (peer?.relation ?? "peer"),
       tier: "none",
       firstSeen: "",
       basis: vc ? "curated" : "sic",
@@ -418,4 +547,4 @@ export function relatedAsOf(edges: readonly PitEdge[], primary: string, asOf: st
   return out.sort((a, b) => SOURCE_ORDER.indexOf(a.r.source) - SOURCE_ORDER.indexOf(b.r.source) || a.rank - b.rank).map((x) => x.r);
 }
 
-export const RELATED_METHOD = `Related companies, each labelled by source: links in ${SOURCE_LABEL.graph} (customers, suppliers, competitors and partners stated in annual reports, known on the story's date, tickers audited against SEC data); ${SOURCE_LABEL.peer} (the same SEC SIC code, or a few codes GICS puts in one industry, ranked by market cap); and ${SOURCE_LABEL.value_chain} (a small list of well-known supply chains, Falcon's judgement, not data). At most ${RELATED_CAP}: up to 5 graph links first, then up to 4 value-chain neighbours, then peers, then the remaining graph links. Companies only the story names are candidate links.`;
+export const RELATED_METHOD = `Related companies, each labelled by source: links in ${SOURCE_LABEL.graph} (customers, suppliers, competitors and partners stated in annual reports, known on the story's date, tickers audited against SEC data); ${SOURCE_LABEL.peer} (the same SEC SIC code, or a few codes GICS puts in one industry, checked against the filing graph: a company whose reports name customers in the industry is a supplier to it, one whose reports name competitors only elsewhere is left out; for a broad code the industry of the primary's graph competitors; ranked by shared graph counterparties, then market cap); and ${SOURCE_LABEL.value_chain} (a small list of well-known supply chains, Falcon's judgement, not data). At most ${RELATED_CAP}: up to 5 graph links first, then up to 4 value-chain neighbours, then peers, then the remaining graph links. Companies only the story names are candidate links.`;

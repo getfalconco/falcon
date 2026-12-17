@@ -10,6 +10,8 @@ import { nextFor, storiesFor, type Brief, type Part } from "@/lib/today/brief";
 import { portfolioLine } from "@/lib/today/brief-portfolio";
 import { SHARE_KINDS, lastSession, personalSection, type PersonalStory, type Seg } from "@/lib/today/personal";
 import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
+import { storyHref, storyTarget, takeStoryParam } from "@/lib/workspace/ticker-link";
+import { NewsProcessCard, type ProcessTarget } from "../database/NewsProcessCard";
 import { useWorkspace } from "../context";
 import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { askFalconAI, showFalconChats } from "../lab/app-bridge";
@@ -764,24 +766,24 @@ function useBrief(): { brief: Brief | null; cached: boolean } {
 }
 
 /**
- * The admin's analysis page for a story, or null when this viewer may not
- * open it. Members never get a link (there is no member analysis view yet, and
- * it would send them to the admin sign-in). The admin is reachable from the
- * member app only on a local server (localhost:3000/admin); on
- * app.getfalcon.co its API answers 404, so no link shows there either.
+ * The analysis card a summary story opens (the member's NewsProcessCard, as
+ * on the stock page). Its link is relative (`/app?story=news:123`), so a new
+ * tab lands on this page on any host; a `?story=` in the address opens the
+ * card once on load.
  */
-function useAnalysisLink(): ((storyId: string) => string) | null {
-  const [admin, setAdmin] = useState(false);
+function useStoryCard(brief: Brief | null): { target: ProcessTarget | null; open: (storyId: string) => void; close: () => void } {
+  const [storyId, setStoryId] = useState<string | null>(null);
   useEffect(() => {
-    const { hostname } = window.location;
-    if (hostname !== "localhost" && hostname !== "127.0.0.1") return;
-    const ctl = new AbortController();
-    fetch("/api/admin/session", { cache: "no-store", signal: ctl.signal })
-      .then((r) => setAdmin(r.ok))
-      .catch(() => {});
-    return () => ctl.abort();
+    const id = takeStoryParam();
+    if (id) setStoryId(id);
   }, []);
-  return admin ? (storyId) => `/admin/news?story=${encodeURIComponent(storyId)}` : null;
+  const target = useMemo((): ProcessTarget | null => {
+    const t = storyTarget(storyId);
+    if (!t) return null;
+    const headline = brief?.tickerStories.find((x) => x.storyId === storyId)?.headline ?? "";
+    return { ...t, headline };
+  }, [storyId, brief]);
+  return { target, open: setStoryId, close: () => setStoryId(null) };
 }
 
 function renderParts(parts: readonly Part[]) {
@@ -813,7 +815,8 @@ const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-for
  */
 function Summary({ data, slotDelay }: { data: TodayData | null; slotDelay: number }) {
   const { brief, cached } = useBrief();
-  const analysisLink = useAnalysisLink();
+  const card = useStoryCard(brief);
+  const { openTicker } = useWorkspace();
   const ready = !!brief;
   // The skeleton fades out as the first piece comes in, then goes.
   const [skeleton, setSkeleton] = useState(!cached);
@@ -844,7 +847,8 @@ function Summary({ data, slotDelay }: { data: TodayData | null; slotDelay: numbe
   return (
     <div className={`${SECTION_GAP} grid [&>*]:[grid-area:1/1]`}>
       {skeleton ? <SummarySkeleton hidden={leaving} /> : null}
-      {ready ? <SummaryBody brief={brief} stories={stories} next={nextFor(brief, mine)} portfolio={portfolio} headingId={headingId} baseDelay={cached ? slotDelay : 0} analysisLink={analysisLink} /> : null}
+      {ready ? <SummaryBody brief={brief} stories={stories} next={nextFor(brief, mine)} portfolio={portfolio} headingId={headingId} baseDelay={cached ? slotDelay : 0} openStory={card.open} /> : null}
+      <NewsProcessCard member target={card.target} start={false} onClose={card.close} onStatus={() => undefined} openTicker={openTicker} />
     </div>
   );
 }
@@ -899,7 +903,7 @@ function SummaryBody({
   portfolio,
   headingId,
   baseDelay,
-  analysisLink,
+  openStory,
   next,
 }: {
   brief: Brief;
@@ -909,7 +913,7 @@ function SummaryBody({
   portfolio: Part[] | null;
   headingId: string;
   baseDelay: number;
-  analysisLink: ((storyId: string) => string) | null;
+  openStory: (storyId: string) => void;
 }) {
   // Each piece fades in and rises (.today-piece in globals.css), one step after the one before.
   let step = 0;
@@ -942,8 +946,17 @@ function SummaryBody({
           {stories.map((s) => (
             <li key={s.storyId} style={piece()} className={`today-piece ${BRIEF_TEXT}`}>
               {renderParts(s.parts)}{" "}
-              {analysisLink ? (
-                <a href={analysisLink(s.storyId)} target="_blank" rel="noopener noreferrer" className={`whitespace-nowrap text-fs-13 font-medium text-fore-3 underline decoration-line/30 underline-offset-2 hover:text-fore ${FOCUS}`}>
+              {storyTarget(s.storyId) ? (
+                <a
+                  href={storyHref(s.storyId)}
+                  onClick={(e) => {
+                    // A plain click opens the card here; a modified click opens the link in a new tab.
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    openStory(s.storyId);
+                  }}
+                  className={`whitespace-nowrap text-fs-13 font-medium text-fore-3 underline decoration-line/30 underline-offset-2 hover:text-fore ${FOCUS}`}
+                >
                   Analysis
                 </a>
               ) : null}

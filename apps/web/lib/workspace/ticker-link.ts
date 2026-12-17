@@ -41,3 +41,38 @@ export function takeTickerParam(): string | null {
   }
   return cleanTicker(raw);
 }
+
+/**
+ * A Daily summary story's link: `/app?story=news:123` (relative: the member
+ * app on whatever host serves it, never the admin). The Workspace opens the
+ * Today page and the story's analysis once on load (takeStoryParam).
+ */
+export const storyHref = (storyId: string) => `/app?story=${encodeURIComponent(storyId)}`;
+
+/** "news:123" or "filing:456" as the analysis card's target; null when it is neither. */
+export function storyTarget(storyId: string | null | undefined): { kind: "news" | "filing"; id: number } | null {
+  const m = /^(news|filing):(\d{1,16})$/.exec((storyId ?? "").trim());
+  if (!m) return null;
+  const id = Number(m[2]);
+  return Number.isSafeInteger(id) ? { kind: m[1] as "news" | "filing", id } : null;
+}
+
+/** Whether the address has `?story=` (read without removing it). */
+export function hasStoryParam(): boolean {
+  return typeof window !== "undefined" && new URL(window.location.href).searchParams.has("story");
+}
+
+/** Reads `?story=` once and removes it from the address bar (other parameters stay); null when absent or not a story id. */
+export function takeStoryParam(): string | null {
+  if (typeof window === "undefined") return null;
+  const url = new URL(window.location.href);
+  const raw = url.searchParams.get("story");
+  if (raw === null) return null;
+  url.searchParams.delete("story");
+  try {
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // The address keeps the parameter; the story still opens.
+  }
+  return storyTarget(raw) ? raw.trim() : null;
+}
