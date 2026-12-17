@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Loader2, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowLeft02Icon } from "@hugeicons/core-free-icons";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -37,8 +37,8 @@ import { useAppBridge } from "./lab/app-bridge";
 import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
-import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton, type Icon } from "./shell/ui";
-import { ICON_STROKE, PANEL_TOP, RAILS, Sidebar, TAB_ICON, navTarget, type NavId, type OpenItem } from "./Sidebar";
+import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton } from "./shell/ui";
+import { ICON_STROKE, PANEL_TOP, RAILS, Sidebar, navTarget, type NavId, type OpenItem } from "./Sidebar";
 import { ASSISTANT_NAME } from "./lab/FalconMark";
 import { useOpenChat } from "./lab/open-chat";
 import { SplitArea } from "./split/SplitArea";
@@ -787,13 +787,12 @@ function WorkspaceScoped({
     );
   };
 
-  /** The pane's page header: the page's sidebar icon and name (with its detail), and the pane's actions at the right. */
+  /** The pane's page header: "Acme / page name" (with its detail), and the pane's actions at the right. */
   const stripFor = (target: string | null, role: PaneRole): PageStripProps | null => {
     if (!target) return null;
     const actions = paneActions(target, role);
     if (target === "sightings") {
       return {
-        icon: TAB_ICON.sighting,
         name: "Sightings",
         actions,
       };
@@ -802,22 +801,21 @@ function WorkspaceScoped({
     if (!tab) return null;
     switch (tab.kind) {
       case "dashboard":
-        return { icon: TAB_ICON.dashboard, name: "Today", detail: <TodayDate />, actions, tone: TODAY_BG };
+        return { name: "Today", detail: <TodayDate />, actions, tone: TODAY_BG };
       case "metrics":
-        return { icon: TAB_ICON.metrics, name: "Metrics", actions };
+        return { name: "Metrics", actions };
       case "markets":
-        return { icon: TAB_ICON.markets, name: "Markets", actions };
+        return { name: "Markets", actions };
       case "office":
         // The Office has no page header (its own left pane starts at the top); a split pane keeps one for its name and close button.
-        return role === "single" ? null : { icon: TAB_ICON.office, name: "Office", actions };
+        return role === "single" ? null : { name: "Office", actions };
       case "integrations":
         if (integrationsConnecting) return null;
-        return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
+        return { name: titleFor(tab), actions };
       case "strategy":
-        return { icon: TAB_ICON.strategy, name: ASSISTANT_NAME, detail: <ChatTitle tabId={tab.id} />, actions };
+        return { name: ASSISTANT_NAME, detail: <ChatTitle tabId={tab.id} />, actions };
       case "ticker":
         return {
-          icon: TAB_ICON.ticker,
           name: tab.ticker,
           trail: {
             onBack: () => goBack(role),
@@ -829,7 +827,6 @@ function WorkspaceScoped({
         };
       case "sighting":
         return {
-          icon: TAB_ICON.sighting,
           name: titleFor(tab),
           actions: (
             <>
@@ -1046,24 +1043,23 @@ function StockScreen({ ticker, label, strip }: { ticker: string; label: string; 
 }
 
 type PageStripProps = {
-  icon: Icon;
   name: string;
   detail?: React.ReactNode;
   actions?: React.ReactNode;
-  /** A page under another (a stock page under Markets): a back arrow and "Parent > current" in place of the icon and name. */
+  /** A page under another (a stock page under Markets): a back arrow and "Acme / Parent / current". */
   trail?: { onBack: () => void; parent: string; onParent: () => void; current: React.ReactNode };
   /** The page's own background classes when it is not the frame's surface (Today), so the strip matches it. */
   tone?: string;
 };
 
 /**
- * A pane's page header: a 54px strip with the page's sidebar icon, its name in
- * semibold and a detail in regular weight after a comma ("Today, Dec 10,
- * 2026") and the pane's buttons at the right, with no rule under it: it takes
+ * A pane's page header: a 54px strip with the workspace breadcrumb ("Acme /
+ * Today"), the page name's detail in regular weight after a comma ("Today, Dec
+ * 10, 2026") and the pane's buttons at the right, with no rule under it: it takes
  * the page's background (`tone`, Today's off-white) so header and page read as
  * one surface.
  */
-function PageStrip({ icon: I, name, detail, actions, trail, tone }: PageStripProps) {
+function PageStrip({ name, detail, actions, trail, tone }: PageStripProps) {
   const bg = tone ? `${tone} rounded-t-[inherit]` : "";
   if (trail) {
     return (
@@ -1078,18 +1074,21 @@ function PageStrip({ icon: I, name, detail, actions, trail, tone }: PageStripPro
         </button>
         <span aria-hidden className="h-5 w-px shrink-0 bg-line/[0.1]" />
         <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center">
-          <ol className="flex min-w-0 items-center gap-1.5 text-fs-14 leading-fs-20">
+          <ol className="flex min-w-0 items-center gap-2 text-fs-14 leading-fs-20">
+            <li className="shrink-0">
+              <WorkspaceCrumb />
+            </li>
             <li className="shrink-0">
               <button
                 type="button"
                 onClick={trail.onParent}
-                className="rounded text-fore-3 outline-none transition-colors hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
+                className="rounded font-medium text-quiet outline-none transition-colors hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
               >
                 {trail.parent}
               </button>
             </li>
             <li aria-hidden className="shrink-0 text-faint">
-              <ChevronRight width={14} height={14} strokeWidth={ICON_STROKE} />
+              /
             </li>
             <li className="min-w-0">
               <h1 aria-current="page" className="truncate font-medium text-fore">
@@ -1104,15 +1103,36 @@ function PageStrip({ icon: I, name, detail, actions, trail, tone }: PageStripPro
   }
   return (
     <div data-pane-header className={`flex h-[54px] shrink-0 items-center gap-3 pl-4 pr-2 ${bg}`}>
-      <h1 className="flex min-w-0 flex-1 items-center gap-2 text-fs-14 leading-fs-20 text-fore">
-        <I width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
-        <span className="min-w-0 truncate">
-          <span className="font-semibold">{name}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-2 text-fs-14 leading-fs-20">
+        <WorkspaceCrumb />
+        <h1 className="min-w-0 truncate text-fore">
+          <span className="font-medium">{name}</span>
           {detail}
-        </span>
-      </h1>
+        </h1>
+      </div>
       {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
     </div>
+  );
+}
+
+/**
+ * The workspace at the start of every page header: a placeholder logo (an amber
+ * rounded square with a dark mark, drawn here), the name "Acme" and a "/"
+ * before the page name. Static; it never truncates, the page name does.
+ */
+function WorkspaceCrumb() {
+  return (
+    <span className="flex shrink-0 select-none items-center gap-2">
+      <span aria-hidden className="flex h-5 w-5 items-center justify-center rounded-[6px] bg-[#F5A524] text-[#1F1A14]">
+        <svg viewBox="0 0 12 12" width={11} height={11} fill="currentColor">
+          <path d="M6 1.75 10.5 10H1.5z" />
+        </svg>
+      </span>
+      <span className="font-medium text-quiet">Acme</span>
+      <span aria-hidden className="text-faint">
+        /
+      </span>
+    </span>
   );
 }
 
