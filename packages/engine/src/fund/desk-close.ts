@@ -7,7 +7,7 @@
 
 import { addDays } from "../study/abnormal.ts";
 import { attribution } from "./attribution.ts";
-import { BENCHMARK, DEFAULT_LIMITS, LIMIT_BOUNDS } from "./config.ts";
+import { BENCHMARK, DEFAULT_LIMITS, EXPERIMENT_RULES, LIMIT_BOUNDS, isFixedLimit } from "./config.ts";
 import { askAgent, finishRun, saveDoc, sendMessage, type FundCtx } from "./context.ts";
 import { lastReadableBarDate } from "./data.ts";
 import { FactBook } from "./facts.ts";
@@ -240,6 +240,9 @@ export function clampLimits(a: CommitteeAnswer["limits"]): { limits: Omit<Limits
     if (!Number.isFinite(v)) {
       notes.push(`${k}: not a number, kept the default.`);
       v = DEFAULT_LIMITS[k];
+    } else if (isFixedLimit(k) && v !== lo) {
+      notes.push(`${k}: ${v} set to ${lo}, fixed by the experiment rules.`);
+      v = lo;
     } else if (v < lo || v > hi) {
       notes.push(`${k}: ${v} is outside ${lo} to ${hi}, clamped.`);
       v = Math.min(hi, Math.max(lo, v));
@@ -271,6 +274,7 @@ export async function committeeStep(ctx: FundCtx, trigger: Trigger): Promise<Fun
     .map((k) => {
       const unit = k === "maxNames" ? "count" : k === "minPrice" ? "usd" : "pct";
       const [lo, hi] = LIMIT_BOUNDS[k];
+      if (isFixedLimit(k)) return `${k}: fixed by the experiment rules at {${facts.add(`Experiment rule ${k}`, lo, unit, "experiment rules (code)", t0)}}; set it to exactly this value`;
       return `${k}: now {${facts.add(`Current limit ${k}`, L[k], unit, "Investment Committee limits", L.setAt || t0)}}, allowed range {${facts.add(`Lowest allowed ${k}`, lo, unit, "fund rules (code)", t0)}} to {${facts.add(`Highest allowed ${k}`, hi, unit, "fund rules (code)", t0)}}`;
     })
     .join("\n");
@@ -300,6 +304,7 @@ export async function committeeStep(ctx: FundCtx, trigger: Trigger): Promise<Fun
     `PIPELINE (last two months): ${funnel}\nBy quant verdict: ${verdictLine || "none"}`,
     `IDEA RESULTS (latest daily report): ${scoreLine || "none yet"}`,
     macro ? `MACRO VIEW: ${docLine(macro)}` : "",
+    `EXPERIMENT RULES (fixed; only the fund's owner changes them): ${EXPERIMENT_RULES.shortSelling ? "short selling allowed" : "no short selling"}, largest single position, largest sector and daily loss limit as given below.`,
     `LIMITS (answer in percent where the limit is a share, e.g. 5 for five percent; dollars for min_price; a count for max_names):\n${limitLine}`,
   ]
     .filter(Boolean)

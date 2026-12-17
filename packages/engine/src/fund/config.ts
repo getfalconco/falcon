@@ -48,33 +48,62 @@ export const QUOTE_CHECK = {
   liquidAdvUsd: 50_000_000,
 } as const;
 
-/** Limits used until the Investment Committee sets its own. */
+/**
+ * The experiment's own rules (the experiment doc). The one place they live:
+ * the Investment Committee's prompt, the Risk checks, the PM's caps and the
+ * page's Rules section all read them from here. Only the owner changes them;
+ * the Committee cannot move them, and code holds every stored or proposed
+ * limit to them (rulesApplied).
+ */
+export const EXPERIMENT_RULES = {
+  shortSelling: false,
+  maxPositionPct: 0.1,
+  maxSectorPct: 0.3,
+  dailyLossLimitPct: 0.03,
+} as const;
+
+/** The limits the experiment rules fix, as limit values (no short selling is a short limit of zero). */
+export const FIXED_LIMITS = {
+  maxPositionPct: EXPERIMENT_RULES.maxPositionPct,
+  maxShortPct: EXPERIMENT_RULES.shortSelling ? 0.25 : 0,
+  maxSectorPct: EXPERIMENT_RULES.maxSectorPct,
+  dailyLossLimitPct: EXPERIMENT_RULES.dailyLossLimitPct,
+} as const;
+
+/** Limits used until the Investment Committee sets its own (the fixed ones never change). */
 export const DEFAULT_LIMITS: Omit<Limits, "setAt" | "setBy"> = {
-  maxPositionPct: 0.05,
   maxGrossPct: 1.0,
-  maxShortPct: 0.25,
-  maxSectorPct: 0.25,
   maxNames: 25,
   minCashPct: 0.02,
-  dailyLossLimitPct: 0.02,
   minPrice: 5,
   maxAdvPct: 0.01,
   maxStressLossPct: 0.015,
+  ...FIXED_LIMITS,
 };
 
-/** The range the Committee may set each limit in (code clamps anything outside). */
+/** The range the Committee may set each limit in (code clamps anything outside); a fixed limit's range is its one value. */
 export const LIMIT_BOUNDS: Record<keyof typeof DEFAULT_LIMITS, [number, number]> = {
-  maxPositionPct: [0.01, 0.1],
-  maxGrossPct: [0.2, 1.5],
-  maxShortPct: [0, 0.5],
-  maxSectorPct: [0.1, 0.4],
+  maxPositionPct: [FIXED_LIMITS.maxPositionPct, FIXED_LIMITS.maxPositionPct],
+  maxGrossPct: [0.2, 1.0],
+  maxShortPct: [FIXED_LIMITS.maxShortPct, FIXED_LIMITS.maxShortPct],
+  maxSectorPct: [FIXED_LIMITS.maxSectorPct, FIXED_LIMITS.maxSectorPct],
   maxNames: [5, 40],
   minCashPct: [0, 0.5],
-  dailyLossLimitPct: [0.005, 0.05],
+  dailyLossLimitPct: [FIXED_LIMITS.dailyLossLimitPct, FIXED_LIMITS.dailyLossLimitPct],
   minPrice: [1, 20],
   maxAdvPct: [0.001, 0.05],
   maxStressLossPct: [0.005, 0.03],
 };
+
+/** True for the limits the experiment rules fix. */
+export function isFixedLimit(k: string): k is keyof typeof FIXED_LIMITS {
+  return k in FIXED_LIMITS;
+}
+
+/** Any limits with the experiment rules applied over them (limits stored before the rules were wired in included). Pure. */
+export function rulesApplied<T extends Omit<Limits, "setAt" | "setBy">>(limits: T): T {
+  return { ...limits, ...FIXED_LIMITS };
+}
 
 /**
  * Stress test (risk.ts): a position's worst case is the larger of a gap of

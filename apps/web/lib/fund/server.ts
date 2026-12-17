@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import { attribution, type Attribution } from "../../../../packages/engine/src/fund/attribution.ts";
-import { BENCHMARK, DEFAULT_CAPITAL, DEFAULT_DAILY_CAP_USD, DEFAULT_LIMITS, FILL_MODEL, LIMIT_BOUNDS, PRICE_SOURCE, STRESS } from "../../../../packages/engine/src/fund/config.ts";
+import { BENCHMARK, DEFAULT_CAPITAL, DEFAULT_DAILY_CAP_USD, DEFAULT_LIMITS, EXPERIMENT_RULES, FILL_MODEL, LIMIT_BOUNDS, PRICE_SOURCE, STRESS, rulesApplied } from "../../../../packages/engine/src/fund/config.ts";
 import { readCollection, readState } from "../../../../packages/engine/src/fund/file-store.ts";
 import { AGENTS, DEPARTMENTS, type AgentSpec, type DepartmentId } from "../../../../packages/engine/src/fund/roster.ts";
 import { marketStatus, nextSlot, nyClock, nyDay, SLOTS, slotInstantMs, inWakeHours } from "../../../../packages/engine/src/fund/schedule.ts";
@@ -186,6 +186,7 @@ export type FundView = {
     dailyCapUsd: number;
     defaultLimits: typeof DEFAULT_LIMITS;
     limitBounds: typeof LIMIT_BOUNDS;
+    experimentRules: typeof EXPERIMENT_RULES;
   };
 };
 
@@ -390,7 +391,7 @@ export function buildView(raw: Raw, source: FundView["source"], now: number): Fu
     generatedAt: new Date(now).toISOString(),
     source,
     version,
-    fund: { started: Boolean(st.inceptionDay), capital, inceptionDay: st.inceptionDay, inceptionAt: st.inceptionAt, inceptionSpy: st.inceptionSpy, inceptionSpyAt: st.inceptionSpyAt, limits: st.limits, benchmark: BENCHMARK },
+    fund: { started: Boolean(st.inceptionDay), capital, inceptionDay: st.inceptionDay, inceptionAt: st.inceptionAt, inceptionSpy: st.inceptionSpy, inceptionSpyAt: st.inceptionSpyAt, limits: st.limits ? rulesApplied(st.limits) : st.limits, benchmark: BENCHMARK },
     performance: {
       nav: last?.nav ?? capital,
       navAt: last?.at ?? null,
@@ -419,7 +420,7 @@ export function buildView(raw: Raw, source: FundView["source"], now: number): Fu
     sectors: [...sectorMap.entries()].map(([sector, v]) => ({ sector, ...v })).sort((a, b) => b.long + b.short - (a.long + a.short)),
     attribution: attribution(raw.docs, raw.trades),
     costs: { totalUsd, todayUsd, byAgent, byModel, calls, days },
-    method: { priceSource: PRICE_SOURCE, fill: FILL_MODEL, stress: STRESS, defaultCapital: DEFAULT_CAPITAL, dailyCapUsd: DEFAULT_DAILY_CAP_USD, defaultLimits: DEFAULT_LIMITS, limitBounds: LIMIT_BOUNDS },
+    method: { priceSource: PRICE_SOURCE, fill: FILL_MODEL, stress: STRESS, defaultCapital: DEFAULT_CAPITAL, dailyCapUsd: DEFAULT_DAILY_CAP_USD, defaultLimits: DEFAULT_LIMITS, limitBounds: LIMIT_BOUNDS, experimentRules: EXPERIMENT_RULES },
   };
 }
 

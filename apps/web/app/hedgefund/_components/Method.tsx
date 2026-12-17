@@ -19,9 +19,13 @@ export default function Method({ view }: { view: FundView }) {
     ["Numbers come from code", "No model writes a number. Agents cite figures as placeholders that code fills from computed facts (each with its source and time), or quote a source word for word. Code checks every answer for figures without a source and sends it back once; anything left is flagged on the record. Weights the PM proposes are clamped to the limits by code, and Risk's rules are code."],
     ["Copy rules", "Agents are told to write plain English without em dashes, middle dots, emojis or hype; code cleans what slips through."],
     [
+      "The experiment's rules",
+      `${m.experimentRules.shortSelling ? "Short selling is allowed." : "No short selling."} No single position above ${pct(m.experimentRules.maxPositionPct, 0)} of NAV, no sector above ${pct(m.experimentRules.maxSectorPct, 0)}, and no new risk after a ${pct(m.experimentRules.dailyLossLimitPct, 0)} daily loss. These are fixed for the experiment: the Investment Committee sets the other limits and cannot change these, and code holds every limit to them.`,
+    ],
+    [
       "Risk limits",
       L
-        ? `Largest position ${pct(L.maxPositionPct, 1)} of NAV, gross ${pct(L.maxGrossPct, 0)}, shorts ${pct(L.maxShortPct, 0)}, one sector ${pct(L.maxSectorPct, 0)}, at most ${L.maxNames} names, cash at least ${pct(L.minCashPct, 1)}, no new risk after a ${pct(L.dailyLossLimitPct, 1)} daily loss, no stock under ${money(L.minPrice, 2)}, positions at most ${pct(L.maxAdvPct, 1)} of 20-day dollar volume, and a worst case per position of ${pct(L.maxStressLossPct, 1)} of NAV (the larger of a ${pct(m.stress.gap, 0)} gap or ${m.stress.sigmas} daily moves). Set by ${L.setBy}.`
+        ? `Largest position ${pct(L.maxPositionPct, 1)} of NAV, gross ${pct(L.maxGrossPct, 0)}, ${L.maxShortPct > 0 ? `shorts ${pct(L.maxShortPct, 0)}` : "no shorts"}, one sector ${pct(L.maxSectorPct, 0)}, at most ${L.maxNames} names, cash at least ${pct(L.minCashPct, 1)}, no new risk after a ${pct(L.dailyLossLimitPct, 1)} daily loss, no stock under ${money(L.minPrice, 2)}, positions at most ${pct(L.maxAdvPct, 1)} of 20-day dollar volume, and a worst case per position of ${pct(L.maxStressLossPct, 1)} of NAV (the larger of a ${pct(m.stress.gap, 0)} gap or ${m.stress.sigmas} daily moves). Set by ${L.setBy}.`
         : "Set by the Investment Committee at its first meeting.",
     ],
     ["Models and cost", `Stronger models for judgment (the PM, the Committee, Compliance), mid-size for analysis, small for routine work. Model spend is capped at ${money(m.dailyCapUsd)} a day; a step that would pass the cap is skipped and recorded. The website only reads what the office stored: it never runs an agent.`],

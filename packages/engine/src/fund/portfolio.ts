@@ -4,7 +4,7 @@
  * quote is missing, the latest stored close. Also inception and limits.
  */
 
-import { BENCHMARK, DEFAULT_LIMITS, DEFAULT_CAPITAL } from "./config.ts";
+import { BENCHMARK, DEFAULT_LIMITS, DEFAULT_CAPITAL, rulesApplied } from "./config.ts";
 import { newId, type FundCtx } from "./context.ts";
 import { lastReadableBarDate, type Bar } from "./data.ts";
 import { bookTrades, navPoint, openPositions, valuation, type Book, type Position, type Quote } from "./paper.ts";
@@ -30,7 +30,8 @@ export type Snapshot = {
 };
 
 export function limitsOf(state: FundState): Limits {
-  return state.limits ?? { ...DEFAULT_LIMITS, setAt: state.inceptionAt ?? "", setBy: "default" };
+  // The experiment rules win over any stored limit (the Committee set 5% / 25% shorts / 25% / 2% on day 1, before they were wired in).
+  return rulesApplied(state.limits ?? { ...DEFAULT_LIMITS, setAt: state.inceptionAt ?? "", setBy: "default" });
 }
 
 /** Starts the fund once: capital, inception time, SPY at inception, the inception NAV point and default limits. */

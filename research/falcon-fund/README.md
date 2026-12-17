@@ -96,6 +96,13 @@ News wake-ups during the session (07:00 to 16:00) happen once the morning orders
 
 ## The rules that keep it honest
 
+- **The experiment's rules** (from the experiment doc, approved 2026-12-17): no short selling, no single position above 10% of NAV, no sector above 30%, no new risk after a 3% daily loss. They live in one place, `EXPERIMENT_RULES` in config.ts:
+  - the Investment Committee's prompt lists them as fixed, and `clampLimits` holds its answer to them;
+  - Risk reads them through `limitsOf`, which applies them over any stored limits (day 1's committee had set 5%, 25% shorts, 25% and 2%);
+  - the PM is told no negative weights, and code drops one if it comes;
+  - the page's Rules section shows them.
+  - The Committee still sets the other limits (gross up to 100%, names, cash, minimum price, liquidity, stress).
+
 - **Numbers come from code.** Agents cite facts as `{F3}`, and code fills in the computed value, its source and its time. Verbatim quotes in double quotes are allowed only when they match the given text exactly.
   - The scanner flags any other figure. The answer is sent back once with the list, and whatever remains is recorded as an issue on the run and shown on the page.
   - Weights, limits and verdicts are validated and clamped by code, and every change is logged ("Code: ...").

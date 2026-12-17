@@ -322,9 +322,11 @@ test("daily contributions add up to the NAV change", () => {
 const info = { ticker: "AAA", price: 100, sector: "Information Technology", adv20: 50_000_000, vol: 0.02 };
 
 test("risk: caps clamp to the binding limit; rules reject breaches; reductions always pass", () => {
-  const cap = maxWeightFor(info, 1_000_000, LIMITS);
+  // The experiment rules: largest position 10% (binding once the stress cap is looser than that).
+  const cap = maxWeightFor(info, 1_000_000, { ...LIMITS, maxStressLossPct: 0.03 });
   assert.equal(cap.binding, "position");
-  assert.equal(cap.weight, 0.05);
+  assert.equal(cap.weight, 0.1);
+  assert.equal(maxWeightFor(info, 1_000_000, LIMITS).binding, "stress"); // 1.5% / 20% gap = 7.5%
   const thin = maxWeightFor({ ...info, adv20: 2_000_000 }, 1_000_000, LIMITS);
   assert.equal(thin.binding, "liquidity");
   assert.ok(Math.abs(thin.weight - 0.02) < 1e-12);
@@ -334,25 +336,33 @@ test("risk: caps clamp to the binding limit; rules reject breaches; reductions a
 
   const base = { ticker: "AAA", nav: 1_000_000, cash: 1_000_000, holdings: [], limits: LIMITS, info, dayReturn: 0, currentShares: 0 };
   assert.equal(passesAll(riskChecks({ ...base, targetWeight: 0.04, targetShares: 400 })), true);
-  const tooBig = riskChecks({ ...base, targetWeight: 0.08, targetShares: 800 });
+  const tooBig = riskChecks({ ...base, targetWeight: 0.12, targetShares: 1200 });
   assert.equal(tooBig.find((c) => c.rule === "position size")!.pass, false);
   const cheap = riskChecks({ ...base, info: { ...info, price: 3 }, targetWeight: 0.01, targetShares: 3000 });
   assert.equal(cheap.find((c) => c.rule === "price")!.pass, false);
-  const stopped = riskChecks({ ...base, dayReturn: -0.03, targetWeight: 0.01, targetShares: 100 });
+  const stopped = riskChecks({ ...base, dayReturn: -0.035, targetWeight: 0.01, targetShares: 100 });
+  assert.equal(passesAll(riskChecks({ ...base, dayReturn: -0.025, targetWeight: 0.01, targetShares: 100 })), true); // under the 3% daily loss limit
+  const short = riskChecks({ ...base, targetWeight: -0.02, targetShares: -200 });
+  assert.equal(short.find((c) => c.rule === "short exposure")!.pass, false); // no short selling
   assert.equal(stopped.find((c) => c.rule === "daily loss limit")!.pass, false);
   const holdings = [{ ticker: "AAA", shares: 800, price: 100, sector: "Information Technology" }];
   assert.equal(passesAll(riskChecks({ ...base, holdings, currentShares: 800, dayReturn: -0.05, targetWeight: 0.02, targetShares: 200 })), true);
-  // Sector: four 5% tech names plus a fifth and sixth breach 25%.
-  const tech = ["B", "C", "D", "E", "F"].map((t) => ({ ticker: t, shares: 500, price: 100, sector: "Information Technology" }));
-  const sec = riskChecks({ ...base, holdings: tech, cash: 750_000, targetWeight: 0.04, targetShares: 400 });
+  // Sector: six 5% tech names (30%) plus one more breach the 30% sector limit.
+  const tech = ["B", "C", "D", "E", "F", "G"].map((t) => ({ ticker: t, shares: 500, price: 100, sector: "Information Technology" }));
+  const sec = riskChecks({ ...base, holdings: tech, cash: 700_000, targetWeight: 0.04, targetShares: 400 });
   assert.equal(sec.find((c) => c.rule === "sector concentration")!.pass, false);
 });
 
 test("committee limits are clamped into their safe ranges", () => {
   const r = clampLimits({ max_position_pct: 30, max_gross_pct: 100, max_short_pct: 25, max_sector_pct: 25, max_names: 25.4, min_cash_pct: 2, daily_loss_limit_pct: 2, min_price: 5, max_adv_pct: 1, max_stress_loss_pct: 1.5 });
+  // The experiment rules are fixed: 10% position, no shorts, 30% sector, 3% daily loss, whatever the committee answers.
   assert.equal(r.limits.maxPositionPct, 0.1);
+  assert.equal(r.limits.maxShortPct, 0);
+  assert.equal(r.limits.maxSectorPct, 0.3);
+  assert.equal(r.limits.dailyLossLimitPct, 0.03);
   assert.equal(r.limits.maxNames, 25);
-  assert.equal(r.notes.length, 1);
+  assert.equal(r.notes.filter((n) => n.includes("experiment rules")).length, 4);
+  assert.equal(r.notes.length, 4);
 });
 
 // ------------------------------------------------------------------ quant
@@ -539,7 +549,7 @@ test("a mocked day: data to trades, every step recorded, nothing after the run t
   assert.ok(att.departments.find((d) => d.id === "research")!.inTrades === 1);
   assert.ok(att.departments.find((d) => d.id === "quant")!.inTrades === 1);
 
-  // At 10:30 a new high story arrives on XOM: the wake reaches Research and the PM (a short idea).
+  // At 10:30 a new high story arrives on XOM: the wake reaches the Energy analyst and the PM (a short idea, which the fund cannot trade).
   clock = ms("2026-12-17T15:30:00Z");
   ctx.data = fakeData("2026-12-17T15:30:00Z");
   const w = await wake(ctx);
@@ -548,8 +558,8 @@ test("a mocked day: data to trades, every step recorded, nothing after the run t
   assert.deepEqual(w!.storyIds, ["news:2"]);
   assert.ok(w!.routedTo.includes("research") && w!.routedTo.includes("pm"));
   const after = await store.list("trades");
-  assert.equal(after.length, 2);
-  assert.equal(after[1]!.side, "short");
+  assert.equal(after.length, 1); // no short selling: the short idea is recorded, not traded
+  assert.ok(after.every((t) => t.side !== "short"));
   // The same story does not wake the desk twice.
   assert.equal(await wake(ctx), null);
 });
