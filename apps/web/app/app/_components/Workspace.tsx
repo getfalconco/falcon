@@ -49,6 +49,7 @@ import { AppBanner, APP_FRAME, BANNER_BG } from "./shell/AppBanner";
 import { AccountRow } from "./AccountRow";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { IntegrationsView } from "./integrations/IntegrationsView";
+import { OfficeView } from "./office/OfficeView";
 import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
 import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
@@ -316,7 +317,7 @@ const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings"]);
 function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
   const found = tabs.find((t) => t.id === target);
   if (found) return found;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "integrations") return { id: target, kind: target };
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "office" || target === "integrations") return { id: target, kind: target };
   if (target.startsWith("ticker:")) return { id: target, kind: "ticker", ticker: target.slice(7) };
   if (target.startsWith("sighting:")) return { id: target, kind: "sighting", cardId: target.slice(9) };
   if (target.startsWith("strategy:")) return { id: target, kind: "strategy", strategyId: target.slice(9) };
@@ -325,7 +326,7 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
 
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "integrations" || target === "sightings") return target;
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "office" || target === "integrations" || target === "sightings") return target;
   const kind = tabFromTarget(target, tabs)?.kind;
   // A stock page sits under Markets ("Markets > Company" in its header).
   return kind === "strategy" ? "strategy" : kind === "ticker" ? "markets" : null;
@@ -617,6 +618,8 @@ function WorkspaceScoped({
           return "Metrics";
         case "markets":
           return "Markets";
+        case "office":
+          return "Office";
         case "integrations":
           return "Integrations";
         case "strategy":
@@ -651,6 +654,7 @@ function WorkspaceScoped({
       if (tab.kind === "dashboard") return "Dashboard (Today)";
       if (tab.kind === "metrics") return "Dashboard (Metrics)";
       if (tab.kind === "markets") return "Markets";
+      if (tab.kind === "office") return "Office (hedge fund office, empty for now)";
       if (tab.kind === "integrations") return "Integrations (connect a brokerage)";
       if (tab.kind === "ticker") return `Ticker page for ${tab.ticker}`;
       if (tab.kind === "sighting") {
@@ -670,11 +674,11 @@ function WorkspaceScoped({
     };
   }, [viewer.client]);
 
-  // The old tabs, minus Dashboard (Today, Metrics), Markets and Integrations which are views of their own.
+  // The old tabs, minus Dashboard (Today, Metrics), Markets, Office and Integrations which are views of their own.
   const openItems: OpenItem[] = useMemo(
     () =>
       layout.tabs
-        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "integrations")
+        .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "office" && t.kind !== "integrations")
         .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? titleFor(t).split(" ")[0] : undefined })),
     [layout.tabs, titleFor],
   );
@@ -852,6 +856,8 @@ function WorkspaceScoped({
         return { icon: TAB_ICON.metrics, name: "Metrics", actions };
       case "markets":
         return { icon: TAB_ICON.markets, name: "Markets", actions };
+      case "office":
+        return { icon: TAB_ICON.office, name: "Office", actions };
       case "integrations":
         if (integrationsConnecting) return null;
         return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
@@ -906,6 +912,13 @@ function WorkspaceScoped({
       return (
         <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
           <TickerTab ticker={tab.ticker} />
+        </div>
+      );
+    }
+    if (tab.kind === "office") {
+      return (
+        <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
+          <OfficeView />
         </div>
       );
     }
@@ -1224,6 +1237,7 @@ function TabContent({ tab }: { tab: Tab }) {
     case "dashboard":
     case "metrics":
     case "markets":
+    case "office":
     case "integrations":
       // Rendered in renderTarget.
       return null;
