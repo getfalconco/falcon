@@ -2,10 +2,8 @@ import { Iphone16Pro } from "./ui/iphone-16-pro";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 const SANS = "var(--font-inter), sans-serif";
-const MONO = "var(--font-geist-mono), monospace";
 const INK = "rgb(29, 27, 27)";
 const BODY = "rgb(70, 66, 66)";
-const MUTED = "#9a938a";
 
 export default function RunAnywhere() {
   return (
@@ -72,18 +70,6 @@ export default function RunAnywhere() {
               alt="Falcon mobile dashboard"
             />
           </div>
-          <p
-            className="mt-7"
-            style={{
-              fontFamily: MONO,
-              fontSize: "11px",
-              lineHeight: "15px",
-              letterSpacing: "0.12em",
-              color: MUTED,
-            }}
-          >
-            THE SAME DESK, IN YOUR POCKET
-          </p>
         </div>
       </div>
     </section>
