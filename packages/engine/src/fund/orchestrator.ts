@@ -1,0 +1,222 @@
+/**
+ * The fund's clock: which slot runs when, the wake-up on news, and the order
+ * departments hand work to each other. `tick` is what the scheduled workflow
+ * calls every few minutes: it runs the slots that are due (New York time,
+ * DST and holidays from the NYSE calendar) and checks for stories that wake
+ * the desk.
+ */
+
+import { MAX_WAKE_STORIES, WAKE_HOURS } from "./config.ts";
+import { newId, sendMessage, type FundCtx } from "./context.ts";
+import { committeeStep, irStep, opsStep } from "./desk-close.ts";
+import { dataStep, macroStep, quantStep, researchStep } from "./desk-morning.ts";
+import { complianceStep, pmStep, riskStep, tradingStep } from "./desk-trade.ts";
+import { ensureInception, snapshot } from "./portfolio.ts";
+import { dueSlots, inWakeHours, marketStatus, nyDay, SLOTS } from "./schedule.ts";
+import type { StoryRow } from "./data.ts";
+import type { DepartmentId } from "./roster.ts";
+import { addDays } from "../study/abnormal.ts";
+import type { SlotId, SlotRecord, Trigger, Wake } from "./types.ts";
+
+const slotKey = (day: string, slot: SlotId) => `${day}|${slot}`;
+
+async function runIdsSince(ctx: FundCtx, day: string, since: string): Promise<string[]> {
+  return (await ctx.store.list("runs", { from: day, to: day })).filter((r) => r.startedAt >= since).map((r) => r.id);
+}
+
+/** Runs one slot's departments in order and records it. */
+export async function runSlot(ctx: FundCtx, slot: SlotId, opts: { lateMinutes?: number; manual?: boolean } = {}): Promise<SlotRecord> {
+  const t0 = ctx.now().toISOString();
+  const day = nyDay(Date.parse(t0));
+  const trigger: Trigger = opts.manual ? { kind: "manual", note: `slot ${slot} run by hand` } : { kind: "schedule", slot };
+  const rec: SlotRecord = { id: `slot_${day}_${slot}`, day, slot, status: "running", startedAt: t0, finishedAt: null, runIds: [], note: "", lateMinutes: opts.lateMinutes ?? 0 };
+  await ctx.store.put("slots", rec);
+  ctx.log(`slot ${slot} (${day})${rec.lateMinutes ? `, ${rec.lateMinutes} min late` : ""}`);
+  const notes: string[] = [];
+  try {
+    await ensureInception(ctx);
+    if (slot === "0800") {
+      const pack = await dataStep(ctx, trigger);
+      await macroStep(ctx, trigger, pack);
+    } else if (slot === "0830") {
+      const r = await researchStep(ctx, trigger);
+      notes.push(`${r.ideas.length} idea${r.ideas.length === 1 ? "" : "s"}`);
+    } else if (slot === "0900") {
+      const reps = await quantStep(ctx, trigger);
+      notes.push(`${reps.length} test report${reps.length === 1 ? "" : "s"}`);
+    } else if (slot === "0915") {
+      const props = await pmStep(ctx, { trigger });
+      const approved = await riskStep(ctx, trigger, props);
+      const cleared = await complianceStep(ctx, trigger, approved);
+      notes.push(`${props.length} proposed, ${approved.length} approved, ${cleared.length} cleared`);
+    } else if (slot === "0930") {
+      const trades = await tradingStep(ctx, trigger);
+      notes.push(`${trades.length} fill${trades.length === 1 ? "" : "s"}`);
+    } else if (slot === "1600") {
+      const rep = await opsStep(ctx, trigger);
+      notes.push(rep ? "fund valued" : "no valuation");
+    } else if (slot === "weekly") {
+      await committeeStep(ctx, trigger);
+      await irStep(ctx, trigger);
+    }
+    rec.status = "done";
+  } catch (err) {
+    rec.status = "failed";
+    notes.push(err instanceof Error ? err.message : String(err));
+    ctx.log(`slot ${slot} failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+  }
+  rec.finishedAt = ctx.now().toISOString();
+  rec.runIds = await runIdsSince(ctx, day, t0);
+  rec.note = notes.join("; ");
+  await ctx.store.put("slots", rec);
+  return rec;
+}
+
+// ---------------------------------------------------------------- wake-ups
+
+export type WakeRoute = {
+  /** Stories worth waking for. */
+  stories: StoryRow[];
+  /** Of those, the ones on names the fund holds or has an open idea on. */
+  watched: StoryRow[];
+  routedTo: DepartmentId[];
+  reason: string;
+};
+
+const EARNINGS = new Set(["earnings_result", "guidance_change"]);
+
+/**
+ * Who wakes for a set of new stories. Every high impact story with a ticker
+ * goes to Research and the PM; mid impact earnings or guidance on a held or
+ * watched name does too. Risk, Compliance and Trading are woken only if the
+ * PM proposes a trade (decided later). Pure.
+ */
+export function routeWake(stories: readonly StoryRow[], watch: ReadonlySet<string>, alreadyWoken: ReadonlySet<string>): WakeRoute {
+  const fresh = stories.filter((s) => !alreadyWoken.has(s.id) && s.ticker && s.eventType !== "macro");
+  const picked = fresh.filter((s) => s.impact === "high" || (s.impact === "mid" && watch.has(s.ticker!) && EARNINGS.has(s.eventType)));
+  const watched = picked.filter((s) => watch.has(s.ticker!));
+  if (!picked.length) return { stories: [], watched: [], routedTo: [], reason: fresh.length ? "no story met the wake rules" : "no new stories" };
+  return {
+    stories: picked,
+    watched,
+    routedTo: ["research", "pm"],
+    reason: `${picked.length} new stor${picked.length === 1 ? "y" : "ies"}${watched.length ? `, ${watched.length} on held or watched names` : ""}`,
+  };
+}
+
+/** Held tickers plus tickers with an open idea. */
+export async function watchList(ctx: FundCtx, at: string): Promise<Set<string>> {
+  const day = nyDay(Date.parse(at));
+  const snap = await snapshot(ctx, at, null);
+  const docs = await ctx.store.list("docs", { from: addDays(day, -10), to: day });
+  return new Set([...snap.positions.map((p) => p.ticker), ...docs.filter((d) => d.kind === "idea" && d.body.status === "open").map((d) => String(d.body.ticker))]);
+}
+
+/**
+ * Checks for wake stories and, inside wake hours, runs the wake chain:
+ * Research triage, Quant on any new idea, PM on the new ideas and flagged
+ * positions, then Risk, Compliance and Trading if anything is proposed.
+ * `storyIds` forces specific stories (a simulated wake for testing).
+ */
+export async function wake(ctx: FundCtx, opts: { storyIds?: string[]; force?: boolean; hold?: boolean } = {}): Promise<Wake | null> {
+  const t0 = ctx.now().toISOString();
+  const day = nyDay(Date.parse(t0));
+  const state = await ctx.store.state();
+  const simulated = Boolean(opts.storyIds?.length);
+  const watch = await watchList(ctx, t0);
+  const recentWakes = await ctx.store.list("wakes", { from: addDays(day, -2), to: day });
+  const woken = new Set(recentWakes.filter((w) => w.status === "done").flatMap((w) => w.storyIds));
+  // Stories the morning scan already read do not wake anyone again.
+  for (const r of await ctx.store.list("runs", { from: day, to: day })) if (r.department === "research") for (const i of r.inputs) if (i.kind === "story") woken.add(i.id);
+  const stories = simulated ? await ctx.data.storiesById(opts.storyIds!, t0) : await ctx.data.wakeStories(state.lastWakeCursor, t0, MAX_WAKE_STORIES, [...watch]);
+  const route = routeWake(stories, watch, simulated ? new Set() : woken);
+  const cursor = stories.reduce((m, s) => (s.classifiedAt > m ? s.classifiedAt : m), state.lastWakeCursor ?? "");
+  if (!route.stories.length) {
+    if (!simulated && cursor) await ctx.store.setState({ lastWakeCursor: cursor });
+    if (simulated) ctx.log(`wake: ${route.reason} (${stories.length} found of ${opts.storyIds!.length} asked)`);
+    return null;
+  }
+  if (opts.hold && !simulated) return null; // wait for the morning process; the cursor stays so the next check reads them
+  const w: Wake = { id: newId("wake", new Date(t0)), at: t0, day, storyIds: route.stories.map((s) => s.id), heldStoryIds: route.watched.map((s) => s.id), routedTo: route.routedTo, status: "queued", reason: route.reason, runIds: [], simulated };
+  if (!opts.force && !inWakeHours(Date.parse(t0), WAKE_HOURS)) {
+    // Outside wake hours the stories wait for the morning scan, which reads everything since the prior close.
+    w.status = "skipped";
+    w.reason = `${route.reason}; outside wake hours, left for the morning process`;
+    if (simulated) await ctx.store.put("wakes", w); // routine overnight checks leave no record, only the cursor
+    if (!simulated) await ctx.store.setState({ lastWakeCursor: cursor });
+    return w;
+  }
+  await ctx.store.put("wakes", w);
+  if (!simulated) await ctx.store.setState({ lastWakeCursor: cursor });
+  ctx.log(`wake ${w.id}: ${route.reason}`);
+  await ensureInception(ctx);
+  const trigger: Trigger = { kind: "wake", wakeId: w.id, storyIds: w.storyIds };
+  await sendMessage(ctx, { from: "desk", to: "research", kind: "alert", subject: "Wake-up: news", body: route.stories.slice(0, 6).map((s) => `${s.ticker}: ${s.headline}`).join(" | "), refs: w.storyIds });
+  const r = await researchStep(ctx, trigger, { wakeStories: route.stories });
+  const routed = new Set<DepartmentId>(["research"]);
+  if (r.ideas.length) {
+    await quantStep(ctx, trigger, r.ideas);
+    routed.add("quant");
+  }
+  const flagged = r.flagged.filter((f) => f.action !== "hold");
+  if (r.ideas.length || flagged.length) {
+    routed.add("pm");
+    const props = await pmStep(ctx, { trigger, wake: { ideas: r.ideas, flagged } });
+    if (props.length) {
+      routed.add("risk");
+      const approved = await riskStep(ctx, trigger, props);
+      if (approved.length) {
+        routed.add("compliance");
+        const cleared = await complianceStep(ctx, trigger, approved);
+        if (cleared.length) {
+          routed.add("trading");
+          await tradingStep(ctx, trigger, cleared);
+        }
+      }
+    }
+  }
+  w.routedTo = [...routed];
+  w.status = "done";
+  w.runIds = await runIdsSince(ctx, day, t0);
+  await ctx.store.put("wakes", w);
+  return w;
+}
+
+// ---------------------------------------------------------------- tick and day
+
+/** The scheduled entry point: due slots in order, then the wake check (market hours only, after the morning slots). */
+export async function tick(ctx: FundCtx, opts: { skipWake?: boolean } = {}): Promise<{ slots: SlotRecord[]; wake: Wake | null }> {
+  const now = ctx.now().getTime();
+  const day = nyDay(now);
+  const recs = await ctx.store.list("slots", { from: addDays(day, -7), to: day });
+  const done = new Set(recs.filter((r) => r.status === "done" || r.status === "skipped" || r.status === "failed").map((r) => slotKey(r.day, r.slot)));
+  const { due, missed } = dueSlots(now, done);
+  for (const m of missed) {
+    await ctx.store.put("slots", { id: `slot_${m.day}_${m.slot}`, day: m.day, slot: m.slot, status: "skipped", startedAt: ctx.now().toISOString(), finishedAt: ctx.now().toISOString(), runIds: [], note: m.reason, lateMinutes: 0 });
+  }
+  const ran: SlotRecord[] = [];
+  for (const d of due) ran.push(await runSlot(ctx, d.slot, { lateMinutes: d.lateMinutes }));
+  // Orders the trader deferred are offered again every quarter hour while the market is open.
+  if (marketStatus(now).state === "open" && !ran.some((r) => r.slot === "0930")) {
+    const docs = await ctx.store.list("docs", { from: day, to: day });
+    const waiting = docs.filter((d) => d.kind === "proposal" && d.body.status === "deferred");
+    const lastTrade = (await ctx.store.list("runs", { from: day, to: day })).filter((r) => r.department === "trading").pop();
+    if (waiting.length && (!lastTrade || now - Date.parse(lastTrade.startedAt) >= 15 * 60_000)) await tradingStep(ctx, { kind: "schedule", slot: "0930" });
+  }
+  let w: Wake | null = null;
+  const morningDone = ["0930"].every((s) => done.has(slotKey(day, s as SlotId)) || ran.some((r) => r.slot === s && r.day === day));
+  // During the session, wake-ups start once the morning orders are placed; outside wake hours stories are left for the next morning scan.
+  if (!opts.skipWake) w = await wake(ctx, { hold: inWakeHours(now, WAKE_HOURS) && marketStatus(now).state !== "closed" && !morningDone });
+  return { slots: ran, wake: w };
+}
+
+/** Runs every slot of today in order now, regardless of the clock (local seeding and testing). */
+export async function runDay(ctx: FundCtx, opts: { includeClose?: boolean; includeWeekly?: boolean } = {}): Promise<SlotRecord[]> {
+  const out: SlotRecord[] = [];
+  for (const s of SLOTS) {
+    if (s.id === "1600" && !opts.includeClose) continue;
+    if (s.id === "weekly" && !opts.includeWeekly) continue;
+    out.push(await runSlot(ctx, s.id, { manual: true }));
+  }
+  return out;
+}

@@ -86,3 +86,6 @@ apps/web/data/graph/
 # Local design notes and agent worktrees: never committed
 /docs/
 .claude/worktrees/
+
+# Falcon Fund local store (used when the fund tables are not applied)
+.falcon-fund/

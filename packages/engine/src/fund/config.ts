@@ -1,0 +1,86 @@
+/**
+ * Falcon Fund settings. Pure, shared with the website (the methodology
+ * section shows these values).
+ */
+
+import type { Limits } from "./types.ts";
+
+export const FUND_NAME = "Falcon Fund";
+
+/** Paper capital at inception, US dollars (FALCON_FUND_CAPITAL overrides it before inception only). */
+export const DEFAULT_CAPITAL = 1_000_000;
+
+export const BENCHMARK = { symbol: "SPY", name: "S&P 500 (SPDR S&P 500 ETF, SPY)" } as const;
+
+/** Dollars of model calls allowed per New York day (FALCON_FUND_DAILY_CAP_USD overrides it). */
+export const DEFAULT_DAILY_CAP_USD = 15;
+
+/**
+ * The fill model (paper.ts fillFor). A market order fills at the live quote's
+ * ask (buy, cover) or bid (sell, short) when the quote has a two-sided market
+ * no wider than MAX_SPREAD_BPS that brackets the last price; otherwise at the
+ * last price moved against the fund by FALLBACK_SLIPPAGE_BPS. IMPACT_BPS more
+ * is added either way for market impact. Commission: COMMISSION_PER_SHARE, at least COMMISSION_MIN,
+ * at most COMMISSION_MAX_PCT of the trade.
+ */
+export const FILL_MODEL = {
+  maxSpreadBps: 100,
+  fallbackSlippageBps: 5,
+  impactBps: 2,
+  commissionPerShare: 0.005,
+  commissionMin: 1,
+  commissionMaxPct: 0.01,
+} as const;
+
+/** Limits used until the Investment Committee sets its own. */
+export const DEFAULT_LIMITS: Omit<Limits, "setAt" | "setBy"> = {
+  maxPositionPct: 0.05,
+  maxGrossPct: 1.0,
+  maxShortPct: 0.25,
+  maxSectorPct: 0.25,
+  maxNames: 25,
+  minCashPct: 0.02,
+  dailyLossLimitPct: 0.02,
+  minPrice: 5,
+  maxAdvPct: 0.01,
+  maxStressLossPct: 0.015,
+};
+
+/** The range the Committee may set each limit in (code clamps anything outside). */
+export const LIMIT_BOUNDS: Record<keyof typeof DEFAULT_LIMITS, [number, number]> = {
+  maxPositionPct: [0.01, 0.1],
+  maxGrossPct: [0.2, 1.5],
+  maxShortPct: [0, 0.5],
+  maxSectorPct: [0.1, 0.4],
+  maxNames: [5, 40],
+  minCashPct: [0, 0.5],
+  dailyLossLimitPct: [0.005, 0.05],
+  minPrice: [1, 20],
+  maxAdvPct: [0.001, 0.05],
+  maxStressLossPct: [0.005, 0.03],
+};
+
+/**
+ * Stress test (risk.ts): a position's worst case is the larger of a gap of
+ * STRESS_GAP against it and STRESS_SIGMAS of its own daily moves (60-session
+ * standard deviation of close-to-close returns).
+ */
+export const STRESS = { gap: 0.2, sigmas: 4, volSessions: 60 } as const;
+
+/** Most ideas one analyst run may write, and most proposals one PM run may make. */
+export const MAX_IDEAS_PER_RUN = 4;
+export const MAX_WAKE_IDEAS = 2;
+export const MAX_PROPOSALS_PER_RUN = 6;
+
+/** Wake-ups: hours in New York (trading days) when a High story wakes the desk; outside them it waits for the morning pack. */
+export const WAKE_HOURS = { from: 7 * 60, to: 16 * 60 } as const;
+/** Most new High stories one wake reads (newest first; the rest are counted). */
+export const MAX_WAKE_STORIES = 25;
+
+/** Price source shown on the page. */
+export const PRICE_SOURCE = {
+  live: "Yahoo Finance quote (v7), one batched request per trading step for the tickers held or traded plus SPY",
+  delay: "Real time for most Nasdaq and NYSE listings on Yahoo, up to 15 minutes delayed for some venues; every fill stores the quote's own timestamp",
+  close: "Falcon's stored daily bars (public.prices_daily, Databento consolidated official close) for history, returns and volatility",
+  limits: "No Finnhub calls: the news sweep uses Finnhub's shared 60 calls a minute",
+} as const;

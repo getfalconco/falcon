@@ -15,6 +15,7 @@
     "short-interest-refresh": "node --import tsx src/cli/short-interest-refresh.ts",
     "chokepoint-ais": "node --import tsx src/cli/chokepoint-ais.ts",
     "news-classify": "node --import tsx src/cli/news-classify.ts",
+    "falcon-fund": "node --import tsx src/cli/falcon-fund.ts",
     "news-score": "node --import tsx src/cli/news-score.ts",
     "news-score-report": "node --import tsx scripts/news-score-report.ts",
     "classifier-missed-movers": "node --import tsx scripts/classifier-missed-movers.ts",

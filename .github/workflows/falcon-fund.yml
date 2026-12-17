@@ -1,0 +1,118 @@
+# Falcon Fund (getfalcon.co/hedgefund): the paper-money investment office of
+# agents. Engine: packages/engine/src/fund, CLI src/cli/falcon-fund.ts; notes
+# in research/falcon-fund/README.md.
+#
+# Every 15 minutes on weekdays between 11:00 and 22:59 UTC, which covers the
+# New York day from 07:00 to 18:00 in both EST and EDT, one `tick`:
+#   1. runs the schedule slots that are due in New York time (08:00 data and
+#      macro, 08:30 analysts, 09:00 quant, 09:15 PM, Risk and Compliance,
+#      09:30 Trading, 16:00 Operations, and on the last session of the week
+#      the Investment Committee and the investor letter 30 minutes after the
+#      close). Daylight saving time, holidays and early closes are handled in
+#      code (src/fund/schedule.ts), so the UTC cron never needs to change. A
+#      slot that is too late to be useful is recorded as skipped;
+#   2. offers orders the trader deferred again (at most every 15 minutes, only
+#      while the market is open);
+#   3. checks for news: high impact stories, and mid impact earnings or
+#      guidance stories on held or watched names, wake the analyst and the PM
+#      (and Risk, Compliance and Trading when a trade is proposed).
+# A run with nothing due makes no model call.
+#
+# Gates: the repo variable FALCON_FUND_LIVE must be "1" (Settings > Secrets
+# and variables > Actions > Variables), the secrets DATABASE_URL and
+# ANTHROPIC_API_KEY must be set, and the fund's tables must exist
+# (apps/web/supabase/migrations/20261222_falcon_fund.sql; this workflow never
+# applies migrations). Model spend is capped per New York day by
+# FALCON_FUND_DAILY_CAP_USD (repo variable, default $15); a step that would
+# pass the cap is skipped and recorded. Expected spend is well under $1 a
+# trading day (see the README).
+#
+# GitHub's own cron drops or delays many scheduled runs of this repo (see
+# ticker.yml). A missed tick only delays work: the next tick runs what is
+# due. To drive it from the Ticker instead, add
+# { workflow: "falcon-fund.yml", cron: "*/15 11-22 * * 1-5" } to TABLE in
+# .github/scripts/ticker.mjs.
+#
+# Runs here, not as a Netlify function: the website only reads what is stored.
+name: Falcon Fund
+
+on:
+  schedule:
+    - cron: "2,17,32,47 11-22 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "tick (default), status, or wake"
+        default: "tick"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: falcon-fund
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check switch and secrets
+        env:
+          LIVE: ${{ vars.FALCON_FUND_LIVE }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ "$LIVE" != "1" ]; then
+            echo "::notice title=Falcon Fund is off::Set the repo variable FALCON_FUND_LIVE to 1 to run it."
+            echo "skip=1" >> "$GITHUB_ENV"
+          elif [ -z "$DATABASE_URL" ] || [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning title=Secrets missing::Falcon Fund needs DATABASE_URL and ANTHROPIC_API_KEY."
+            echo "skip=1" >> "$GITHUB_ENV"
+          else
+            echo "skip=0" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.skip == '0'
+
+      - uses: pnpm/action-setup@v4
+        if: env.skip == '0'
+
+      - uses: actions/setup-node@v4
+        if: env.skip == '0'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        if: env.skip == '0'
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      - name: Check the fund tables
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if pnpm --silent --filter @falcon/engine run falcon-fund -- ready | grep -q 'ready=1'; then
+            echo "fund tables present"
+          else
+            echo "::notice title=Falcon Fund tables missing::Apply apps/web/supabase/migrations/20261222_falcon_fund.sql first."
+            echo "skip=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Tick
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FALCON_FUND_DAILY_CAP_USD: ${{ vars.FALCON_FUND_DAILY_CAP_USD || '15' }}
+          FALCON_FUND_CAPITAL: ${{ vars.FALCON_FUND_CAPITAL }}
+          COMMAND: ${{ inputs.command || 'tick' }}
+        run: |
+          case "$COMMAND" in
+            tick|status|wake) ;;
+            *) echo "::error::command must be tick, status or wake"; exit 1 ;;
+          esac
+          pnpm --filter @falcon/engine run falcon-fund -- "$COMMAND" --store pg
