@@ -87,11 +87,11 @@ const SIZES = {
   },
   compact: {
     root: "rounded-xl",
-    content: "gap-3 px-3.5 pb-3 pt-14",
+    content: "gap-3 px-3.5 pb-2.5 pt-7",
     body: "",
     title: "text-fs-14",
-    subtitle: "mt-1 text-fs-12",
-    cta: "mt-2.5 text-fs-12.5",
+    subtitle: "mt-0.5 text-fs-12",
+    cta: "mt-1.5 text-fs-12.5",
     arrow: "size-3.5",
   },
 } as const;
