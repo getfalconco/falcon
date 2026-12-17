@@ -227,6 +227,8 @@ export type SlotRecord = {
   note: string;
   /** Minutes after the slot's scheduled time it started (0 on time). */
   lateMinutes: number;
+  /** Started by hand (CLI `day` or `run --slot`), not by the schedule. Absent on records before 2026-12-17 evening. */
+  manual?: boolean;
 };
 
 export type Limits = {

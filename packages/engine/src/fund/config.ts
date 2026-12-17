@@ -32,6 +32,22 @@ export const FILL_MODEL = {
   commissionMaxPct: 0.01,
 } as const;
 
+/**
+ * Quote sanity check, run by code before Trading sees an order (agents cannot
+ * override it). A quote is rejected when its bid and ask do not bracket the
+ * last trade within BRACKET_PCT (bid at most 2% above it, ask at most 2% below
+ * it), when the bid is above the ask, or when the spread is wider than
+ * MAX_SPREAD_BPS for a stock that trades more than LIQUID_ADV_USD a day (20-day
+ * average dollar volume). A rejected quote is fetched again once; if the new
+ * one fails too the order is deferred and logged as "bad quote". Example: ESLT
+ * on 2026-12-17 quoted bid 729.80 and ask 737.98 against a last trade of 834.81.
+ */
+export const QUOTE_CHECK = {
+  bracketPct: 0.02,
+  maxSpreadBps: 100,
+  liquidAdvUsd: 50_000_000,
+} as const;
+
 /** Limits used until the Investment Committee sets its own. */
 export const DEFAULT_LIMITS: Omit<Limits, "setAt" | "setBy"> = {
   maxPositionPct: 0.05,

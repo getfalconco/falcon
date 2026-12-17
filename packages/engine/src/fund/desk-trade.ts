@@ -10,7 +10,7 @@ import { askAgent, codeRun, finishRun, saveDoc, sendMessage, type FundCtx } from
 import { hasHalt } from "./compliance.ts";
 import { FactBook } from "./facts.ts";
 import { docInput, docLine, priceContext, priceFacts } from "./material.ts";
-import { fillFor, orderFor, type Quote } from "./paper.ts";
+import { fillFor, orderFor, quoteProblem, type Quote } from "./paper.ts";
 import { riskInfo, snapshot, type Snapshot } from "./portfolio.ts";
 import type { ComplianceAnswer, PmAnswer, RiskAnswer, TradingAnswer } from "./prompts.ts";
 import { maxWeightFor, passesAll, riskChecks, type RiskCheck } from "./risk.ts";
@@ -55,9 +55,9 @@ async function updateProposal(ctx: FundCtx, doc: FundDoc, patch: Partial<Proposa
 }
 
 /** One live quote request for a set of symbols (never throws; missing symbols are absent). */
-export async function liveQuotes(ctx: FundCtx, symbols: readonly string[]): Promise<Map<string, Quote>> {
+export async function liveQuotes(ctx: FundCtx, symbols: readonly string[], opts: { fresh?: boolean } = {}): Promise<Map<string, Quote>> {
   try {
-    return await ctx.data.quotes([...new Set(symbols)]);
+    return await ctx.data.quotes([...new Set(symbols)], opts);
   } catch (err) {
     ctx.log(`quotes failed: ${err instanceof Error ? err.message : String(err)}`);
     return new Map();
@@ -453,7 +453,28 @@ export async function tradingStep(ctx: FundCtx, trigger: Trigger, only?: FundDoc
     await sendMessage(ctx, { from: agent.id, to: "pm", kind: "note", subject: "Orders wait for the open", body: `The market is ${market.state}. ${queue.length} order${queue.length === 1 ? "" : "s"} will go at the next trading step.`, refs: queue.map((d) => d.id), runId: run.id });
     return [];
   }
-  const quotes = await liveQuotes(ctx, [...queue.map((d) => P(d).ticker), BENCHMARK.symbol]);
+  const tickers = [...new Set(queue.map((d) => P(d).ticker))];
+  const quotes = await liveQuotes(ctx, [...tickers, BENCHMARK.symbol]);
+  // Quote sanity check in code (QUOTE_CHECK): a bad quote is fetched once more, then the order is deferred. Trading cannot override it.
+  const liquidity = await riskInfo(ctx, tickers, t0, {});
+  const problemOf = (t: string) => {
+    const q = quotes.get(t);
+    return q ? quoteProblem(q, liquidity.get(t)?.adv20 ?? null) : null;
+  };
+  const badQuote = new Map<string, string>();
+  const suspect = tickers.filter((t) => problemOf(t));
+  if (suspect.length) {
+    const again = await liveQuotes(ctx, suspect, { fresh: true });
+    for (const t of suspect) {
+      const q = again.get(t);
+      if (q) quotes.set(t, q);
+      const why = problemOf(t);
+      if (why) {
+        badQuote.set(t, why);
+        ctx.log(`bad quote ${t}: ${why} (fetched twice); order deferred`);
+      }
+    }
+  }
   const snap = await snapshot(ctx, t0, quotes);
   const facts = new FactBook();
   const inputs: InputRef[] = queue.map(docInput);
@@ -465,6 +486,7 @@ export async function tradingStep(ctx: FundCtx, trigger: Trigger, only?: FundDoc
     if (q) inputs.push({ kind: "quote", id: `quote:${q.symbol}`, label: `${q.symbol} quote`, asOf: q.at });
     let forced: string | null = null;
     if (!q) forced = "no live quote";
+    else if (badQuote.has(b.ticker)) forced = `bad quote: ${badQuote.get(b.ticker)} (fetched twice)`;
     else if (Date.parse(t0) - Date.parse(q.at) > MAX_QUOTE_AGE_MS) forced = `quote is stale (${q.at})`;
     const pos = snap.positions.find((p) => p.ticker === b.ticker);
     const order = q ? orderFor(pos?.shares ?? 0, b.targetWeight, snap.nav, q.price) : null;
@@ -508,6 +530,11 @@ export async function tradingStep(ctx: FundCtx, trigger: Trigger, only?: FundDoc
     answer = res.answer;
   } else {
     run = await codeRun(ctx, { agent, trigger, startedAt: t0, inputs, reasoning: "Code deferred every order (no usable quote or nothing to trade).", notes: ["No model call."] });
+  }
+  if (badQuote.size) {
+    run.notes.push(...[...badQuote].map(([t, why]) => `Bad quote for ${t}: ${why}. Fetched twice; code deferred the order.`));
+    await ctx.store.put("runs", run);
+    await sendMessage(ctx, { from: agent.id, to: "compliance", kind: "alert", subject: `Bad quote: ${[...badQuote.keys()].join(", ")}`, body: [...badQuote].map(([t, why]) => `${t}: ${why}. The order waits for a clean quote.`).join(" "), refs: queue.filter((d) => badQuote.has(P(d).ticker)).map((d) => d.id), runId: run.id });
   }
   const trades: Trade[] = [];
   const fills: Record<string, unknown>[] = [];
@@ -567,4 +594,61 @@ export async function tradingStep(ctx: FundCtx, trigger: Trigger, only?: FundDoc
   await finishRun(ctx, run, { outputs: [execId] });
   await sendMessage(ctx, { from: agent.id, to: "operations", kind: "handoff", subject: `${trades.length} fill${trades.length === 1 ? "" : "s"}`, body: trades.map((t) => `${t.side} ${t.shares} ${t.ticker} at $${t.fillPrice.toFixed(2)}`).join("; ") || "No fills.", refs: [execId], runId: run.id });
   return trades;
+}
+
+// ---------------------------------------------------------------- Compliance: fills on bad quotes
+
+/**
+ * Compliance's audit of the trade record against QUOTE_CHECK: every fill
+ * whose quote fails the check (judged with the 20-day dollar volume known at
+ * the fill) gets one compliance record, "filled on a bad quote", that points
+ * at the trade. Trades are never changed or deleted; the flag sits beside
+ * them. Runs at the close and from the CLI (`audit`); a trade already
+ * flagged is skipped, so it is safe to run again. Code only.
+ */
+export async function auditFills(ctx: FundCtx, trigger: Trigger): Promise<FundDoc[]> {
+  const agent = leadOf("compliance");
+  const trades = await ctx.store.list("trades");
+  if (!trades.length) return [];
+  const docs = await ctx.store.list("docs");
+  const flagged = new Set(docs.filter((d) => d.kind === "compliance_record" && d.body.flag === "bad_quote").map((d) => String(d.body.tradeId)));
+  const out: FundDoc[] = [];
+  const todo = trades.filter((t) => !flagged.has(t.id));
+  if (!todo.length) return [];
+  const t0 = ctx.now().toISOString();
+  const problems: { trade: Trade; why: string }[] = [];
+  for (const t of todo) {
+    const liq = await riskInfo(ctx, [t.ticker], t.at, {});
+    const why = quoteProblem({ price: t.quotePrice, bid: t.bid, ask: t.ask }, liq.get(t.ticker)?.adv20 ?? null);
+    if (why) problems.push({ trade: t, why });
+  }
+  if (!problems.length) return [];
+  const run = await codeRun(ctx, {
+    agent,
+    trigger,
+    startedAt: t0,
+    inputs: problems.map(({ trade }) => ({ kind: "portfolio" as const, id: trade.id, label: `${trade.side} ${trade.shares} ${trade.ticker} at ${trade.fillPrice}`, asOf: trade.at })),
+    reasoning: `Checked ${todo.length} fill${todo.length === 1 ? "" : "s"} against the quote check; ${problems.length} filled on a bad quote. The trades stay on the record as they happened; each gets a compliance flag.`,
+    notes: problems.map(({ trade, why }) => `${trade.ticker} (${trade.id}): ${why}.`),
+  });
+  for (const { trade, why } of problems) {
+    const doc = await saveDoc(ctx, {
+      id: `doc_flag_${trade.id.slice(6)}`,
+      kind: "compliance_record",
+      agentId: agent.id,
+      runId: run.id,
+      title: `Filled on a bad quote: ${trade.side} ${trade.shares} ${trade.ticker}`,
+      summary: `The ${trade.ticker} fill of ${trade.at} used a quote that fails the quote check: ${why}. The fill price came from the last trade plus slippage, so the cost is not wrong, but the quote should not have been traded on. The trade stays on the record unchanged; this flag sits beside it.`,
+      body: { flag: "bad_quote", tradeId: trade.id, ticker: trade.ticker, reason: why, quote: { price: trade.quotePrice, bid: trade.bid, ask: trade.ask, at: trade.quoteAt, source: trade.quoteSource }, kept: true },
+      facts: [],
+      sources: [{ kind: "quote", id: `quote:${trade.ticker}:${trade.quoteAt}`, label: `${trade.ticker} quote used for the fill (${trade.quoteSource})`, asOf: trade.quoteAt }],
+      parents: [trade.proposalId, trade.executionDocId].filter(Boolean),
+      status: "flagged",
+    });
+    out.push(doc);
+  }
+  run.outputs = out.map((d) => d.id);
+  await ctx.store.put("runs", run);
+  await sendMessage(ctx, { from: agent.id, to: "all", kind: "alert", subject: `Filled on a bad quote: ${problems.map((p) => p.trade.ticker).join(", ")}`, body: problems.map(({ trade, why }) => `${trade.ticker}: ${why}.`).join(" ") + " Kept on the record and flagged; new orders are now checked before Trading sees them.", refs: out.map((d) => d.id), runId: run.id });
+  return out;
 }

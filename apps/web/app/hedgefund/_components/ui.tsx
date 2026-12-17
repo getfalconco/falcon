@@ -1,7 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { HEADING, MONO } from "./format";
+import { createContext, useContext, type ReactNode } from "react";
+import { HEADING, MONO, tidyMoney } from "./format";
 
 export function Label({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
@@ -74,17 +74,30 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-xl border border-dashed border-[#e2e2e2] px-5 py-8 text-center text-[14px] text-[#8a8a8a]">{children}</p>;
 }
 
-/** Long text with paragraphs kept. */
+/** Document titles by id, so agent text that cites a document shows its title (FundPage provides it). */
+export const DocTitles = createContext<ReadonlyMap<string, string>>(new Map());
+
+const DOC_ID = /(doc_[a-z0-9_]+)/;
+
+/** Agent text for places that cannot hold links (inside buttons): document ids become their titles, old money formats tidied. */
+export function plainText(text: string, titles: ReadonlyMap<string, string>): string {
+  return tidyMoney(text).replace(/doc_[a-z0-9_]+/g, (id) => (titles.get(id) ?? id));
+}
+
+/** Long text with paragraphs kept; cited documents show as linked titles. */
 export function Prose({ text, className = "" }: { text: string; className?: string }) {
-  const parts = text.split(/\n{2,}|\n(?=\s*\S)/).filter((p) => p.trim());
+  const titles = useContext(DocTitles);
+  const parts = tidyMoney(text)
+    .split(/\n{2,}|\n(?=\s*\S)/)
+    .filter((p) => p.trim());
   return (
     <div className={`space-y-3 text-[14px] leading-relaxed text-[#333] ${className}`}>
       {parts.map((p, i) => (
         <p key={i}>
-          {p.split(/(doc_[a-z0-9_]+)/).map((bit, k) =>
+          {p.split(DOC_ID).map((bit, k) =>
             /^doc_[a-z0-9_]+$/.test(bit) ? (
-              <a key={k} href={`#doc-${bit}`} className="text-[#555] underline decoration-[#ccc] underline-offset-2 hover:text-[#111]" style={{ fontFamily: MONO }}>
-                {bit}
+              <a key={k} href={`#doc-${bit}`} className="text-[#333] underline decoration-[#ccc] underline-offset-2 hover:text-[#111]">
+                {titles.get(bit) ?? bit}
               </a>
             ) : (
               bit

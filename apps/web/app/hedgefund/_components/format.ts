@@ -84,3 +84,60 @@ export function modelLabel(model: string | null | undefined): string {
   const map: Record<string, string> = { "claude-opus-5-5": "Claude Opus 5.5", "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-haiku-5-5": "Claude Haiku 5.5" };
   return map[m] ?? m;
 }
+
+/** Large dollar amounts as $502.6M, $2.01B, $34.4B (the engine's fact format); smaller ones exact. */
+export function compactUsd(v: number): string {
+  const abs = Math.abs(v);
+  const sign = v < 0 ? "-" : "";
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(abs >= 1e10 ? 1 : 2)}B`;
+  if (abs >= 1e7) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
+  return money(v, abs >= 100_000 ? 0 : 2);
+}
+
+/**
+ * Stored agent text written before the compact money format (2026-12-17
+ * evening) shows "$502,580,364", "$2.01 billion" or "34.40 US$ billions";
+ * this shows them as $502.6M, $2.01B and $34.4B. Text inside double quotes is
+ * a verbatim source quote and is left exactly as written. Pure.
+ */
+export function tidyMoney(text: string): string {
+  return text
+    .split(/("[^"]*")/)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part
+            .replace(/\b(\d+(?:\.\d+)?)\s*US\$\s*billions?\b/g, (_, n: string) => compactUsd(Number(n) * 1e9))
+            .replace(/\$(\d+(?:\.\d+)?) billion\b/g, (_, n: string) => compactUsd(Number(n) * 1e9))
+            .replace(/\$(\d+(?:\.\d+)?) million\b/g, (_, n: string) => compactUsd(Number(n) * 1e6))
+            .replace(/\$(\d{1,3}(?:,\d{3})+)(\.\d+)?/g, (m: string, a: string) => {
+              const v = Number(a.replace(/,/g, ""));
+              return v >= 1e7 ? compactUsd(v) : m;
+            }),
+    )
+    .join("");
+}
+
+/** The leading sentences of `text` that fit in `max` characters, never cut mid-sentence unless the first sentence alone is longer. Pure. */
+export function clipSentences(text: string, max: number): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  if (one.length <= max) return one;
+  const sentences = one.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [one];
+  let out = "";
+  for (const s of sentences) {
+    if ((out + s).length > max) break;
+    out += s;
+  }
+  if (out.trim()) return out.trim();
+  const cut = one.lastIndexOf(" ", max);
+  return `${one.slice(0, cut > 0 ? cut : max)}...`;
+}
+
+/** Who sent or received a message: an agent, a department, everyone, or the Scheduler (system messages; stored as "desk" before 2026-12-17 evening). */
+export function partyName(view: { agents: readonly { id: string; name: string }[]; departments: readonly { id: string; name: string }[] }, id: string, lower = false): string {
+  const known = view.agents.find((a) => a.id === id)?.name ?? view.departments.find((d) => d.id === id)?.name;
+  if (known) return known;
+  if (id === "all") return lower ? "everyone" : "Everyone";
+  if (id === "desk" || id === "scheduler") return "Scheduler";
+  return id;
+}

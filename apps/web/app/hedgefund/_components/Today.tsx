@@ -34,27 +34,41 @@ export default function Today({ view, now, onAgent }: { view: FundView; now: num
         <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {slots.map((s) => {
             const st = STATUS[s.status] ?? STATUS.upcoming!;
-            const runs = s.record ? view.runs.filter((r) => s.record!.runIds.includes(r.id)) : [];
+            const runs = view.runs.filter((r) => s.runIds.includes(r.id));
             const isNext = s.status === "upcoming" && view.next.slot === s.id && view.next.day === day;
+            const planned = s.atMs ? nyTime(s.atMs) : null;
             return (
               <li key={s.id}>
                 <Card className={`h-full p-4 ${isNext ? "ring-1 ring-[#e8692c]/50" : ""}`}>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[13px] font-medium text-[#111]" style={{ fontFamily: MONO }}>
-                      {s.atMs ? nyTime(s.atMs) : s.id}
+                      {s.ranAt ? nyTime(s.ranAt) : planned ?? s.id}
                     </span>
                     <Tag tone={st.tone}>{isNext ? "Next" : st.text}</Tag>
                   </div>
+                  <p className="mt-0.5 text-[11px] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
+                    {s.ranAt
+                      ? `planned ${planned ?? "after the close"}${s.lateMinutes ? `, ran ${s.lateMinutes} min late` : ", on time"}${s.manual ? ", started by hand" : ""}`
+                      : s.status === "skipped"
+                        ? `planned ${planned}, not run`
+                        : "not run yet"}
+                  </p>
                   <p className="mt-2 text-[14px] leading-snug text-[#333]">{s.label}</p>
                   <p className="mt-2 text-[12px] text-[#8a8a8a]">{s.departments.map((d) => DEPT_NAME[d] ?? d).join(", ")}</p>
-                  {s.record?.note ? <p className="mt-2 text-[12px] text-[#555]">{s.record.note}{s.record.lateMinutes ? `, started ${s.record.lateMinutes} min late` : ""}</p> : null}
+                  {s.outcome ? <p className="mt-2 text-[12px] text-[#555]">{s.outcome}</p> : null}
+                  {s.status === "skipped" && s.record?.note ? <p className="mt-2 text-[12px] text-[#555]">{s.record.note}</p> : null}
+                  {s.retries.length ? (
+                    <p className="mt-1 text-[12px] text-[#555]">
+                      Deferred orders offered again at {s.retries.map((r) => nyTime(r.at)).join(", ")}
+                    </p>
+                  ) : null}
                   {runs.length ? (
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {runs.map((r) => {
                         const a = view.agents.find((x) => x.id === r.agentId);
                         return (
                           <button key={r.id} type="button" onClick={() => onAgent(r.agentId, r.id)} className="rounded-full border border-[#ececec] px-2 py-0.5 text-[11px] text-[#555] transition-colors hover:border-[#bbb] hover:text-[#111]">
-                            {a?.name ?? r.agentId}
+                            {a?.name ?? r.agentId}, {nyTime(r.startedAt)}
                           </button>
                         );
                       })}

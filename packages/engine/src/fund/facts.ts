@@ -46,7 +46,8 @@ export function formatFact(f: Pick<Fact, "value" | "unit">): string {
   switch (f.unit) {
     case "usd": {
       const abs = Math.abs(v);
-      const s = abs >= 1e9 ? `${group(abs / 1e9, abs >= 1e10 ? 1 : 2)} billion` : abs >= 1e8 ? `${group(abs / 1e6, 1)} million` : abs >= 100_000 ? group(abs, 0) : group(abs, 2);
+      // Large amounts compact ($2.01B, $34.4B, $502.6M); the fund's own value and cash stay exact up to $10M.
+      const s = abs >= 1e9 ? `${group(abs / 1e9, abs >= 1e10 ? 1 : 2)}B` : abs >= 1e7 ? `${group(abs / 1e6, 1)}M` : abs >= 100_000 ? group(abs, 0) : group(abs, 2);
       return `${v < 0 ? "-" : ""}$${s}`;
     }
     case "pct":

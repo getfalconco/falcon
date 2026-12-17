@@ -1,7 +1,7 @@
 "use client";
 
 import type { FundView } from "@/lib/fund/server";
-import { Card, Label, Section } from "./ui";
+import { Card, Label, Prose, Section } from "./ui";
 import { MONO, modelLabel, money, nyDateTime, pct, usd4 } from "./format";
 
 export default function Method({ view }: { view: FundView }) {
@@ -33,7 +33,7 @@ export default function Method({ view }: { view: FundView }) {
           {rules.map(([k, v]) => (
             <div key={k} className="p-5">
               <h3 className="text-[15px] font-medium text-[#111]">{k}</h3>
-              <p className="mt-1.5 text-[14px] leading-relaxed text-[#555]">{v}</p>
+              <Prose text={v} className="mt-1.5 text-[#555]" />
             </div>
           ))}
         </Card>

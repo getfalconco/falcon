@@ -12,6 +12,11 @@
  * Yahoo's terms forbid automated commercial use; like the rest of Falcon's
  * Yahoo reads this is a stand-in until a licensed feed replaces it behind
  * these functions.
+ *
+ * TODO(before public launch): the live quotes come from Yahoo's unofficial v7
+ * endpoint, which is fine for private testing only. getfalcon.co/hedgefund
+ * must not go public on it: replace yahooQuotes with a licensed real-time
+ * feed first (see research/falcon-fund/README.md).
  */
 
 import fs from "node:fs";
@@ -63,13 +68,13 @@ const cache = new Map<string, { at: number; q: Quote | null }>();
 export let quoteRequests = 0;
 
 /** Quotes for up to 50 symbols per request; symbols Yahoo does not answer are absent. */
-export async function yahooQuotes(symbols: readonly string[]): Promise<Map<string, Quote>> {
+export async function yahooQuotes(symbols: readonly string[], opts: { fresh?: boolean } = {}): Promise<Map<string, Quote>> {
   const out = new Map<string, Quote>();
   const want = [...new Set(symbols.map((s) => s.toUpperCase()))];
   const todo: string[] = [];
   for (const s of want) {
     const c = cache.get(s);
-    if (c && Date.now() - c.at < 30_000) {
+    if (c && !opts.fresh && Date.now() - c.at < 30_000) {
       if (c.q) out.set(s, c.q);
     } else todo.push(s);
   }

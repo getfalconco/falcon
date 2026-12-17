@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import type { FundView } from "@/lib/fund/server";
 import type { AgentRun } from "../../../../../packages/engine/src/fund/types.ts";
-import { Prose, Tag } from "./ui";
+import { DocTitles, Prose, Tag, plainText } from "./ui";
 import { MONO, modelLabel, nyDateTime, nyTime, titleCase, usd4 } from "./format";
 
 function triggerText(r: AgentRun): string {
@@ -87,6 +87,7 @@ function Fold({ title, children, open = false }: { title: string; children: Reac
 
 export default function RunCard({ run, view, defaultOpen = false, showAgent = false, onAgent }: { run: AgentRun; view: FundView; defaultOpen?: boolean; showAgent?: boolean; onAgent?: (id: string) => void }) {
   const [open, setOpen] = useState(defaultOpen);
+  const titles = useContext(DocTitles);
   const agent = view.agents.find((a) => a.id === run.agentId);
   const outputs = view.docs.filter((d) => run.outputs.includes(d.id));
   const u = run.usage;
@@ -102,7 +103,7 @@ export default function RunCard({ run, view, defaultOpen = false, showAgent = fa
         </span>
         <span className="text-[15px] text-[#111]">
           {showAgent && agent ? <span className="font-medium">{agent.name}: </span> : null}
-          {runHeadline(run, outputs[0]?.title)}
+          {plainText(runHeadline(run, outputs[0]?.title), titles)}
         </span>
         <span className="text-[11px] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
           {modelLabel(run.model)}

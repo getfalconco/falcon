@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { FundView } from "@/lib/fund/server";
 import AgentAvatar from "./AgentAvatar";
 import RunCard from "./RunCard";
-import { Empty, Label, StatusPill, Tag } from "./ui";
-import { HEADING, MONO, modelLabel, nyDateTime, usd4 } from "./format";
+import { DocTitles, Empty, Label, Prose, StatusPill, Tag, plainText } from "./ui";
+import { HEADING, MONO, clipSentences, modelLabel, nyDateTime, partyName, usd4 } from "./format";
 
 type Tab = "runs" | "messages" | "documents";
 
 export default function AgentDrawer({ view, agentId, focusRun, now, onClose, onAgent }: { view: FundView; agentId: string | null; focusRun: string | null; now: number; onClose: () => void; onAgent: (id: string, runId?: string) => void }) {
   const [tab, setTab] = useState<Tab>("runs");
+  const titles = useContext(DocTitles);
   const closeRef = useRef<HTMLButtonElement>(null);
   const agent = view.agents.find((a) => a.id === agentId) ?? null;
 
@@ -42,7 +43,7 @@ export default function AgentDrawer({ view, agentId, focusRun, now, onClose, onA
   const dKey = agent.department as string;
   const messages = view.messages.filter((m) => m.from === agent.id || m.to === dKey || m.to === "all" || m.to === agent.id).reverse().slice(0, 80);
   const docs = view.docs.filter((d) => d.agentId === agent.id).reverse();
-  const nameOf = (id: string) => view.agents.find((a) => a.id === id)?.name ?? view.departments.find((d) => d.id === id)?.name ?? (id === "all" ? "Everyone" : id === "desk" ? "The desk" : id);
+  const nameOf = (id: string) => partyName(view, id);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-labelledby="agent-title">
@@ -125,8 +126,8 @@ export default function AgentDrawer({ view, agentId, focusRun, now, onClose, onA
                           {nameOf(m.from)} to {nameOf(m.to)}
                         </span>
                       </div>
-                      <p className="mt-1 text-[14px] font-medium text-[#111]">{m.subject}</p>
-                      <p className="mt-1 text-[14px] leading-relaxed text-[#444]">{m.body}</p>
+                      <p className="mt-1 text-[14px] font-medium text-[#111]">{plainText(m.subject, titles)}</p>
+                      <Prose text={m.body} className="mt-1 text-[#444]" />
                       {m.runId && m.from !== agent.id ? (
                         <button type="button" className="mt-1 text-[12px] text-[#555] underline decoration-[#ccc] underline-offset-2 hover:text-[#111]" onClick={() => onAgent(m.from, m.runId ?? undefined)}>
                           See {nameOf(m.from)}&apos;s run
@@ -150,7 +151,7 @@ export default function AgentDrawer({ view, agentId, focusRun, now, onClose, onA
                       <a href={`#doc-${d.id}`} onClick={onClose} className="mt-1 block text-[14px] font-medium text-[#111] underline decoration-[#ddd] underline-offset-2 hover:decoration-[#111]">
                         {d.title}
                       </a>
-                      <p className="mt-1 line-clamp-3 text-[13px] text-[#555]">{d.summary}</p>
+                      <p className="mt-1 text-[13px] text-[#555]">{clipSentences(plainText(d.summary, titles), 320)}</p>
                     </li>
                   ))}
                 </ul>

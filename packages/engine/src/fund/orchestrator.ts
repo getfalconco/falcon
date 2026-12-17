@@ -10,9 +10,9 @@ import { MAX_WAKE_STORIES, WAKE_HOURS } from "./config.ts";
 import { newId, sendMessage, type FundCtx } from "./context.ts";
 import { committeeStep, irStep, opsStep } from "./desk-close.ts";
 import { dataStep, macroStep, quantStep, researchStep } from "./desk-morning.ts";
-import { complianceStep, pmStep, riskStep, tradingStep } from "./desk-trade.ts";
+import { auditFills, complianceStep, pmStep, riskStep, tradingStep } from "./desk-trade.ts";
 import { ensureInception, snapshot } from "./portfolio.ts";
-import { dueSlots, inWakeHours, marketStatus, nyDay, SLOTS } from "./schedule.ts";
+import { dueSlots, inWakeHours, marketStatus, nyDay, slotInstantMs, SLOTS } from "./schedule.ts";
 import type { StoryRow } from "./data.ts";
 import type { DepartmentId } from "./roster.ts";
 import { addDays } from "../study/abnormal.ts";
@@ -29,7 +29,10 @@ export async function runSlot(ctx: FundCtx, slot: SlotId, opts: { lateMinutes?: 
   const t0 = ctx.now().toISOString();
   const day = nyDay(Date.parse(t0));
   const trigger: Trigger = opts.manual ? { kind: "manual", note: `slot ${slot} run by hand` } : { kind: "schedule", slot };
-  const rec: SlotRecord = { id: `slot_${day}_${slot}`, day, slot, status: "running", startedAt: t0, finishedAt: null, runIds: [], note: "", lateMinutes: opts.lateMinutes ?? 0 };
+  // Minutes after the scheduled time it actually started, by hand or not (the page shows the real time).
+  const planned = slotInstantMs(slot, day);
+  const late = planned === null ? 0 : Math.max(0, Math.round((Date.parse(t0) - planned) / 60_000));
+  const rec: SlotRecord = { id: `slot_${day}_${slot}`, day, slot, status: "running", startedAt: t0, finishedAt: null, runIds: [], note: "", lateMinutes: opts.lateMinutes ?? late, manual: !!opts.manual };
   await ctx.store.put("slots", rec);
   ctx.log(`slot ${slot} (${day})${rec.lateMinutes ? `, ${rec.lateMinutes} min late` : ""}`);
   const notes: string[] = [];
@@ -53,8 +56,10 @@ export async function runSlot(ctx: FundCtx, slot: SlotId, opts: { lateMinutes?: 
       const trades = await tradingStep(ctx, trigger);
       notes.push(`${trades.length} fill${trades.length === 1 ? "" : "s"}`);
     } else if (slot === "1600") {
+      const flags = await auditFills(ctx, trigger);
       const rep = await opsStep(ctx, trigger);
       notes.push(rep ? "fund valued" : "no valuation");
+      if (flags.length) notes.push(`${flags.length} fill${flags.length === 1 ? "" : "s"} flagged by Compliance`);
     } else if (slot === "weekly") {
       await committeeStep(ctx, trigger);
       await irStep(ctx, trigger);
@@ -151,7 +156,7 @@ export async function wake(ctx: FundCtx, opts: { storyIds?: string[]; force?: bo
   ctx.log(`wake ${w.id}: ${route.reason}`);
   await ensureInception(ctx);
   const trigger: Trigger = { kind: "wake", wakeId: w.id, storyIds: w.storyIds };
-  await sendMessage(ctx, { from: "desk", to: "research", kind: "alert", subject: "Wake-up: news", body: route.stories.slice(0, 6).map((s) => `${s.ticker}: ${s.headline}`).join(" | "), refs: w.storyIds });
+  await sendMessage(ctx, { from: "scheduler", to: "research", kind: "alert", subject: "Wake-up: news", body: route.stories.slice(0, 6).map((s) => `${s.ticker}: ${s.headline}`).join(" | "), refs: w.storyIds });
   const r = await researchStep(ctx, trigger, { wakeStories: route.stories });
   const routed = new Set<DepartmentId>(["research"]);
   if (r.ideas.length) {

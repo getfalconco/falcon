@@ -70,7 +70,8 @@ export interface FundData {
   /** Bars around events: each event's ticker from `before` days before to `after` days after its date. */
   eventWindows(events: readonly { ticker: string; date: string }[], before: number, after: number, asOf: string): Promise<Map<string, Bar[]>>;
   newsOutcomes(q: { eventType: string; impact: Impact; window: 1 | 5; asOf: string }): Promise<NewsOutcome[]>;
-  quotes(symbols: readonly string[]): Promise<Map<string, Quote>>;
+  /** Live quotes; `fresh` skips the 30 s cache (the one refetch after a bad quote). */
+  quotes(symbols: readonly string[], opts?: { fresh?: boolean }): Promise<Map<string, Quote>>;
   fred(ids: readonly string[], from: string): Promise<Map<string, { points: FredPoint[]; fetchedAt: string }>>;
   close(): Promise<void>;
 }
@@ -280,7 +281,7 @@ export function pgFundData(databaseUrl: string): FundData {
       }
       return out;
     },
-    quotes: (symbols) => yahooQuotes(symbols),
+    quotes: (symbols, opts) => yahooQuotes(symbols, opts),
     async fred(ids, from) {
       const out = new Map<string, { points: FredPoint[]; fetchedAt: string }>();
       for (const id of ids) {

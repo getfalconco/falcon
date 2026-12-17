@@ -127,7 +127,9 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
   const b = doc.body as Record<string, unknown>;
   switch (doc.kind) {
     case "idea": {
-      const rep = [...view.docs].reverse().find((d) => d.kind === "quant_report" && d.body.ideaId === doc.id);
+      const reports = [...view.docs].reverse().filter((d) => d.kind === "quant_report" && d.body.ideaId === doc.id);
+      const rep = reports.find((d) => d.status !== "superseded") ?? reports[0];
+      const older = reports.filter((d) => d !== rep);
       const story = doc.sources.find((s) => s.id === b.triggerStoryId);
       return (
         <>
@@ -141,6 +143,11 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
             {rep ? <Tag tone={VERDICT_TONE[String(rep.body.verdict)] ?? "neutral"}>quant: {String(rep.body.verdict)}</Tag> : null}
             {b.pmDecision === "passed" ? <Tag tone="warn">PM passed</Tag> : null}
           </div>
+          {((b.corrections as { at: string; field: string; from: unknown; to: unknown; why: string }[] | undefined) ?? []).map((c, i) => (
+            <p key={i} className="mt-2 text-[12px] text-[#8a6a00]">
+              Corrected {nyDateTime(c.at)}: {c.field === "sectorEtf" ? "sector ETF" : c.field} {String(c.from)} to {String(c.to)}. {c.why}
+            </p>
+          ))}
           <Field label="Thesis">
             <Prose text={String(b.thesis ?? doc.summary)} />
           </Field>
@@ -162,12 +169,22 @@ function Body({ doc, view }: { doc: FundDoc; view: FundView }) {
             </Field>
           ) : null}
           {rep ? (
-            <Field label={`Quant test, ${view.agents.find((a) => a.id === rep.agentId)?.name ?? ""}`}>
+            <Field label={`Quant test, ${view.agents.find((a) => a.id === rep.agentId)?.name ?? ""}, ${nyDateTime(rep.at)}${rep.body.supersedes ? ", retest" : ""}`}>
+              {rep.body.retestReason ? <p className="mb-2 text-[12px] text-[#8a6a00]">Retest: {String(rep.body.retestReason)}</p> : null}
               <Prose text={rep.summary} />
               <TestsTable tests={(rep.body.tests as Test[]) ?? []} />
               <p className="mt-2 text-[11px] text-[#9a9a9a]">Code&apos;s own reading: {String(rep.body.codeVerdict)}. Outcomes are moves against the sector ETF, entered at the open, using only events whose outcome was known before the test ran.</p>
             </Field>
           ) : null}
+          {older.map((o) => (
+            <details key={o.id} className="mt-3 rounded-lg border border-[#f0f0f0] bg-[#fcfcfc] p-3">
+              <summary className="cursor-pointer text-[12px] text-[#555]">
+                <Tag tone="warn">superseded</Tag> Earlier test, {nyDateTime(o.at)}: {String(o.body.verdict)}. {o.body.supersededWhy ? String(o.body.supersededWhy) : ""}
+              </summary>
+              <Prose text={o.summary} className="mt-2" />
+              <TestsTable tests={(o.body.tests as Test[]) ?? []} />
+            </details>
+          ))}
         </>
       );
     }

@@ -107,7 +107,28 @@ export type AgentView = Pick<AgentSpec, "id" | "name" | "department" | "title" |
   costUsd: number;
 };
 
-export type SlotView = { id: string; label: string; departments: string[]; atMs: number | null; status: "done" | "running" | "failed" | "skipped" | "upcoming" | "due"; record: SlotRecord | null };
+export type SlotView = {
+  id: string;
+  label: string;
+  departments: string[];
+  /** Scheduled time (New York), as epoch ms. */
+  atMs: number | null;
+  status: "done" | "running" | "failed" | "skipped" | "upcoming" | "due";
+  record: SlotRecord | null;
+  /** When the step really started and finished (from the slot record). */
+  ranAt: string | null;
+  finishedAt: string | null;
+  /** Minutes after the scheduled time it really started (0 when on time). */
+  lateMinutes: number;
+  /** Started by hand, not by the schedule. */
+  manual: boolean;
+  /** What the step produced, from the records (fills are counted from the trade record). */
+  outcome: string | null;
+  /** Later runs of the same step today (Trading offering deferred orders again), with their times. */
+  retries: { runId: string; at: string }[];
+  /** Every run of the step today, the retries included. */
+  runIds: string[];
+};
 
 export type PositionView = { ticker: string; shares: number; avgCost: number; price: number | null; priceAt: string | null; priceSource: string | null; value: number; weight: number; unrealized: number; unrealizedPct: number | null; sector: string | null; openedAt: string };
 
@@ -190,6 +211,8 @@ function positionsOf(raw: Raw, capital: number): { positions: PositionView[]; ca
   for (const t of raw.trades) if (!latest.get(t.ticker) || latest.get(t.ticker)!.at <= t.quoteAt) latest.set(t.ticker, { price: t.quotePrice, at: t.quoteAt, source: t.quoteSource });
   const sectorOf = new Map<string, string | null>();
   for (const d of raw.docs) if (d.kind === "proposal" && typeof d.body.ticker === "string") sectorOf.set(d.body.ticker, (d.body.sector as string | null) ?? null);
+  // Ideas carry sector corrections (CTAS moved from Consumer Discretionary to Industrials on 2026-12-17), so the latest idea wins.
+  for (const d of raw.docs) if (d.kind === "idea" && typeof d.body.ticker === "string" && typeof d.body.sector === "string") sectorOf.set(d.body.ticker, d.body.sector);
   const open = [...book.entries()].filter(([, p]) => p.shares !== 0);
   let longV = 0;
   let shortV = 0;
@@ -229,7 +252,23 @@ function lastAction(run: AgentRun | undefined, docs: FundDoc[]): string | null {
   if (run.status === "skipped") return run.notes[0] ?? "Skipped";
   if (run.status === "failed") return `Failed: ${run.error ?? "unknown error"}`;
   const out = docs.find((d) => run.outputs.includes(d.id));
-  return out ? out.title : run.reasoning.split("\n")[0]?.slice(0, 160) || "Finished";
+  if (out) return out.title;
+  // No document (a PM pass on a wake-up, say): the run's own summary, whole sentences only.
+  const a = (run.answer ?? {}) as Record<string, unknown>;
+  const text = [a.summary, a.no_trade_reason, run.reasoning].find((x): x is string => typeof x === "string" && x.trim().length > 0);
+  return text ? firstSentences(text, 200) : "Finished";
+}
+
+/** Leading whole sentences up to `max` characters (the first sentence alone if it is longer). Pure. */
+function firstSentences(text: string, max: number): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  const sentences = one.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [one];
+  let out = "";
+  for (const s of sentences) {
+    if (out && (out + s).length > max) break;
+    out += s;
+  }
+  return out.trim();
 }
 
 export async function loadFundView(): Promise<FundView> {
@@ -239,6 +278,8 @@ export async function loadFundView(): Promise<FundView> {
   const source: FundView["source"] = fromDb ? "postgres" : fromDisk ? "local" : "empty";
   return buildView(raw, source, Date.now());
 }
+
+const nyHHMM = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false });
 
 export function buildView(raw: Raw, source: FundView["source"], now: number): FundView {
   const today = nyDay(now);
@@ -272,7 +313,23 @@ export function buildView(raw: Raw, source: FundView["source"], now: number): Fu
     let status: SlotView["status"] = "upcoming";
     if (rec) status = rec.status === "running" ? "running" : rec.status;
     else if (atMs !== null && atMs <= now) status = "due";
-    return { id: s.id, label: s.label, departments: s.departments, atMs, status, record: rec };
+    const ranAt = rec && rec.status !== "skipped" ? rec.startedAt : null;
+    const lateMinutes = ranAt && atMs !== null ? Math.max(0, Math.round((Date.parse(ranAt) - atMs) / 60_000)) : 0;
+    const manual = !!rec && (rec.manual ?? raw.runs.some((r) => rec.runIds.includes(r.id) && r.trigger.kind === "manual"));
+    // Trading offers deferred orders again during the session: those runs belong to the 09:30 step.
+    const retries =
+      s.id === "0930" && rec
+        ? raw.runs
+            .filter((r) => r.day === today && r.department === "trading" && !rec.runIds.includes(r.id) && r.startedAt > rec.startedAt)
+            .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))
+            .map((r) => ({ runId: r.id, at: r.startedAt }))
+        : [];
+    let outcome = rec?.note || null;
+    if (s.id === "0930" && rec) {
+      const fills = raw.trades.filter((t) => t.day === today).sort((a, b) => (a.at < b.at ? -1 : 1));
+      outcome = fills.length ? `${fills.length} fill${fills.length === 1 ? "" : "s"} in the trade record, the last at ${nyHHMM(fills[fills.length - 1]!.at)}` : "No fills in the trade record";
+    }
+    return { id: s.id, label: s.label, departments: s.departments, atMs, status, record: rec, ranAt, finishedAt: rec?.finishedAt ?? null, lateMinutes, manual, outcome, retries, runIds: [...(rec?.runIds ?? []), ...retries.map((r) => r.runId)] };
   }).filter((s) => s.atMs !== null || s.record);
 
   const runsSorted = [...raw.runs].sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));

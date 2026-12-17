@@ -89,13 +89,20 @@ News wake-ups during the session (07:00 to 16:00) happen once the morning orders
   - A market order fills at the ask (buy) or the bid (sell), but only when the quote brackets the last price and the spread is at most 100 bps. Otherwise it fills at the last price plus 5 bps against the fund.
   - Every fill also pays 2 bps of impact.
   - Commission is $0.005 a share, minimum $1, maximum 1% of the trade.
-  - Yahoo's bid and ask are often stale or far off (for ESLT today: last 834.81, bid 729.80), so most fills use the last price.
+  - Yahoo's bid and ask are often stale or far off, so most fills use the last price.
+- **Quote check (code, before Trading runs; agents cannot override it):** a quote is rejected when its bid and ask do not bracket the last trade within 2%, or when its spread is over 100 bps for a stock trading over $50M a day (`QUOTE_CHECK` in config.ts, `quoteProblem` in paper.ts).
+  - A rejected quote is fetched once more, skipping the cache. If it still fails, the order is deferred with the reason "bad quote" and Compliance gets an alert.
+  - The close step audits every fill against the same check (`auditFills`, or `falcon-fund -- audit`). A fill that fails gets a Compliance record "Filled on a bad quote", and the trade itself is kept: trades are never edited or deleted.
+  - Day 1: ESLT filled with bid/ask 729.80/737.98 against a last price of 834.81, and CTAS with a 1485 bps spread. Both fills used the last price (so the bad bid and ask did not set the price), and both are flagged on the record.
+- **Sector:** SIC code from data/company-industry.json, mapped by apps/web/scripts/sic-sectors.mjs, where `SECTOR_OVERRIDES` fixes companies whose SIC code misleads (CTAS Industrials, ACN Information Technology, FDS Financials, RSVR Communication Services).
+  - When a correction changes an idea's sector ETF, `falcon-fund -- retest --idea <id> --why "<reason>"` runs the quant test again. The old report stays on the record, marked superseded, and points at the new one; the idea keeps a note of the correction.
   - The trade row stores the quote, its time, the bid and ask, the cost and the commission. Trades are insert-only (a trigger in Postgres).
 - **Copy:** no em dashes, middle dots, emojis or hype labels. The rules are spelled out in every prompt, and copy.ts cleans what slips through.
 
 ## Price source and limits
 
 - Live quotes: the Yahoo Finance v7 quote endpoint, with a cookie and crumb.
+  - **TODO before going public:** this is an unofficial endpoint, fine for private testing only. /hedgefund cannot go public on it: replace it with a licensed quote feed first (the same TODO is in packages/engine/src/fund/market.ts).
   - One batched request (up to 50 symbols) per trading step, cached for 30 seconds.
   - The real day used 1 to 3 requests per step.
 - Delay: real time for most Nasdaq and NYSE listings, up to 15 minutes for some venues. Every fill keeps the quote's own timestamp, and Trading refuses quotes older than 20 minutes.
@@ -139,6 +146,8 @@ pnpm run falcon-fund -- tick                 # what a scheduled run does: due sl
 pnpm run falcon-fund -- run --slot 0800      # one slot now (0800 0830 0900 0915 0930 1600 weekly)
 pnpm run falcon-fund -- day [--close] [--weekly]   # all of today's slots in order, now
 pnpm run falcon-fund -- wake --story news:144690042 --force   # simulated wake with stored stories
+pnpm run falcon-fund -- audit                # Compliance checks past fills against the quote check (no model call)
+pnpm run falcon-fund -- retest --idea <id> --why "<reason>"   # quant test again after a correction; old report marked superseded
 pnpm run falcon-fund -- status | ready
 # add --dry-run to mock the model (writes to .falcon-fund/dry-run, never to Postgres)
 # --store auto|file|pg, --cap <usd>
@@ -179,6 +188,7 @@ Measured on 2026-12-17 (real calls, local store):
 | Real wake, 9 stories, analyst passed | $0.0348 |
 | Simulated wake, MRNA and AAPL stories, Research, Quant, PM (PM passed) | $0.1073 |
 | Trading retry (2 fills) | $0.0012 |
+| CTAS quant retest against XLI (Sonnet) | $0.0141 |
 | Close 16:00 and weekly (see below) | filled in after the close |
 
 Expected cost: about $0.5 to $1 a trading day (morning about $0.45, close and a few wakes, more when wakes reach Risk, Compliance and Trading), plus about $0.3 a week for the committee and the letter. That comes to roughly $12 to $25 a month at list price, well under the $15 daily cap.
@@ -202,5 +212,5 @@ Expected cost: about $0.5 to $1 a trading day (morning about $0.45, close and a 
 4. Is the starting capital fine at $1,000,000? It can be changed with `FALCON_FUND_CAPITAL`.
 5. Should Research be split into sector analysts now? Each extra analyst adds about $0.1 to $0.2 a day.
 6. May I add falcon-fund.yml to the Ticker table (`.github/scripts/ticker.mjs`) so the schedule is reliable?
-7. Shorts are allowed up to the committee's short limit (25% by default). Should the fund be long only?
+7. The limits in code differ from the experiment doc (no shorts, 10% position, 30% sector, 3% daily loss). A patch that puts them in one config is ready at `research/falcon-fund/limits-config.patch`, not applied. May I apply it?
 8. Should the page link from the site navbar or footer? It is unlisted now: reachable by URL only.

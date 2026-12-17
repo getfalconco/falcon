@@ -7,6 +7,8 @@
  *   pnpm --filter @falcon/engine run falcon-fund -- wake [--story <id> ...] [--force]   news wake-up (--story simulates one with stored stories)
  *   pnpm --filter @falcon/engine run falcon-fund -- inception            start the fund and hold the first committee meeting
  *   pnpm --filter @falcon/engine run falcon-fund -- status               state, spend today, latest slots
+ *   pnpm --filter @falcon/engine run falcon-fund -- retest --idea <doc id> --why "<reason>"   Quant tests an idea again after a correction (sector ETF from the current map); the old report is kept, marked superseded
+ *   pnpm --filter @falcon/engine run falcon-fund -- audit                Compliance flags past fills made on a bad quote (code, no model)
  *   pnpm --filter @falcon/engine run falcon-fund -- ready                prints ready=1 when the fund tables exist in Postgres (no other output)
  *
  * Flags: --dry-run (mocked model, no API calls; writes to <fund dir>/dry-run),
@@ -29,6 +31,8 @@ import { defaultFundDir, fileStore } from "../fund/file-store.ts";
 import { anthropicModel, mockModel } from "../fund/llm.ts";
 import { quoteRequests } from "../fund/market.ts";
 import { runDay, runSlot, tick, wake } from "../fund/orchestrator.ts";
+import { auditFills } from "../fund/desk-trade.ts";
+import { retestIdea } from "../fund/desk-morning.ts";
 import { ensureInception } from "../fund/portfolio.ts";
 import { marketStatus, nextSlot, nyDay } from "../fund/schedule.ts";
 import { fundTablesReady, openStore, type StoreChoice } from "../fund/store.ts";
@@ -50,8 +54,8 @@ async function main() {
     console.log(`ready=${url && (await fundTablesReady(url)) ? 1 : 0}`);
     return;
   }
-  if (!["tick", "run", "day", "wake", "inception", "status"].includes(cmd)) {
-    console.log("usage: falcon-fund tick | run --slot <0800|0830|0900|0915|0930|1600|weekly> | day [--close] [--weekly] | wake [--story <id>] [--force] | inception | status | ready   [--dry-run] [--store auto|file|pg] [--cap <usd>]");
+  if (!["tick", "run", "day", "wake", "inception", "status", "audit", "retest"].includes(cmd)) {
+    console.log("usage: falcon-fund tick | run --slot <0800|0830|0900|0915|0930|1600|weekly> | day [--close] [--weekly] | wake [--story <id>] [--force] | inception | status | audit | retest --idea <id> --why <text> | ready   [--dry-run] [--store auto|file|pg] [--cap <usd>]");
     process.exitCode = cmd ? 1 : 0;
     return;
   }
@@ -65,7 +69,7 @@ async function main() {
   const capUsd = Number(arg("cap") ?? env("FALCON_FUND_DAILY_CAP_USD") ?? DEFAULT_DAILY_CAP_USD);
   if (!Number.isFinite(capUsd) || capUsd < 0) throw new Error("the daily cap must be a number of dollars");
   let model = mockModel();
-  if (!dryRun && cmd !== "status") {
+  if (!dryRun && cmd !== "status" && cmd !== "audit") {
     const key = env("ANTHROPIC_API_KEY");
     if (!key) throw new Error("ANTHROPIC_API_KEY is not set (or pass --dry-run)");
     model = anthropicModel(key);
@@ -91,6 +95,15 @@ async function main() {
       const ids = args("story");
       const w = await wake(ctx, { storyIds: ids.length ? ids : undefined, force: flag("force") || ids.length > 0 });
       console.log(w ? `wake ${w.id}: ${w.status}, routed to ${w.routedTo.join(", ")} (${w.reason})` : "no wake");
+    } else if (cmd === "retest") {
+      const id = arg("idea");
+      const why = arg("why");
+      if (!id || !why) throw new Error("retest needs --idea <doc id> and --why <reason>");
+      const r = await retestIdea(ctx, id, why);
+      console.log(`idea ${r.idea.id}: sector ETF now ${String(r.idea.body.sectorEtf)}; superseded ${r.old.map((d) => d.id).join(", ") || "nothing"}; new report ${r.report ? `${r.report.id} (${r.report.title})` : "none"}`);
+    } else if (cmd === "audit") {
+      const flags = await auditFills(ctx, { kind: "manual", note: "audit of past fills" });
+      console.log(flags.length ? flags.map((d) => `${d.id}: ${d.title}`).join("\n") : "no fill needs a flag");
     } else if (cmd === "inception") {
       await ensureInception(ctx);
       const doc = await committeeStep(ctx, { kind: "manual", note: "inception meeting" });

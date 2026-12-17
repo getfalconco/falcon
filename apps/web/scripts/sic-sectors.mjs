@@ -90,13 +90,18 @@ const RANGES = [
   [8000, 8999, "Industrials"], // engineering, management, other services
 ];
 
-/** Names with no SIC on EDGAR (foreign or OTC) or only a preferred-share ticker: set by hand. */
+/** Names with no SIC on EDGAR (foreign or OTC) or only a preferred-share ticker, or whose SIC code misleads: set by hand. */
 export const SECTOR_OVERRIDES = {
   HNHPF: "Information Technology", // Hon Hai Precision (Foxconn), OTC
   IFNNY: "Information Technology", // Infineon, unsponsored ADR
   SUN: "Energy", // Sunoco LP
   "SCE-PG": "Utilities", // Southern California Edison preferred
   "PCG-PE": "Utilities", // Pacific Gas and Electric preferred
+  // SIC codes that put a company far from its GICS sector (checked 2026-12-17 against the names Falcon Fund touched):
+  CTAS: "Industrials", // Cintas, SIC 2320 (apparel) but GICS Industrials (commercial services)
+  ACN: "Information Technology", // Accenture, SIC 7389 (business services) but GICS IT services
+  FDS: "Financials", // FactSet, SIC 7370 (software) but GICS Financials (financial data)
+  RSVR: "Communication Services", // Reservoir Media, SIC 7900 (amusement) but GICS Entertainment
 };
 
 /** The sector for a SIC code, or null when no range holds it (9000s: nonclassifiable). */

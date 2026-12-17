@@ -8,7 +8,7 @@
  * booked (price return), the benchmark is SPY's price return.
  */
 
-import { FILL_MODEL } from "./config.ts";
+import { FILL_MODEL, QUOTE_CHECK } from "./config.ts";
 import type { NavPoint, Side, Trade } from "./types.ts";
 
 export type Quote = {
@@ -53,6 +53,20 @@ export function fillFor(side: Side, shares: number, q: Pick<Quote, "price" | "bi
   const commission = round(Math.min(Math.max(shares * model.commissionPerShare, model.commissionMin), notional * model.commissionMaxPct), 2);
   const slippageBps = round(((up ? fillPrice - q.price : q.price - fillPrice) / q.price) * 1e4, 2);
   return { fillPrice, slippageBps, commission, notional, basis };
+}
+
+/** Whether a quote can be traded on (QUOTE_CHECK); `adv20` is the 20-day average dollar volume, null when unknown. A quote without a bid or ask passes (it fills at the last price plus slippage). Pure. */
+export function quoteProblem(q: Pick<Quote, "price" | "bid" | "ask">, adv20: number | null, check = QUOTE_CHECK): string | null {
+  if (q.bid === null || q.ask === null) return null;
+  if (q.bid > q.ask) return `bid ${q.bid} is above ask ${q.ask}`;
+  if (q.bid > q.price * (1 + check.bracketPct) || q.ask < q.price * (1 - check.bracketPct)) {
+    return `bid ${q.bid} and ask ${q.ask} do not bracket the last trade ${q.price} within ${check.bracketPct * 100}%`;
+  }
+  const spreadBps = ((q.ask - q.bid) / ((q.ask + q.bid) / 2)) * 1e4;
+  if (adv20 !== null && adv20 > check.liquidAdvUsd && spreadBps > check.maxSpreadBps) {
+    return `spread ${Math.round(spreadBps)} bps is over ${check.maxSpreadBps} bps for a stock trading about $${Math.round(adv20 / 1e6)}M a day`;
+  }
+  return null;
 }
 
 export type Position = {

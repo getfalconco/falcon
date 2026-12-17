@@ -474,13 +474,13 @@ export function testFacts(book: FactBook, ideaTicker: string, t: TestResult, asO
   return `${t.label}: ${t.condition}. Events {${n}} from ${t.firstDate} to ${t.lastDate}; moved the idea's way {${hr}} (Wilson {${lo}} to {${hi}}, p {${p}}); mean move {${m ? `${m}` : "n/a"}} (bootstrap {${ml ?? "n/a"}} to {${mh ?? "n/a"}}); base rate {${b ?? "n/a"}} of {${bn}}.`;
 }
 
-export async function quantStep(ctx: FundCtx, trigger: Trigger, ideasIn?: FundDoc[]): Promise<FundDoc[]> {
+export async function quantStep(ctx: FundCtx, trigger: Trigger, ideasIn?: FundDoc[], opts: { retest?: boolean; note?: string } = {}): Promise<FundDoc[]> {
   const agent = leadOf("quant");
   const t0 = ctx.now().toISOString();
   const day = nyDay(Date.parse(t0));
   const docs = await ctx.store.list("docs", { from: day, to: day });
-  const tested = new Set(docs.filter((d) => d.kind === "quant_report").map((d) => String(d.body.ideaId)));
-  const ideas = (ideasIn ?? docs.filter((d) => d.kind === "idea" && d.body.status === "open")).filter((d) => !tested.has(d.id));
+  const tested = new Set(docs.filter((d) => d.kind === "quant_report" && d.status !== "superseded").map((d) => String(d.body.ideaId)));
+  const ideas = (ideasIn ?? docs.filter((d) => d.kind === "idea" && d.body.status === "open")).filter((d) => opts.retest || !tested.has(d.id));
   if (!ideas.length) {
     ctx.log(`${agent.name}: no new ideas to test`);
     return [];
@@ -502,7 +502,7 @@ export async function quantStep(ctx: FundCtx, trigger: Trigger, ideasIn?: FundDo
     role: "quant",
     trigger,
     startedAt: t0,
-    material: `Tests run by code on stored data available before ${t0}. Outcomes are abnormal returns against the sector ETF.\n\n${blocks.join("\n\n")}`,
+    material: `${opts.note ? `${opts.note}\n\n` : ""}Tests run by code on stored data available before ${t0}. Outcomes are abnormal returns against the sector ETF.\n\n${blocks.join("\n\n")}`,
     facts: facts.facts,
     inputs,
     sourceTexts: ideas.map((d) => `${d.title}\n${d.summary}`),
@@ -545,4 +545,31 @@ export function verdictByCode(tests: readonly TestResult[]): "supports" | "mixed
   if (ok.some((t) => t.wilsonLo! > 0.5 && t.wilsonLo! > (t.baseRate ?? 0))) return "supports";
   if (ok.every((t) => t.wilsonHi! < 0.5)) return "contradicts";
   return "mixed";
+}
+
+/**
+ * Runs the quant test of an idea again after a correction to its inputs (its
+ * sector ETF, say). The idea gets the corrected ETF and a note of what
+ * changed; the old report stays on the record, marked superseded and pointing
+ * at the new one. The new test uses data available at the time it runs.
+ */
+export async function retestIdea(ctx: FundCtx, ideaId: string, why: string): Promise<{ idea: FundDoc; old: FundDoc[]; report: FundDoc | null }> {
+  const all = await ctx.store.list("docs");
+  const idea = all.find((d) => d.id === ideaId && d.kind === "idea");
+  if (!idea) throw new Error(`no idea ${ideaId}`);
+  const ticker = String(idea.body.ticker);
+  const etf = etfOfTicker(ticker);
+  const at = ctx.now().toISOString();
+  const corrected: FundDoc = {
+    ...idea,
+    body: { ...idea.body, sectorEtf: etf, sector: sectorOfTicker(ticker), corrections: [...((idea.body.corrections as unknown[]) ?? []), { at, field: "sectorEtf", from: idea.body.sectorEtf, to: etf, why }] },
+  };
+  await ctx.store.put("docs", corrected);
+  const old = all.filter((d) => d.kind === "quant_report" && d.body.ideaId === ideaId && d.status !== "superseded");
+  const [report] = await quantStep(ctx, { kind: "manual", note: `retest: ${why}` }, [corrected], { retest: true, note: `This is a second test of an idea already tested today. Correction: ${why}` });
+  if (report) {
+    await ctx.store.put("docs", { ...report, body: { ...report.body, supersedes: old.map((d) => d.id), retestReason: why } });
+    for (const d of old) await ctx.store.put("docs", { ...d, status: "superseded", body: { ...d.body, supersededBy: report.id, supersededAt: at, supersededWhy: why } });
+  }
+  return { idea: corrected, old, report: report ?? null };
 }

@@ -2,10 +2,12 @@
 
 import type { FundView } from "@/lib/fund/server";
 import AgentAvatar from "./AgentAvatar";
-import { Card, Label, Section, StatusPill } from "./ui";
+import { useContext } from "react";
+import { Card, DocTitles, Label, Section, StatusPill, plainText } from "./ui";
 import { ago, modelLabel, usd4 } from "./format";
 
 export default function Office({ view, now, onAgent }: { view: FundView; now: number; onAgent: (id: string) => void }) {
+  const titles = useContext(DocTitles);
   return (
     <Section
       id="office"
@@ -36,7 +38,7 @@ export default function Office({ view, now, onAgent }: { view: FundView; now: nu
                           <StatusPill status={a.status} />
                         </span>
                         <span className="block truncate text-[12px] text-[#8a8a8a]">{a.title}</span>
-                        <span className="mt-1.5 line-clamp-2 block text-[13px] leading-snug text-[#444]">{a.lastAction ?? "No work yet."}</span>
+                        <span className="mt-1.5 block text-[13px] leading-snug text-[#444]">{a.lastAction ? plainText(a.lastAction, titles) : "No work yet."}</span>
                         <span className="mt-1.5 block text-[11px] text-[#9a9a9a]">
                           {modelLabel(a.model)}
                           {a.lastActionAt ? `, ${ago(a.lastActionAt, now)}` : ""}

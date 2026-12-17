@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FundView } from "@/lib/fund/server";
 import AgentDrawer from "./AgentDrawer";
 import Experiment from "./Experiment";
@@ -13,6 +13,7 @@ import Office from "./Office";
 import Portfolio from "./Portfolio";
 import Today from "./Today";
 import { MONO } from "./format";
+import { DocTitles } from "./ui";
 
 const POLL_MS = 30_000;
 
@@ -65,7 +66,10 @@ export default function FundPage({ initial }: { initial: FundView }) {
     setFocusRun(runId ?? null);
   }, []);
 
+  const titles = useMemo(() => new Map(view.docs.map((d) => [d.id, d.title])), [view.docs]);
+
   return (
+    <DocTitles.Provider value={titles}>
     <main className="mx-auto max-w-7xl px-5 pb-24 pt-28 sm:px-10 sm:pt-32">
       <Hero view={view} now={now} />
       <nav aria-label="Sections" className="sticky top-12 z-20 sm:top-14 -mx-5 mt-12 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-y border-[#ececec] bg-[#fdfdfd]/90 px-5 backdrop-blur sm:-mx-10 sm:px-10">
@@ -89,5 +93,6 @@ export default function FundPage({ initial }: { initial: FundView }) {
       <Method view={view} />
       <AgentDrawer view={view} agentId={agentId} focusRun={focusRun} now={now} onClose={() => setAgentId(null)} onAgent={openAgent} />
     </main>
+    </DocTitles.Provider>
   );
 }

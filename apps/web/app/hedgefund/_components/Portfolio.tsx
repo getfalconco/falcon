@@ -1,8 +1,8 @@
 "use client";
 
 import type { FundView } from "@/lib/fund/server";
-import { Card, Empty, Label, Section, Signed, Tag } from "./ui";
-import { MONO, money, nyDateTime, pct, price, signedPct } from "./format";
+import { Card, Empty, Label, Prose, Section, Signed, Tag } from "./ui";
+import { MONO, money, nyDateTime, pct, price, signedPct, tidyMoney } from "./format";
 
 /** Mirrors the fill model: bid and ask count only when they bracket the last price and the spread is at most 100 bps. */
 function usableQuote(t: FundView["trades"][number]): boolean {
@@ -16,6 +16,8 @@ export default function Portfolio({ view }: { view: FundView }) {
   const nav = p.marked || p.nav;
   const proposals = view.docs.filter((d) => d.kind === "proposal");
   const recent = [...proposals].reverse().slice(0, 12);
+  // Compliance flags kept beside the trades they concern (the trades themselves never change).
+  const flags = new Map(view.docs.filter((d) => d.kind === "compliance_record" && d.body.flag === "bad_quote").map((d) => [String(d.body.tradeId), d]));
   return (
     <Section
       id="portfolio"
@@ -132,6 +134,11 @@ export default function Portfolio({ view }: { view: FundView }) {
                     <td className="px-4 py-3 tabular-nums">{nyDateTime(t.at)}</td>
                     <td className="px-4 py-3 font-medium">
                       {t.side} {t.shares.toLocaleString("en-US")} {t.ticker}
+                      {flags.has(t.id) ? (
+                        <a href={`#doc-${flags.get(t.id)!.id}`} className="mt-1 block" title={String(flags.get(t.id)!.body.reason)}>
+                          <Tag tone="bad">filled on a bad quote</Tag>
+                        </a>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums" title={`${t.quoteSource}, ${nyDateTime(t.quoteAt)}`}>
                       {price(t.quotePrice)}
@@ -174,7 +181,7 @@ export default function Portfolio({ view }: { view: FundView }) {
                       {nyDateTime(d.at)}
                       {b.wake ? ", news wake-up" : ""}
                     </p>
-                    <p className="mt-2 line-clamp-4 text-[13px] leading-snug text-[#444]">{d.summary}</p>
+                    <Prose text={d.summary} className="mt-2 text-[13px] leading-snug text-[#444]" />
                     <dl className="mt-3 space-y-1 text-[12px] text-[#555]">
                       {b.clampNote ? (
                         <div>
@@ -185,19 +192,19 @@ export default function Portfolio({ view }: { view: FundView }) {
                       {b.risk ? (
                         <div>
                           <dt className="inline font-medium">Risk: </dt>
-                          <dd className="inline">{b.risk.reason}</dd>
+                          <dd className="inline">{tidyMoney(b.risk.reason)}</dd>
                         </div>
                       ) : null}
                       {b.compliance?.reasons?.length ? (
                         <div>
                           <dt className="inline font-medium">Compliance: </dt>
-                          <dd className="inline">{b.compliance.reasons.join(" ")}</dd>
+                          <dd className="inline">{tidyMoney(b.compliance.reasons.join(" "))}</dd>
                         </div>
                       ) : null}
                       {b.execution ? (
                         <div>
                           <dt className="inline font-medium">Trading: </dt>
-                          <dd className="inline">{b.execution.note}</dd>
+                          <dd className="inline">{tidyMoney(b.execution.note)}</dd>
                         </div>
                       ) : null}
                     </dl>

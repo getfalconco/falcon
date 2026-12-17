@@ -19,14 +19,14 @@ import { fileStore } from "../src/fund/file-store.ts";
 import { costOf, mockModel } from "../src/fund/llm.ts";
 import { yahooSymbol } from "../src/fund/market.ts";
 import { routeWake, runDay, wake } from "../src/fund/orchestrator.ts";
-import { bookTrades, fillFor, navPoint, orderFor, valuation, versusBenchmark, type Quote } from "../src/fund/paper.ts";
+import { bookTrades, fillFor, navPoint, orderFor, quoteProblem, valuation, versusBenchmark, type Quote } from "../src/fund/paper.ts";
 import { earningsGapObservations, openToCloseAbnormal, score } from "../src/fund/quant.ts";
 import { maxWeightFor, passesAll, riskChecks } from "../src/fund/risk.ts";
 import { AGENTS, DEPARTMENTS } from "../src/fund/roster.ts";
 import { dueSlots, inWakeHours, isLastSessionOfWeek, marketStatus, nextSlot, slotMinutes } from "../src/fund/schedule.ts";
 import { memoryStore, openStore } from "../src/fund/store.ts";
 import type { Bar, FundData, StoryRow } from "../src/fund/data.ts";
-import type { Limits, Trade } from "../src/fund/types.ts";
+import type { FundDoc, Limits, Trade } from "../src/fund/types.ts";
 import { WAKE_HOURS } from "../src/fund/config.ts";
 
 const ms = (iso: string) => Date.parse(iso);
@@ -396,7 +396,7 @@ test("storage: trades are insert-only in memory too", async () => {
 
 // ------------------------------------------------------------------ a mocked day end to end
 
-function fakeData(now: string): FundData {
+function fakeData(now: string, opts: { badQuote?: boolean; fetches?: { fresh: boolean }[] } = {}): FundData {
   const days = sessions("2026-01-02", 400).filter((d) => d <= "2026-12-16");
   const mk = (seed: number, drift: number) => series(days, 50 + seed, (i) => drift + 0.01 * Math.sin(i * 0.7 + seed));
   const bars: Record<string, Bar[]> = { AAA: mk(1, 0.001), SPY: mk(2, 0.0005), BBB: mk(3, -0.0005) };
@@ -440,12 +440,15 @@ function fakeData(now: string): FundData {
     async newsOutcomes() {
       return Array.from({ length: 40 }, (_, i) => ({ storyId: `news:o${i}`, ticker: "ZZZ", eventType: "earnings_result", impact: "high" as const, labelDirection: "positive", abnormal: i % 3 === 0 ? -0.01 : 0.02, exitDate: "2026-11-01", publishedAt: "2026-10-30T12:00:00Z" }));
     },
-    async quotes(symbols) {
+    async quotes(symbols, q) {
+      opts.fetches?.push({ fresh: !!q?.fresh });
       const at = new Date(Date.parse(now) - 60_000).toISOString();
       const m = new Map<string, Quote>();
       for (const s of symbols) {
         const last = bars[s]?.[bars[s]!.length - 1]?.close ?? 100;
-        m.set(s, { symbol: s, price: last, bid: last * 0.9999, ask: last * 1.0001, at, source: "test quote", previousClose: last, currency: "USD" });
+        // badQuote: the ESLT case of 2026-12-17, a bid and ask far below the last trade.
+        const [bid, ask] = opts.badQuote && s !== "SPY" ? [last * 0.874, last * 0.884] : [last * 0.9999, last * 1.0001];
+        m.set(s, { symbol: s, price: last, bid, ask, at, source: "test quote", previousClose: last, currency: "USD" });
       }
       return m;
     },
@@ -494,4 +497,68 @@ test("a mocked day: data to trades, every step recorded, nothing after the run t
   assert.equal(after[1]!.side, "short");
   // The same story does not wake the desk twice.
   assert.equal(await wake(ctx), null);
+});
+
+test("quote check: bad quotes are rejected in code, fetched once more, then the order is deferred", async () => {
+  // ESLT, 2026-12-17: last 834.81, bid 729.80, ask 737.98 (does not bracket the last trade).
+  assert.match(quoteProblem({ price: 834.81, bid: 729.8, ask: 737.98 }, 55e6)!, /do not bracket/);
+  // CTAS, same day: brackets, but a 1,485 bps spread on a stock trading about $500M a day.
+  assert.match(quoteProblem({ price: 220.11, bid: 204.93, ask: 237.74 }, 502e6)!, /spread/);
+  // The same wide spread on a thin stock (under $50M a day) passes: it fills at the last price plus slippage.
+  assert.equal(quoteProblem({ price: 220.11, bid: 204.93, ask: 237.74 }, 20e6), null);
+  assert.equal(quoteProblem({ price: 100, bid: 99.99, ask: 100.01 }, 1e9), null);
+  assert.equal(quoteProblem({ price: 100, bid: null, ask: null }, 1e9), null);
+  assert.match(quoteProblem({ price: 100, bid: 100.2, ask: 100.1 }, 1e9)!, /above ask/);
+
+  let clock = ms("2026-12-17T15:00:00Z");
+  const store = memoryStore();
+  const fetches: { fresh: boolean }[] = [];
+  const ctx: FundCtx = { store, data: fakeData("2026-12-17T15:00:00Z", { badQuote: true, fetches }), model: mockModel(), now: () => new Date((clock += 1000)), capUsd: 15, log: () => undefined, capital: 1_000_000 };
+  await runDay(ctx);
+  assert.equal((await store.list("trades")).length, 0);
+  const props = (await store.list("docs")).filter((d) => d.kind === "proposal");
+  assert.ok(props.length >= 1);
+  for (const p of props) {
+    assert.equal(p.body.status, "deferred");
+    assert.match(String((p.body.execution as { note: string }).note), /^bad quote/);
+  }
+  assert.ok(fetches.some((f) => f.fresh), "a bad quote is fetched once more");
+  const msgs = await store.list("messages");
+  assert.ok(msgs.some((m) => m.kind === "alert" && m.subject.startsWith("Bad quote")));
+});
+
+test("compliance audit: a past fill on a bad quote is flagged once and the trade is kept", async () => {
+  const store = memoryStore();
+  await store.setState({ capital: 1_000_000 });
+  const trade: Trade = { id: "trade_20261217_209f4fbf", at: "2026-12-17T15:54:07Z", day: "2026-12-17", ticker: "AAA", side: "buy", shares: 29, quotePrice: 834.81, quoteAt: "2026-12-17T15:53:47Z", quoteSource: "test", bid: 729.8, ask: 737.98, fillPrice: 835.39, slippageBps: 7, commission: 1, notional: 24226.32, orderType: "market", proposalId: "doc_x", executionDocId: "doc_exec_x" };
+  await store.put("trades", trade);
+  const ctx: FundCtx = { store, data: fakeData("2026-12-17T21:00:00Z"), model: mockModel(), now: () => new Date("2026-12-17T21:00:00Z"), capUsd: 15, log: () => undefined, capital: 1_000_000 };
+  const { auditFills } = await import("../src/fund/desk-trade.ts");
+  const flags = await auditFills(ctx, { kind: "manual", note: "test" });
+  assert.equal(flags.length, 1);
+  assert.equal(flags[0]!.body.tradeId, trade.id);
+  assert.equal(flags[0]!.body.flag, "bad_quote");
+  assert.deepEqual(await store.list("trades"), [trade]);
+  assert.equal((await auditFills(ctx, { kind: "manual", note: "again" })).length, 0);
+});
+
+test("retest: a corrected idea is tested again and the old report is kept, marked superseded", async () => {
+  const store = memoryStore();
+  await store.setState({ capital: 1_000_000 });
+  const now = "2026-12-17T16:45:00Z";
+  const idea: FundDoc = { id: "doc_20261217_idea0001", at: "2026-12-17T15:37:00Z", day: "2026-12-17", kind: "idea", agentId: "theo-marsh", runId: null, title: "Cintas beat", summary: "Beat and raise.", body: { ticker: "CTAS", direction: "long", horizon: 5, eventType: "guidance_change", impact: "high", labelDirection: "positive", sectorEtf: "XLY", sector: "Consumer Discretionary", status: "open" }, facts: [], sources: [], parents: [] };
+  const old: FundDoc = { ...idea, id: "doc_20261217_rep00001", kind: "quant_report", agentId: "iris-kato", title: "Test of Cintas beat: mixed", body: { ideaId: idea.id, ticker: "CTAS", verdict: "mixed", tests: [] }, parents: [idea.id] };
+  await store.put("docs", idea);
+  await store.put("docs", old);
+  const ctx: FundCtx = { store, data: fakeData(now), model: mockModel(), now: () => new Date(now), capUsd: 15, log: () => undefined, capital: 1_000_000 };
+  const { retestIdea } = await import("../src/fund/desk-morning.ts");
+  const r = await retestIdea(ctx, idea.id, "Cintas is Industrials (XLI).");
+  const docs = await store.list("docs");
+  const after = docs.find((d) => d.id === old.id)!;
+  assert.equal(r.idea.body.sectorEtf, "XLI");
+  assert.ok(r.report);
+  assert.equal(after.status, "superseded");
+  assert.equal(after.body.supersededBy, r.report!.id);
+  assert.deepEqual(docs.find((d) => d.id === r.report!.id)!.body.supersedes, [old.id]);
+  assert.equal(docs.filter((d) => d.kind === "quant_report").length, 2);
 });

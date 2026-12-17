@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import type { FundView } from "@/lib/fund/server";
 import AgentAvatar from "./AgentAvatar";
 import { runHeadline } from "./RunCard";
-import { Empty, Section, Tag } from "./ui";
-import { MONO, ago, money, nyDateTime, usd4 } from "./format";
+import { DocTitles, Empty, Section, Tag, plainText } from "./ui";
+import { MONO, ago, clipSentences, money, nyDateTime, partyName, usd4 } from "./format";
 
 type Kind = "run" | "message" | "document" | "trade";
 type Item = { key: string; at: string; kind: Kind; agentId: string | null; dept: string | null; title: string; body: string; onOpen?: () => void; href?: string; tone?: "good" | "bad" | "warn" | "accent" | "neutral" };
@@ -22,8 +22,9 @@ export default function Feed({ view, now, onAgent }: { view: FundView; now: numb
   const [agent, setAgent] = useState("all");
   const [kinds, setKinds] = useState<Set<Kind>>(new Set(["run", "message", "document", "trade"]));
   const [limit, setLimit] = useState(15);
+  const titles = useContext(DocTitles);
   const items = useMemo(() => {
-    const name = (id: string) => view.agents.find((a) => a.id === id)?.name ?? view.departments.find((d) => d.id === id)?.name ?? (id === "all" ? "everyone" : id === "desk" ? "the desk" : id);
+    const name = (id: string) => partyName(view, id, true);
     const out: Item[] = [];
     const deptOf = (id: string | null) => view.agents.find((a) => a.id === id)?.department ?? null;
     for (const r of view.runs) {
@@ -41,11 +42,12 @@ export default function Feed({ view, now, onAgent }: { view: FundView; now: numb
         tone: r.status === "failed" ? "bad" : r.status === "skipped" ? "warn" : r.status === "running" ? "accent" : "neutral",
       });
     }
-    for (const m of view.messages) out.push({ key: `m${m.id}`, at: m.at, kind: "message", agentId: view.agents.some((a) => a.id === m.from) ? m.from : null, dept: deptOf(m.from), title: `${name(m.from)} to ${name(m.to)}: ${m.subject}`, body: m.body, onOpen: m.runId && view.agents.some((a) => a.id === m.from) ? () => onAgent(m.from, m.runId!) : undefined, tone: m.kind === "alert" ? "warn" : m.kind === "decision" ? "accent" : "neutral" });
+    for (const m of view.messages) out.push({ key: `m${m.id}`, at: m.at, kind: "message", agentId: view.agents.some((a) => a.id === m.from) ? m.from : null, dept: deptOf(m.from), title: `${name(m.from)} to ${name(m.to)}: ${plainText(m.subject, titles)}`, body: m.body, onOpen: m.runId && view.agents.some((a) => a.id === m.from) ? () => onAgent(m.from, m.runId!) : undefined, tone: m.kind === "alert" ? "warn" : m.kind === "decision" ? "accent" : "neutral" });
     for (const d of view.docs) out.push({ key: `d${d.id}`, at: d.at, kind: "document", agentId: d.agentId, dept: deptOf(d.agentId), title: `${name(d.agentId)} wrote: ${d.title}`, body: d.summary, href: `#doc-${d.id}` });
     for (const t of view.trades) out.push({ key: `t${t.id}`, at: t.at, kind: "trade", agentId: "sam-reyes", dept: "trading", title: `${t.side[0]!.toUpperCase()}${t.side.slice(1)} ${t.shares.toLocaleString("en-US")} ${t.ticker} at ${money(t.fillPrice, 2)}`, body: `Quote ${money(t.quotePrice, 2)} at ${nyDateTime(t.quoteAt)}, cost ${t.slippageBps.toFixed(1)} bps against the last price, commission ${money(t.commission, 2)}, notional ${money(t.notional)}.`, tone: "good" });
+    for (const i of out) i.body = clipSentences(plainText(i.body, titles), 280);
     return out.sort((a, b) => (a.at < b.at ? 1 : -1));
-  }, [view, onAgent]);
+  }, [view, onAgent, titles]);
 
   const shown = items.filter((i) => kinds.has(i.kind) && (dept === "all" || i.dept === dept) && (agent === "all" || i.agentId === agent));
 
@@ -116,7 +118,7 @@ export default function Feed({ view, now, onAgent }: { view: FundView; now: numb
                     <Tag tone={i.tone ?? "neutral"}>{i.kind}</Tag>
                   </span>
                   <span className="mt-0.5 block text-[14px] font-medium text-[#111]">{i.title}</span>
-                  {i.body ? <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-[#555]">{i.body}</span> : null}
+                  {i.body ? <span className="mt-0.5 block text-[13px] leading-snug text-[#555]">{i.body}</span> : null}
                 </span>
               </>
             );
