@@ -44,7 +44,7 @@ Departments and agents: one agent per department, except Research, which has one
 | Department | Agent | Model | Does |
 |---|---|---|---|
 | Data | Nora Vale | Haiku 5.5 | Code checks the inputs (missing bars, stale quotes, gaps); she writes the data pack and highlights |
-| Research | 11 sector analysts (below) | Sonnet 5.5 | Each reads the high impact stories, news on held names and watched earnings in its own sector; writes idea notes with kill criteria |
+| Research | 11 sector analysts (below) | Opus 5.5 | Each reads the high impact stories, news on held names and watched earnings in its own sector; writes idea notes with kill criteria |
 | Quant Research | Iris Kato | Sonnet 5.5 | Code runs the tests on stored history; she reads the results and gives a verdict |
 | Macro / Strategy | Elena Ruiz | Sonnet 5.5 | FRED, the ETF tape, VIX, rates, dollar, oil; overnight read and sector tilts |
 | Portfolio Management | Marcus Hale | Opus 5.5 | Picks ideas and target weights; code clamps weights to the limits and converts them to shares |
@@ -53,7 +53,7 @@ Departments and agents: one agent per department, except Research, which has one
 | Trading | Sam Reyes | Haiku 5.5 | Executes or defers; fills are computed by code |
 | Operations | June Park | Haiku 5.5 | NAV at the close, reconciliation, idea scoreboard, daily report |
 | Investor Relations | Clara Bennett | Sonnet 5.5 | Weekly and monthly letters |
-| Compliance | Owen Shah | Opus 5.5 | Code halts (look-ahead, unknown sources, limits); he reviews the chain and can halt |
+| Compliance | Owen Shah | Sonnet 5.5 | Code halts (look-ahead, unknown sources, limits); he reviews the chain and can halt |
 
 Sector analysts (Research). Theo Marsh covered every sector on day 1 and took Industrials, so his day-1 ideas stay his:
 
@@ -204,7 +204,7 @@ Spend controls:
 ## Models and cost
 
 Request settings:
-- Opus 5.5 for the PM, the Committee and Compliance; Sonnet 5.5 for the sector analysts (effort medium), Quant, Macro, Risk and IR; Haiku 5.5 for Data, Trading and Operations.
+- Opus 5.5 for the sector analysts (effort medium), the PM and the Committee; Sonnet 5.5 for Quant, Macro, Risk, IR and Compliance (its checks run in code; it reads the code's report and decides); Haiku 5.5 for Data, Trading and Operations.
 - Adaptive thinking with `display: "summarized"`. The summary is stored and shown as "Thinking (summary returned by the model)", next to the agent's own structured `reasoning` field.
 - Structured outputs (strict JSON schemas), with prompt caching on the shared system prefix and per-agent effort.
 - Opus and Sonnet calls enable the server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). If a call is declined by a safety classifier, the API retries it on a fallback model, and the run records the model that answered.
@@ -250,6 +250,8 @@ Expected cost with eleven analysts: about $0.75 to $1.5 a trading day. The resea
 - The microphone is never used.
 - Colors: the hue comes from the agent's place in the roster (golden angle, so no two look alike); saturation and the accent are seeded by the agent id.
 - Status maps to motion: working thinks, a message in the last 2 minutes speaks, waiting listens, idle and sleeping rest.
+
+Model change 2026-12-17: Research moved to Opus (ideas start there, the biggest lever on returns; day-1 research cost would have gone from about $0.28 to about $0.55), Compliance moved to Sonnet.
 
 ## Questions for Kuzey
 
