@@ -53,7 +53,7 @@ import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
 import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
 import { COLLAPSE_MS, StockSide, useSideFrame } from "./stock/StockSide";
-import { TodayHome } from "./today/TodayHome";
+import { TODAY_BG, TodayHome } from "./today/TodayHome";
 
 const IS_DEV = process.env.NODE_ENV === "development";
 
@@ -847,7 +847,7 @@ function WorkspaceScoped({
     if (!tab) return null;
     switch (tab.kind) {
       case "dashboard":
-        return { icon: TAB_ICON.dashboard, name: "Today", detail: <TodayDate />, actions };
+        return { icon: TAB_ICON.dashboard, name: "Today", detail: <TodayDate />, actions, tone: TODAY_BG };
       case "metrics":
         return { icon: TAB_ICON.metrics, name: "Metrics", actions };
       case "markets":
@@ -1070,7 +1070,7 @@ function StockScreen({ ticker, areaRef, label, strip }: { ticker: string; areaRe
           className={`${MAIN_FRAME} transition-opacity ease-out motion-reduce:transition-none ${side.collapsing ? "opacity-0" : ""}`}
           style={{ transitionDuration: `${COLLAPSE_MS}ms` }}
         >
-          <div className="h-[54px] shrink-0 border-b border-line/[0.08]" />
+          <div className="h-[54px] shrink-0" />
           <div className="min-h-0 flex-1 overflow-y-auto">
             <StockSide data={side.data} />
           </div>
@@ -1087,18 +1087,22 @@ type PageStripProps = {
   actions?: React.ReactNode;
   /** A page under another (a stock page under Markets): a back arrow and "Parent > current" in place of the icon and name. */
   trail?: { onBack: () => void; parent: string; onParent: () => void; current: React.ReactNode };
+  /** The page's own background classes when it is not the frame's surface (Today), so the strip matches it. */
+  tone?: string;
 };
 
 /**
  * A pane's page header: a 54px strip with the page's sidebar icon, its name in
  * semibold and a detail in regular weight after a comma ("Today, Dec 10,
- * 2026"), the pane's buttons at the right, and a hairline under it. It is the
- * pane's drag handle in split view (`data-pane-header`).
+ * 2026") and the pane's buttons at the right, with no rule under it: it takes
+ * the page's background (`tone`, Today's off-white) so header and page read as
+ * one surface. It is the pane's drag handle in split view (`data-pane-header`).
  */
-function PageStrip({ icon: I, name, detail, actions, trail }: PageStripProps) {
+function PageStrip({ icon: I, name, detail, actions, trail, tone }: PageStripProps) {
+  const bg = tone ? `${tone} rounded-t-[inherit]` : "";
   if (trail) {
     return (
-      <div data-pane-header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-line/[0.08] pl-3 pr-2">
+      <div data-pane-header className={`flex h-[54px] shrink-0 items-center gap-3 pl-3 pr-2 ${bg}`}>
         <button
           type="button"
           onClick={trail.onBack}
@@ -1134,7 +1138,7 @@ function PageStrip({ icon: I, name, detail, actions, trail }: PageStripProps) {
     );
   }
   return (
-    <div data-pane-header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-line/[0.08] pl-4 pr-2">
+    <div data-pane-header className={`flex h-[54px] shrink-0 items-center gap-3 pl-4 pr-2 ${bg}`}>
       <h1 className="flex min-w-0 flex-1 items-center gap-2 text-fs-14 leading-fs-20 text-fore">
         <I width={16} height={16} strokeWidth={ICON_STROKE} className="shrink-0" aria-hidden />
         <span className="min-w-0 truncate">

@@ -49,7 +49,7 @@ export function ConnectPage({ broker, busy, note, onBack, onConnect }: Props) {
 
   return (
     <>
-      <div data-pane-header className="flex h-[54px] shrink-0 items-center gap-3 border-b border-line/[0.08] pl-2 pr-4">
+      <div data-pane-header className="flex h-[54px] shrink-0 items-center gap-3 pl-2 pr-4">
         <button
           type="button"
           onClick={onBack}

@@ -32,6 +32,8 @@ import { TodayGlobe } from "./TodayGlobe";
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
+/** The Today page's background: a warm off-white (a lifted dark surface in dark); its header strip (Workspace.tsx) uses it too. */
+export const TODAY_BG = "bg-[#FAFAF9] dark:bg-surface-3";
 const ICON_BTN = `inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fore-4 transition-colors hover:bg-line/[0.06] hover:text-fore disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
 const CHIP = `inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-line/[0.05] px-3 text-fs-13 font-medium text-fore-3 transition-colors hover:bg-line/[0.09] hover:text-fore ${FOCUS}`;
 const MAX_INPUT = 200;
@@ -85,7 +87,7 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
     <>
     <div
       ref={pageRef}
-      className="today-page min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)] dark:bg-surface-3"
+      className={`today-page min-h-0 flex-1 overflow-y-auto ${TODAY_BG} pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)]`}
       // Room under the last line for the hedge fund card, so the page always scrolls clear of it.
       style={card.show && corner ? { paddingBottom: corner.height + CORNER_EDGE * 2 } : undefined}
     >
