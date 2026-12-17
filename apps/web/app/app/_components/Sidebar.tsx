@@ -17,9 +17,9 @@ import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
  * - With `app` (the member app): a full-height sidebar, expanded with labels
  *   unless the member collapses it to icons (56px) with the button in its
  *   header. Top to bottom: the Falcon mark and wordmark with that button, the
- *   inline stock search (it widens a collapsed sidebar while it has focus), the workspace selector (off for
- *   now), the views (Dashboard, Markets, Falcon AI), then the account row (its menu
- *   holds Settings and Sign out).
+ *   workspace selector (off for now), the views (Dashboard, Markets, Falcon AI),
+ *   then the account row (its menu holds Settings and Sign out). The first view
+ *   starts PANEL_TOP below the rail's top, where the main panel beside it starts.
  * - Without (the admin): icons only (56px); hovering or tabbing into it
  *   grows it in place to the full sidebar (the main area narrows to make
  *   room), under a small heading.
@@ -166,7 +166,7 @@ export type OpenItem = { id: string; kind: TabKind; title: string; ticker?: stri
 const ACCENT = "rgb(var(--f-iris))";
 const COLLAPSED = 56;
 const EXPANDED = 200;
-/** The app's sidebar is a little wider: it holds the Search box and the workspace name. */
+/** The app's sidebar is a little wider: it holds the workspace name. */
 const APP_EXPANDED = 218;
 
 type Tip = { text: string; x: number; y: number; arrow: boolean } | null;
@@ -210,12 +210,19 @@ const ROW = "flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text
 const APP_SUB_STEP = 29;
 const APP_ROW = "flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-fs-14 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
 
-/** The member app's sidebar header, Search box and workspace selector (see the Sidebar's comment). */
+/**
+ * The app's rail header is 48px and the views start 8px under it, so the
+ * Dashboard row's top sits 56px below the rail's top. The main panel beside
+ * the rail (Workspace.tsx) starts at the same height: PANEL_TOP is its top
+ * margin. Change both together.
+ */
+const APP_HEADER = "h-12";
+export const PANEL_TOP = "mt-14";
+
+/** The member app's sidebar header and workspace selector (see the Sidebar's comment). */
 export type AppSidebar = {
   collapsed: boolean;
   onToggleCollapsed: () => void;
-  /** The Search field (StockSearch.tsx), with the rail's tooltip while collapsed; focus inside it widens a collapsed sidebar. */
-  search: (state: { expanded: boolean; tip: TipHandlers }) => ReactNode;
   /** The workspace selector, absent to leave it out; `tip` gives it the rail's tooltip while collapsed. */
   workspace?: (state: { expanded: boolean; tip: TipHandlers }) => ReactNode;
   /** The account row at the bottom (it takes the Sign out row's place), with the rail's tooltip while collapsed. */
@@ -267,7 +274,7 @@ export function Sidebar<T extends string>({
   /** Holds the rail open (labels shown), whatever the pointer does. */
   pinned?: boolean;
   status: ReactNode;
-  /** The member app's layout (header, Search, workspace selector, collapse); absent in the admin. */
+  /** The member app's layout (header, workspace selector, collapse); absent in the admin. */
   app?: AppSidebar;
 }) {
   const [hover, setHover] = useState(false);
@@ -292,9 +299,7 @@ export function Sidebar<T extends string>({
   }, []);
   const { tip, show, hide } = useTip();
   const drag = useOptionalDragDock();
-  // The app's Search field has focus: a collapsed sidebar opens while it does.
-  const [searchFocus, setSearchFocus] = useState(false);
-  const expanded = app ? !app.collapsed || searchFocus : pinned || ((hover || focusIn) && !suppressed);
+  const expanded = app ? !app.collapsed : pinned || ((hover || focusIn) && !suppressed);
   // App groups (Dashboard) the member closed with their chevron; open by default.
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const row = app ? APP_ROW : ROW;
@@ -436,12 +441,12 @@ export function Sidebar<T extends string>({
         {app ? (
           <>
             {/* The mark sits where the icons below sit; collapsed, it turns into the expand button on hover or focus. */}
-            <div className="flex h-14 shrink-0 items-center">
+            <div className={`flex ${APP_HEADER} shrink-0 items-center`}>
               {expanded ? (
                 <>
                   <span className="flex min-w-0 flex-1 items-center gap-2 pl-2">
-                    <BrandMark size={24} />
-                    <span className="truncate text-fs-16 font-semibold tracking-tight text-fore">Falcon</span>
+                    <BrandMark size={20} />
+                    <span className="truncate text-fs-14 font-semibold tracking-tight text-fore">Falcon</span>
                   </span>
                   <button
                     type="button"
@@ -462,22 +467,11 @@ export function Sidebar<T extends string>({
                   className="group/mark flex h-10 w-10 items-center justify-center rounded-lg outline-none transition-colors hover:bg-line/[0.05] focus-visible:ring-2 focus-visible:ring-line/20"
                 >
                   <span className="group-hover/mark:hidden group-focus-visible/mark:hidden">
-                    <BrandMark size={24} />
+                    <BrandMark size={20} />
                   </span>
                   <PanelLeft width={17} height={17} strokeWidth={ICON_STROKE} className="hidden text-fore-3 group-hover/mark:block group-focus-visible/mark:block" aria-hidden />
                 </button>
               )}
-            </div>
-
-            {/* Focus inside widens a collapsed sidebar while it lasts, so the input has room. */}
-            <div
-              className="shrink-0"
-              onFocus={() => setSearchFocus(true)}
-              onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSearchFocus(false);
-              }}
-            >
-              {app.search({ expanded, tip: nameTip("Search") })}
             </div>
 
             {app.workspace ? <div className="mt-2 shrink-0">{app.workspace({ expanded, tip: nameTip("Switch workspace") })}</div> : null}

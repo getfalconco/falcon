@@ -39,7 +39,7 @@ import { deskSnapshot } from "./lab/desk-snapshot";
 import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
 import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton, type Icon } from "./shell/ui";
-import { ICON_STROKE, RAILS, Sidebar, TAB_ICON, navTarget, type NavId, type OpenItem } from "./Sidebar";
+import { ICON_STROKE, PANEL_TOP, RAILS, Sidebar, TAB_ICON, navTarget, type NavId, type OpenItem } from "./Sidebar";
 import { ASSISTANT_NAME } from "./lab/FalconMark";
 import { useOpenChat } from "./lab/open-chat";
 import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
@@ -47,7 +47,6 @@ import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { AppBanner, APP_FRAME, BANNER_BG } from "./shell/AppBanner";
 import { AccountRow } from "./AccountRow";
-import { StockSearch } from "./StockSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { IntegrationsView } from "./integrations/IntegrationsView";
 import { SightingTab } from "./tabs/SightingTab";
@@ -682,8 +681,6 @@ function WorkspaceScoped({
 
   const current = navOf(focusedTarget, layout.tabs);
 
-  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-
   /** Lab (empty while it is rebuilt): an open Lab tab, else the stable "lab" one. */
   const labTarget = useCallback((): string => {
     const openOne = [...layout.tabs].reverse().find((t) => t.kind === "strategy");
@@ -1002,7 +999,6 @@ function WorkspaceScoped({
               app={{
                 collapsed: sidebarCollapsed,
                 onToggleCollapsed: toggleSidebar,
-                search: ({ expanded, tip }) => <StockSearch expanded={expanded} hint={mac ? "⌘K" : "Ctrl K"} tip={tip} />,
                 // The selector is off for now (the app stays on the current workspace); flip SHOW_WORKSPACE_SWITCHER to bring it back.
                 account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} feedbackPage={feedbackPage} />,
                 workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,
@@ -1020,8 +1016,8 @@ function WorkspaceScoped({
               // With nothing for the right frame (no earnings card, no links) it folds away and the left one takes the width (StockScreen).
               <StockScreen key={stockTicker} ticker={stockTicker} areaRef={areaRef} label={labelFor(primary ?? "")} strip={stripFor(primary, "single")} />
             ) : (
-              // One white frame beside the sidebar, from the top of the app frame down; the panes fill it.
-              <div className={`my-3 mr-3 flex-1 ${MAIN_FRAME}`}>
+              // One white frame beside the sidebar, from the rail's Dashboard row down (PANEL_TOP); the panes fill it.
+              <div className={`${PANEL_TOP} mb-3 mr-3 flex-1 ${MAIN_FRAME}`}>
                 <div ref={areaRef} className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
                   {split ? (
                     <SplitArea
@@ -1046,7 +1042,7 @@ function WorkspaceScoped({
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 /** The white frame beside the sidebar (the stock page shows two of them side by side). */
-const MAIN_FRAME = "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]";
+const MAIN_FRAME = "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]";
 
 /**
  * A stock page on its own: two main frames side by side, the right one 352px
@@ -1060,7 +1056,7 @@ function StockScreen({ ticker, areaRef, label, strip }: { ticker: string; areaRe
   return (
     <div
       ref={areaRef}
-      className={`my-3 mr-3 grid min-w-0 flex-1 transition-[grid-template-columns,column-gap] ease-out motion-reduce:transition-none ${cols}`}
+      className={`${PANEL_TOP} mb-3 mr-3 grid min-w-0 flex-1 transition-[grid-template-columns,column-gap] ease-out motion-reduce:transition-none ${cols}`}
       style={{ transitionDuration: `${COLLAPSE_MS}ms` }}
     >
       <section aria-label={label} className={MAIN_FRAME}>
