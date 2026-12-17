@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, ChevronRight, Loader2, X } from "lucide-react";
+import { ChevronRight, Loader2, X } from "lucide-react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowLeft02Icon } from "@hugeicons/core-free-icons";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -31,7 +31,6 @@ import { AppearanceContext, useAppearanceState } from "@/lib/workspace/appearanc
 import { deleteStrategy, useStrategies } from "@/lib/workspace/strategies";
 import BrandMark from "../../components/BrandMark";
 import { CompactToday } from "./CompactToday";
-import { HowToReadDialog, HowToReadFirstVisit } from "./explain";
 import { WorkspaceContext, type WorkspaceApi } from "./context";
 import type { AppAction } from "@/lib/desk/app-actions";
 import { useAppBridge } from "./lab/app-bridge";
@@ -378,10 +377,8 @@ function WorkspaceScoped({
   const strategies = useStrategies(scope);
   // Sightings opens in the card without being a tab; any tab action returns to the tab.
   const [section, setSection] = useState<Section>("tab");
-  const [guideOpen, setGuideOpen] = useState(false);
   /** Integrations' connect page is open: it brings its own header, so the page header steps aside. */
   const [integrationsConnecting, setIntegrationsConnecting] = useState(false);
-  const closeGuide = useCallback(() => setGuideOpen(false), []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The section Settings opens on when something asks for one ("All positions" opens Portfolio).
   const [settingsSection, setSettingsSection] = useState<"portfolio" | null>(null);
@@ -798,14 +795,7 @@ function WorkspaceScoped({
       return {
         icon: TAB_ICON.sighting,
         name: "Sightings",
-        actions: (
-          <>
-            <TextButton icon={BookOpen} onClick={() => setGuideOpen(true)}>
-              How to read
-            </TextButton>
-            {actions}
-          </>
-        ),
+        actions,
       };
     }
     const tab = tabFromTarget(target, layout.tabs);
@@ -944,8 +934,6 @@ function WorkspaceScoped({
 
   return (
     <WorkspaceContext.Provider value={api}>
-      <HowToReadFirstVisit />
-      <HowToReadDialog open={guideOpen} onClose={closeGuide} />
       <SettingsDialog
         open={settingsOpen}
         initialSection={settingsSection ?? undefined}

@@ -5,7 +5,7 @@ import { NOTHING_CLEARED, anyClearsBar, cardStrength, type RippleCard } from "@f
 import { buildTodaySummary, mixByType, touchesPortfolio } from "@/lib/workspace/feed";
 import { useWorkspace } from "../context";
 import { NetRing, SERIF, feedEmpty } from "../parts";
-import { HowToReadButton, todaySentence } from "../explain";
+import { todaySentence } from "../explain";
 
 /**
  * Today's feed summary for the compact (below lg) layout, CompactToday.tsx.
@@ -75,7 +75,6 @@ export function TodayHeader({ compact = false }: { compact?: boolean }) {
           <h1 className="text-fs-26 leading-fs-34 text-fore" style={{ fontFamily: SERIF }}>
             Today
           </h1>
-          <HowToReadButton />
         </div>
         <p className="mt-2 max-w-[440px] text-fs-14 leading-fs-21 text-fore-4">{why}</p>
       </div>

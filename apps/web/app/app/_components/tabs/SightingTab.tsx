@@ -6,7 +6,7 @@ import { buildGraph } from "@/lib/workspace/graph";
 import { useWorkspace } from "../context";
 import { GraphView } from "../GraphView";
 import { OptionsRow } from "../OptionsBlock";
-import { CardKicker, DirectionWord, ExplainSections, HowToReadButton, SightingSources, StrengthBadge, hitLinkText, isSelfOnly, useExplain } from "../explain";
+import { CardKicker, DirectionWord, ExplainSections, SightingSources, StrengthBadge, hitLinkText, isSelfOnly, useExplain } from "../explain";
 import { EmptyState, EvidenceQuote, Panel, PricedInTag, SectionTitle, SERIF, TickerButton, feedEmpty, formatDateTime, signedPct, sinceEventText } from "../parts";
 import { AskFalconButton } from "../lab/AskFalconButton";
 
@@ -88,7 +88,6 @@ function SightingDetail({ card }: { card: RippleCard }) {
           <span className="text-fs-12 text-faint">{formatDateTime(event.occurredAt)}</span>
           <span className="ml-auto flex items-center gap-2">
             <AskFalconButton prompt={`Explain this sighting: "${ex.title}" (${event.ticker}). What is the evidence, and what would weaken it?`} />
-            <HowToReadButton />
           </span>
         </div>
         <h1 className="mt-3 max-w-[820px] text-fs-26 leading-fs-35 text-fore" style={{ fontFamily: SERIF }}>
