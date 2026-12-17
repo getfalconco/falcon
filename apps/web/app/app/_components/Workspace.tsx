@@ -42,7 +42,6 @@ import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton, type Icon } 
 import { ICON_STROKE, PANEL_TOP, RAILS, Sidebar, TAB_ICON, navTarget, type NavId, type OpenItem } from "./Sidebar";
 import { ASSISTANT_NAME } from "./lab/FalconMark";
 import { useOpenChat } from "./lab/open-chat";
-import { DragDockProvider, useDragDock, type DropResult, type Side } from "./split/dnd";
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { AppBanner, APP_FRAME, BANNER_BG } from "./shell/AppBanner";
@@ -311,6 +310,8 @@ function openIn(layout: WorkspaceLayout, tab: Tab): WorkspaceLayout {
 }
 
 type Section = "tab" | "sightings";
+/** Where the split's other pane sits. */
+type Side = "left" | "right";
 const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings"]);
 
 /** The tab a view target names: one already open, or one built from its id. */
@@ -423,7 +424,6 @@ function WorkspaceScoped({
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleTest]);
   const [focusedRole, setFocused] = useState<"primary" | "other">("primary");
-  const areaRef = useRef<HTMLDivElement>(null);
 
   /* ----------------------------------------------- what is on screen */
   const primary: string | null = section !== "tab" ? section : layout.activeId || null;
@@ -721,8 +721,6 @@ function WorkspaceScoped({
     [goPrimary, setLayout],
   );
 
-  const swapSides = useCallback(() => setLayout((l) => (l.split ? { ...l, split: { ...l.split, side: l.split.side === "left" ? "right" : "left", ratio: 1 - l.split.ratio } } : l)), [setLayout]);
-
   /* ------------------------------------- Falcon AI operating the app */
   const isDesk = useCallback((t: string | null | undefined) => !!t && t.startsWith("strategy:"), []);
   /** Shows `target` beside the Desk when the Desk is on screen (so the chat stays), else where the member is. */
@@ -778,43 +776,6 @@ function WorkspaceScoped({
   );
   useAppBridge(bridge);
 
-  const onDrop = useCallback(
-    ({ payload, zone }: DropResult) => {
-      const t = payload.target;
-      const sp = splitRef.current;
-      const prim = primaryRef.current;
-      if (!zone) {
-        // A pane dragged out of the main area leaves the split.
-        if (payload.from === "pane") closePane(t);
-        return;
-      }
-      if (!sp) {
-        if (t === prim || !prim) return;
-        setOther(t, zone);
-        setFocused("other");
-        return;
-      }
-      const primarySide: Side = sp.side === "left" ? "right" : "left";
-      if (t === sp.other || t === prim) {
-        if ((t === sp.other ? sp.side : primarySide) !== zone) swapSides();
-        return;
-      }
-      if (zone === sp.side) {
-        setOther(t);
-        setFocused("other");
-      } else if (SECTION_TARGETS.has(t) && !SECTION_TARGETS.has(sp.other)) {
-        // Sightings takes the saved slot, so a reload keeps them; the tab there moves over.
-        goPrimary(sp.other);
-        setOther(t, zone);
-        setFocused("other");
-      } else {
-        goPrimary(t);
-        setFocused("primary");
-      }
-    },
-    [closePane, goPrimary, setOther, swapSides],
-  );
-
   const status = sightings.status === "loading" && !sightings.loadedAt ? "Loading sightings" : "";
 
   /* ------------------------------------------------------ pane views */
@@ -857,7 +818,7 @@ function WorkspaceScoped({
       case "markets":
         return { icon: TAB_ICON.markets, name: "Markets", actions };
       case "office":
-        // The Office has no page header (its own left pane starts at the top); a split pane keeps one for its close button and drag handle.
+        // The Office has no page header (its own left pane starts at the top); a split pane keeps one for its name and close button.
         return role === "single" ? null : { icon: TAB_ICON.office, name: "Office", actions };
       case "integrations":
         if (integrationsConnecting) return null;
@@ -967,7 +928,6 @@ function WorkspaceScoped({
     <Pane
       key={role === "single" ? "single" : `${role}:${target}`}
       role={role}
-      target={target}
       label={target ? labelFor(target) : "Workspace"}
       focused={role !== "single" && (role === focused)}
       onFocus={() => role !== "single" && setFocused(role)}
@@ -993,7 +953,6 @@ function WorkspaceScoped({
         <CompactToday />
       </div>
 
-      <DragDockProvider areaRef={areaRef} onDrop={onDrop}>
         {/* The dark banner on top; under it the app (sidebar and main frame) in a rounded card on the banner's dark backdrop. */}
         <div className={`hidden h-[100dvh] flex-col overflow-hidden lg:flex ${BANNER_BG}`} style={{ fontFamily: GEIST }}>
           <AppBanner />
@@ -1028,11 +987,11 @@ function WorkspaceScoped({
               // A stock page on its own is a split screen: two of the main frame side by side (the right one 352px wide), each with its
               // own header strip; the left carries the back arrow and "Markets > Company", the right holds the earnings card and Linked companies (stock/StockSide.tsx).
               // With nothing for the right frame (no earnings card, no links) it folds away and the left one takes the width (StockScreen).
-              <StockScreen key={stockTicker} ticker={stockTicker} areaRef={areaRef} label={labelFor(primary ?? "")} strip={stripFor(primary, "single")} />
+              <StockScreen key={stockTicker} ticker={stockTicker} label={labelFor(primary ?? "")} strip={stripFor(primary, "single")} />
             ) : (
               // One white frame beside the sidebar, from the rail's Dashboard row down (PANEL_TOP); the panes fill it.
               <div className={`${PANEL_TOP} mb-3 mr-3 flex-1 ${MAIN_FRAME}`}>
-                <div ref={areaRef} className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
+                <div className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
                   {split ? (
                     <SplitArea
                       ratio={split.ratio}
@@ -1048,7 +1007,6 @@ function WorkspaceScoped({
             )}
           </div>
         </div>
-      </DragDockProvider>
     </WorkspaceContext.Provider>
   );
 }
@@ -1064,12 +1022,11 @@ const MAIN_FRAME = "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-
  * stays while its data loads; when both answers are empty its column eases to
  * zero (COLLAPSE_MS) and then goes, so the left frame has the full width.
  */
-function StockScreen({ ticker, areaRef, label, strip }: { ticker: string; areaRef: React.RefObject<HTMLDivElement>; label: string; strip: PageStripProps | null }) {
+function StockScreen({ ticker, label, strip }: { ticker: string; label: string; strip: PageStripProps | null }) {
   const side = useSideFrame(ticker);
   const cols = side.gone ? "grid-cols-[minmax(0,1fr)]" : side.collapsing ? "grid-cols-[minmax(0,1fr)_0px] gap-x-0" : "grid-cols-[minmax(0,1fr)_352px] gap-x-2.5";
   return (
     <div
-      ref={areaRef}
       className={`${PANEL_TOP} mb-3 mr-3 grid min-w-0 flex-1 transition-[grid-template-columns,column-gap] ease-out motion-reduce:transition-none ${cols}`}
       style={{ transitionDuration: `${COLLAPSE_MS}ms` }}
     >
@@ -1110,7 +1067,7 @@ type PageStripProps = {
  * semibold and a detail in regular weight after a comma ("Today, Dec 10,
  * 2026") and the pane's buttons at the right, with no rule under it: it takes
  * the page's background (`tone`, Today's off-white) so header and page read as
- * one surface. It is the pane's drag handle in split view (`data-pane-header`).
+ * one surface.
  */
 function PageStrip({ icon: I, name, detail, actions, trail, tone }: PageStripProps) {
   const bg = tone ? `${tone} rounded-t-[inherit]` : "";
@@ -1195,23 +1152,20 @@ function ChatTitle({ tabId }: { tabId: string }) {
 /** The sidebar's workspace selector (WorkspaceSwitcher.tsx), hidden for now; its menu and the workspace index stay in place. */
 const SHOW_WORKSPACE_SWITCHER = false;
 
-/** One view in the main frame; in split view a pane whose header drags (out to undock, onto the other half to swap). */
+/** One view in the main frame; in split view, one of the two panes. */
 function Pane({
   role,
-  target,
   label,
   focused,
   onFocus,
   children,
 }: {
   role: PaneRole;
-  target: string | null;
   label: string;
   focused: boolean;
   onFocus: () => void;
   children: React.ReactNode;
 }) {
-  const { begin } = useDragDock();
   return (
     <section
       aria-label={role === "single" ? undefined : `${label} pane${focused ? ", in focus" : ""}`}
@@ -1221,12 +1175,6 @@ function Pane({
       }`}
       onPointerDownCapture={onFocus}
       onFocusCapture={onFocus}
-      onPointerDown={(e) => {
-        if (role === "single" || !target) return;
-        const el = e.target as HTMLElement;
-        if (!el.closest("[data-pane-header]") || el.closest("button, a, input, textarea, select, [role=combobox], [role=listbox], [role=menu]")) return;
-        begin(e, { target, label, from: "pane" });
-      }}
     >
       {children}
     </section>

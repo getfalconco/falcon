@@ -8,7 +8,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
 import type { TabKind } from "@/lib/workspace/layout";
 import type { Icon } from "./shell/ui";
-import { useOptionalDragDock, type DragPayload } from "./split/dnd";
 import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
 
 /**
@@ -280,7 +279,7 @@ export type TipHandlers = {
   onBlur: () => void;
 };
 
-/** Split view on the rail: the round buttons and dragging an item onto the main area. */
+/** Split view on the rail: the round buttons. */
 export type RailSplit<T extends string> = {
   /** Targets on screen while split: their round buttons stay, in violet. */
   marked: ReadonlySet<string>;
@@ -342,7 +341,6 @@ export function Sidebar<T extends string>({
     };
   }, []);
   const { tip, show, hide } = useTip();
-  const drag = useOptionalDragDock();
   const expanded = app ? !app.collapsed : pinned || ((hover || focusIn) && !suppressed);
   // App groups (Dashboard) the member closed with their chevron; open by default.
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => new Set());
@@ -413,11 +411,6 @@ export function Sidebar<T extends string>({
     );
   };
 
-  const dragStart = (e: React.PointerEvent, payload: DragPayload) => {
-    if (!drag || (e.target as HTMLElement).closest("[data-no-drag]")) return;
-    drag.begin(e, payload);
-  };
-
   /** The pages under a group: indented beside a guide line that runs under the group's icon (row padding 12px plus half the 16px icon). */
   const subList = (sub: NonNullable<RailItem<T>["sub"]>, groupLabel: string) => (
     <ul aria-label={groupLabel} className={app ? "relative my-px ml-5 flex flex-col gap-px pl-1.5" : "mt-0.5 flex flex-col gap-0.5"}>
@@ -430,13 +423,12 @@ export function Sidebar<T extends string>({
             <button
               type="button"
               onClick={() => onNav(page.id)}
-              onPointerDown={pageTarget ? (e) => dragStart(e, { target: pageTarget, label: page.label, from: "rail" }) : undefined}
               aria-current={pageOn ? "page" : undefined}
               className={`${app ? APP_SUB_ROW : SUB_ROW} ${pageOn ? "bg-line/[0.06] text-fore" : "text-quiet-2 hover:bg-line/[0.04] hover:text-fore-3"}`}
             >
               <span className="min-w-0 truncate">{page.label}</span>
             </button>
-            <span data-no-drag>{splitButton(page.label, pageTarget, () => split?.onSplit(page.id))}</span>
+            <span>{splitButton(page.label, pageTarget, () => split?.onSplit(page.id))}</span>
           </li>
         );
       })}
@@ -561,7 +553,6 @@ export function Sidebar<T extends string>({
                             if (!groupOpen) toggleGroup();
                             onNav(id);
                           }}
-                          onPointerDown={target ? (e) => dragStart(e, { target, label, from: "rail" }) : undefined}
                           aria-current={on ? "page" : undefined}
                           aria-label={label}
                           {...nameTip(label)}
@@ -574,7 +565,6 @@ export function Sidebar<T extends string>({
                         {/* Mounted either way so it fades with the labels; open, it shows on hover or focus. */}
                         <button
                           type="button"
-                          data-no-drag
                           onClick={toggleGroup}
                           tabIndex={expanded ? undefined : -1}
                           aria-hidden={!expanded || undefined}
@@ -597,7 +587,6 @@ export function Sidebar<T extends string>({
                       <button
                         type="button"
                         onClick={() => onNav(id)}
-                        onPointerDown={target ? (e) => dragStart(e, { target, label, from: "rail" }) : undefined}
                         aria-current={on ? "page" : undefined}
                         aria-expanded={sub ? showSub : undefined}
                         {...nameTip(label)}
@@ -608,7 +597,7 @@ export function Sidebar<T extends string>({
                       </button>
                     )}
                     {/* Open, the pages below carry the split buttons (the item's own target is its first page). */}
-                    {showSub ? null : <span data-no-drag>{splitButton(label, target, () => split?.onSplit(id))}</span>}
+                    {showSub ? null : <span>{splitButton(label, target, () => split?.onSplit(id))}</span>}
                   </div>
                   {sub ? (
                     app ? (
