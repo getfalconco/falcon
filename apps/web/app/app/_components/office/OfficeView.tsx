@@ -26,8 +26,9 @@ import { ICON_STROKE } from "@/components/ui/field-styles";
 
 /**
  * The Office view (rail item "Office"), where the hedge fund office is being
- * built. No page header: a left pane fills the panel's height beside an empty
- * content area. The pane lists Overview and Activity, the fund's departments
+ * built. No page header. On its own it is two frames side by side (`frame`,
+ * the main panel's frame from Workspace.tsx): the left pane and an empty
+ * content frame, 8px apart; in a split pane both sit in that pane. The pane lists Overview and Activity, the fund's departments
  * (roster order, packages/engine/src/fund/roster.ts) and the funds. Picking a
  * row only selects it for now. The selection and which groups are closed are
  * kept in this browser (STORE_KEY). Below COMPACT_BELOW px of view width (split
@@ -90,7 +91,8 @@ function Glyph({ icon, size = 16 }: { icon: HugeIcon; size?: number }) {
 const MOTION = "duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 
-export function OfficeView() {
+/** `frame`: the main panel's frame classes; given, the pane and the content each get one. */
+export function OfficeView({ frame }: { frame?: string }) {
   const [saved, setSaved] = useState<Saved>(DEFAULT);
   useEffect(() => setSaved(readSaved()), []);
   const update = useCallback((fn: (s: Saved) => Saved) => {
@@ -174,10 +176,10 @@ export function OfficeView() {
   const fundOn = saved.item === "fund:falcon";
 
   return (
-    <div ref={rootRef} className="flex min-h-0 flex-1">
+    <div ref={rootRef} className={`flex min-h-0 min-w-0 flex-1 ${frame ? "gap-2" : ""}`}>
       <nav
         aria-label="Office"
-        className="flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-line/[0.08] bg-surface-3 px-2 py-3 transition-[width] duration-200 ease-out motion-reduce:transition-none"
+        className={`${frame ?? "flex flex-col"} shrink-0 overflow-y-auto overflow-x-hidden px-2 py-3 transition-[width] duration-200 ease-out motion-reduce:transition-none`}
         style={{ width: compact ? PANE_COMPACT : PANE_WIDTH }}
       >
         <ul className="flex flex-col gap-px">
@@ -232,7 +234,7 @@ export function OfficeView() {
       </nav>
 
       {/* The selected page's content goes here; empty for now. */}
-      <div className="min-h-0 min-w-0 flex-1" />
+      <div className={`${frame ?? ""} min-h-0 min-w-0 flex-1`} />
     </div>
   );
 }

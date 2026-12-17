@@ -913,6 +913,8 @@ function WorkspaceScoped({
   // A stock page alone in the main frame (not in a split) gets the split-screen layout below.
   const primaryTab = !split && primary ? tabFromTarget(primary, layout.tabs) : null;
   const stockTicker = primaryTab?.kind === "ticker" ? primaryTab.ticker : null;
+  // The Office alone is two frames side by side (its pane and its content), not one.
+  const officeSolo = primaryTab?.kind === "office";
 
   // What the feedback form says the person is looking at: "Today", "NVDA stock page", "Markets and Sightings".
   const pageName = (target: string | null): string => {
@@ -988,6 +990,10 @@ function WorkspaceScoped({
               // own header strip; the left carries the back arrow and "Markets > Company", the right holds the earnings card and Linked companies (stock/StockSide.tsx).
               // With nothing for the right frame (no earnings card, no links) it folds away and the left one takes the width (StockScreen).
               <StockScreen key={stockTicker} ticker={stockTicker} label={labelFor(primary ?? "")} strip={stripFor(primary, "single")} />
+            ) : officeSolo ? (
+              <div role="region" aria-label="Office" className={`${PANEL_TOP} mb-3 mr-3 flex min-w-0 flex-1`}>
+                <OfficeView frame={MAIN_FRAME} />
+              </div>
             ) : (
               // One white frame beside the sidebar, from the rail's Dashboard row down (PANEL_TOP); the panes fill it.
               <div className={`${PANEL_TOP} mb-3 mr-3 flex-1 ${MAIN_FRAME}`}>
