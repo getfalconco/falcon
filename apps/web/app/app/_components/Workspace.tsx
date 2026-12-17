@@ -47,6 +47,7 @@ import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { AppBanner, APP_FRAME, BANNER_BG } from "./shell/AppBanner";
 import { AccountRow } from "./AccountRow";
+import HedgeFundBanner from "./HedgeFundBanner";
 import { StockSearch } from "./StockSearch";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { IntegrationsView } from "./integrations/IntegrationsView";
@@ -1005,6 +1006,7 @@ function WorkspaceScoped({
                 search: ({ expanded, tip }) => <StockSearch expanded={expanded} hint={mac ? "⌘K" : "Ctrl K"} tip={tip} />,
                 // The selector is off for now (the app stays on the current workspace); flip SHOW_WORKSPACE_SWITCHER to bring it back.
                 account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} />,
+                promo: ({ expanded }) => <HedgeFundBanner animate={expanded} />,
                 workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,
               }}
               status={
