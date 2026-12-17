@@ -22,9 +22,6 @@ const OVERLAY = "#160b0b";
 /** Set once the member closes the card; it stays closed in this browser. */
 const DISMISSED_KEY = "falcon.today.hedgefund-card-dismissed.v1";
 
-/** The card's width in px; it is 16:9. */
-export const HEDGE_FUND_CARD_WIDTH = 360;
-export const HEDGE_FUND_CARD_HEIGHT = (HEDGE_FUND_CARD_WIDTH * 9) / 16;
 
 // Tailwind's lg breakpoint: the card shows from here, so no WebGL canvas is made below it.
 const DESKTOP_QUERY = "(min-width: 1024px)";
@@ -56,31 +53,45 @@ function useDismissed(): [boolean | null, () => void] {
 }
 
 /**
- * The Falcon Hedge Fund card on the Today page (placed by TodayHome), over
- * the Silk shader. It opens the hedge fund page in a new tab, like the app's
- * other links to another Falcon site; the X hides it for good in this
- * browser. Desktop only (lg and up). Under prefers-reduced-motion the shader
- * draws one still frame and stops; off screen or in a hidden tab it pauses on
- * its own.
+ * Whether the hedge fund card shows (lg and up, and not closed by the member)
+ * and the X's action, so the page can leave room for it.
  */
-export default function HedgeFundBanner({ className = "relative", style }: { className?: string; style?: CSSProperties }) {
-  const reducedMotion = useReducedMotion() ?? false;
+export function useHedgeFundCard(): { show: boolean; dismiss: () => void } {
   const isDesktop = useSyncExternalStore(
     subscribeDesktop,
     () => window.matchMedia(DESKTOP_QUERY).matches,
     () => false,
   );
   const [dismissed, dismiss] = useDismissed();
-  if (!isDesktop || dismissed !== false) return null;
+  return { show: isDesktop && dismissed === false, dismiss };
+}
+
+/**
+ * The Falcon Hedge Fund card on the Today page (placed by TodayHome, shown
+ * while useHedgeFundCard says so), 2:1 at `width`, over the Silk shader. It
+ * opens the hedge fund page in a new tab, like the app's other links to
+ * another Falcon site; the X (`onDismiss`) hides it for good in this browser.
+ * Under prefers-reduced-motion the shader draws one still frame and stops; in
+ * a hidden tab it pauses on its own.
+ */
+export default function HedgeFundBanner({
+  width,
+  onDismiss,
+  className = "relative",
+  style,
+}: {
+  width: number;
+  onDismiss: () => void;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  const reducedMotion = useReducedMotion() ?? false;
   return (
     // `className` places the card and must position it (relative or absolute): the close button sits inside it.
-    <div className={className} style={{ ...style, width: HEDGE_FUND_CARD_WIDTH }}>
+    <div className={className} style={{ ...style, width }}>
       <AnimatedBanner
         size="card"
-        eyebrow="Experiment"
         title="Falcon Hedge Fund"
-        // Non-breaking hyphens (U+2011), so a line never ends on "paper-".
-        subtitle={"Twenty\u2011one AI agents run a paper\u2011money fund against the S&P 500."}
         ctaLabel="View"
         href={HEDGE_FUND_URL}
         target="_blank"
@@ -95,7 +106,7 @@ export default function HedgeFundBanner({ className = "relative", style }: { cla
       />
       <button
         type="button"
-        onClick={dismiss}
+        onClick={onDismiss}
         aria-label="Hide the Falcon Hedge Fund card"
         title="Hide"
         className="absolute right-5 top-5 z-30 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/25 text-white/75 ring-1 ring-inset ring-white/10 backdrop-blur-md transition-colors hover:bg-black/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"

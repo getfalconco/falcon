@@ -66,14 +66,8 @@ const MIN_VISIBLE = 140;
  * of the frame width, or further right when the text block (the next element) reaches past that, so text never
  * covers it.
  */
-const globeRadius = (width: number) => Math.min(width * 0.25, 420);
-const globeCenterY = (width: number) => width * 0.13;
-
-/** How far down the frame the globe reaches at most, for anything placed under it (the Today page's corner card). */
-export const globeBottom = (width: number) => globeCenterY(width) + globeRadius(width);
-
 const placeGlobe: GlobeLayout = (width, _height, root) => {
-  const radius = globeRadius(width);
+  const radius = Math.min(width * 0.25, 420);
   let left = width * 0.65;
   const block = root.nextElementSibling;
   if (block) {
@@ -81,7 +75,7 @@ const placeGlobe: GlobeLayout = (width, _height, root) => {
     left = Math.max(left, block.getBoundingClientRect().right - frame.left + CLEARANCE);
   }
   if (width - left < MIN_VISIBLE) return { radius: 0, cx: 0, cy: 0 };
-  return { radius, cx: left + radius, cy: globeCenterY(width) };
+  return { radius, cx: left + radius, cy: width * 0.13 };
 };
 
 export function TodayGlobe() {

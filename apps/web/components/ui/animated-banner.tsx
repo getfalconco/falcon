@@ -22,8 +22,8 @@ export type AnimatedBannerProps = {
   overlayColor?: string;
   /**
    * "compact" fits a narrow column such as a sidebar: tighter padding and smaller text, height from the content.
-   * "card" is a 16:9 card in the app's type scale: a small glass label (`eyebrow`) at the top left, light text
-   * along the bottom with the CTA on the right, the background left clear above it.
+   * "card" is a 2:1 card in the app's type scale: an optional small glass label (`eyebrow`) at the top left,
+   * light text along the bottom with the CTA on the right, the background left clear above it.
    */
   size?: "default" | "compact" | "card";
   /** A short label at the top left ("card" only). */
@@ -107,7 +107,7 @@ const SIZES = {
  * the bottom.
  */
 const CARD_OVERLAY =
-  "linear-gradient(to top, var(--banner-overlay) 0%, color-mix(in oklab, var(--banner-overlay) 80%, transparent) 30%, color-mix(in oklab, var(--banner-overlay) 30%, transparent) 58%, transparent 80%)";
+  "linear-gradient(to top, color-mix(in oklab, var(--banner-overlay) 92%, transparent) 0%, color-mix(in oklab, var(--banner-overlay) 60%, transparent) 30%, transparent 62%)";
 
 export function AnimatedBanner({
   title,
@@ -134,7 +134,7 @@ export function AnimatedBanner({
       aria-label={`${title}, ${ctaLabel}`}
       className={cn(
         "group relative block w-full overflow-hidden [--banner-overlay:var(--overlay)]",
-        card ? "aspect-video rounded-xl" : s.root,
+        card ? "aspect-[2/1] rounded-xl" : s.root,
         className,
       )}
       href={href}
