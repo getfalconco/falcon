@@ -232,22 +232,23 @@ Expected cost with eleven analysts: about $0.75 to $1.5 a trading day. The resea
 - Possible later work:
   - intraday stop checks for held names;
   - a "since inception" chart once enough closes exist (it draws from the second close on).
-- Avatars: `apps/web/components/ui/orb-bloop.tsx` with helpers in `components/ui/orb-bloop-utils/` (see below).
+- Avatars: the original OrbBloop in `apps/web/components/ui/orb-bloop.tsx` with its helpers in `components/ui/orb-bloop-utils/` (see below).
 
 ## Avatars
 
-- Each agent's avatar is `OrbBloop` (apps/web/components/ui/orb-bloop.tsx). It keeps the props of the shadcn component Kuzey sent (colors, state, size, watercolor, audio mode).
-- Its helpers and the `vgpu` package were not part of the paste, so the drawing is our own:
-  - The component's 21st.dev registry entry needs an API key and is listed without a license.
-  - vgpu (vercel-labs, MIT) pulls a Node WebGPU adapter with a postinstall step and an MCP server, which is too much for an avatar.
-- How it draws:
-  - One shared WebGL2 context draws every orb (browsers cap live contexts at about 16) with a shader written here: drifting color bands, watercolor grain and a breath.
-  - Without WebGL2 it falls back to Canvas 2D gradients, and before the first frame to a CSS gradient, so an orb is never blank.
-- Performance:
-  - Nothing starts until an orb is near the screen, and drawing pauses off screen and in a hidden tab.
-  - Live orbs run at 30 frames a second, and at 15 when small or in low-power mode.
-  - List avatars (Activity, Library, idle office cards) draw one still frame. Only the profile and agents that are working, waiting or speaking move.
-- The microphone is never used.
+- Each agent's avatar is the original `OrbBloop` Kuzey sent (21st.dev, adrielzimbril/orb-bloop), kept as published. It draws the original bloop shader with WebGPU through `vgpu`.
+- Where the files come from (each file's header names its source):
+  - The component is Space UI's Bloop Orb, MIT License (Copyright (c) 2026 Space UI): https://github.com/usespaceui/ui at 6489d244, `src/registry/components/orb/bloop/` (index.tsx, bloop.wgsl.ts, types.ts, palettes.ts), `orb/smooth/` (use-orb-audio.ts, audio-analyzer.ts), `lib/gpu-runtime`, `utils/logger`, `primitives/toast`, `button`, `spinner`.
+  - The 21st.dev registry needs an API key, so the 21st.dev copies (the same files with import paths rewritten to `orb-bloop-utils`, and without Space UI's `demoMode` prop) come from a public mirror of that registry: https://github.com/Vinstroom/DevSampler at 91115298, `data/sources/adrielzimbril/orb-bloop/`. Kuzey's paste of orb-bloop.tsx matches it byte for byte; every helper matches Space UI apart from those import paths. palettes.ts is not in the mirror and comes from Space UI as is.
+  - Only header comments were added: source, license, and for orb-bloop.tsx `@ts-nocheck` and one eslint-disable, because the original fails this repo's strict null checks.
+- vgpu 0.4.1 (vercel-labs/vgpu, MIT), the line Space UI uses (`^0.4.0`); 0.5 and later no longer take a WGSL string. Its Node dependencies (`@vgpu/adapter-node`, `webgpu`) have postinstall steps that download a native Dawn build; they are listed in `pnpm.ignoredBuiltDependencies`, so they never run. The site imports only the browser entry, dynamically, on the client.
+- How the page uses it (`app/hedgefund/_components/AgentAvatar.tsx`):
+  - Live: the profile and agents that are working, waiting or speaking run the real OrbBloop, at most eight at once, since each opens its own GPU device.
+  - Still: the other list avatars show one frame of the same shader, drawn by one shared device (`orb-stills.ts`) with the uniforms OrbBloop sends, caught past a minute in when the idle orb has grown to full size.
+  - Without WebGPU: the earlier look-alike (`components/ui/orb-bloop-fallback/`, WebGL2, then Canvas 2D) draws instead, so an avatar is never blank. Before the browser is known, a CSS orb holds the place.
+  - The original pauses off screen, in a hidden tab and while scrolling, and drops to 160 px at about 14 frames a second on phones and small machines.
+  - The live idle orb grows from nothing to full size over its first half minute; that is the original's motion.
+- The microphone is never used (audio mode is "ambient").
 - Colors: the hue comes from the agent's place in the roster (golden angle, so no two look alike); saturation and the accent are seeded by the agent id.
 - Status maps to motion: working thinks, a message in the last 2 minutes speaks, waiting listens, idle and sleeping rest.
 

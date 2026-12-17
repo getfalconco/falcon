@@ -1,43 +1,35 @@
-import type { CSSProperties } from "react";
+// Original source, unmodified below this header. Bloop Orb by Space UI (MIT License,
+// Copyright (c) 2026 Space UI), published on 21st.dev as adrielzimbril/orb-bloop.
+// Space UI original (the 21st.dev version below drops its demoMode prop): https://github.com/usespaceui/ui/blob/6489d244d1652470efdc810a79a289ebd966c177/src/registry/components/orb/bloop/types.ts
+// This file, as the 21st.dev registry installs it: https://github.com/Vinstroom/DevSampler/blob/911152984ea620dd401d502b88653e722ae50ee9/data/sources/adrielzimbril/orb-bloop/src/components/ui/orb-bloop-utils/types.ts
 
-/** What the orb is doing; each state moves differently. */
+import type React from 'react'
+
+// Re-exported so the shared use-orb-audio.ts (borrowed from the smooth orb) still
+// resolves `./types` correctly once the CLI copies it next to this file.
+export type AudioMode = 'ambient' | 'mic' | 'file'
+
 export const BloopState = {
-  idle: "idle",
-  listen: "listen",
-  think: "think",
-  speak: "speak",
-} as const;
-export type BloopState = (typeof BloopState)[keyof typeof BloopState];
+  idle: 'idle',
+  listen: 'listen',
+  think: 'think',
+  speak: 'speak',
+} as const
 
-/** A color as red, green, blue in 0..1. */
-export type Rgb = [number, number, number];
+export type BloopState = (typeof BloopState)[keyof typeof BloopState]
 
-/**
- * Where the orb's motion comes from: "ambient" is a gentle built-in pulse,
- * "element" follows an <audio> element (or `audioSrc`), "none" holds still
- * apart from the state motion. The microphone is never used.
- */
-export type AudioMode = "ambient" | "element" | "none";
-
-export type OrbBloopProps = {
-  audioMode?: AudioMode;
-  audioElement?: HTMLAudioElement | null;
-  audioSrc?: string;
-  state?: BloopState;
-  bloopColorMain?: Rgb;
-  bloopColorLow?: Rgb;
-  bloopColorMid?: Rgb;
-  bloopColorHigh?: Rgb;
-  /** CSS pixels; undefined fills the parent. */
-  size?: number;
-  /** 0..1: paper grain and pigment pooling at the rim. */
-  watercolorStrength?: number;
-  /** Lets the watercolor grain drift; off by default. */
-  watercolorAnimated?: boolean;
-  /** Animate continuously (default). False draws one still frame, for small list avatars. */
-  animate?: boolean;
-  className?: string;
-  style?: CSSProperties;
-  /** Accessible name; without it the orb is decorative. */
-  label?: string;
-};
+export interface OrbBloopProps {
+  audioMode?: 'ambient' | 'mic' | 'file'
+  audioElement?: React.RefObject<HTMLAudioElement | null>
+  audioSrc?: string
+  state?: BloopState
+  bloopColorMain?: [number, number, number]
+  bloopColorLow?: [number, number, number]
+  bloopColorMid?: [number, number, number]
+  bloopColorHigh?: [number, number, number]
+  size?: number
+  watercolorStrength?: number
+  watercolorAnimated?: boolean
+  className?: string
+  style?: React.CSSProperties
+}

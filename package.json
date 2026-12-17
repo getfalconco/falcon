@@ -8,6 +8,10 @@
       "esbuild",
       "sharp"
     ],
+    "ignoredBuiltDependencies": [
+      "@vgpu/adapter-node",
+      "webgpu"
+    ],
     "packageExtensions": {
       "next@14": {
         "peerDependencies": {

@@ -1,4 +1,7 @@
 /**
+ * Fallback only, for browsers without WebGPU: a look-alike, not the original
+ * shader (that is orb-bloop-utils/bloop-wgsl.ts, drawn by orb-bloop.tsx).
+ *
  * The bloop: a soft orb with layered color bands that drift through each
  * other, a watercolor grain and pooled pigment at the rim, and a slow
  * breath. Each state moves differently: idle drifts and breathes, listen

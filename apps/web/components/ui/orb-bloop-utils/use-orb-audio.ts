@@ -1,91 +1,108 @@
-"use client";
+// Original source, unmodified below this header. Bloop Orb by Space UI (MIT License,
+// Copyright (c) 2026 Space UI), published on 21st.dev as adrielzimbril/orb-bloop.
+// Upstream: https://github.com/usespaceui/ui/blob/6489d244d1652470efdc810a79a289ebd966c177/src/registry/components/orb/smooth/use-orb-audio.ts
+// As installed by the 21st.dev registry (import paths rewritten to orb-bloop-utils): https://github.com/Vinstroom/DevSampler/blob/911152984ea620dd401d502b88653e722ae50ee9/data/sources/adrielzimbril/orb-bloop/src/components/ui/orb-bloop-utils/use-orb-audio.ts
 
-/**
- * Audio levels for the orb from an <audio> element or a URL, through a Web
- * Audio analyser. Never asks for the microphone. Returns a ref that holds
- * the analyser (null in "ambient" or "none" mode, or before playback).
- */
+'use client'
 
-import { useEffect, useRef, type MutableRefObject } from "react";
-import type { AudioMode } from "./types";
-import { logger } from "./logger";
+import { useEffect, useRef, useState } from 'react'
+import { AudioAnalyzer } from '@/components/ui/orb-bloop-utils/audio-analyzer'
+import { toastManager } from '@/components/ui/orb-bloop-utils/toast'
+import type { AudioMode } from '@/components/ui/orb-bloop-utils/types'
 
-export type OrbAnalyzer = { update: () => void; allAvg: number; lowAvg: number; midAvg: number; highAvg: number };
+export function useCorsAudioSrc(src: string) {
+  const [playSrc, setPlaySrc] = useState(src)
 
-function analyzerFor(el: HTMLAudioElement): { analyzer: OrbAnalyzer; close: () => void } {
-  const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const ctx = new Ctx();
-  const source = ctx.createMediaElementSource(el);
-  const node = ctx.createAnalyser();
-  node.fftSize = 256;
-  source.connect(node);
-  node.connect(ctx.destination);
-  const bins = new Uint8Array(node.frequencyBinCount);
-  const avg = (from: number, to: number) => {
-    let s = 0;
-    for (let i = from; i < to; i++) s += bins[i]!;
-    return s / Math.max(1, to - from);
-  };
-  const analyzer: OrbAnalyzer = {
-    allAvg: 0,
-    lowAvg: 0,
-    midAvg: 0,
-    highAvg: 0,
-    update() {
-      node.getByteFrequencyData(bins);
-      const n = bins.length;
-      analyzer.allAvg = avg(0, n);
-      analyzer.lowAvg = avg(0, Math.floor(n * 0.15));
-      analyzer.midAvg = avg(Math.floor(n * 0.15), Math.floor(n * 0.5));
-      analyzer.highAvg = avg(Math.floor(n * 0.5), n);
-    },
-  };
-  return { analyzer, close: () => void ctx.close().catch(() => undefined) };
-}
-
-export function useOrbAudio(mode: AudioMode = "ambient", audioElement?: HTMLAudioElement | null, audioSrc?: string): MutableRefObject<OrbAnalyzer | null> {
-  const ref = useRef<OrbAnalyzer | null>(null);
   useEffect(() => {
-    if (mode !== "element") return;
-    let el = audioElement ?? null;
-    let own = false;
-    if (!el && audioSrc) {
-      el = new Audio();
-      el.crossOrigin = "anonymous";
-      el.src = audioSrc;
-      own = true;
+    let revoke: string | undefined
+    if (!src) {
+      setPlaySrc('')
+      return
     }
-    if (!el) return;
-    let close: (() => void) | null = null;
-    const start = () => {
-      if (close) return;
-      try {
-        const a = analyzerFor(el!);
-        ref.current = a.analyzer;
-        close = a.close;
-      } catch (err) {
-        logger.warn("OrbBloop: audio analyser unavailable", err);
-      }
-    };
-    el.addEventListener("play", start);
+    if (src.startsWith('blob:') || src.startsWith('data:') || src.startsWith('/')) {
+      setPlaySrc(src)
+      return
+    }
+    fetch(src)
+      .then((response) => {
+        if (!response.ok) throw new Error('audio fetch failed')
+        return response.blob()
+      })
+      .then((blob) => {
+        revoke = URL.createObjectURL(blob)
+        setPlaySrc(revoke)
+      })
+      .catch(() => setPlaySrc(src))
     return () => {
-      el?.removeEventListener("play", start);
-      ref.current = null;
-      close?.();
-      if (own) el?.pause();
-    };
-  }, [mode, audioElement, audioSrc]);
-  return ref;
+      if (revoke) URL.revokeObjectURL(revoke)
+    }
+  }, [src])
+
+  return playSrc
 }
 
-/** A URL ready for the analyser: same-origin URLs as they are, others marked for CORS. */
-export function useCorsAudioSrc(src: string | undefined): string | undefined {
-  if (!src) return undefined;
-  if (typeof window === "undefined") return src;
-  try {
-    const u = new URL(src, window.location.href);
-    return u.origin === window.location.origin ? u.pathname + u.search : u.toString();
-  } catch {
-    return src;
-  }
+export function useOrbAudio(
+  audioMode: AudioMode | undefined,
+  audioElement: React.RefObject<HTMLAudioElement | null> | undefined,
+  audioSrc?: string,
+  useMicrophone?: boolean,
+) {
+  const analyzerRef = useRef<AudioAnalyzer | null>(null)
+
+  useEffect(() => {
+    const mode = audioMode || (useMicrophone ? 'mic' : 'ambient')
+    let cancelled = false
+    let timer = 0
+
+    const release = () => {
+      analyzerRef.current?.dispose()
+      analyzerRef.current = null
+    }
+
+    async function attachFile() {
+      const el = audioElement?.current
+      if (cancelled) return
+      if (!el || (!el.src && !audioSrc)) {
+        timer = window.setTimeout(attachFile, 120)
+        return
+      }
+      if (audioSrc && !el.src) el.src = audioSrc
+      const analyzer = new AudioAnalyzer()
+      const ok = await analyzer.initElement(el)
+      if (cancelled) {
+        analyzer.dispose()
+        return
+      }
+      if (ok) analyzerRef.current = analyzer
+    }
+
+    async function attachMic() {
+      const analyzer = new AudioAnalyzer()
+      const ok = await analyzer.initMic()
+      if (cancelled) {
+        analyzer.dispose()
+        return
+      }
+      if (ok) analyzerRef.current = analyzer
+      else {
+        toastManager.add({
+          type: 'warning',
+          title: 'Microphone access denied',
+          description: 'Please allow microphone access to enable audio reactivity.',
+        })
+      }
+    }
+
+    release()
+    if (mode === 'mic') attachMic()
+    else if (mode === 'file') attachFile()
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      release()
+    }
+  }, [audioMode, audioElement, audioSrc, useMicrophone])
+
+  return analyzerRef
 }

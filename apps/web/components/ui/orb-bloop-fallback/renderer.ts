@@ -1,4 +1,6 @@
 /**
+ * Fallback only, for browsers without WebGPU (the real orb is orb-bloop.tsx).
+ *
  * One WebGL2 context draws every orb on the page: each frame it renders an
  * orb into a shared offscreen canvas and copies it into that orb's own 2D
  * canvas. Browsers cap live WebGL contexts (about 16), and a page with 21
@@ -7,11 +9,9 @@
  * never blank.
  */
 
-import { BLOOP_FRAGMENT, BLOOP_VERTEX } from "./bloop-glsl";
-import type { GpuGate } from "./gpu-runtime";
-import { logger } from "./logger";
-import { rgbCss } from "./palettes";
-import type { Rgb } from "./types";
+import { BLOOP_FRAGMENT, BLOOP_VERTEX } from "./glsl";
+import type { GpuGate } from "./gate";
+import { rgbCss, type Rgb } from "./colors";
 
 export type BloopUniforms = {
   time: number;
@@ -85,7 +85,7 @@ class SharedBloop {
       this.gl = gl;
       this.glCanvas = c;
     } catch (err) {
-      logger.warn("OrbBloop: WebGL2 unavailable, drawing with Canvas 2D", err);
+      if (process.env.NODE_ENV !== "production") console.warn("Orb fallback: WebGL2 unavailable, drawing with Canvas 2D", err);
       this.gl = null;
     }
   }
