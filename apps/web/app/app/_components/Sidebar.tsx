@@ -18,7 +18,7 @@ import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
  *   header. Top to bottom: the Falcon mark and wordmark with that button, the
  *   workspace selector (off for now), the views (Dashboard, Markets, Falcon AI),
  *   then the account row (its menu holds Settings and Sign out). The first view
- *   starts PANEL_TOP below the rail's top, where the main panel beside it starts.
+ *   starts right under the 56px header; the main panel beside it reaches up to the rail top (PANEL_TOP).
  * - Without (the admin): icons only (56px); hovering or tabbing into it
  *   grows it in place to the full sidebar (the main area narrows to make
  *   room), under a small heading.
@@ -236,13 +236,13 @@ const appRowBox = (expanded: boolean) => (expanded ? "ml-0 w-full px-[11px]" : "
 
 /**
  * The app's rail header is 56px with the Falcon mark centered in it (18px
- * above and below the 20px mark), and the views start right under it, so the
- * Dashboard row's top sits 56px below the rail's top. The main panel beside
- * the rail (Workspace.tsx) starts at the same height: PANEL_TOP is its top
- * margin. Change both together.
+ * above and below the 20px mark), and the views start right under it. The
+ * main panel beside the rail (Workspace.tsx) reaches up to the rail's top,
+ * with the same 12px gap it keeps at the right and bottom: PANEL_TOP is its
+ * top margin.
  */
 const APP_HEADER = "h-14";
-export const PANEL_TOP = "mt-14";
+export const PANEL_TOP = "mt-3";
 
 /** The member app's sidebar header and workspace selector (see the Sidebar's comment). */
 export type AppSidebar = {
