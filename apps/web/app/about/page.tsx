@@ -1,10 +1,7 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { Metadata } from "next";
 import Navbar from "../components/Navbar";
 import GetStartedButton from "../components/GetStartedButton";
 import SiteFooter from "../components/SiteFooter";
-import TeamGrid, { type TeamMember } from "./TeamGrid";
 
 export const metadata: Metadata = {
   title: "About",
@@ -21,50 +18,6 @@ const PARAGRAPHS = [
   "The direction is simple: the research that billion-dollar desks keep to themselves should be sitting on your desk instead.",
   "We trade with Falcon ourselves every day. We think you'll find it useful too.",
 ];
-
-// Drop each photo into public/team with these filenames and it appears here;
-// until then the cell falls back to initials.
-type TeamSeed = Omit<TeamMember, "photo"> & { photo: string };
-
-const KUZEY: TeamSeed = {
-  name: "Kuzey Kovalak",
-  role: "CEO",
-  linkedin: "https://www.linkedin.com/in/kuzeykovalak/",
-  photo: "kuzey.jpg",
-};
-
-const ARAS: TeamSeed = {
-  name: "Aras Karaman",
-  role: "Internal Tools & Talent Operations (Contract)",
-  linkedin: "",
-  photo: "aras.png",
-};
-
-const CAN: TeamSeed = {
-  name: "Can Kovalak",
-  role: "CFO",
-  linkedin: "https://www.linkedin.com/in/can-kovalak-509b101b8/",
-  photo: "can.png",
-};
-
-// Two columns, row by row; null is a dotted square.
-const SEATS: (TeamSeed | null)[] = [
-  null, KUZEY,
-  ARAS, CAN,
-  null, null,
-  null, null,
-];
-
-/** Checked at render time on the server, so a missing file can't 404. */
-function photoUrl(file: string): string | null {
-  return existsSync(join(process.cwd(), "public", "team", file))
-    ? `/team/${file}`
-    : null;
-}
-
-function resolveMember(member: TeamSeed): TeamMember {
-  return { ...member, photo: photoUrl(member.photo) };
-}
 
 export default function AboutPage() {
   return (
@@ -134,10 +87,6 @@ export default function AboutPage() {
               <GetStartedButton className="h-[45px] w-full pl-5 pr-3.5" />
             </div>
           </div>
-
-          {/* Right: portraits staggered across two columns; every empty seat
-              is a dotted square the same size as the photos. */}
-          <TeamGrid seats={SEATS.map((seat) => (seat ? resolveMember(seat) : null))} />
         </div>
       </main>
       <SiteFooter />
