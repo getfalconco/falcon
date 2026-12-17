@@ -178,6 +178,24 @@ function GuideLine({ at }: { at: number }) {
   );
 }
 
+/**
+ * The workspace beside the Falcon wordmark (expanded rail only): a placeholder
+ * logo, a small rounded square drawn here, and the name "Acme". Static for now;
+ * a workspace switcher can take its place later.
+ */
+function WorkspaceChip() {
+  return (
+    <span className="ml-1.5 flex shrink-0 items-center gap-1.5 select-none">
+      <span aria-hidden className="flex h-[18px] w-[18px] items-center justify-center rounded-[5px] bg-fore text-paper">
+        <svg viewBox="0 0 12 12" width={10} height={10} fill="currentColor">
+          <path d="M6 1.75 10.5 10H1.5z" />
+        </svg>
+      </span>
+      <span className="text-fs-13 font-medium text-quiet">Acme</span>
+    </span>
+  );
+}
+
 export type OpenItem = { id: string; kind: TabKind; title: string; ticker?: string };
 
 const ACCENT = "rgb(var(--f-iris))";
@@ -464,6 +482,7 @@ export function Sidebar<T extends string>({
                   <span className="flex min-w-0 flex-1 items-center gap-2 pl-2">
                     <BrandMark size={20} />
                     <span className="truncate text-fs-14 font-semibold tracking-tight text-fore">Falcon</span>
+                    <WorkspaceChip />
                   </span>
                   <button
                     type="button"
