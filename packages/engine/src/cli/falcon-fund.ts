@@ -9,6 +9,7 @@
  *   pnpm --filter @falcon/engine run falcon-fund -- status               state, spend today, latest slots
  *   pnpm --filter @falcon/engine run falcon-fund -- retest --idea <doc id> --why "<reason>"   Quant tests an idea again after a correction (sector ETF from the current map); the old report is kept, marked superseded
  *   pnpm --filter @falcon/engine run falcon-fund -- audit                Compliance flags past fills made on a bad quote (code, no model)
+ *   pnpm --filter @falcon/engine run falcon-fund -- import-files         copies the local file store (.falcon-fund) into the Postgres tables and checks the counts (no model)
  *   pnpm --filter @falcon/engine run falcon-fund -- ready                prints ready=1 when the fund tables exist in Postgres (no other output)
  *
  * Flags: --dry-run (mocked model, no API calls; writes to <fund dir>/dry-run),
@@ -35,7 +36,7 @@ import { auditFills } from "../fund/desk-trade.ts";
 import { retestIdea } from "../fund/desk-morning.ts";
 import { ensureInception } from "../fund/portfolio.ts";
 import { marketStatus, nextSlot, nyDay } from "../fund/schedule.ts";
-import { fundTablesReady, openStore, type StoreChoice } from "../fund/store.ts";
+import { copyStore, fundTablesReady, openStore, pgStore, type StoreChoice } from "../fund/store.ts";
 import type { SlotId } from "../fund/types.ts";
 
 const arg = (name: string) => {
@@ -54,8 +55,24 @@ async function main() {
     console.log(`ready=${url && (await fundTablesReady(url)) ? 1 : 0}`);
     return;
   }
+  if (cmd === "import-files") {
+    const url = env("DATABASE_URL");
+    if (!url) throw new Error("DATABASE_URL is not set (environment or apps/web/.env.local)");
+    if (!(await fundTablesReady(url))) throw new Error("the fund's tables are missing: apply 20261222_falcon_fund.sql first");
+    const from = fileStore(arg("dir") ?? defaultFundDir());
+    const to = pgStore(url);
+    try {
+      const counts = await copyStore(from, to);
+      for (const [k, v] of Object.entries(counts)) console.log(`${k}: file ${v.from}, postgres ${v.to}${v.from === v.to ? "" : "  MISMATCH"}`);
+      if (Object.values(counts).some((v) => v.from !== v.to)) process.exitCode = 1;
+    } finally {
+      await from.close();
+      await to.close();
+    }
+    return;
+  }
   if (!["tick", "run", "day", "wake", "inception", "status", "audit", "retest"].includes(cmd)) {
-    console.log("usage: falcon-fund tick | run --slot <0800|0830|0900|0915|0930|1600|weekly> | day [--close] [--weekly] | wake [--story <id>] [--force] | inception | status | audit | retest --idea <id> --why <text> | ready   [--dry-run] [--store auto|file|pg] [--cap <usd>]");
+    console.log("usage: falcon-fund tick | run --slot <0800|0830|0900|0915|0930|1600|weekly> | day [--close] [--weekly] | wake [--story <id>] [--force] | inception | status | audit | retest --idea <id> --why <text> | import-files [--dir <path>] | ready   [--dry-run] [--store auto|file|pg] [--cap <usd>]");
     process.exitCode = cmd ? 1 : 0;
     return;
   }

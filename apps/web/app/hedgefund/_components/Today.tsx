@@ -57,6 +57,12 @@ export default function Today({ view, now, onAgent }: { view: FundView; now: num
                   <p className="mt-2 text-[12px] text-[#8a8a8a]">{s.departments.map((d) => DEPT_NAME[d] ?? d).join(", ")}</p>
                   {s.outcome ? <p className="mt-2 text-[12px] text-[#555]">{s.outcome}</p> : null}
                   {s.status === "skipped" && s.record?.note ? <p className="mt-2 text-[12px] text-[#555]">{s.record.note}</p> : null}
+                  {s.record?.skippedAgents?.length ? (
+                    <p className="mt-1 text-[12px] text-[#8a8a8a]">
+                      No input today, did not run: {s.record.skippedAgents.map((x) => view.agents.find((a) => a.id === x.agentId)?.coverage?.[0] ?? x.agentId).join(", ")}
+                    </p>
+                  ) : null}
+                  {s.record?.uncovered?.length ? <p className="mt-1 text-[12px] text-[#8a8a8a]">No sector known, not covered: {s.record.uncovered.join(", ")}</p> : null}
                   {s.retries.length ? (
                     <p className="mt-1 text-[12px] text-[#555]">
                       Deferred orders offered again at {s.retries.map((r) => nyTime(r.at)).join(", ")}
@@ -94,7 +100,12 @@ export default function Today({ view, now, onAgent }: { view: FundView; now: num
                     <span style={{ fontFamily: MONO }}>{nyDateTime(w.at)}</span>
                     <Tag tone={w.status === "done" ? "good" : w.status === "skipped" ? "warn" : "neutral"}>{w.status === "done" ? "Handled" : w.status === "skipped" ? "Left for the morning" : "Queued"}</Tag>
                     {w.simulated ? <Tag tone="accent">Replayed story</Tag> : null}
-                    <span>Woke: {w.routedTo.map((d) => DEPT_NAME[d] ?? d).join(", ")}</span>
+                    <span>
+                      Woke:{" "}
+                      {w.routedTo
+                        .map((d) => (d === "research" && w.analysts?.length ? w.analysts.map((id) => view.agents.find((a) => a.id === id)?.name ?? id).join(", ") : DEPT_NAME[d] ?? d))
+                        .join(", ")}
+                    </span>
                   </div>
                   <ul className="mt-2 space-y-1 text-[14px] text-[#333]">
                     {w.stories.slice(0, 5).map((s) => (

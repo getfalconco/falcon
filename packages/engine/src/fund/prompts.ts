@@ -8,7 +8,7 @@
 
 import { SECTOR_NAMES } from "./sectors.ts";
 
-export const PROMPT_VERSION = "fund-v1";
+export const PROMPT_VERSION = "fund-v2";
 
 export const RULES = `You work at Falcon Fund, a paper-money investment office staffed by language model agents. It is an experiment: can agents organized like a leading hedge fund beat the S&P 500, and which department and which data actually improve decisions? Everything you write is published on getfalcon.co/hedgefund and kept as the fund's record.
 
@@ -39,8 +39,11 @@ const ROLE: Record<string, string> = {
 export const ROLE_PROMPTS = ROLE;
 
 /** The rules, then who the agent is, then its role. */
-export function systemFor(role: keyof typeof ROLE, agent: { name: string; title: string }): string {
-  return `${RULES}\n\nYou are ${agent.name}, ${agent.title}. ${ROLE[role]}`;
+export function systemFor(role: keyof typeof ROLE, agent: { name: string; title: string; coverage?: readonly string[]; focus?: string }): string {
+  const sector = agent.coverage?.length
+    ? ` You are one of eleven sector analysts and cover ${agent.coverage.join(" and ")} only: ${agent.focus ?? "the companies in it"}. You are given only your sector's stories and positions; judge them with the depth of a specialist, and leave names in other sectors to their analysts.`
+    : "";
+  return `${RULES}\n\nYou are ${agent.name}, ${agent.title}. ${ROLE[role]}${sector}`;
 }
 
 // ------------------------------------------------------------------ schemas

@@ -14,7 +14,7 @@ import { barsInput, docInput, docLine, priceContext, priceFacts, primaryDirectio
 import { snapshot } from "./portfolio.ts";
 import type { DataAnswer, IdeaAnswer, MacroAnswer, QuantAnswer, ResearchAnswer } from "./prompts.ts";
 import { testIdea, type Horizon, type TestResult } from "./quant.ts";
-import { agentsOf, leadOf } from "./roster.ts";
+import { agentsOf, leadOf, type AgentSpec } from "./roster.ts";
 import { closeMinutes, nextSession, nyDay, previousSession } from "./schedule.ts";
 import { etfOfTicker, SECTOR_ETFS, sectorOfTicker } from "./sectors.ts";
 import type { FundDoc, InputRef, Trigger } from "./types.ts";
@@ -303,62 +303,110 @@ export async function analystStories(ctx: FundCtx, from: string, t0: string, hel
   const tradable = picked.filter((s) => heldSet.has(s.ticker!) || ((prices.ctx.get(s.ticker!)?.close ?? 0) >= minPrice && (prices.ctx.get(s.ticker!)?.adv20 ?? 0) >= 5_000_000));
   const rank = (s: StoryRow) => (heldSet.has(s.ticker!) ? 0 : 1) * 10 + (s.confidence === "high" ? 0 : 1);
   tradable.sort((a, b) => rank(a) - rank(b) || (a.publishedAt < b.publishedAt ? 1 : -1));
-  return { stories: tradable.slice(0, 40), prices };
+  return { stories: tradable.slice(0, 120), prices };
 }
 
-export type ResearchResult = { ideas: FundDoc[]; flagged: { ticker: string; action: "hold" | "review" | "exit"; note: string }[]; runId: string | null };
+export type ResearchResult = {
+  ideas: FundDoc[];
+  flagged: { ticker: string; action: "hold" | "review" | "exit"; note: string }[];
+  runId: string | null;
+  /** Analysts who ran (agent ids). */
+  ran: string[];
+  /** Analysts with nothing in their sector, who did not run. */
+  skipped: { agentId: string; reason: string }[];
+  /** Story tickers with no known sector, so no analyst covers them. */
+  uncovered: string[];
+};
+
+export type AnalystInput = { agent: AgentSpec; stories: StoryRow[]; held: string[]; earnings: string[] };
+
+/**
+ * Which sector analysts work: each gets the stories, held positions and
+ * watched names reporting earnings in its own sector, and runs only when
+ * there is something there. On a wake-up only the stories count (held names
+ * wait for the morning). Pure.
+ */
+export function planAnalysts(x: { stories: readonly StoryRow[]; held: readonly string[]; earnings: readonly string[]; wake: boolean; sectorOf: (ticker: string) => string | null; agents?: readonly AgentSpec[] }): { run: AnalystInput[]; skipped: { agentId: string; reason: string }[]; uncovered: string[] } {
+  const agents = x.agents ?? agentsOf("research");
+  const coversOf = (a: AgentSpec) => (t: string) => !a.coverage?.length || a.coverage.includes(x.sectorOf(t) ?? "");
+  const run: AnalystInput[] = [];
+  const skipped: { agentId: string; reason: string }[] = [];
+  for (const agent of agents) {
+    const covers = coversOf(agent);
+    const input: AnalystInput = {
+      agent,
+      stories: x.stories.filter((s) => s.ticker && covers(s.ticker)).slice(0, 25),
+      held: x.held.filter(covers),
+      earnings: x.wake ? [] : [...new Set(x.earnings.filter(covers))],
+    };
+    if (input.stories.length || (!x.wake && (input.held.length || input.earnings.length))) run.push(input);
+    else skipped.push({ agentId: agent.id, reason: "no input today" });
+  }
+  const uncovered = [...new Set(x.stories.filter((s) => s.ticker && !agents.some((a) => coversOf(a)(s.ticker!))).map((s) => s.ticker!))];
+  return { run, skipped, uncovered };
+}
 
 export async function researchStep(ctx: FundCtx, trigger: Trigger, opts: { wakeStories?: StoryRow[] } = {}): Promise<ResearchResult> {
   const t0 = ctx.now().toISOString();
   const day = nyDay(Date.parse(t0));
   const snap = await snapshot(ctx, t0, null);
   const held = snap.positions.map((p) => p.ticker);
-  const out: ResearchResult = { ideas: [], flagged: [], runId: null };
-  for (const agent of agentsOf("research")) {
-    const covers = (t: string | null) => !agent.coverage?.length || (t !== null && agent.coverage.includes(sectorOfTicker(t) ?? ""));
-    let stories: StoryRow[];
-    let prices: Awaited<ReturnType<typeof priceContext>>;
-    if (opts.wakeStories) {
-      stories = opts.wakeStories.filter((s) => covers(s.ticker));
-      prices = await priceContext(ctx.data, [...new Set([...stories.map((s) => s.ticker).filter(Boolean) as string[], ...held])], t0);
-    } else {
-      const r = await analystStories(ctx, sincePriorClose(day), t0, held, snap.limits.minPrice);
-      stories = r.stories.filter((s) => covers(s.ticker));
-      prices = r.prices;
-    }
-    const heldPrices = await priceContext(ctx.data, held.filter((t) => !prices.ctx.has(t)), t0);
-    for (const [k, v] of heldPrices.ctx) prices.ctx.set(k, v);
-    if (!stories.length && !held.length) {
-      ctx.log(`${agent.name}: no tradable stories and nothing held; no run`);
-      continue;
-    }
+  const out: ResearchResult = { ideas: [], flagged: [], runId: null, ran: [], skipped: [], uncovered: [] };
+  let pool: StoryRow[];
+  let prices: Awaited<ReturnType<typeof priceContext>>;
+  if (opts.wakeStories) {
+    pool = opts.wakeStories;
+    prices = await priceContext(ctx.data, [...new Set([...(pool.map((s) => s.ticker).filter(Boolean) as string[]), ...held])], t0);
+  } else {
+    const r = await analystStories(ctx, sincePriorClose(day), t0, held, snap.limits.minPrice);
+    pool = r.stories;
+    prices = r.prices;
+  }
+  const openIdeas = (await ctx.store.list("docs", { from: addDays(day, -7), to: day })).filter((d) => d.kind === "idea" && d.body.status === "open");
+  const earningsAll = await ctx.data.earnings(day, nextSession(day), t0);
+  const watched = new Set([...held, ...openIdeas.map((d) => String(d.body.ticker))]);
+  const plan = planAnalysts({ stories: pool, held, earnings: earningsAll.filter((e) => watched.has(e.ticker)).map((e) => e.ticker), wake: Boolean(opts.wakeStories), sectorOf: sectorOfTicker });
+  out.skipped = plan.skipped;
+  out.uncovered = plan.uncovered;
+  if (plan.uncovered.length) ctx.log(`Research: no sector known for ${plan.uncovered.join(", ")}; no analyst covers them`);
+  ctx.log(`Research: ${plan.run.map((p) => p.agent.name).join(", ") || "nobody"} ${plan.run.length === 1 ? "has" : "have"} input; ${plan.skipped.length} analyst${plan.skipped.length === 1 ? "" : "s"} with no input today`);
+  const missing = [...new Set(plan.run.flatMap((p) => [...p.held, ...p.earnings]))].filter((t) => !prices.ctx.has(t));
+  if (missing.length) {
+    const more = await priceContext(ctx.data, missing, t0);
+    for (const [k, v] of more.ctx) prices.ctx.set(k, v);
+  }
+  const pack = await latestDoc(ctx, "data_pack", day);
+  const macro = await latestDoc(ctx, "macro_view", day, 4);
+  const nav = snap.nav;
+  for (const { agent, stories, held: myHeld, earnings: myEarnings } of plan.run) {
+    const covers = (t: string) => !agent.coverage?.length || agent.coverage.includes(sectorOfTicker(t) ?? "");
+    const tickers = [...new Set([...stories.map((s) => s.ticker!), ...myHeld, ...myEarnings])];
     const facts = new FactBook();
     const inputs: InputRef[] = stories.map(storyInput);
-    inputs.push(barsInput([...prices.ctx.keys()], prices.lastBarDate));
-    const pack = await latestDoc(ctx, "data_pack", day);
-    const macro = await latestDoc(ctx, "macro_view", day, 4);
+    inputs.push(barsInput(tickers.filter((t) => prices.ctx.has(t)), prices.lastBarDate));
     if (pack) inputs.push(docInput(pack));
     if (macro) inputs.push(docInput(macro));
-    const openIdeas = (await ctx.store.list("docs", { from: addDays(day, -7), to: day })).filter((d) => d.kind === "idea" && d.body.status === "open");
-    const tickers = [...new Set([...stories.map((s) => s.ticker!), ...held])];
-    const earnings = await ctx.data.earnings(day, nextSession(day), t0);
-    const earnMap = new Map(earnings.filter((e) => tickers.includes(e.ticker)).map((e) => [e.ticker, e]));
-    const nav = snap.nav;
-    const heldLines = snap.positions.map((p) => {
-      const px = snap.prices[p.ticker]?.price ?? p.avgCost;
-      const w = facts.add(`${p.ticker} weight in the fund`, (p.shares * px) / nav, "pct", "fund book", t0);
-      const u = facts.add(`${p.ticker} return since entry`, (px / p.avgCost - 1) * Math.sign(p.shares), "ret", "fund book", t0);
-      return `${p.ticker} ${p.shares > 0 ? "long" : "short"}: weight {${w}}, since entry {${u}}`;
-    });
+    const myIdeas = openIdeas.filter((d) => covers(String(d.body.ticker)));
+    const earnMap = new Map(earningsAll.filter((e) => tickers.includes(e.ticker)).map((e) => [e.ticker, e]));
+    const heldLines = snap.positions
+      .filter((p) => myHeld.includes(p.ticker))
+      .map((p) => {
+        const px = snap.prices[p.ticker]?.price ?? p.avgCost;
+        const w = facts.add(`${p.ticker} weight in the fund`, (p.shares * px) / nav, "pct", "fund book", t0);
+        const u = facts.add(`${p.ticker} return since entry`, (px / p.avgCost - 1) * Math.sign(p.shares), "ret", "fund book", t0);
+        return `${p.ticker} ${p.shares > 0 ? "long" : "short"}: weight {${w}}, since entry {${u}}`;
+      });
+    const tilt = ((macro?.body.tilts as { sector: string; tilt: string }[]) ?? []).filter((t) => agent.coverage?.includes(t.sector) ?? true);
     const material = [
-      opts.wakeStories ? `WAKE-UP during the trading day: these high impact stories arrived since the last check. Write at most ${MAX_WAKE_IDEAS} ideas, only for news that cannot wait for tomorrow's morning process.` : `MORNING SCAN for ${day}: stories since the prior close.`,
+      `SECTOR: ${agent.coverage?.join(", ") || "all sectors"}.`,
+      opts.wakeStories ? `WAKE-UP during the trading day: these high impact stories in your sector arrived since the last check. Write at most ${MAX_WAKE_IDEAS} ideas, only for news that cannot wait for tomorrow's morning process.` : `MORNING SCAN for ${day}: your sector's stories since the prior close.`,
       `STORIES:\n${stories.map(storyLine).join("\n") || "none"}`,
-      `PRICE CONTEXT (stored closes; today's session is not in them):\n${[...prices.ctx.values()].map((p) => priceFacts(facts, p)).join("\n") || "none"}`,
+      `PRICE CONTEXT (stored closes; today's session is not in them):\n${tickers.map((t) => prices.ctx.get(t)).filter((p): p is NonNullable<typeof p> => Boolean(p)).map((p) => priceFacts(facts, p)).join("\n") || "none"}`,
       `EARNINGS today or next session for these names: ${[...earnMap.values()].map((e) => `${e.ticker} ${e.date} ${e.time}`).join(", ") || "none"}.`,
-      `HELD POSITIONS:\n${heldLines.join("\n") || "none"}`,
-      `OPEN IDEAS (do not repeat them):\n${openIdeas.map(docLine).join("\n") || "none"}`,
-      macro ? `MACRO VIEW: ${docLine(macro)}\nTilts: ${((macro.body.tilts as { sector: string; tilt: string }[]) ?? []).map((t) => `${t.sector} ${t.tilt}`).join(", ") || "none"}` : "MACRO VIEW: none yet.",
-      pack ? `DATA PACK: ${docLine(pack)}\nHighlighted: ${((pack.body.highlights as { story_id: string; why: string }[]) ?? []).map((h) => `${h.story_id} (${h.why})`).join("; ") || "none"}` : "DATA PACK: none.",
+      `HELD POSITIONS IN YOUR SECTOR:\n${heldLines.join("\n") || "none"}`,
+      `OPEN IDEAS IN YOUR SECTOR (do not repeat them):\n${myIdeas.map(docLine).join("\n") || "none"}`,
+      macro ? `MACRO VIEW: ${docLine(macro)}\nTilt for your sector: ${tilt.map((t) => `${t.sector} ${t.tilt}`).join(", ") || "none"}` : "MACRO VIEW: none yet.",
+      pack ? `DATA PACK: ${docLine(pack)}` : "DATA PACK: none.",
       `Idea tickers must be one of: ${tickers.join(", ") || "none"}. The trigger story must be one of the stories above and about that ticker.`,
     ].join("\n\n");
     const maxIdeas = opts.wakeStories ? MAX_WAKE_IDEAS : MAX_IDEAS_PER_RUN;
@@ -371,12 +419,13 @@ export async function researchStep(ctx: FundCtx, trigger: Trigger, opts: { wakeS
       facts: facts.facts,
       inputs,
       sourceTexts: [...stories.map(storyText), pack?.summary ?? "", macro?.summary ?? ""],
-      mock: () => mockResearch(stories, held, maxIdeas),
+      mock: () => mockResearch(stories, myHeld, maxIdeas),
     });
     out.runId = res.run.id;
+    out.ran.push(agent.id);
     const a = res.answer;
     if (!a) continue;
-    const byId = new Map(stories.map((s) => [s.id, s]));
+    const byId = new Map(stories.map((st) => [st.id, st]));
     const notes: string[] = [];
     const seen = new Set<string>();
     const kept: IdeaAnswer[] = [];
@@ -393,6 +442,7 @@ export async function researchStep(ctx: FundCtx, trigger: Trigger, opts: { wakeS
         kept.push({ ...idea, ticker: t });
       }
     }
+    const mine: FundDoc[] = [];
     for (const idea of kept) {
       const trig = byId.get(idea.trigger_story_id)!;
       const srcIds = [...new Set([idea.trigger_story_id, ...idea.sources.filter((id) => byId.has(id))])];
@@ -423,13 +473,15 @@ export async function researchStep(ctx: FundCtx, trigger: Trigger, opts: { wakeS
         sources: srcIds.map((id) => storySource(byId.get(id)!)),
         parents: [pack?.id, macro?.id].filter(Boolean) as string[],
       });
-      out.ideas.push(doc);
+      mine.push(doc);
     }
-    out.flagged.push(...a.position_notes.filter((n) => held.includes(n.ticker.toUpperCase())).map((n) => ({ ...n, ticker: n.ticker.toUpperCase() })));
-    await finishRun(ctx, res.run, { outputs: out.ideas.map((d) => d.id), notes });
-    if (out.ideas.length) await sendMessage(ctx, { from: agent.id, to: "quant", kind: "handoff", subject: `${out.ideas.length} new idea${out.ideas.length === 1 ? "" : "s"} to test`, body: out.ideas.map((d) => `${d.title}.`).join(" "), refs: out.ideas.map((d) => d.id), runId: res.run.id });
-    if (a.message_to_pm.trim()) await sendMessage(ctx, { from: agent.id, to: "pm", kind: "note", subject: opts.wakeStories ? "Wake-up read" : "Morning read", body: a.message_to_pm, refs: out.ideas.map((d) => d.id), runId: res.run.id });
-    for (const n of out.flagged.filter((x) => x.action !== "hold")) await sendMessage(ctx, { from: agent.id, to: "pm", kind: "alert", subject: `${n.ticker}: ${n.action}`, body: n.note, refs: [], runId: res.run.id });
+    out.ideas.push(...mine);
+    const flags = a.position_notes.filter((n) => myHeld.includes(n.ticker.toUpperCase())).map((n) => ({ ...n, ticker: n.ticker.toUpperCase() }));
+    out.flagged.push(...flags);
+    await finishRun(ctx, res.run, { outputs: mine.map((d) => d.id), notes });
+    if (mine.length) await sendMessage(ctx, { from: agent.id, to: "quant", kind: "handoff", subject: `${mine.length} new idea${mine.length === 1 ? "" : "s"} to test`, body: mine.map((d) => `${d.title}.`).join(" "), refs: mine.map((d) => d.id), runId: res.run.id });
+    if (a.message_to_pm.trim()) await sendMessage(ctx, { from: agent.id, to: "pm", kind: "note", subject: `${opts.wakeStories ? "Wake-up read" : "Morning read"}: ${agent.coverage?.join(", ") ?? "all sectors"}`, body: a.message_to_pm, refs: mine.map((d) => d.id), runId: res.run.id });
+    for (const n of flags.filter((x) => x.action !== "hold")) await sendMessage(ctx, { from: agent.id, to: "pm", kind: "alert", subject: `${n.ticker}: ${n.action}`, body: n.note, refs: [], runId: res.run.id });
   }
   return out;
 }

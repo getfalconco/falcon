@@ -6,7 +6,7 @@
  * website.
  */
 
-import { agentById } from "./roster.ts";
+import { agentById, agentsOf } from "./roster.ts";
 import type { DepartmentId } from "./roster.ts";
 import type { FundDoc, Trade } from "./types.ts";
 
@@ -15,6 +15,8 @@ export type Attribution = {
   sources: { key: string; label: string; ideas: number; trades: number }[];
   eventTypes: { key: string; ideas: number; trades: number }[];
   verdicts: { key: string; ideas: number; proposed: number; traded: number }[];
+  /** Per sector analyst: ideas written, tested by Quant, proposed by the PM, traded. */
+  analysts: { agentId: string; sector: string | null; ideas: number; tested: number; proposed: number; traded: number }[];
   funnel: { stories: number; ideas: number; tested: number; proposed: number; approved: number; cleared: number; executed: number };
 };
 
@@ -131,6 +133,17 @@ export function attribution(docs: readonly FundDoc[], trades: readonly Trade[]):
     sources: [...sources.values()].sort((a, b) => b.ideas - a.ideas),
     eventTypes: [...types.values()].sort((a, b) => b.ideas - a.ideas),
     verdicts: [...verdicts.values()].sort((a, b) => b.ideas - a.ideas),
+    analysts: agentsOf("research").map((a) => {
+      const mine = ideas.filter((i) => i.agentId === a.id);
+      return {
+        agentId: a.id,
+        sector: a.coverage?.[0] ?? null,
+        ideas: mine.length,
+        tested: mine.filter((i) => reportsOf.has(i.id)).length,
+        proposed: mine.filter((i) => proposedIdeas.has(i.id)).length,
+        traded: mine.filter((i) => tradedIdeas.has(i.id)).length,
+      };
+    }),
     funnel: {
       stories: storyIds.size,
       ideas: ideas.length,

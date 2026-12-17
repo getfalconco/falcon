@@ -214,6 +214,8 @@ export type Wake = {
   reason: string;
   runIds: string[];
   simulated: boolean;
+  /** The sector analysts the stories were routed to (agent ids, by each story's sector). Absent before the Research split. */
+  analysts?: string[];
 };
 
 export type SlotRecord = {
@@ -229,6 +231,10 @@ export type SlotRecord = {
   lateMinutes: number;
   /** Started by hand (CLI `day` or `run --slot`), not by the schedule. Absent on records before 2026-12-17 evening. */
   manual?: boolean;
+  /** Sector analysts who did not run in this slot, and why ("no input today"). */
+  skippedAgents?: { agentId: string; reason: string }[];
+  /** Story tickers no analyst covers (no known sector). */
+  uncovered?: string[];
 };
 
 export type Limits = {

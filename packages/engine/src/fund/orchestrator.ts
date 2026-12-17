@@ -14,7 +14,8 @@ import { auditFills, complianceStep, pmStep, riskStep, tradingStep } from "./des
 import { ensureInception, snapshot } from "./portfolio.ts";
 import { dueSlots, inWakeHours, marketStatus, nyDay, slotInstantMs, SLOTS } from "./schedule.ts";
 import type { StoryRow } from "./data.ts";
-import type { DepartmentId } from "./roster.ts";
+import { analystFor, type DepartmentId } from "./roster.ts";
+import { sectorOfTicker } from "./sectors.ts";
 import { addDays } from "../study/abnormal.ts";
 import type { SlotId, SlotRecord, Trigger, Wake } from "./types.ts";
 
@@ -44,6 +45,9 @@ export async function runSlot(ctx: FundCtx, slot: SlotId, opts: { lateMinutes?: 
     } else if (slot === "0830") {
       const r = await researchStep(ctx, trigger);
       notes.push(`${r.ideas.length} idea${r.ideas.length === 1 ? "" : "s"}`);
+      notes.push(`${r.ran.length} of ${r.ran.length + r.skipped.length} analysts had input`);
+      rec.skippedAgents = r.skipped;
+      if (r.uncovered.length) rec.uncovered = r.uncovered;
     } else if (slot === "0900") {
       const reps = await quantStep(ctx, trigger);
       notes.push(`${reps.length} test report${reps.length === 1 ? "" : "s"}`);
@@ -85,6 +89,8 @@ export type WakeRoute = {
   /** Of those, the ones on names the fund holds or has an open idea on. */
   watched: StoryRow[];
   routedTo: DepartmentId[];
+  /** The sector analysts the stories go to (agent ids), by each story's sector. */
+  analysts: string[];
   reason: string;
 };
 
@@ -94,17 +100,20 @@ const EARNINGS = new Set(["earnings_result", "guidance_change"]);
  * Who wakes for a set of new stories. Every high impact story with a ticker
  * goes to Research and the PM; mid impact earnings or guidance on a held or
  * watched name does too. Risk, Compliance and Trading are woken only if the
- * PM proposes a trade (decided later). Pure.
+ * PM proposes a trade (decided later). Within Research, each story goes to
+ * the analyst of its sector. Pure given `sectorOf`.
  */
-export function routeWake(stories: readonly StoryRow[], watch: ReadonlySet<string>, alreadyWoken: ReadonlySet<string>): WakeRoute {
+export function routeWake(stories: readonly StoryRow[], watch: ReadonlySet<string>, alreadyWoken: ReadonlySet<string>, sectorOf: (ticker: string) => string | null = sectorOfTicker): WakeRoute {
   const fresh = stories.filter((s) => !alreadyWoken.has(s.id) && s.ticker && s.eventType !== "macro");
   const picked = fresh.filter((s) => s.impact === "high" || (s.impact === "mid" && watch.has(s.ticker!) && EARNINGS.has(s.eventType)));
   const watched = picked.filter((s) => watch.has(s.ticker!));
-  if (!picked.length) return { stories: [], watched: [], routedTo: [], reason: fresh.length ? "no story met the wake rules" : "no new stories" };
+  if (!picked.length) return { stories: [], watched: [], routedTo: [], analysts: [], reason: fresh.length ? "no story met the wake rules" : "no new stories" };
+  const analysts = [...new Set(picked.map((s) => analystFor(sectorOf(s.ticker!))?.id).filter((x): x is string => Boolean(x)))];
   return {
     stories: picked,
     watched,
     routedTo: ["research", "pm"],
+    analysts,
     reason: `${picked.length} new stor${picked.length === 1 ? "y" : "ies"}${watched.length ? `, ${watched.length} on held or watched names` : ""}`,
   };
 }
@@ -142,7 +151,7 @@ export async function wake(ctx: FundCtx, opts: { storyIds?: string[]; force?: bo
     return null;
   }
   if (opts.hold && !simulated) return null; // wait for the morning process; the cursor stays so the next check reads them
-  const w: Wake = { id: newId("wake", new Date(t0)), at: t0, day, storyIds: route.stories.map((s) => s.id), heldStoryIds: route.watched.map((s) => s.id), routedTo: route.routedTo, status: "queued", reason: route.reason, runIds: [], simulated };
+  const w: Wake = { id: newId("wake", new Date(t0)), at: t0, day, storyIds: route.stories.map((s) => s.id), heldStoryIds: route.watched.map((s) => s.id), routedTo: route.routedTo, analysts: route.analysts, status: "queued", reason: route.reason, runIds: [], simulated };
   if (!opts.force && !inWakeHours(Date.parse(t0), WAKE_HOURS)) {
     // Outside wake hours the stories wait for the morning scan, which reads everything since the prior close.
     w.status = "skipped";
@@ -156,8 +165,12 @@ export async function wake(ctx: FundCtx, opts: { storyIds?: string[]; force?: bo
   ctx.log(`wake ${w.id}: ${route.reason}`);
   await ensureInception(ctx);
   const trigger: Trigger = { kind: "wake", wakeId: w.id, storyIds: w.storyIds };
-  await sendMessage(ctx, { from: "scheduler", to: "research", kind: "alert", subject: "Wake-up: news", body: route.stories.slice(0, 6).map((s) => `${s.ticker}: ${s.headline}`).join(" | "), refs: w.storyIds });
+  for (const id of route.analysts) {
+    const mine = route.stories.filter((s) => analystFor(sectorOfTicker(s.ticker!))?.id === id);
+    await sendMessage(ctx, { from: "scheduler", to: id, kind: "alert", subject: "Wake-up: news in your sector", body: mine.slice(0, 6).map((s) => `${s.ticker}: ${s.headline}`).join(" | "), refs: mine.map((s) => s.id) });
+  }
   const r = await researchStep(ctx, trigger, { wakeStories: route.stories });
+  w.analysts = r.ran;
   const routed = new Set<DepartmentId>(["research"]);
   if (r.ideas.length) {
     await quantStep(ctx, trigger, r.ideas);

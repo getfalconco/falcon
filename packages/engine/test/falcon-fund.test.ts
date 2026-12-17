@@ -13,7 +13,7 @@ import { answerProblems, mapTexts, textsOf, type FundCtx } from "../src/fund/con
 import { cleanCopy, copyProblems, unsourcedNumbers } from "../src/fund/copy.ts";
 import { DEFAULT_LIMITS } from "../src/fund/config.ts";
 import { clampLimits, contributions } from "../src/fund/desk-close.ts";
-import { verdictByCode } from "../src/fund/desk-morning.ts";
+import { planAnalysts, verdictByCode } from "../src/fund/desk-morning.ts";
 import { FactBook, renderFacts } from "../src/fund/facts.ts";
 import { fileStore } from "../src/fund/file-store.ts";
 import { costOf, mockModel } from "../src/fund/llm.ts";
@@ -22,12 +22,14 @@ import { routeWake, runDay, wake } from "../src/fund/orchestrator.ts";
 import { bookTrades, fillFor, navPoint, orderFor, quoteProblem, valuation, versusBenchmark, type Quote } from "../src/fund/paper.ts";
 import { earningsGapObservations, openToCloseAbnormal, score } from "../src/fund/quant.ts";
 import { maxWeightFor, passesAll, riskChecks } from "../src/fund/risk.ts";
-import { AGENTS, DEPARTMENTS } from "../src/fund/roster.ts";
+import { AGENTS, DEPARTMENTS, analystFor, agentsOf } from "../src/fund/roster.ts";
 import { dueSlots, inWakeHours, isLastSessionOfWeek, marketStatus, nextSlot, slotMinutes } from "../src/fund/schedule.ts";
-import { memoryStore, openStore } from "../src/fund/store.ts";
+import { copyStore, memoryStore, openStore } from "../src/fund/store.ts";
 import type { Bar, FundData, StoryRow } from "../src/fund/data.ts";
 import type { FundDoc, Limits, Trade } from "../src/fund/types.ts";
 import { WAKE_HOURS } from "../src/fund/config.ts";
+// @ts-expect-error plain .mjs without types
+import { SECTORS } from "../../../apps/web/scripts/sic-sectors.mjs";
 
 const ms = (iso: string) => Date.parse(iso);
 const LIMITS: Limits = { ...DEFAULT_LIMITS, setAt: "2026-12-01T00:00:00Z", setBy: "test" };
@@ -93,6 +95,59 @@ test("roster: one agent per department, adding agents is a config change", () =>
   assert.equal(DEPARTMENTS.length, 11);
   for (const d of DEPARTMENTS) assert.ok(AGENTS.some((a) => a.department === d.id), d.id);
   assert.equal(new Set(AGENTS.map((a) => a.id)).size, AGENTS.length);
+});
+
+test("roster: Research is eleven sector analysts, one per GICS sector, each with a sector focus", () => {
+  const analysts = agentsOf("research");
+  assert.equal(analysts.length, 11);
+  assert.deepEqual(analysts.map((a) => a.coverage?.[0]).sort(), [...(SECTORS as string[])].sort((a: string, b: string) => a.localeCompare(b)));
+  for (const a of analysts) {
+    assert.equal(a.coverage?.length, 1);
+    assert.ok(a.focus && a.focus.length > 20, a.id);
+    assert.equal(analystFor(a.coverage![0]!)?.id, a.id);
+  }
+  assert.equal(analystFor("Industrials")?.id, "theo-marsh"); // day 1's analyst keeps his history
+  assert.equal(analystFor(null), null);
+  assert.equal(new Set(AGENTS.map((a) => a.name)).size, AGENTS.length);
+});
+
+test("analyst plan: only sectors with stories, held names or watched earnings run; the rest are recorded as no input today", () => {
+  const sectorOf = (t: string) => ({ AAPL: "Information Technology", XOM: "Energy", CTAS: "Industrials", JPM: "Financials" } as Record<string, string>)[t] ?? null;
+  const stories = [story({ id: "news:1", ticker: "AAPL" }), story({ id: "news:2", ticker: "AAPL" }), story({ id: "news:3", ticker: "NOSIC" })];
+  const morning = planAnalysts({ stories, held: ["CTAS"], earnings: ["JPM"], wake: false, sectorOf });
+  const ran = Object.fromEntries(morning.run.map((r) => [r.agent.coverage![0], r]));
+  assert.deepEqual(Object.keys(ran).sort(), ["Financials", "Industrials", "Information Technology"]);
+  assert.deepEqual(ran["Information Technology"]!.stories.map((x: StoryRow) => x.id), ["news:1", "news:2"]);
+  assert.deepEqual(ran["Industrials"]!.held, ["CTAS"]);
+  assert.deepEqual(ran["Financials"]!.earnings, ["JPM"]);
+  assert.equal(morning.skipped.length, 8);
+  assert.ok(morning.skipped.every((x) => x.reason === "no input today"));
+  assert.deepEqual(morning.uncovered, ["NOSIC"]);
+  // A wake-up wakes only the analysts whose sector has a story; held names wait for the morning.
+  const w = planAnalysts({ stories: [story({ id: "news:4", ticker: "XOM" })], held: ["CTAS"], earnings: ["JPM"], wake: true, sectorOf });
+  assert.deepEqual(w.run.map((r) => r.agent.coverage![0]), ["Energy"]);
+  assert.equal(w.skipped.length, 10);
+});
+
+test("wake routing: each story goes to the analyst of its sector", () => {
+  const sectorOf = (t: string) => ({ AAPL: "Information Technology", MRNA: "Health Care" } as Record<string, string>)[t] ?? null;
+  const r = routeWake([story({ id: "news:1", ticker: "AAPL" }), story({ id: "news:2", ticker: "MRNA" }), story({ id: "news:3", ticker: "AAPL" })], new Set(), new Set(), sectorOf);
+  assert.deepEqual(r.analysts, [analystFor("Information Technology")!.id, analystFor("Health Care")!.id]);
+});
+
+test("store copy: every record and the state reach the new store, and a second copy changes nothing", async () => {
+  const from = memoryStore();
+  const to = memoryStore();
+  await from.setState({ capital: 1_000_000, inceptionDay: "2026-12-17" });
+  await from.put("docs", { id: "doc_1", at: "2026-12-17T15:00:00Z", day: "2026-12-17", kind: "idea", agentId: "theo-marsh", runId: null, title: "t", summary: "s", body: {}, facts: [], sources: [], parents: [] } as FundDoc);
+  await from.put("trades", { id: "trade_1", at: "2026-12-17T15:54:00Z", day: "2026-12-17", ticker: "ESLT", side: "buy", shares: 29, quotePrice: 834.81, quoteAt: "2026-12-17T15:53:47Z", quoteSource: "test", bid: 729.8, ask: 737.98, fillPrice: 835.39, slippageBps: 7, commission: 1, notional: 24226, orderType: "market", proposalId: "p", executionDocId: "e" });
+  const counts = await copyStore(from, to);
+  assert.deepEqual(counts.docs, { from: 1, to: 1 });
+  assert.deepEqual(counts.trades, { from: 1, to: 1 });
+  assert.equal(counts.state.from, counts.state.to);
+  await copyStore(from, to);
+  assert.equal((await to.list("trades")).length, 1);
+  assert.equal((await to.state()).inceptionDay, "2026-12-17");
 });
 
 // ------------------------------------------------------------------ wake routing
@@ -399,10 +454,10 @@ test("storage: trades are insert-only in memory too", async () => {
 function fakeData(now: string, opts: { badQuote?: boolean; fetches?: { fresh: boolean }[] } = {}): FundData {
   const days = sessions("2026-01-02", 400).filter((d) => d <= "2026-12-16");
   const mk = (seed: number, drift: number) => series(days, 50 + seed, (i) => drift + 0.01 * Math.sin(i * 0.7 + seed));
-  const bars: Record<string, Bar[]> = { AAA: mk(1, 0.001), SPY: mk(2, 0.0005), BBB: mk(3, -0.0005) };
+  const bars: Record<string, Bar[]> = { AAPL: mk(1, 0.001), SPY: mk(2, 0.0005), XOM: mk(3, -0.0005) };
   const stories = [
-    story({ id: "news:1", ticker: "AAA", publishedAt: "2026-12-16T22:00:00Z", classifiedAt: "2026-12-16T22:01:00Z", headline: "AAA beats and raises" }),
-    story({ id: "news:2", ticker: "BBB", publishedAt: "2026-12-17T15:20:00Z", classifiedAt: "2026-12-17T15:21:00Z", headline: "BBB cuts guidance", eventType: "guidance_change", affected: [{ ticker: "BBB", role: "primary", direction: "negative" }] }),
+    story({ id: "news:1", ticker: "AAPL", publishedAt: "2026-12-16T22:00:00Z", classifiedAt: "2026-12-16T22:01:00Z", headline: "AAPL beats and raises" }),
+    story({ id: "news:2", ticker: "XOM", publishedAt: "2026-12-17T15:20:00Z", classifiedAt: "2026-12-17T15:21:00Z", headline: "XOM cuts guidance", eventType: "guidance_change", affected: [{ ticker: "XOM", role: "primary", direction: "negative" }] }),
   ];
   const visible = (asOf: string) => stories.filter((s) => s.classifiedAt <= asOf);
   const cut = (asOf: string) => {
@@ -432,10 +487,10 @@ function fakeData(now: string, opts: { badQuote?: boolean; fetches?: { fresh: bo
       return [];
     },
     async earningsEvents() {
-      return days.slice(20, 200).filter((_, i) => i % 7 === 0).map((d) => ({ ticker: "AAA", eventDate: d, sectorEtf: "SPY" }));
+      return days.slice(20, 200).filter((_, i) => i % 7 === 0).map((d) => ({ ticker: "AAPL", eventDate: d, sectorEtf: "SPY" }));
     },
     async eventWindows() {
-      return new Map([["AAA", bars.AAA!]]);
+      return new Map([["AAPL", bars.AAPL!]]);
     },
     async newsOutcomes() {
       return Array.from({ length: 40 }, (_, i) => ({ storyId: `news:o${i}`, ticker: "ZZZ", eventType: "earnings_result", impact: "high" as const, labelDirection: "positive", abnormal: i % 3 === 0 ? -0.01 : 0.02, exitDate: "2026-11-01", publishedAt: "2026-10-30T12:00:00Z" }));
@@ -469,8 +524,8 @@ test("a mocked day: data to trades, every step recorded, nothing after the run t
   const kinds = new Set(docs.map((d) => d.kind));
   for (const k of ["data_pack", "macro_view", "idea", "quant_report", "proposal", "risk_review", "compliance_record", "execution"]) assert.ok(kinds.has(k as never), k);
   const trades = await store.list("trades");
-  assert.equal(trades.length, 1); // the one positive story (AAA); BBB's story is not out yet at 10:00
-  assert.equal(trades[0]!.ticker, "AAA");
+  assert.equal(trades.length, 1); // the one positive story (AAPL); XOM's story is not out yet at 10:00
+  assert.equal(trades[0]!.ticker, "AAPL");
   assert.equal(trades[0]!.side, "buy");
   const runs = await store.list("runs");
   assert.ok(runs.length >= 8);
@@ -484,7 +539,7 @@ test("a mocked day: data to trades, every step recorded, nothing after the run t
   assert.ok(att.departments.find((d) => d.id === "research")!.inTrades === 1);
   assert.ok(att.departments.find((d) => d.id === "quant")!.inTrades === 1);
 
-  // At 10:30 a new high story arrives on BBB: the wake reaches Research and the PM (a short idea).
+  // At 10:30 a new high story arrives on XOM: the wake reaches Research and the PM (a short idea).
   clock = ms("2026-12-17T15:30:00Z");
   ctx.data = fakeData("2026-12-17T15:30:00Z");
   const w = await wake(ctx);

@@ -105,6 +105,8 @@ export type AgentView = Pick<AgentSpec, "id" | "name" | "department" | "title" |
   lastAction: string | null;
   runsToday: number;
   costUsd: number;
+  /** Sent a message in the last two minutes (the avatar "speaks"). */
+  speaking: boolean;
 };
 
 export type SlotView = {
@@ -262,7 +264,8 @@ function lastAction(run: AgentRun | undefined, docs: FundDoc[]): string | null {
 /** Leading whole sentences up to `max` characters (the first sentence alone if it is longer). Pure. */
 function firstSentences(text: string, max: number): string {
   const one = text.replace(/\s+/g, " ").trim();
-  const sentences = one.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [one];
+  // A sentence ends at . ! or ? followed by a space, so "1.83" or "U.S." stay inside their sentence.
+  const sentences = one.split(/(?<=[.!?])\s+/).map((x) => `${x} `);
   let out = "";
   for (const s of sentences) {
     if (out && (out + s).length > max) break;
@@ -351,6 +354,7 @@ export function buildView(raw: Raw, source: FundView["source"], now: number): Fu
       lastAction: lastAction(lastRun, raw.docs),
       runsToday: mine.filter((r) => r.day === today && r.model).length,
       costUsd: mine.reduce((s, r) => s + (r.usage?.costUsd ?? 0), 0),
+      speaking: raw.messages.some((m) => m.from === a.id && now - Date.parse(m.at) >= 0 && now - Date.parse(m.at) < 2 * 60_000),
     };
   });
 

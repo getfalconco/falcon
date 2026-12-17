@@ -119,6 +119,36 @@ export default function Experiment({ view }: { view: FundView }) {
             ))}
           </ul>
         </Card>
+        <Card className="p-5 lg:col-span-3">
+          <Label>Sector analysts</Label>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[520px] text-[13px]">
+              <thead className="text-[10px] uppercase tracking-[0.06em] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
+                <tr>
+                  <th className="pb-2 text-left font-normal">Analyst</th>
+                  <th className="pb-2 text-left font-normal">Sector</th>
+                  <th className="pb-2 text-right font-normal">Ideas</th>
+                  <th className="pb-2 text-right font-normal">Tested</th>
+                  <th className="pb-2 text-right font-normal">Proposed</th>
+                  <th className="pb-2 text-right font-normal">Traded</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(a.analysts ?? []).map((x) => (
+                  <tr key={x.agentId} className="border-t border-[#f4f4f4]">
+                    <td className="py-1.5 text-[#111]">{view.agents.find((g) => g.id === x.agentId)?.name ?? x.agentId}</td>
+                    <td className="py-1.5 text-[#555]">{x.sector ?? "All sectors"}</td>
+                    <td className="py-1.5 text-right tabular-nums">{x.ideas}</td>
+                    <td className="py-1.5 text-right tabular-nums">{x.tested}</td>
+                    <td className="py-1.5 text-right tabular-nums">{x.proposed}</td>
+                    <td className="py-1.5 text-right tabular-nums">{x.traded}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-[11px] text-[#9a9a9a]">Day 1 (Dec 17) ran with one analyst covering every sector; his ideas count under Industrials, the sector he took when Research was split.</p>
+        </Card>
       </div>
     </Section>
   );

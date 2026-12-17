@@ -5,6 +5,7 @@
  * applied. `memoryStore` is for tests.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { fileStore, defaultFundDir } from "./file-store.ts";
 import { COLLECTIONS, listSql, READY_SQL, STATE_SELECT_SQL, STATE_UPSERT_SQL, TIME_FIELD, upsertSql, type Collection } from "./sql.ts";
@@ -114,4 +115,26 @@ export async function openStore(choice: StoreChoice, databaseUrl: string | null,
   if (ready) return pgStore(databaseUrl);
   if (choice === "pg") throw new Error("the fund's tables are missing: apply apps/web/supabase/migrations/20261222_falcon_fund.sql first");
   return fileStore(dir ?? defaultFundDir());
+}
+
+/**
+ * Copies every record and the state from one store to another (the local
+ * file store into Postgres once the tables exist, so the history carries on).
+ * Puts are upserts and trades are insert-only, so running it twice changes
+ * nothing. Returns the number of records per collection in each store after
+ * the copy.
+ */
+export async function copyStore(from: FundStore, to: FundStore): Promise<Record<Collection | "state", { from: number; to: number }>> {
+  const out = {} as Record<Collection | "state", { from: number; to: number }>;
+  for (const c of COLLECTIONS) {
+    const rows = await from.list(c);
+    for (const r of rows) await to.put(c, r);
+    out[c] = { from: rows.length, to: (await to.list(c)).length };
+  }
+  const st = await from.state();
+  await to.setState(st);
+  const after = await to.state();
+  const same = (Object.keys(st) as (keyof typeof st)[]).filter((k) => isDeepStrictEqual(after[k], st[k])).length; // jsonb reorders keys, so compare by value
+  out.state = { from: Object.keys(st).length, to: same };
+  return out;
 }

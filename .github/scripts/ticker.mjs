@@ -13,7 +13,9 @@
 //
 // Every job listed here is idempotent: a second run of a slot (the
 // workflow's own cron, kept as a fallback, firing late) costs little or
-// nothing. Sightings is not listed: each run pays for model calls.
+// nothing. Sightings is not listed: each run pays for model calls. Falcon
+// Fund is: a tick only spends on a slot or wake-up that is due and not yet
+// done, and exits fast when FALCON_FUND_LIVE is not "1".
 //
 // Modes:
 //   run   the clock (job "tick"). Each minute is wrapped on its own, so a
@@ -44,7 +46,29 @@ export const TABLE = [
   { workflow: "options-daily.yml", cron: "30 12 * * 1-5" },
   { workflow: "news-score.yml", cron: "45 22 * * 1-5" },
   { workflow: "news-score.yml", cron: "20 2 * * 2-6" },
+  // Falcon Fund: every 5 minutes from 07:00 to 16:50 New York on weekdays, so
+  // the 08:00 to 09:30 and 16:00 slots, the Friday committee at 16:30 and the
+  // news wake-ups run within 5 minutes. The UTC hours cover both EST and EDT;
+  // `nyWindow` drops the minutes outside the New York window, so daylight
+  // saving costs no extra dispatch. Holidays still dispatch and exit at once
+  // (the fund's own calendar says nothing is due).
+  { workflow: "falcon-fund.yml", cron: "1-56/5 11-21 * * 1-5", nyWindow: [7 * 60, 16 * 60 + 50] },
 ];
+
+const NY_PARTS = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** Whether the UTC instant `at` (ms) is a weekday in New York between `from` and `to` (minutes after New York midnight, inclusive). Pure. */
+export function inNyWindow(at, [from, to]) {
+  const p = Object.fromEntries(NY_PARTS.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  if (p.weekday === "Sat" || p.weekday === "Sun") return false;
+  const minutes = Number(p.hour) * 60 + Number(p.minute);
+  return minutes >= from && minutes <= to;
+}
+
+/** Whether a TABLE row is due at minute `at`: its cron matches and, if it has one, its New York window holds. Pure. */
+export function rowDue(row, at) {
+  return cronMatches(row.cron, at) && (!row.nyWindow || inNyWindow(at, row.nyWindow));
+}
 
 /**
  * Workflows a fresh ticker starts once when a slot of theirs in the last
@@ -100,7 +124,7 @@ export function cronMatches(cron, at) {
 export function dueBetween(from, to, table = TABLE) {
   const due = new Set();
   for (let m = from + MINUTE; m <= to; m += MINUTE) {
-    for (const row of table) if (cronMatches(row.cron, m)) due.add(row.workflow);
+    for (const row of table) if (rowDue(row, m)) due.add(row.workflow);
   }
   return [...due];
 }
@@ -109,7 +133,7 @@ export function dueBetween(from, to, table = TABLE) {
 export function lastSlots(from, to, table = TABLE) {
   const last = new Map();
   for (let m = to; m > from; m -= MINUTE) {
-    for (const row of table) if (!last.has(row.workflow) && cronMatches(row.cron, m)) last.set(row.workflow, m);
+    for (const row of table) if (!last.has(row.workflow) && rowDue(row, m)) last.set(row.workflow, m);
   }
   return last;
 }

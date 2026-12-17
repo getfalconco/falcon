@@ -122,7 +122,8 @@ export function tidyMoney(text: string): string {
 export function clipSentences(text: string, max: number): string {
   const one = text.replace(/\s+/g, " ").trim();
   if (one.length <= max) return one;
-  const sentences = one.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [one];
+  // A sentence ends at . ! or ? followed by a space, so "1.83" or "U.S." stay inside their sentence.
+  const sentences = one.split(/(?<=[.!?])\s+/).map((x) => `${x} `);
   let out = "";
   for (const s of sentences) {
     if ((out + s).length > max) break;

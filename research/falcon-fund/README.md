@@ -39,12 +39,12 @@ The website only reads stored state and never runs a model. Model calls happen i
 
 ## Flow
 
-Departments and agents (one agent per department for now):
+Departments and agents: one agent per department, except Research, which has one Sector Analyst per GICS sector (eleven, since the evening of 2026-12-17).
 
 | Department | Agent | Model | Does |
 |---|---|---|---|
 | Data | Nora Vale | Haiku 5.5 | Code checks the inputs (missing bars, stale quotes, gaps); she writes the data pack and highlights |
-| Research | Theo Marsh | Sonnet 5.5 | Reads high impact stories and news on held names; writes idea notes with kill criteria |
+| Research | 11 sector analysts (below) | Sonnet 5.5 | Each reads the high impact stories, news on held names and watched earnings in its own sector; writes idea notes with kill criteria |
 | Quant Research | Iris Kato | Sonnet 5.5 | Code runs the tests on stored history; she reads the results and gives a verdict |
 | Macro / Strategy | Elena Ruiz | Sonnet 5.5 | FRED, the ETF tape, VIX, rates, dollar, oil; overnight read and sector tilts |
 | Portfolio Management | Marcus Hale | Opus 5.5 | Picks ideas and target weights; code clamps weights to the limits and converts them to shares |
@@ -54,6 +54,27 @@ Departments and agents (one agent per department for now):
 | Operations | June Park | Haiku 5.5 | NAV at the close, reconciliation, idea scoreboard, daily report |
 | Investor Relations | Clara Bennett | Sonnet 5.5 | Weekly and monthly letters |
 | Compliance | Owen Shah | Opus 5.5 | Code halts (look-ahead, unknown sources, limits); he reviews the chain and can halt |
+
+Sector analysts (Research). Theo Marsh covered every sector on day 1 and took Industrials, so his day-1 ideas stay his:
+
+| Sector | Analyst |
+|---|---|
+| Communication Services | Maya Lindqvist |
+| Consumer Discretionary | Diego Alvarez |
+| Consumer Staples | Hannah Weiss |
+| Energy | Kofi Mensah |
+| Financials | Priya Raman |
+| Health Care | Lena Novak |
+| Industrials | Theo Marsh |
+| Information Technology | Arjun Mehta |
+| Materials | Sofia Brandt |
+| Real Estate | Daniel Cho |
+| Utilities | Grace Holloway |
+
+- The sector comes from the fixed SIC map (sic-sectors.mjs with its overrides). Stories on names with no known sector are listed on the slot as not covered.
+- To control cost, an analyst runs only when its sector has input: a high impact story, a mid impact story on a held name, a held position, or a watched name (held or open idea) reporting earnings today or the next session. The others are recorded on the 08:30 slot as "no input today" (`planAnalysts` in desk-morning.ts).
+- A news wake-up goes only to the analyst of each story's sector; held positions wait for the morning.
+- Each analyst's prompt names its sector and what to watch there (`focus` in roster.ts). Attribution counts ideas, tests, proposals and trades per analyst (the Experiment section).
 
 Daily (New York, trading days only):
 - 08:00: data pack and macro.
@@ -71,7 +92,7 @@ News wake-ups during the session (07:00 to 16:00) happen once the morning orders
   - every high impact story;
   - mid impact earnings or guidance stories on held or watched names (the fund's own positions and open ideas).
 - Macro stories and stories without a ticker are excluded, and a story already read today is not read again.
-- Routing: the analyst first. If there is an idea, Quant tests it and the PM decides; Risk, Compliance and Trading follow only when a trade is proposed.
+- Routing: the analyst of the story's sector first. If there is an idea, Quant tests it and the PM decides; Risk, Compliance and Trading follow only when a trade is proposed.
 
 ## The rules that keep it honest
 
@@ -124,7 +145,7 @@ The website does the same (apps/web/lib/fund/server.ts):
 - Otherwise it reads the local folder, in development only (or anywhere if `FALCON_FUND_DIR` is set).
 - Otherwise it shows an empty "not started" page.
 
-Tables are in `apps/web/supabase/migrations/20261222_falcon_fund.sql` (not applied, not registered in packages/engine/scripts/migrate.ts):
+Tables are in `apps/web/supabase/migrations/20261222_falcon_fund.sql`, registered in packages/engine/scripts/migrate.ts and applied on 2026-12-17 (`migrate -- --only 20261222_falcon_fund.sql`). The day-1 history was then copied from the local files with `falcon-fund -- import-files` (it checks the counts per collection; runs 16, messages 21, docs 18, trades 2, NAV 1, wakes 2, slots 5, state 7 keys). The local folder stays as a gitignored backup. The tables:
 - fund_runs (every agent and code run, with inputs, thinking, reasoning, answer, issues, usage, cost)
 - fund_messages
 - fund_docs (ideas, quant reports, macro views, data packs, proposals, reviews, records, executions, reports, minutes, letters, with facts and sources)
@@ -148,7 +169,9 @@ pnpm run falcon-fund -- day [--close] [--weekly]   # all of today's slots in ord
 pnpm run falcon-fund -- wake --story news:144690042 --force   # simulated wake with stored stories
 pnpm run falcon-fund -- audit                # Compliance checks past fills against the quote check (no model call)
 pnpm run falcon-fund -- retest --idea <id> --why "<reason>"   # quant test again after a correction; old report marked superseded
+pnpm run falcon-fund -- import-files         # copy the local file store into Postgres and check the counts (no model call)
 pnpm run falcon-fund -- status | ready
+# with the tables in place, --store auto (the default) writes to Postgres; --store file for a local trial
 # add --dry-run to mock the model (writes to .falcon-fund/dry-run, never to Postgres)
 # --store auto|file|pg, --cap <usd>
 pnpm exec node --import tsx --test test/falcon-fund.test.ts
@@ -156,7 +179,9 @@ pnpm exec node --import tsx --test test/falcon-fund.test.ts
 
 ## Workflow and gates
 
-`.github/workflows/falcon-fund.yml` runs a `tick` every 15 minutes on weekdays, 11:00 to 22:59 UTC. That covers 07:00 to 18:00 New York in both EST and EDT; daylight saving time is handled in code.
+The Ticker (`.github/scripts/ticker.mjs`) starts `.github/workflows/falcon-fund.yml` every 5 minutes from 07:01 to 16:46 New York on weekdays (118 runs a day). Its row has the cron `1-56/5 11-21 * * 1-5` plus a New York window, so daylight saving time costs no extra dispatch. Holidays still dispatch and exit at once. The workflow's own cron (every 15 minutes) stays as a fallback.
+
+GitHub Actions use: about 2,500 runs a month (21 trading days). With `FALCON_FUND_LIVE` off, each run stops after the first step: 1 billed minute, about 2,500 minutes a month. When live, each run installs the engine and ticks: about 2 billed minutes, about 5,000 minutes a month, plus a few minutes for each slot that calls models. Standard runners are free for public repositories.
 
 It runs only when all of these hold:
 - the repo variable `FALCON_FUND_LIVE` is `1`;
@@ -167,12 +192,12 @@ Spend controls:
 - `FALCON_FUND_DAILY_CAP_USD` (default 15) caps model spend per New York day.
 - Before each call, code checks the worst case cost of that call against what is left. A step that would pass the cap is skipped and recorded.
 
-GitHub's cron drops runs here (see ticker.yml). To make it reliable, add `{ workflow: "falcon-fund.yml", cron: "*/15 11-22 * * 1-5" }` to TABLE in `.github/scripts/ticker.mjs`. That file was not changed.
+
 
 ## Models and cost
 
 Request settings:
-- Opus 5.5 for the PM, the Committee and Compliance; Sonnet 5.5 for Research, Quant, Macro, Risk and IR; Haiku 5.5 for Data, Trading and Operations.
+- Opus 5.5 for the PM, the Committee and Compliance; Sonnet 5.5 for the sector analysts (effort medium), Quant, Macro, Risk and IR; Haiku 5.5 for Data, Trading and Operations.
 - Adaptive thinking with `display: "summarized"`. The summary is stored and shown as "Thinking (summary returned by the model)", next to the agent's own structured `reasoning` field.
 - Structured outputs (strict JSON schemas), with prompt caching on the shared system prefix and per-agent effort.
 - Opus and Sonnet calls enable the server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). If a call is declined by a safety classifier, the API retries it on a fallback model, and the run records the model that answered.
@@ -189,28 +214,36 @@ Measured on 2026-12-17 (real calls, local store):
 | Simulated wake, MRNA and AAPL stories, Research, Quant, PM (PM passed) | $0.1073 |
 | Trading retry (2 fills) | $0.0012 |
 | CTAS quant retest against XLI (Sonnet) | $0.0141 |
+| Split analysts, research slot on 2026-12-17 data (scratch store): 8 of 11 had input, 39 stories, 1 idea | $0.2658 |
 | Close 16:00 and weekly (see below) | filled in after the close |
 
-Expected cost: about $0.5 to $1 a trading day (morning about $0.45, close and a few wakes, more when wakes reach Risk, Compliance and Trading), plus about $0.3 a week for the committee and the letter. That comes to roughly $12 to $25 a month at list price, well under the $15 daily cap.
+Expected cost with eleven analysts: about $0.75 to $1.5 a trading day. The research slot costs about $0.15 to $0.35, depending on how many sectors have news (8 of 11 on day 1; each analyst about $0.01 to $0.05). The rest of the morning is about $0.35; add the close and a few wakes, more when wakes reach Risk, Compliance and Trading. Add about $0.3 a week for the committee and the letter. That comes to roughly $18 to $35 a month at list price, well under the $15 daily cap.
 
 ## What is left
 
-- Apply the migration, then set `FALCON_FUND_LIVE=1` (and, if wanted, `FALCON_FUND_DAILY_CAP_USD`, `FALCON_FUND_CAPITAL`). The first scheduled run starts the fund (inception) at whatever time it runs. Run `falcon-fund -- inception --store pg` once by hand to hold the first committee meeting.
-- Optionally drive the workflow from the Ticker (above).
-- The local seed day lives only in `.falcon-fund/` (gitignored). Production starts from zero.
+- Push, then set `FALCON_FUND_LIVE=1`. The cap stays at the default $15; the capital stays at $1,000,000. The fund already exists in Postgres: day 1 was imported.
 - Possible later work:
-  - split Research into sector analysts (one ROSTER entry each, plus a sector filter in analystStories);
   - intraday stop checks for held names;
   - a "since inception" chart once enough closes exist (it draws from the second close on).
-- The swappable avatar is a placeholder (apps/web/app/hedgefund/_components/AgentAvatar.tsx).
+- Avatars: `apps/web/components/ui/orb-bloop.tsx` with helpers in `components/ui/orb-bloop-utils/` (see below).
+
+## Avatars
+
+- Each agent's avatar is `OrbBloop` (apps/web/components/ui/orb-bloop.tsx). It keeps the props of the shadcn component Kuzey sent (colors, state, size, watercolor, audio mode).
+- Its helpers and the `vgpu` package were not part of the paste, so the drawing is our own:
+  - The component's 21st.dev registry entry needs an API key and is listed without a license.
+  - vgpu (vercel-labs, MIT) pulls a Node WebGPU adapter with a postinstall step and an MCP server, which is too much for an avatar.
+- How it draws:
+  - One shared WebGL2 context draws every orb (browsers cap live contexts at about 16) with a shader written here: drifting color bands, watercolor grain and a breath.
+  - Without WebGL2 it falls back to Canvas 2D gradients, and before the first frame to a CSS gradient, so an orb is never blank.
+- Performance:
+  - Nothing starts until an orb is near the screen, and drawing pauses off screen and in a hidden tab.
+  - Live orbs run at 30 frames a second, and at 15 when small or in low-power mode.
+  - List avatars (Activity, Library, idle office cards) draw one still frame. Only the profile and agents that are working, waiting or speaking move.
+- The microphone is never used.
+- Colors: the hue comes from the agent's place in the roster (golden angle, so no two look alike); saturation and the accent are seeded by the agent id.
+- Status maps to motion: working thinks, a message in the last 2 minutes speaks, waiting listens, idle and sleeping rest.
 
 ## Questions for Kuzey
 
-1. The avatar component you mentioned was not attached. I built a placeholder at `apps/web/app/hedgefund/_components/AgentAvatar.tsx`: a seeded color orb with initials, using the props `seed`, `name`, `size` and `colors`. Send the component and I will swap it in.
-2. May I apply `20261222_falcon_fund.sql` (and register it in migrate.ts)?
-3. Should `FALCON_FUND_LIVE` be turned on, and with what daily cap (default $15; expected spend is under $1 a day)?
-4. Is the starting capital fine at $1,000,000? It can be changed with `FALCON_FUND_CAPITAL`.
-5. Should Research be split into sector analysts now? Each extra analyst adds about $0.1 to $0.2 a day.
-6. May I add falcon-fund.yml to the Ticker table (`.github/scripts/ticker.mjs`) so the schedule is reliable?
-7. The limits in code differ from the experiment doc (no shorts, 10% position, 30% sector, 3% daily loss). A patch that puts them in one config is ready at `research/falcon-fund/limits-config.patch`, not applied. May I apply it?
-8. Should the page link from the site navbar or footer? It is unlisted now: reachable by URL only.
+1. The hero asks "Can eleven AI agents run a hedge fund...", but the office now has 21 agents (11 departments, 11 sector analysts). Keep the line, or change it to "twenty-one"?

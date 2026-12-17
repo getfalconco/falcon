@@ -50,7 +50,7 @@ export default function AgentDrawer({ view, agentId, focusRun, now, onClose, onA
       <button type="button" className="absolute inset-0 bg-black/30" aria-label="Close profile" onClick={onClose} tabIndex={-1} />
       <div className="relative flex h-full w-full max-w-[720px] flex-col overflow-hidden bg-[#fdfdfd] shadow-2xl">
         <div className="flex items-start gap-4 border-b border-[#ececec] p-5 sm:p-6">
-          <AgentAvatar seed={agent.id} name={agent.name} size={64} className="shrink-0" />
+          <AgentAvatar seed={agent.id} name={agent.name} size={64} status={agent.status} speaking={agent.speaking} className="shrink-0" />
           <div className="min-w-0 flex-1">
             <Label>{dept.name}</Label>
             <h2 id="agent-title" className="mt-1 text-[26px] leading-tight text-[#111]" style={{ fontFamily: HEADING }}>

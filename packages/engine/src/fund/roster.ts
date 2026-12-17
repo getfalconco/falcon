@@ -46,7 +46,7 @@ export const DEPARTMENTS: readonly Department[] = [
   {
     id: "research",
     name: "Research",
-    purpose: "Follows the companies in its sectors, reads news and earnings, and writes investment ideas.",
+    purpose: "Eleven sector analysts, one per GICS sector, follow the companies in their sector, read news and earnings, and write investment ideas. An analyst works only on days its sector has news, earnings or a held position.",
     inputs: ["Data pack", "High and mid impact stories", "Held positions"],
     outputs: ["Idea notes: ticker, direction, rationale, sources, what would kill the idea"],
   },
@@ -129,6 +129,8 @@ export type AgentSpec = {
   maxTokens: number;
   /** Sectors covered (Research only); none means all. */
   coverage?: string[];
+  /** What a sector analyst follows and watches (put in its prompt). */
+  focus?: string;
   /** Short profile shown on the page. */
   bio: string;
 };
@@ -138,7 +140,9 @@ export const MODEL_SONNET = "claude-sonnet-5-5";
 export const MODEL_HAIKU = "claude-haiku-5-5";
 
 /**
- * One agent per department for now. Names are invented. Models by need:
+ * One agent per department, except Research: one Sector Analyst per GICS
+ * sector (since 2026-12-17; Theo Marsh covered all sectors on day 1 and took
+ * Industrials). Names are invented. Models by need:
  * Opus for the decisions that commit capital or can stop it (PM, Committee,
  * Compliance review), Sonnet for reading and judgment (Research, Quant,
  * Macro, Risk, IR), Haiku for summaries of computed records (Data, Trading,
@@ -156,14 +160,136 @@ export const AGENTS: readonly AgentSpec[] = [
     bio: "Builds the morning data pack from Falcon's prices, classified news, filings and calendars, and says plainly what is missing or late.",
   },
   {
+    id: "maya-lindqvist",
+    name: "Maya Lindqvist",
+    department: "research",
+    title: "Sector Analyst, Communication Services",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Communication Services"],
+    focus: "telecom carriers, media, entertainment and the large internet platforms; watches subscriber numbers, advertising demand, content costs and spectrum or licensing news",
+    bio: "Covers Communication Services: telecom carriers, media, entertainment and the large internet platforms. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "diego-alvarez",
+    name: "Diego Alvarez",
+    department: "research",
+    title: "Sector Analyst, Consumer Discretionary",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Consumer Discretionary"],
+    focus: "retailers, carmakers, homebuilders, restaurants, travel and leisure; watches same-store sales, orders and deliveries, housing data and how stretched the consumer is",
+    bio: "Covers Consumer Discretionary: retailers, carmakers, homebuilders, restaurants, travel and leisure. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "hannah-weiss",
+    name: "Hannah Weiss",
+    department: "research",
+    title: "Sector Analyst, Consumer Staples",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Consumer Staples"],
+    focus: "food, beverage, household products, tobacco and grocery; watches pricing against volume, input costs and private-label share",
+    bio: "Covers Consumer Staples: food, beverage, household products, tobacco and grocery. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "kofi-mensah",
+    name: "Kofi Mensah",
+    department: "research",
+    title: "Sector Analyst, Energy",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Energy"],
+    focus: "oil and gas producers, refiners, pipelines and oilfield services; watches oil and gas prices, production guidance, capital spending and refining margins",
+    bio: "Covers Energy: oil and gas producers, refiners, pipelines and oilfield services. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "priya-raman",
+    name: "Priya Raman",
+    department: "research",
+    title: "Sector Analyst, Financials",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Financials"],
+    focus: "banks, insurers, asset managers, exchanges and payment companies; watches net interest margin, credit quality, capital return and deal activity",
+    bio: "Covers Financials: banks, insurers, asset managers, exchanges and payment companies. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "lena-novak",
+    name: "Lena Novak",
+    department: "research",
+    title: "Sector Analyst, Health Care",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Health Care"],
+    focus: "drug makers, biotech, medical devices, insurers and providers; watches trial readouts, FDA decisions, reimbursement and patent cliffs",
+    bio: "Covers Health Care: drug makers, biotech, medical devices, insurers and providers. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
     id: "theo-marsh",
     name: "Theo Marsh",
     department: "research",
-    title: "Sector Analyst, all sectors",
+    title: "Sector Analyst, Industrials",
     model: MODEL_SONNET,
-    effort: "high",
-    maxTokens: 24000,
-    bio: "Reads every high impact story and the news on held names. Writes an idea only when the story is new information and names what would prove it wrong.",
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Industrials"],
+    focus: "aerospace and defense, machinery, transport, building products and business services; watches orders and backlog, contract awards, margins and freight volumes",
+    bio: "Covers Industrials: aerospace and defense, machinery, transport, building products and business services. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "arjun-mehta",
+    name: "Arjun Mehta",
+    department: "research",
+    title: "Sector Analyst, Information Technology",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Information Technology"],
+    focus: "semiconductors, hardware, software and IT services; watches demand signals from AI and data centers, chip supply, bookings and guidance",
+    bio: "Covers Information Technology: semiconductors, hardware, software and IT services. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "sofia-brandt",
+    name: "Sofia Brandt",
+    department: "research",
+    title: "Sector Analyst, Materials",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Materials"],
+    focus: "chemicals, metals and mining, steel, packaging and construction materials; watches commodity prices, capacity, tariffs and end-market demand",
+    bio: "Covers Materials: chemicals, metals and mining, steel, packaging and construction materials. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "daniel-cho",
+    name: "Daniel Cho",
+    department: "research",
+    title: "Sector Analyst, Real Estate",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Real Estate"],
+    focus: "REITs and real estate services; watches occupancy, rents, funding costs and transactions",
+    bio: "Covers Real Estate: REITs and real estate services. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
+  },
+  {
+    id: "grace-holloway",
+    name: "Grace Holloway",
+    department: "research",
+    title: "Sector Analyst, Utilities",
+    model: MODEL_SONNET,
+    effort: "medium",
+    maxTokens: 16000,
+    coverage: ["Utilities"],
+    focus: "electric, gas and water utilities and independent power producers; watches rate cases, power demand from data centers, fuel costs and regulation",
+    bio: "Covers Utilities: electric, gas and water utilities and independent power producers. Runs only on days with news, earnings or a held position in the sector, and writes an idea only when a story is new information, naming what would prove it wrong.",
   },
   {
     id: "iris-kato",
@@ -270,6 +396,12 @@ export function leadOf(dep: DepartmentId): AgentSpec {
   const a = AGENTS.find((x) => x.department === dep);
   if (!a) throw new Error(`department ${dep} has no agent`);
   return a;
+}
+
+/** The Research analyst who covers a sector (null for an unknown sector or one nobody covers). */
+export function analystFor(sector: string | null): AgentSpec | null {
+  if (!sector) return null;
+  return AGENTS.find((a) => a.department === "research" && a.coverage?.includes(sector)) ?? null;
 }
 
 export function departmentById(id: DepartmentId): Department {

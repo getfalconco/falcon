@@ -1,41 +1,40 @@
+"use client";
+
 /**
- * Placeholder agent avatar: a soft generative orb whose palette is random
- * but stable per agent (seeded by the agent id). One file on purpose, so the
- * real avatar component can replace it: keep the props (seed, name, size,
- * colors) and swap the body.
+ * An agent's avatar: the OrbBloop orb (components/ui/orb-bloop.tsx) in the
+ * agent's own four colors, moving with what the agent is doing: working
+ * thinks, sending a message speaks, waiting listens, idle and sleeping rest.
+ *
+ * Colors are stable per agent. The base hue comes from the agent's place in
+ * the roster, spread by the golden angle so the 21 agents never look alike;
+ * the rest of the palette (saturation, the accent's direction and distance)
+ * is seeded by the agent id. Small avatars in lists draw one still frame;
+ * only the ones passed `animate` move, and only while on screen.
  */
 
-import { useId } from "react";
+import { OrbBloop, BloopState } from "@/components/ui/orb-bloop";
+import { hashString, paletteFromHue, type BloopPalette } from "@/components/ui/orb-bloop-utils/palettes";
+import { AGENTS } from "../../../../../packages/engine/src/fund/roster.ts";
 
-export type AvatarPalette = [string, string, string];
+export type AvatarPalette = BloopPalette;
 
-/** FNV-1a: a stable 32-bit hash of a string. */
-function hash(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
+const GOLDEN_ANGLE = 137.508;
 
-function rng(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Three colors from a seed: a base hue, a neighbour and a contrasting accent, kept rich but not neon. */
+/** The agent's palette: hue by roster place (golden angle), details seeded by id. Pure. */
 export function paletteFor(seed: string): AvatarPalette {
-  const r = rng(hash(seed));
-  const h = Math.floor(r() * 360);
-  const near = (h + 25 + Math.floor(r() * 50)) % 360;
-  const far = (h + 150 + Math.floor(r() * 80)) % 360;
-  return [`hsl(${h} 72% ${48 + Math.floor(r() * 10)}%)`, `hsl(${near} 78% ${60 + Math.floor(r() * 12)}%)`, `hsl(${far} 65% ${36 + Math.floor(r() * 12)}%)`];
+  const i = AGENTS.findIndex((a) => a.id === seed);
+  const hue = i >= 0 ? (20 + i * GOLDEN_ANGLE) % 360 : hashString(seed) % 360;
+  return paletteFromHue(hue, seed);
+}
+
+export type AvatarStatus = "working" | "waiting" | "idle" | "sleeping";
+
+/** Agent status to orb state. Pure. */
+export function stateFor(status: AvatarStatus | undefined, speaking: boolean | undefined): BloopState {
+  if (status === "working") return BloopState.think;
+  if (speaking) return BloopState.speak;
+  if (status === "waiting") return BloopState.listen;
+  return BloopState.idle;
 }
 
 export default function AgentAvatar({
@@ -43,57 +42,36 @@ export default function AgentAvatar({
   name,
   size = 48,
   colors,
+  status,
+  speaking,
+  animate,
   className,
 }: {
   seed: string;
   name: string;
   size?: number;
   colors?: AvatarPalette;
+  status?: AvatarStatus;
+  speaking?: boolean;
+  /** Move continuously; defaults to on for avatars of 56 px and up. */
+  animate?: boolean;
   className?: string;
 }) {
-  const uid = useId().replace(/:/g, "");
-  const [a, b, c] = colors ?? paletteFor(seed);
-  const r = rng(hash(`${seed}/shape`));
-  const spots = [0, 1, 2].map(() => ({ x: 20 + r() * 60, y: 20 + r() * 60, s: 38 + r() * 30 }));
-  const initials = name
-    .split(/\s+/)
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
+  const p = colors ?? paletteFor(seed);
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" className={className} role="img" aria-label={name}>
-      <defs>
-        <clipPath id={`clip-${uid}`}>
-          <circle cx="50" cy="50" r="50" />
-        </clipPath>
-        <filter id={`blur-${uid}`} x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="11" />
-        </filter>
-        <radialGradient id={`shine-${uid}`} cx="32%" cy="26%" r="70%">
-          <stop offset="0%" stopColor="#fff" stopOpacity="0.55" />
-          <stop offset="45%" stopColor="#fff" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={`shade-${uid}`} cx="50%" cy="50%" r="50%">
-          <stop offset="70%" stopColor="#000" stopOpacity="0" />
-          <stop offset="100%" stopColor="#000" stopOpacity="0.28" />
-        </radialGradient>
-      </defs>
-      <g clipPath={`url(#clip-${uid})`}>
-        <rect width="100" height="100" fill={c} />
-        <g filter={`url(#blur-${uid})`}>
-          <circle cx={spots[0]!.x} cy={spots[0]!.y} r={spots[0]!.s} fill={a} />
-          <circle cx={spots[1]!.x} cy={spots[1]!.y} r={spots[1]!.s * 0.7} fill={b} />
-          <circle cx={spots[2]!.x} cy={spots[2]!.y} r={spots[2]!.s * 0.5} fill={c} opacity="0.85" />
-        </g>
-        <rect width="100" height="100" fill={`url(#shade-${uid})`} />
-        <rect width="100" height="100" fill={`url(#shine-${uid})`} />
-      </g>
-      {size >= 40 ? (
-        <text x="50" y="50" dy="0.35em" textAnchor="middle" fill="#fff" fillOpacity="0.92" style={{ font: "600 26px var(--font-inter), sans-serif", letterSpacing: "0.04em" }}>
-          {initials}
-        </text>
-      ) : null}
-    </svg>
+    <OrbBloop
+      size={size}
+      label={name}
+      state={stateFor(status, speaking)}
+      audioMode="ambient"
+      animate={animate ?? size >= 56}
+      bloopColorMain={p.main}
+      bloopColorLow={p.low}
+      bloopColorMid={p.mid}
+      bloopColorHigh={p.high}
+      watercolorStrength={size >= 56 ? 0.5 : 0.3}
+      watercolorAnimated={false}
+      className={className}
+    />
   );
 }
