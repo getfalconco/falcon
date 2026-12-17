@@ -372,7 +372,7 @@ export function DocCard({ doc, view, onAgent }: { doc: FundDoc; view: FundView; 
     <Card as="article" className="min-w-0 scroll-mt-28 p-5">
       <div id={`doc-${doc.id}`} className="scroll-mt-28" />
       <div className="flex items-start gap-3">
-        {a ? <AgentAvatar seed={a.id} name={a.name} size={36} className="shrink-0" /> : null}
+        {a ? <AgentAvatar seed={a.id} name={a.name} size={40} className="shrink-0" /> : null}
         <div className="min-w-0 flex-1">
           <p className="text-[11px] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
             {titleCase(doc.kind)}, {nyDateTime(doc.at)} New York

@@ -16,7 +16,7 @@ function AgentButton({ a, now, onAgent, titles, animate }: { a: Agent; now: numb
       className="group flex w-full items-start gap-3 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-[#ececec] hover:bg-[#fafafa] focus-visible:border-[#bbb] focus-visible:outline-none"
       aria-label={`${a.name}, ${a.title}: open profile`}
     >
-      <AgentAvatar seed={a.id} name={a.name} size={44} status={a.status} speaking={a.speaking} animate={animate} className="shrink-0" />
+      <AgentAvatar seed={a.id} name={a.name} size={48} status={a.status} speaking={a.speaking} animate={animate} className="shrink-0" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-2">
           <span className="truncate text-[15px] font-medium text-[#111]">{a.name}</span>

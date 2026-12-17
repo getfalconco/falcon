@@ -110,7 +110,7 @@ export default function Feed({ view, now, onAgent }: { view: FundView; now: numb
             const a = i.agentId ? view.agents.find((x) => x.id === i.agentId) : null;
             const inner = (
               <>
-                {a ? <AgentAvatar seed={a.id} name={a.name} size={32} className="mt-0.5 shrink-0" /> : <span className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-[#f0f0f0]" aria-hidden />}
+                {a ? <AgentAvatar seed={a.id} name={a.name} size={40} className="mt-0.5 shrink-0" /> : <span className="mt-0.5 h-10 w-10 shrink-0 rounded-full bg-[#f0f0f0]" aria-hidden />}
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2 text-[11px] text-[#9a9a9a]" style={{ fontFamily: MONO }}>
                     <span>{nyDateTime(i.at)}</span>

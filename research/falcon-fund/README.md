@@ -244,12 +244,13 @@ Expected cost with eleven analysts: about $0.75 to $1.5 a trading day. The resea
 - vgpu 0.4.1 (vercel-labs/vgpu, MIT), the line Space UI uses (`^0.4.0`); 0.5 and later no longer take a WGSL string. Its Node dependencies (`@vgpu/adapter-node`, `webgpu`) have postinstall steps that download a native Dawn build; they are listed in `pnpm.ignoredBuiltDependencies`, so they never run. The site imports only the browser entry, dynamically, on the client.
 - How the page uses it (`app/hedgefund/_components/AgentAvatar.tsx`):
   - Live: the profile and agents that are working, waiting or speaking run the real OrbBloop, at most eight at once, since each opens its own GPU device.
-  - Still: the other list avatars show one frame of the same shader, drawn by one shared device (`orb-stills.ts`) with the uniforms OrbBloop sends, caught past a minute in when the idle orb has grown to full size.
+  - Still: the other list avatars show one frame of the same shader, drawn by one shared device (`orb-stills.ts`) at 256 px with the uniforms OrbBloop sends, a minute in when every entry animation has settled.
   - Without WebGPU: the earlier look-alike (`components/ui/orb-bloop-fallback/`, WebGL2, then Canvas 2D) draws instead, so an avatar is never blank. Before the browser is known, a CSS orb holds the place.
   - The original pauses off screen, in a hidden tab and while scrolling, and drops to 160 px at about 14 frames a second on phones and small machines.
-  - The live idle orb grows from nothing to full size over its first half minute; that is the original's motion.
+  - Idle and sleeping agents show the listening circle: the original's idle shape starts from nothing and grows for half a minute, which read as an empty avatar. The circle covers about 80% of its canvas, so the canvas is drawn larger than the avatar box (still frames are cropped) to fill it.
+  - Sizes: 48 px in the office cards, 40 px in Activity and Library, 80 px in the profile.
 - The microphone is never used (audio mode is "ambient").
-- Colors: the hue comes from the agent's place in the roster (golden angle, so no two look alike); saturation and the accent are seeded by the agent id.
+- Colors: each agent gets one of the original palettes (Space UI's palettes.ts), turned in OKLCH so its deep tone sits on the agent's hue, keeping the palette's light, airy ramp. The hue comes from the roster place (golden angle), mapped past the mustard and olive bands; chroma is eased by 15%. The old palettes (mid-lightness main color) went dark under the shader's linear-burn blend.
 - Status maps to motion: working thinks, a message in the last 2 minutes speaks, waiting listens, idle and sleeping rest.
 
 Model change 2026-12-17: Research moved to Opus (ideas start there, the biggest lever on returns; day-1 research cost would have gone from about $0.28 to about $0.55), Compliance moved to Sonnet.

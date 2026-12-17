@@ -61,9 +61,18 @@ export function onSlotFree(wake: () => void): () => void {
 
 // ---- still frames ---------------------------------------------------------
 
-const PX = 128;
+/** The shared frame, in pixels: crisp for an 80 px avatar at 2x. */
+const PX = 256;
 
-type Job = { canvas: HTMLCanvasElement; palette: BloopPalette; state: BloopState; time: number; strength: number };
+type Job = {
+  canvas: HTMLCanvasElement;
+  palette: BloopPalette;
+  state: BloopState;
+  time: number;
+  strength: number;
+  /** Share of the frame (centered) copied into the avatar, 0..1. */
+  view: number;
+};
 
 type Painter = (job: Job) => boolean;
 
@@ -81,7 +90,7 @@ function makePainter(): Promise<Painter | null> {
       shared.height = PX;
       const target = surface(gpu, shared, { format: "bgra8unorm", alphaMode: "premultiplied", size: [PX, PX], dpr: 1 });
       const fx = effect(gpu, BLOOP_WGSL, { blend: "premultiplied" });
-      return ({ canvas, palette, state, time, strength }: Job) => {
+      return ({ canvas, palette, state, time, strength, view }: Job) => {
         const ctx = canvas.getContext("2d");
         if (!ctx) return false;
         // OrbBloop's "ambient" audio at `time`, and its running sum (sin(2t) * 0.1 + 0.1, accumulated at 0.25 * 60 per second).
@@ -110,7 +119,9 @@ function makePainter(): Promise<Painter | null> {
         });
         frame(gpu, (f) => f.pass({ target, clear: [0, 0, 0, 0] }, fx));
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(shared, 0, 0, canvas.width, canvas.height);
+        const side = PX * view;
+        const from = (PX - side) / 2;
+        ctx.drawImage(shared, from, from, side, side, 0, 0, canvas.width, canvas.height);
         return true;
       };
     } catch (err) {
