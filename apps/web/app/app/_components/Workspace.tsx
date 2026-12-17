@@ -857,7 +857,8 @@ function WorkspaceScoped({
       case "markets":
         return { icon: TAB_ICON.markets, name: "Markets", actions };
       case "office":
-        return { icon: TAB_ICON.office, name: "Office", actions };
+        // The Office has no page header (its own left pane starts at the top); a split pane keeps one for its close button and drag handle.
+        return role === "single" ? null : { icon: TAB_ICON.office, name: "Office", actions };
       case "integrations":
         if (integrationsConnecting) return null;
         return { icon: TAB_ICON[tab.kind], name: titleFor(tab), actions };
