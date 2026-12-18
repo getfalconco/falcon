@@ -44,6 +44,7 @@ import { useOpenChat } from "./lab/open-chat";
 import { SplitArea } from "./split/SplitArea";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { AppBanner, APP_FRAME, BANNER_BG } from "./shell/AppBanner";
+import { DevResetHotkey } from "./shell/DevResetHotkey";
 import { AccountRow } from "./AccountRow";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { IntegrationsView } from "./integrations/IntegrationsView";
@@ -944,6 +945,8 @@ function WorkspaceScoped({
     <WorkspaceContext.Provider value={api}>
       {/* The member's office setup run, held here so it outlives Today (today/office-run.tsx). */}
       <OfficeRunProvider>
+      {/* Developer mode: Shift+R resets the portfolio and reloads (shell/DevResetHotkey.tsx). */}
+      <DevResetHotkey />
       <SettingsDialog
         open={settingsOpen}
         initialSection={settingsSection ?? undefined}
