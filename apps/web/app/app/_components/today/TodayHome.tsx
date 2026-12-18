@@ -31,7 +31,7 @@ import { TodayGlobe } from "./TodayGlobe";
  * summary: the shared brief (/api/today/brief, lib/today/brief.ts) with the
  * reader's own portfolio line built here (lib/today/brief-portfolio.ts).
  * Above them all, the card stack: the connect card for a member with no
- * portfolio, then Meet your analyst.
+ * portfolio, then Make Falcon yours.
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
@@ -187,8 +187,8 @@ type TopCard = "connect" | "analyst";
 
 /**
  * The cards stacked at the top of the page, top card first: the connect card
- * (while there is no portfolio) and then Meet your analyst, less the ones the
- * member closed. With a portfolio only Meet your analyst can show (above the
+ * (while there is no portfolio) and then Make Falcon yours, less the ones the
+ * member closed. With a portfolio only Make Falcon yours can show (above the
  * holdings section). Closes are kept in memory only, on purpose for now: a
  * reload brings the cards back.
  */
@@ -370,17 +370,12 @@ const ANALYST_ORB: BloopPalette = {
   mid: hexToRgb("#FFC691"),
   high: hexToRgb("#FFFDF8"),
 };
-/** The canvas's size; the bloop circle fills about 80% of it, and the fade below keeps the middle of that. */
+/** The canvas's size; the bloop circle fills about 80% of it. */
 const ORB_SIZE = 150;
-/** Melts the circle's rim into the card: solid to half the canvas's radius, gone by 78% (the bloop's edge is ~80%). */
-const ORB_FADE: CSSProperties = {
-  maskImage: "radial-gradient(circle closest-side, #000 50%, transparent 78%)",
-  WebkitMaskImage: "radial-gradient(circle closest-side, #000 50%, transparent 78%)",
-};
 const ORB_DELAY_MS = STACK_GLIDE_MS + 150;
 
 /**
- * Meet your analyst: under the connect card in the stack (or the only top
+ * Make Falcon yours: under the connect card in the stack (or the only top
  * card once a portfolio is connected). Get started opens a new Falcon AI
  * chat, the way the page's composer does (askFalconAI). On wide screens the
  * Falcon AI orb sits on its right.
@@ -397,7 +392,7 @@ function AnalystCard({ onDismiss }: { onDismiss: () => void }) {
     <section aria-labelledby="today-analyst-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5 [container-type:inline-size]`}>
       <DismissButton onClick={onDismiss} />
       {/* By the card's own width (it can sit in a narrow split pane), so the orb never runs under the text. */}
-      <div aria-hidden className="pointer-events-none absolute right-10 top-1/2 hidden -translate-y-1/2 [@container(min-width:600px)]:block" style={ORB_FADE}>
+      <div aria-hidden className="pointer-events-none absolute right-10 top-1/2 hidden -translate-y-1/2 [@container(min-width:600px)]:block">
         {orb ? (
           <OrbBloop
             size={ORB_SIZE}
@@ -412,11 +407,13 @@ function AnalystCard({ onDismiss }: { onDismiss: () => void }) {
           />
         ) : null}
       </div>
-      <div className="relative max-w-[420px] pr-8">
+      <div className="relative max-w-[500px] pr-8">
         <h2 id="today-analyst-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
-          Meet your analyst
+          Make Falcon yours
         </h2>
-        <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">Falcon has your portfolio. Tell it how you invest.</p>
+        <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
+          Falcon already sees your portfolio. Now tell it how you invest, what to watch and when to reach you, and every note it writes will be about your money, not the market in general.
+        </p>
         <button type="button" onClick={() => askFalconAI("")} className={START_BTN}>
           Get started
         </button>
@@ -536,7 +533,7 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
 
 /* ------------------------------------------------------- portfolio */
 
-/** The portfolio has loaded and holds something (Meet your analyst shows then; the connect card does not). */
+/** The portfolio has loaded and holds something (Make Falcon yours shows then; the connect card does not). */
 function useHoldingsCard(): boolean {
   const { portfolio, portfolioLoaded } = useWorkspace();
   return portfolioLoaded && portfolio.length > 0;
