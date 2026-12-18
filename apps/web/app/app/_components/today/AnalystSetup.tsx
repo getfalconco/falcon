@@ -4,10 +4,9 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as Reac
 import { createPortal } from "react-dom";
 import { Steps } from "@ark-ui/react/steps";
 import { ArrowRight, Check, ChevronDown, Wallet, X } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { requireSupabase } from "@/lib/supabase";
-import type { PortfolioAccount, PositionKind } from "@/lib/portfolio-holdings";
+import type { PortfolioAccount } from "@/lib/portfolio-holdings";
 import { useWorkspace } from "../context";
 import { GEIST, SERIF } from "../parts";
 import { Toggle, TextSegmented, type Option } from "../settings/controls";
@@ -98,31 +97,9 @@ const LENGTHS: Option<Length>[] = [
   { value: "detailed", label: "Detailed" },
 ];
 
-/**
- * The asset types listed under the accounts. A type the member holds nothing
- * of (by position kind; cash by the accounts' cash) is shown greyed out and
- * cannot be picked. Bonds have no position kind yet, so they always show
- * greyed out.
- */
-type AssetType = "options" | "crypto" | "bonds" | "funds" | "cash";
-const ASSET_TYPES: { value: AssetType; label: string; kinds: readonly PositionKind[] }[] = [
-  { value: "options", label: "Options", kinds: ["option"] },
-  { value: "crypto", label: "Crypto", kinds: ["crypto"] },
-  { value: "bonds", label: "Bonds", kinds: [] },
-  { value: "funds", label: "Mutual funds", kinds: ["fund"] },
-  { value: "cash", label: "Cash", kinds: [] },
-];
-
-function heldTypes(positions: readonly { kind: PositionKind }[], accounts: readonly PortfolioAccount[]): AssetType[] {
-  const kinds = new Set(positions.map((p) => p.kind));
-  return ASSET_TYPES.filter((t) => (t.value === "cash" ? accounts.some((a) => typeof a.cash === "number" && a.cash > 0) : t.kinds.some((k) => kinds.has(k)))).map((t) => t.value);
-}
-
 type Draft = {
   /** Accounts to include; null until the member changes it (every account). */
   accounts: string[] | null;
-  /** Asset types to include; null until the member changes it (every type they hold). */
-  assetTypes: AssetType[] | null;
   watch: string[];
   holding: Holding;
   instruments: Instrument[];
@@ -144,7 +121,7 @@ type Draft = {
 export type AnalystSetupV1 = {
   version: 1;
   savedAt: string;
-  portfolio: { accountIds: string[]; assetTypes: AssetType[]; watch: string[] };
+  portfolio: { accountIds: string[]; watch: string[] };
   investing: { holding: Holding; instruments: Instrument[]; benchmark: Benchmark; currency: Currency };
   watching: { topics: Topic[]; explainTerms: boolean };
   notes: {
@@ -198,7 +175,6 @@ export function morningNoteDefault(zone = browserZone(), now = Date.now()): stri
 function freshDraft(): Draft {
   return {
     accounts: null,
-    assetTypes: null,
     watch: [],
     holding: "months",
     instruments: ["stocks", "etfs"],
@@ -252,8 +228,6 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const currency: Currency = draft.currency ?? (country === "TR" ? "TRY" : "USD");
   const included = draft.accounts ?? accounts.map((a) => a.id);
-  const held = useMemo(() => heldTypes(holdings.data?.positions ?? [], accounts), [holdings.data, accounts]);
-  const types = (draft.assetTypes ?? held).filter((t) => held.includes(t));
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -282,7 +256,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     const setup: AnalystSetupV1 = {
       version: 1,
       savedAt: new Date().toISOString(),
-      portfolio: { accountIds: included, assetTypes: types, watch: draft.watch },
+      portfolio: { accountIds: included, watch: draft.watch },
       investing: { holding: draft.holding, instruments: draft.instruments, benchmark: draft.benchmark, currency },
       watching: { topics: draft.topics, explainTerms: draft.explainTerms },
       notes: {
@@ -362,9 +336,6 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
                   loading={holdings.status === "loading" && !holdings.data}
                   included={included}
                   onIncluded={(ids) => set({ accounts: ids })}
-                  held={held}
-                  types={types}
-                  onTypes={(assetTypes) => set({ assetTypes })}
                   watch={draft.watch}
                   onWatch={(watch) => set({ watch })}
                   onConnect={connect}
@@ -376,7 +347,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
               ) : step === 3 ? (
                 <NotesStep draft={draft} set={set} />
               ) : (
-                <ReviewStep draft={draft} currency={currency} accounts={accounts} included={included} types={types} onEdit={go} />
+                <ReviewStep draft={draft} currency={currency} accounts={accounts} included={included} onEdit={go} />
               )}
             </div>
           </main>
@@ -694,9 +665,6 @@ function PortfolioStep({
   loading,
   included,
   onIncluded,
-  held,
-  types,
-  onTypes,
   watch,
   onWatch,
   onConnect,
@@ -705,9 +673,6 @@ function PortfolioStep({
   loading: boolean;
   included: string[];
   onIncluded: (ids: string[]) => void;
-  held: AssetType[];
-  types: AssetType[];
-  onTypes: (types: AssetType[]) => void;
   watch: string[];
   onWatch: (tickers: string[]) => void;
   onConnect: () => void;
@@ -737,34 +702,6 @@ function PortfolioStep({
           )}
         </div>
       )}
-      {accounts.length ? (
-        <Field label="Also include" labelId={`${ids}-types`} flush>
-          <ul aria-labelledby={`${ids}-types`} className="pb-1.5">
-            {ASSET_TYPES.map((t) => {
-              const has = held.includes(t.value);
-              const box = `${ids}-type-${t.value}`;
-              return (
-                <li key={t.value}>
-                  <label
-                    htmlFor={box}
-                    title={has ? undefined : `No ${t.label.toLowerCase()} in your accounts`}
-                    className={`flex items-center gap-3 px-4 py-2 transition-colors ${has ? "cursor-pointer hover:bg-line/[0.025]" : "cursor-not-allowed opacity-45"}`}
-                  >
-                    <Checkbox
-                      id={box}
-                      disabled={!has}
-                      checked={has && types.includes(t.value)}
-                      onCheckedChange={(v) => onTypes(v === true ? ASSET_TYPES.map((x) => x.value).filter((x) => x === t.value || types.includes(x)) : types.filter((x) => x !== t.value))}
-                      className="rounded-[4px]"
-                    />
-                    <span className="min-w-0 flex-1 truncate text-fs-14 leading-fs-20 text-fore">{t.label}</span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </Field>
-      ) : null}
       <Field label="Also watch" hint="Stocks you don't own but want to follow. Optional." labelId={`${ids}-watch`}>
         <StockSearch hotkey={false} placeholder="Add a ticker" label="Add a stock to watch" onPick={(r) => onWatch(watch.includes(r.ticker) ? watch : [...watch, r.ticker])} />
         {watch.length ? (
@@ -874,7 +811,7 @@ function NotesStep({ draft, set }: { draft: Draft; set: SetDraft }) {
 const labelOf = <T extends string>(options: Option<T>[], v: T) => options.find((o) => o.value === v)?.label ?? v;
 const labelsOf = <T extends string>(options: Option<T>[], vs: T[]) => options.filter((o) => vs.includes(o.value)).map((o) => o.label).join(", ");
 
-function ReviewStep({ draft, currency, accounts, included, types, onEdit }: { draft: Draft; currency: Currency; accounts: PortfolioAccount[]; included: string[]; types: AssetType[]; onEdit: (step: number) => void }) {
+function ReviewStep({ draft, currency, accounts, included, onEdit }: { draft: Draft; currency: Currency; accounts: PortfolioAccount[]; included: string[]; onEdit: (step: number) => void }) {
   const accountText = !accounts.length
     ? "None connected"
     : included.length === accounts.length
@@ -893,7 +830,6 @@ function ReviewStep({ draft, currency, accounts, included, types, onEdit }: { dr
       step: 0,
       rows: [
         ["Accounts", accountText],
-        ["Also include", types.length ? ASSET_TYPES.filter((t) => types.includes(t.value)).map((t) => t.label).join(", ") : "None"],
         ["Also watch", draft.watch.length ? draft.watch.join(", ") : "None"],
       ],
     },
