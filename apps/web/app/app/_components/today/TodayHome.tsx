@@ -447,6 +447,7 @@ function AnalystCard({ onDismiss, onStart }: { onDismiss: () => void; onStart: (
             bloopColorHigh={ANALYST_ORB.high}
             watercolorStrength={0.5}
             watercolorAnimated={false}
+            steadySize
           />
         ) : null}
       </div>

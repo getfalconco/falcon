@@ -33,6 +33,7 @@ export function OrbBloop({
   size = 144,
   watercolorStrength = 0.5,
   watercolorAnimated = false,
+  steadySize = false,
   className = "",
   style,
 }: OrbBloopProps) {
@@ -52,6 +53,7 @@ export function OrbBloop({
     bloopColorHigh,
     watercolorStrength,
     watercolorAnimated,
+    steadySize,
   });
   propsRef.current = {
     state,
@@ -62,6 +64,7 @@ export function OrbBloop({
     bloopColorHigh,
     watercolorStrength,
     watercolorAnimated,
+    steadySize,
   };
 
   useEffect(() => {
@@ -117,6 +120,10 @@ export function OrbBloop({
           micLevel = Math.sin(time * 2.0) * 0.1 + 0.1;
           avg = [micLevel, micLevel * 0.6, micLevel * 0.4, micLevel];
         }
+        // Falcon (steadySize): the listen radius is 0.38 + 0.05 * micLevel + 0.03 * (sin(time) * 0.5 + 0.5) in the
+        // shader (listenDist); this micLevel cancels the breathing and the level term, so the size holds still. The
+        // swirl inside still moves with the averages above.
+        if (propsRef.current.steadySize) micLevel = -(Math.sin(time) * 0.5 + 0.5) * 0.6;
         const dt = Math.min(now - lastTimeRef.current, 100) / 1000;
         lastTimeRef.current = now;
         for (let i = 0; i < 4; i++) {

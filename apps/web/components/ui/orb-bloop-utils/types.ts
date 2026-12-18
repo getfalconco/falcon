@@ -30,6 +30,8 @@ export interface OrbBloopProps {
   size?: number
   watercolorStrength?: number
   watercolorAnimated?: boolean
+  /** Falcon: hold the listen state's size still (no breathing or level pulse). Not in the original. */
+  steadySize?: boolean
   className?: string
   style?: React.CSSProperties
 }
