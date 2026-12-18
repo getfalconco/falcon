@@ -22,7 +22,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { DEPARTMENTS, type DepartmentId } from "../../../../../../packages/engine/src/fund/roster.ts";
 import { ICON_STROKE } from "@/components/ui/field-styles";
-import { ActivityPage } from "./ActivityPage";
 
 /**
  * The Office view (rail item "Office"), where the hedge fund office is being
@@ -213,8 +212,8 @@ export function OfficeView({ frame }: { frame?: string }) {
         )}
       </nav>
 
-      {/* The selected page's content; only Activity has one so far, the rest stay empty. */}
-      <div className={`${frame ?? ""} flex min-h-0 min-w-0 flex-1 flex-col`}>{saved.item === "activity" ? <ActivityPage /> : null}</div>
+      {/* The selected page's content: empty for now. */}
+      <div className={`${frame ?? ""} flex min-h-0 min-w-0 flex-1 flex-col`} />
     </div>
   );
 }
