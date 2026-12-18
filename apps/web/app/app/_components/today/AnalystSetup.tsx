@@ -30,11 +30,11 @@ import { StockSearch } from "../StockSearch";
  */
 
 const STEPS = [
-  { title: "Portfolio", subtitle: "Falcon will only look at what you choose here." },
-  { title: "How you invest", subtitle: "So Falcon knows what matters to you." },
-  { title: "What to watch", subtitle: "Falcon reads everything. Pick what reaches you." },
-  { title: "Notes and alerts", subtitle: "When and how Falcon reaches you." },
-  { title: "Review", subtitle: "Here's how Falcon will work for you." },
+  { title: "Portfolio", subtitle: "The accounts and stocks included in your analysis." },
+  { title: "How you invest", subtitle: "Your holding period, the assets you trade and the benchmark for your returns." },
+  { title: "What to watch", subtitle: "The topics that appear in your notes." },
+  { title: "Notes and alerts", subtitle: "Morning note time, delivery channels, alert level and quiet hours." },
+  { title: "Review", subtitle: "A summary of your settings before you start." },
 ] as const;
 const LAST = STEPS.length - 1;
 
