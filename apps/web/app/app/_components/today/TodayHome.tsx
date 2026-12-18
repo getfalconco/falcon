@@ -2,6 +2,9 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { ArrowRight, ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
+import { OrbBloopFallback } from "@/components/ui/orb-bloop-fallback";
+import { BLOOP_PALETTES, BloopPaletteName } from "@/components/ui/orb-bloop-utils/palettes";
+import { BloopState } from "@/components/ui/orb-bloop-utils/types";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
@@ -16,6 +19,7 @@ import { useWorkspace } from "../context";
 import { ASSISTANT_NAME } from "../lab/FalconMark";
 import { askFalconAI, showFalconChats } from "../lab/app-bridge";
 import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
+import { useCalmMotion } from "../lab/motion";
 import { ICON_STROKE } from "../Sidebar";
 import HedgeFundBanner, { useHedgeFundCard } from "../HedgeFundBanner";
 import { TodayGlobe } from "./TodayGlobe";
@@ -73,6 +77,7 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const data = useTodayData();
   const showConnect = useConnectCard();
   const showHoldings = useHoldingsCard();
+  const top = useTopCards(showConnect, showHoldings);
   // The connect card (or the holdings section in its place), when shown on arrival, is the first step and the rest
   // come one step later. Fixed at mount: a delay changed under a running entrance would restart it.
   const [first] = useState(() => (showConnect || showHoldings ? 1 : 0));
@@ -93,13 +98,10 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
     >
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
-        {showConnect ? (
-          <div className="today-in mb-8">
-            <ConnectBrokerageCard />
-          </div>
-        ) : showHoldings ? (
-          <div className="today-in mb-8">
-            <HoldingsCard data={data} />
+        {top.cards.length || showHoldings ? (
+          <div className="today-in mb-8 space-y-4">
+            {top.cards.length ? <TopCardStack cards={top.cards} onDismiss={top.dismiss} /> : null}
+            {showHoldings ? <HoldingsCard data={data} /> : null}
           </div>
         ) : null}
         <div className="today-in" style={entranceDelay(first)}>
@@ -173,16 +175,173 @@ function useCornerCard(pageRef: RefObject<HTMLDivElement>): CornerPlace | null {
 /* ------------------------------------------------------- connect card */
 
 /**
- * Whether to show the connect card: the member's portfolio (the list the
- * summary's portfolio line is built from) has loaded and is empty. It cannot
- * be closed; it goes once a portfolio is connected. The preview starts with
- * no portfolio, so it shows there. (An earlier version could be dismissed and
- * kept falcon.today.connect-dismissed.v1:<userId> in localStorage; that key is
- * no longer read.)
+ * Whether the connect card may show: the member's portfolio (the list the
+ * summary's portfolio line is built from) has loaded and is empty. It goes
+ * once a portfolio is connected, or when the member closes it (useTopCards).
+ * The preview starts with no portfolio, so it shows there. (An earlier
+ * version kept falcon.today.connect-dismissed.v1:<userId>; that key is not
+ * read, so an old close does not hide the card now.)
  */
 function useConnectCard(): boolean {
   const { portfolio, portfolioLoaded } = useWorkspace();
   return portfolioLoaded && portfolio.length === 0;
+}
+
+/* ------------------------------------------------------ top card stack */
+
+type TopCard = "connect" | "analyst";
+
+/** Set to "1" once the member closes that card; per member, in this browser. */
+const TOP_CARD_KEY: Record<TopCard, string> = {
+  connect: "falcon.today.connect-dismissed.v2",
+  analyst: "falcon.today.analyst-dismissed.v1",
+};
+const topCardKey = (card: TopCard, userId: string) => `${TOP_CARD_KEY[card]}:${userId}`;
+
+/**
+ * The cards stacked at the top of the page, top card first: the connect card
+ * (while there is no portfolio) and then Meet your analyst, less the ones the
+ * member closed. With a portfolio only Meet your analyst can show (above the
+ * holdings section). Empty until the closes are read on the client, so a
+ * closed card never flashes in.
+ */
+function useTopCards(showConnect: boolean, showHoldings: boolean): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
+  const { userId } = useWorkspace();
+  const [closed, setClosed] = useState<{ userId: string; cards: Set<TopCard> } | null>(null);
+  useEffect(() => {
+    const cards = new Set<TopCard>();
+    try {
+      for (const c of ["connect", "analyst"] as const) if (window.localStorage.getItem(topCardKey(c, userId)) === "1") cards.add(c);
+    } catch {
+      // storage blocked: nothing closed
+    }
+    setClosed({ userId, cards });
+  }, [userId]);
+  const dismiss = (card: TopCard) => {
+    setClosed((c) => ({ userId, cards: new Set([...(c?.cards ?? []), card]) }));
+    try {
+      window.localStorage.setItem(topCardKey(card, userId), "1");
+    } catch {
+      // private mode: closed for this visit only
+    }
+  };
+  const done = closed && closed.userId === userId ? closed.cards : null;
+  const cards: TopCard[] = [];
+  if (done) {
+    if (showConnect && !done.has("connect")) cards.push("connect");
+    if ((showConnect || showHoldings) && !done.has("analyst")) cards.push("analyst");
+  }
+  return { cards, dismiss };
+}
+
+/** How long the top card takes to leave when closed. */
+const STACK_LEAVE_MS = 220;
+const STACK_EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
+
+/**
+ * The top card with the edge of the next one showing below it, like a deck:
+ * the back card slightly narrower, 8px lower and paler. Closing the top card
+ * fades it up and away while the back card grows into its place, then the
+ * next card's content comes in. Instant under reduced motion. The last card
+ * has nothing behind it.
+ */
+function TopCardStack({ cards, onDismiss }: { cards: TopCard[]; onDismiss: (card: TopCard) => void }) {
+  const calm = useCalmMotion();
+  const [leaving, setLeaving] = useState<TopCard | null>(null);
+  // The card that came forward after a close: it fades in once; the first card on the page comes in with the page.
+  const [promoted, setPromoted] = useState<TopCard | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const top = cards[0];
+  const behind = cards.length > 1;
+  if (!top) return null;
+  const close = () => {
+    if (leaving) return;
+    const finish = () => {
+      setLeaving(null);
+      setPromoted(cards[1] ?? null);
+      onDismiss(top);
+    };
+    if (calm) return finish();
+    setLeaving(top);
+    timer.current = setTimeout(finish, STACK_LEAVE_MS);
+  };
+  const motion = calm ? "" : `transition-[opacity,transform] duration-200 ${STACK_EASE}`;
+  return (
+    <div className={`relative ${behind ? "pb-2" : ""}`}>
+      {behind ? (
+        // The back card: the top card's size, 8px lower (the stack's bottom padding), so only its lower edge shows.
+        <div
+          aria-hidden
+          className={`absolute inset-x-0 bottom-0 top-2 origin-bottom rounded-xl ${CONNECT_SURFACE} ${motion} ${
+            leaving ? "-translate-y-2 opacity-100" : "scale-x-[0.95] opacity-80 dark:opacity-60"
+          }`}
+        />
+      ) : null}
+      <div
+        key={top}
+        className={`relative ${motion} ${promoted === top && !calm ? "[&>section>*]:animate-[today-fade_240ms_ease-out]" : ""} ${leaving ? "pointer-events-none -translate-y-2 opacity-0" : ""}`}
+      >
+        {top === "connect" ? <ConnectBrokerageCard onDismiss={close} /> : <AnalystCard onDismiss={close} />}
+      </div>
+    </div>
+  );
+}
+
+/** The X at a top card's top right corner. */
+function DismissButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Dismiss"
+      title="Dismiss"
+      onClick={onClick}
+      className={`absolute right-3 top-3 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md text-fore-4 transition-colors hover:bg-line/[0.06] hover:text-fore ${FOCUS}`}
+    >
+      <X width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
+    </button>
+  );
+}
+
+/** A top card's Get started button. */
+const START_BTN = `mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover ${FOCUS}`;
+
+/** The Falcon AI orb: the agent avatars' bloop look-alike (components/ui/orb-bloop-fallback) in the blue palette. */
+const ANALYST_ORB = BLOOP_PALETTES[BloopPaletteName.blue];
+
+/**
+ * Meet your analyst: under the connect card in the stack (or the only top
+ * card once a portfolio is connected). Get started opens a new Falcon AI
+ * chat, the way the page's composer does (askFalconAI). On wide screens the
+ * Falcon AI orb sits on its right.
+ */
+function AnalystCard({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <section aria-labelledby="today-analyst-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5 [container-type:inline-size]`}>
+      <DismissButton onClick={onDismiss} />
+      {/* By the card's own width (it can sit in a narrow split pane), so the orb never runs under the text. */}
+      <div aria-hidden className="pointer-events-none absolute right-16 top-1/2 hidden -translate-y-1/2 [@container(min-width:600px)]:block">
+        <OrbBloopFallback
+          size={104}
+          state={BloopState.listen}
+          bloopColorMain={ANALYST_ORB.main}
+          bloopColorLow={ANALYST_ORB.low}
+          bloopColorMid={ANALYST_ORB.mid}
+          bloopColorHigh={ANALYST_ORB.high}
+          className="h-[104px] w-[104px]"
+        />
+      </div>
+      <div className="relative max-w-[420px] pr-8">
+        <h2 id="today-analyst-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
+          Meet your analyst
+        </h2>
+        <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">Falcon has your portfolio. Tell it how you invest.</p>
+        <button type="button" onClick={() => askFalconAI("")} className={START_BTN}>
+          Get started
+        </button>
+      </div>
+    </section>
+  );
 }
 
 type BrokerTile = {
@@ -247,15 +406,16 @@ const CONNECT_SURFACE =
 /**
  * A wide card above the greeting for a member with no portfolio: what
  * connecting a brokerage gives them and a Get started button, which folds
- * the sidebar to its icons and opens Integrations. No close button: it stays until a portfolio is connected. On wide
- * screens a grid of brokerage app icons on one tilted plane fills its right
- * side.
+ * the sidebar to its icons and opens Integrations. Its X closes it for good
+ * (TopCardStack). On wide screens a grid of brokerage app icons on one
+ * tilted plane fills its right side.
  */
-function ConnectBrokerageCard() {
+function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
   const { openIntegrations } = useWorkspace();
   const onConnect = () => openIntegrations({ collapseRail: true });
   return (
     <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
+      <DismissButton onClick={onDismiss} />
       <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[300px] xl:block" style={CLUSTER_MASK}>
         <div className="absolute left-[43%] top-[31%] grid h-[277px] grid-cols-[repeat(4,58px)] auto-rows-[58px] gap-[15px]" style={CLUSTER_PLANE}>
           {BROKER_CELLS.map(({ t, row, col }) => {
@@ -285,7 +445,7 @@ function ConnectBrokerageCard() {
         <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
           Falcon turns your portfolio into a daily briefing: the news, earnings and supplier moves that touch your stocks, what each could mean in dollars, and where your risk is concentrated.
         </p>
-        <button type="button" onClick={onConnect} className={`mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover ${FOCUS}`}>
+        <button type="button" onClick={onConnect} className={START_BTN}>
           Get started
         </button>
       </div>
