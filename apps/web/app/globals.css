@@ -925,6 +925,52 @@ html[data-f-motion="reduced"] .today-page > :first-child {
     animation-delay: 0s !important;
   }
 }
+/* Make Falcon yours (app/app/_components/today/AnalystSetup.tsx): on each
+   step the title, its line and then each card slide in 16px from the side
+   the member is moving toward (data-dir) and fade in, one after another.
+   Opacity and transform only. Reduced motion: the global rule makes it
+   instant, and the delays go too. */
+@keyframes setup-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--setup-dx, 16px), 0, 0);
+  }
+}
+.setup-step[data-dir="back"] {
+  --setup-dx: -16px;
+}
+.setup-step > :not(.setup-cards),
+.setup-cards > * {
+  animation: setup-in 420ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
+.setup-step > :nth-child(2) {
+  animation-delay: 40ms;
+}
+.setup-cards > :nth-child(1) {
+  animation-delay: 90ms;
+}
+.setup-cards > :nth-child(2) {
+  animation-delay: 140ms;
+}
+.setup-cards > :nth-child(3) {
+  animation-delay: 190ms;
+}
+.setup-cards > :nth-child(4) {
+  animation-delay: 240ms;
+}
+.setup-cards > :nth-child(n + 5) {
+  animation-delay: 290ms;
+}
+html[data-f-motion="reduced"] .setup-step > *,
+html[data-f-motion="reduced"] .setup-cards > * {
+  animation-delay: 0s !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-f-motion="system"] .setup-step > *,
+  html[data-f-motion="system"] .setup-cards > * {
+    animation-delay: 0s !important;
+  }
+}
 /* The Daily summary's text, piece by piece as it arrives (heading, market
    line, each story, the calendar block): fades in and rises 6px on the
    entrance curve, staggered by --piece-delay. Instant under reduced motion. */

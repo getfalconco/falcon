@@ -237,6 +237,8 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
 
   const [draft, setDraft] = useState<Draft>(() => kept?.draft ?? freshDraft());
   const [step, setStep] = useState(() => kept?.step ?? 0);
+  // Which way the last move went: the new step's title and cards come in from that side (.setup-step in globals.css).
+  const [dir, setDir] = useState<"fwd" | "back">("fwd");
   // The furthest step reached: every step before it was saved and continued, so the list can go back to it.
   const [furthest, setFurthest] = useState(() => kept?.furthest ?? 0);
   const [saving, setSaving] = useState(false);
@@ -256,6 +258,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
   const go = (to: number) => {
     if (to < 0 || to > LAST || to > Math.max(furthest, step)) return;
     setError(null);
+    setDir(to < step ? "back" : "fwd");
     setStep(to);
   };
   // Each step starts at its top, with focus on its title (read out first).
@@ -268,6 +271,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     const to = Math.min(LAST, step + 1);
     setFurthest((f) => Math.max(f, to));
     setError(null);
+    setDir("fwd");
     setStep(to);
   };
 
@@ -338,7 +342,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
           <aside aria-label="Setup steps" className={`sticky top-8 hidden w-[220px] shrink-0 self-start [@container(min-width:720px)]:block`}>
             <StepList step={step} furthest={furthest} onStep={go} />
           </aside>
-          <main className="min-w-0 max-w-[560px] flex-1">
+          <main key={step} data-dir={dir} className="setup-step min-w-0 max-w-[560px] flex-1">
             <h1
               id={titleId}
               ref={titleRef}
@@ -349,7 +353,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
               {title}
             </h1>
             <p className="mt-3 text-fs-15 leading-fs-22 text-quiet">{subtitle}</p>
-            <div className="mt-8 space-y-4">
+            <div className="setup-cards mt-8 space-y-4">
               {step === 0 ? (
                 <PortfolioStep
                   accounts={accounts}
@@ -437,16 +441,16 @@ function StepList({ step, furthest, onStep }: { step: number; furthest: number; 
               >
                 <Steps.Indicator {...doneAttr(index, step, furthest)} className={INDICATOR}>
                   <span className="group-data-[complete]:hidden group-data-[done]:hidden">{index + 1}</span>
-                  <Check width={14} height={14} strokeWidth={2.5} className="hidden group-data-[complete]:block group-data-[done]:block" aria-hidden />
+                  <Check width={14} height={14} strokeWidth={2.5} className="hidden group-data-[complete]:block group-data-[done]:block chip-pop" aria-hidden />
                 </Steps.Indicator>
-                <span className="text-fs-14 leading-fs-20 text-quiet transition-colors group-data-[complete]:text-fore-3 group-data-[done]:text-fore-3 group-data-[current]:font-medium group-data-[current]:text-fore">
+                <span className="text-fs-14 leading-fs-20 text-quiet transition-colors duration-300 group-data-[complete]:text-fore-3 group-data-[done]:text-fore-3 group-data-[current]:font-medium group-data-[current]:text-fore">
                   {s.title}
                 </span>
               </Steps.Trigger>
               <Steps.Separator
                 {...(index < furthest ? { "data-done": "" } : {})}
                 hidden={index === LAST}
-                className="absolute bottom-1 left-[13.5px] top-[34px] w-px bg-line/[0.12] data-[complete]:bg-fore data-[done]:bg-fore"
+                className="absolute bottom-1 left-[13.5px] top-[34px] w-px bg-line/[0.12] transition-colors duration-500 ease-out data-[complete]:bg-fore data-[done]:bg-fore"
               />
             </Steps.Item>
           );
@@ -462,7 +466,7 @@ function StepList({ step, furthest, onStep }: { step: number; furthest: number; 
  * use data-[...] variants (Ark sets data-complete, data-current, data-incomplete).
  */
 const INDICATOR =
-  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-fs-12.5 font-semibold tabular-nums transition-colors " +
+  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-fs-12.5 font-semibold tabular-nums transition-[color,background-color,border-color,box-shadow] duration-300 ease-out " +
   "data-[complete]:border-fore data-[complete]:bg-fore data-[complete]:text-surface " +
   "data-[done]:!border-fore data-[done]:!bg-fore data-[done]:!text-surface " +
   "data-[current]:border-[1.5px] data-[current]:border-fore data-[current]:bg-surface data-[current]:text-fore data-[current]:ring-4 data-[current]:ring-line/[0.07] " +
