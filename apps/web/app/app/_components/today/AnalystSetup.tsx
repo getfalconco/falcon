@@ -197,8 +197,9 @@ let kept: { draft: Draft; step: number; furthest: number } | null = null;
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/25";
 /** The page behind the fields: Today's off-white (a lifted dark surface in dark). */
 const PAGE_BG = "bg-[#FAFAF9] dark:bg-surface-3";
-/** A field's card: the Today cards' surface (white, raised in dark, hairline border). */
-const CARD = "rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-raised dark:shadow-none";
+/** A field's card: the Today cards' surface (CONNECT_SURFACE in TodayHome.tsx): white, raised in dark, a light stroke and a soft drop shadow. */
+const CARD =
+  "rounded-xl border border-line/[0.08] bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_8px_-4px_rgba(0,0,0,0.06)] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3),0_4px_8px_-4px_rgba(0,0,0,0.45)]";
 const PRIMARY = `inline-flex h-9 items-center gap-1.5 rounded-lg bg-solid px-4 text-fs-13.5 font-medium text-solid-ink transition-colors hover:bg-solid-hover disabled:pointer-events-none disabled:opacity-60 ${FOCUS}`;
 const TEXT_BTN = `inline-flex h-9 items-center rounded-lg px-3 text-fs-13.5 font-medium text-fore-3 transition-colors hover:bg-line/[0.05] hover:text-fore ${FOCUS}`;
 const LINK = `rounded text-fs-13.5 font-medium text-fore underline decoration-line/25 underline-offset-[3px] transition-colors hover:decoration-line/60 ${FOCUS}`;
