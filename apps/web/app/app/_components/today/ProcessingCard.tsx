@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, type CSSProperties } from "react";
-import { Wallet } from "lucide-react";
 import type { Broker } from "@/lib/integrations";
 import { useCalmMotion } from "../lab/motion";
 import { useOfficeRun } from "./office-run";
@@ -31,77 +30,95 @@ export function ProcessingCard({ surface, onFinished }: { surface: string; onFin
         <h2 id="today-processing-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
           Your portfolio is being processed
         </h2>
-        <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">You&apos;ll be able to see your review once the analysis is finished.</p>
+        <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">You&apos;ll be able to see your review once the analysis is finished. This may take up to a few minutes.</p>
       </div>
     </section>
   );
 }
 
-/** The stage: perspective for the card, and a soft fade on every side so the card and its shadow melt into the surface. */
+/** The stage: perspective for the cards, and a soft fade at its edges so the shadows melt into the surface. */
 const STAGE: CSSProperties = {
-  perspective: 600,
-  maskImage: "radial-gradient(ellipse 50% 56% at 50% 50%, #000 62%, transparent 100%)",
-  WebkitMaskImage: "radial-gradient(ellipse 50% 56% at 50% 50%, #000 62%, transparent 100%)",
+  perspective: 900,
+  maskImage: "radial-gradient(ellipse 54% 62% at 50% 50%, #000 70%, transparent 100%)",
+  WebkitMaskImage: "radial-gradient(ellipse 54% 62% at 50% 50%, #000 70%, transparent 100%)",
 };
 
-/** The resting tilt: laid back on the card and turned, like the connect card's icon plane; the sway lifts and turns it a little. */
-const TILT = "rotateX(42deg) rotateZ(-30deg)";
-const SWAY = "rotateX(36deg) rotateZ(-24deg) translateZ(6px)";
-const SIZE = 74;
-/** Layers behind the face that make its thickness. */
-const DEPTH = [1, 2, 3, 4, 5];
+/** The resting pose: turned toward the text and tipped back a little; the float lifts it and eases the turn. */
+const POSE = "rotateX(16deg) rotateY(-26deg) rotateZ(3deg)";
+const FLOAT = "rotateX(12deg) rotateY(-20deg) rotateZ(2deg) translateY(-4px)";
+const W = 136;
+const H = 86;
 
-/** The broker's app icon as a tilted card with depth: an edge behind it, a sheen across it and a shadow under it. */
+/** The account card's face: white with a faint warm fall-off, a hairline edge and a lit top edge (raised in dark). */
+const FACE =
+  "rounded-[14px] border border-black/[0.06] bg-[linear-gradient(160deg,#FFFFFF_0%,#FAFAF8_55%,#F1F0EC_100%)] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] " +
+  "dark:border-white/[0.08] dark:bg-[linear-gradient(160deg,#2F2F33_0%,#28282B_60%,#232326_100%)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]";
+
+/**
+ * The member's account as a small card in perspective: the broker's icon at its top left, two quiet lines where
+ * the figures will go, and a slow light sweeping across while the office works. A second card peeks out behind it.
+ * Under reduced motion it holds still and the sweep stops.
+ */
 function BrokerCard3D({ broker }: { broker: Broker | null }) {
   const calm = useCalmMotion();
   const ref = useRef<HTMLDivElement>(null);
+  const sweep = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const el = ref.current;
-    if (!el || calm) return;
-    const a = el.animate([{ transform: TILT }, { transform: SWAY }], { duration: 6400, iterations: Infinity, direction: "alternate", easing: "ease-in-out" });
-    return () => a.cancel();
+    if (calm) return;
+    const a = ref.current?.animate([{ transform: POSE }, { transform: FLOAT }], { duration: 5200, iterations: Infinity, direction: "alternate", easing: "ease-in-out" });
+    const b = sweep.current?.animate([{ transform: "translateX(-120%)" }, { transform: "translateX(220%)" }], { duration: 2600, iterations: Infinity, easing: "cubic-bezier(0.45, 0, 0.25, 1)", delay: 400 });
+    return () => {
+      a?.cancel();
+      b?.cancel();
+    };
   }, [calm]);
-  const icon = broker?.icon;
-  const face = icon?.kind === "app" && icon.bg ? icon.bg : "#FFFFFF";
   return (
-    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: SIZE, height: SIZE, transformStyle: "preserve-3d" }}>
-      <div ref={ref} className="relative h-full w-full" style={{ transform: TILT, transformStyle: "preserve-3d" }}>
-        {/* The shadow it casts, on the plane below it. */}
-        <div className="absolute inset-[6%] rounded-[22%] bg-black/35 blur-[10px] dark:bg-black/70" style={{ transform: "translate3d(8px, 10px, -14px)" }} />
-        {/* Its thickness: the face itself, darkened, a pixel apart. */}
-        {DEPTH.map((z) => (
-          <div key={z} className="absolute inset-0 overflow-hidden rounded-[22%]" style={{ transform: `translateZ(${-z}px)`, background: face, filter: "brightness(0.62)" }}>
-            {icon?.kind === "app" && !icon.inset ? (
-              // eslint-disable-next-line @next/next/no-img-element -- the same small icon as the face.
-              <img src={icon.src} alt="" width={SIZE} height={SIZE} decoding="async" className="h-full w-full object-cover" style={icon.zoom ? { transform: `scale(${icon.zoom})` } : undefined} />
-            ) : null}
+    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: W, height: H }}>
+      <div ref={ref} className="relative h-full w-full" style={{ transform: POSE, transformStyle: "preserve-3d" }}>
+        {/* The shadow on the surface below. */}
+        <div className="absolute inset-x-[8%] bottom-[-10%] top-[30%] rounded-[18px] bg-black/[0.16] blur-[14px] dark:bg-black/60" style={{ transform: "translate3d(10px, 12px, -30px)" }} />
+        {/* The card behind, peeking out up and to the right. */}
+        <div className={`absolute inset-0 ${FACE} opacity-80`} style={{ transform: "translate3d(12px, -10px, -18px)" }} />
+        {/* The front card. */}
+        <div className={`absolute inset-0 overflow-hidden ${FACE} shadow-[0_1px_2px_rgba(0,0,0,0.05),0_10px_24px_-10px_rgba(0,0,0,0.22)]`}>
+          <div className="absolute left-3 top-3">
+            <Mark broker={broker} />
           </div>
-        ))}
-        <div className="absolute inset-0 overflow-hidden rounded-[22%] border border-black/[0.06] dark:border-white/[0.08]" style={{ background: face }}>
-          {icon?.kind === "app" ? (
-            // eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here.
-            <img
-              src={icon.src}
-              alt=""
-              width={SIZE}
-              height={SIZE}
-              decoding="async"
-              className={icon.inset ? "absolute inset-[18%] h-[64%] w-[64%] object-contain" : "h-full w-full object-cover"}
-              style={icon.zoom ? { transform: `scale(${icon.zoom})` } : undefined}
-            />
-          ) : icon?.kind === "letter" ? (
-            <svg viewBox={icon.viewBox} className="absolute inset-[22%] h-[56%] w-[56%]">
-              <image href={icon.src} width={icon.width} height={icon.height} />
-            </svg>
-          ) : (
-            <span className="flex h-full w-full items-center justify-center bg-[#F4F4F2] text-fore-3 dark:bg-surface-3">
-              <Wallet width={30} height={30} strokeWidth={1.5} />
-            </span>
-          )}
-          {/* A sheen from the top left, as light on a glossy card. */}
-          <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.5)_0%,rgba(255,255,255,0.12)_32%,rgba(255,255,255,0)_55%)]" />
+          <div className="absolute bottom-3.5 left-3 right-3 space-y-1.5">
+            <div className="h-[5px] w-[58%] rounded-full bg-black/[0.07] dark:bg-white/[0.1]" />
+            <div className="h-[5px] w-[34%] rounded-full bg-black/[0.05] dark:bg-white/[0.07]" />
+          </div>
+          {/* The light passing over it while the office works. */}
+          <div ref={sweep} className="absolute inset-y-0 left-0 w-1/2 -translate-x-[120%] bg-[linear-gradient(100deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.75)_50%,rgba(255,255,255,0)_100%)] dark:bg-[linear-gradient(100deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.08)_50%,rgba(255,255,255,0)_100%)]" />
         </div>
       </div>
     </div>
+  );
+}
+
+/** The broker's icon on a small rounded tile; without a known broker, Falcon's own mark. */
+function Mark({ broker }: { broker: Broker | null }) {
+  const icon = broker?.icon;
+  const tile = "relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-[8px] border border-black/[0.06] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:border-white/[0.08]";
+  if (icon?.kind === "app")
+    return (
+      <span className={tile} style={icon.bg ? { background: icon.bg } : undefined}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here. */}
+        <img src={icon.src} alt="" width={28} height={28} decoding="async" className={icon.inset ? "h-5 w-5 object-contain" : "h-full w-full object-cover"} style={icon.zoom ? { transform: `scale(${icon.zoom})` } : undefined} />
+      </span>
+    );
+  if (icon?.kind === "letter")
+    return (
+      <span className={tile}>
+        <svg viewBox={icon.viewBox} className="h-4 w-4">
+          <image href={icon.src} width={icon.width} height={icon.height} />
+        </svg>
+      </span>
+    );
+  return (
+    <span className={tile}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- Falcon's small mark. */}
+      <img src="/brand/falcon-icon-on-light.png" alt="" width={28} height={28} decoding="async" className="h-4 w-4 object-contain" />
+    </span>
   );
 }

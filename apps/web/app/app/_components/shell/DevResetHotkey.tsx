@@ -29,7 +29,7 @@ export function DevResetHotkey() {
   useEffect(() => {
     if (!DEV_RESET_HOTKEY) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "R" || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e.target)) return;
+      if (e.code !== "KeyR" || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e.target)) return;
       if (busy.current) return;
       busy.current = true;
       e.preventDefault();
