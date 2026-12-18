@@ -22,7 +22,9 @@ import { useCalmMotion } from "../lab/motion";
 import { ICON_STROKE } from "../Sidebar";
 import HedgeFundBanner, { useHedgeFundCard } from "../HedgeFundBanner";
 import { TodayGlobe } from "./TodayGlobe";
-import { AnalystSetup, SetupSavedNote } from "./AnalystSetup";
+import { AnalystSetup } from "./AnalystSetup";
+import { ProcessingCard } from "./ProcessingCard";
+import { useOfficeRun, type OfficeRun } from "./office-run";
 
 /**
  * The top of the Today page: a greeting by the member's local time, a
@@ -31,8 +33,9 @@ import { AnalystSetup, SetupSavedNote } from "./AnalystSetup";
  * and high impact news (lib/workspace/today-suggestions.ts), and the Daily
  * summary: the shared brief (/api/today/brief, lib/today/brief.ts) with the
  * reader's own portfolio line built here (lib/today/brief-portfolio.ts).
- * Above them all, the card stack: the connect card for a member with no
- * portfolio, then Make Falcon yours.
+ * Above them all, the card stack: "Your portfolio is being processed" while
+ * the member's office runs (office-run.tsx), the connect card for a member
+ * with no portfolio, then Make Falcon yours.
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
@@ -80,16 +83,14 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
   const data = useTodayData();
   const showConnect = useConnectCard();
   const showHoldings = useHoldingsCard();
-  const top = useTopCards(showConnect, showHoldings);
+  const office = useOfficeRun();
+  const top = useTopCards(showConnect, showHoldings, office);
   // The card stack, when shown on arrival, is the first step and the rest
   // come one step later. Fixed at mount: a delay changed under a running entrance would restart it.
   const [first] = useState(() => (showConnect || showHoldings ? 1 : 0));
   const pageRef = useRef<HTMLDivElement>(null);
   const card = useHedgeFundCard();
   const corner = useCornerCard(pageRef);
-  // The line shown after the analyst setup's Start Falcon (saved, or the preview's nothing saved).
-  const [setupNote, setSetupNote] = useState<{ saved: boolean } | null>(null);
-  const note = setupNote ? <SetupSavedNote saved={setupNote.saved} onGone={() => setSetupNote(null)} /> : null;
   // While the setup is open it is the Dashboard's page: the rail keeps Dashboard selected, and going elsewhere and
   // back finds it still open. It is left by the header's back arrow (Today) or by Start Falcon.
   if (setup.open) {
@@ -97,11 +98,10 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
       <AnalystSetup
         signedIn={signedIn}
         onClose={setup.onClose}
-        onDone={(saved) => {
-          // Back to Today with the analyst card closed (as its X does) and a short line.
+        onDone={() => {
+          // Back to Today with the analyst card closed (as its X does); the office's card now leads the stack.
           top.dismiss("analyst");
           setup.onClose();
-          setSetupNote({ saved });
         }}
       />
     );
@@ -141,7 +141,6 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
         ) : null}
       </div>
     </div>
-    {note}
     {card.show && corner ? (
       // Fixed in the pane's bottom right corner, outside the scrolling page, so it is always in view.
       <HedgeFundBanner
@@ -207,7 +206,7 @@ function useConnectCard(): boolean {
 
 /* ------------------------------------------------------ top card stack */
 
-type TopCard = "connect" | "analyst";
+type TopCard = "processing" | "connect" | "analyst";
 
 /**
  * The cards stacked at the top of the page, top card first: the connect card
@@ -215,11 +214,24 @@ type TopCard = "connect" | "analyst";
  * member closed. With a portfolio only Make Falcon yours can show (above the
  * holdings section). Closes are kept in memory only, on purpose for now: a
  * reload brings the cards back.
+ *
+ * The office's card leads while its run goes (it has no X). When the run
+ * ends it leaves the way a closed card does (ProcessingCard calls dismiss);
+ * a run that ended while Today was not shown leaves no card behind.
  */
-function useTopCards(showConnect: boolean, showHoldings: boolean): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
+function useTopCards(showConnect: boolean, showHoldings: boolean, office: OfficeRun): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
   const [closed, setClosed] = useState<ReadonlySet<TopCard>>(() => new Set());
-  const dismiss = (card: TopCard) => setClosed((c) => new Set([...c, card]));
+  // The run whose card was seen running on this page, and the run whose card has left.
+  const [seenRun, setSeenRun] = useState<number | null>(null);
+  const [closedRun, setClosedRun] = useState<number | null>(null);
+  if (office.status === "running" && seenRun !== office.runId) setSeenRun(office.runId);
+  const dismiss = (card: TopCard) => {
+    if (card === "processing") setClosedRun(office.runId);
+    else setClosed((c) => new Set([...c, card]));
+  };
   const cards: TopCard[] = [];
+  const processing = office.status === "running" || (office.status === "done" && seenRun === office.runId);
+  if (processing && closedRun !== office.runId) cards.push("processing");
   if (showConnect && !closed.has("connect")) cards.push("connect");
   if ((showConnect || showHoldings) && !closed.has("analyst")) cards.push("analyst");
   return { cards, dismiss };
@@ -327,7 +339,13 @@ function TopCardStack({ cards, onDismiss, calm, onAnalystStart }: { cards: TopCa
       ) : null}
       {shown.map((c) => (
         <StackCard key={c} leaving={c === leaving} entering={c === promoted && c !== leaving} onLeft={() => setLeaving(null)}>
-          {c === "connect" ? <ConnectBrokerageCard onDismiss={() => close(c)} /> : <AnalystCard onDismiss={() => close(c)} onStart={onAnalystStart} />}
+          {c === "processing" ? (
+            <ProcessingCard surface={CONNECT_SURFACE} onFinished={() => close(c)} />
+          ) : c === "connect" ? (
+            <ConnectBrokerageCard onDismiss={() => close(c)} />
+          ) : (
+            <AnalystCard onDismiss={() => close(c)} onStart={onAnalystStart} />
+          )}
         </StackCard>
       ))}
     </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Steps } from "@ark-ui/react/steps";
 import { ArrowRight, Check, ChevronDown, Wallet, X } from "lucide-react";
 import { useAuthUser } from "@/lib/account/profile-client";
@@ -13,7 +12,8 @@ import { Toggle, TextSegmented, type Option } from "../settings/controls";
 import { StockSearch } from "../StockSearch";
 import { BROKERS, type Broker } from "@/lib/integrations";
 import { BrokerTile, FALCON_PAPER } from "../integrations/IntegrationsView";
-import { FalconSetupRun } from "./FalconSetupRun";
+import { briefFromHoldings } from "@/lib/office-setup/shared";
+import { useOfficeRun } from "./office-run";
 
 /**
  * Make Falcon yours: the setup wizard Today's analyst card opens. It takes
@@ -29,8 +29,9 @@ import { FalconSetupRun } from "./FalconSetupRun";
  * them as one versioned object, user_metadata.analyst_setup_v1, the way the
  * onboarding keeps its choices (OnboardingSteps.tsx). The preview (no
  * account) saves nothing. Nothing in the app reads the object yet. Then the
- * setup's place shows "Setting up Falcon for you" (FalconSetupRun.tsx) while
- * the member's office reads their portfolio; it closes with onDone.
+ * member's office starts reading their portfolio in the background
+ * (office-run.tsx) and the setup closes with onDone; Today shows a card while
+ * the office works.
  */
 
 const STEPS = [
@@ -224,8 +225,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
   const [furthest, setFurthest] = useState(() => kept?.furthest ?? 0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // After Start Falcon: the settings just saved (or, in the preview, not saved), while the office is set up.
-  const [running, setRunning] = useState<{ setup: AnalystSetupV1; saved: boolean } | null>(null);
+  const office = useOfficeRun();
   useEffect(() => {
     kept = { draft, step, furthest };
   }, [draft, step, furthest]);
@@ -256,6 +256,12 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     setStep(to);
   };
 
+  // The office reads the included accounts in the background; the card on Today shows the first one's broker.
+  const startOffice = (setup: AnalystSetupV1) => {
+    const first = accounts.find((a) => included.includes(a.id));
+    office.start({ setup, brief: briefFromHoldings(holdings.data, included), signedIn, broker: first ? brokerOf(first) : null });
+  };
+
   const start = async () => {
     if (saving) return;
     const setup: AnalystSetupV1 = {
@@ -277,7 +283,8 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     if (!signedIn) {
       console.log("[preview] would save user_metadata.analyst_setup_v1", setup);
       kept = null;
-      setRunning({ setup, saved: false });
+      startOffice(setup);
+      onDone(false);
       return;
     }
     setSaving(true);
@@ -286,7 +293,8 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
       const { error: saveError } = await requireSupabase().auth.updateUser({ data: { analyst_setup_v1: setup } });
       if (saveError) throw saveError;
       kept = null;
-      setRunning({ setup, saved: true });
+      startOffice(setup);
+      onDone(true);
     } catch {
       setError("Could not save your setup. Please try again.");
       setSaving(false);
@@ -304,8 +312,6 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     onClose();
     openIntegrations({ collapseRail: true });
   };
-
-  if (running) return <FalconSetupRun signedIn={signedIn} setup={running.setup} onDone={() => onDone(running.saved)} />;
 
   const { title, subtitle } = STEPS[step]!;
   return (
@@ -632,7 +638,7 @@ function TimeInput({ value, onChange, label }: { value: string; onChange: (v: st
 /* ---------------------------------------------------------------- steps */
 
 /** The broker behind an account: Falcon Paper, a listed broker by its institution's name, or none (a screenshot or CSV without one). */
-function brokerOf(a: PortfolioAccount): Broker | null {
+export function brokerOf(a: PortfolioAccount): Broker | null {
   if (a.source === "paper") return FALCON_PAPER;
   const inst = a.institution?.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!inst) return null;
@@ -888,33 +894,5 @@ function ReviewStep({ draft, currency, accounts, included, onEdit }: { draft: Dr
         </section>
       ))}
     </>
-  );
-}
-
-/* ------------------------------------------------------------ confirmation */
-
-const NOTE_MS = 4000;
-
-/** The short line Today shows after Start Falcon, at the bottom of the screen for a few seconds. */
-export function SetupSavedNote({ saved, onGone }: { saved: boolean; onGone: () => void }) {
-  const onGoneRef = useRef(onGone);
-  onGoneRef.current = onGone;
-  useEffect(() => {
-    const t = setTimeout(() => onGoneRef.current(), NOTE_MS);
-    return () => clearTimeout(t);
-  }, []);
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  if (!mounted) return null;
-  return createPortal(
-    <div
-      role="status"
-      className="fixed bottom-6 left-1/2 z-[100] flex -translate-x-1/2 items-center gap-2 rounded-full bg-fore px-4 py-2 text-fs-13.5 font-medium text-surface shadow-[0_8px_24px_rgba(0,0,0,0.16)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2"
-      style={{ fontFamily: GEIST }}
-    >
-      <Check width={15} height={15} strokeWidth={2.5} aria-hidden />
-      {saved ? "Your analyst is set up." : "Preview: your analyst is set up, nothing was saved."}
-    </div>,
-    document.body,
   );
 }

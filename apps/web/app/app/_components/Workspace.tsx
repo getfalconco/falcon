@@ -53,6 +53,7 @@ import { StrategyTab } from "./tabs/StrategyTab";
 import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
 import { COLLAPSE_MS, StockSide, useSideFrame } from "./stock/StockSide";
 import { TODAY_BG, TodayHome } from "./today/TodayHome";
+import { OfficeRunProvider } from "./today/office-run";
 
 const IS_DEV = process.env.NODE_ENV === "development";
 
@@ -941,6 +942,8 @@ function WorkspaceScoped({
 
   return (
     <WorkspaceContext.Provider value={api}>
+      {/* The member's office setup run, held here so it outlives Today (today/office-run.tsx). */}
+      <OfficeRunProvider>
       <SettingsDialog
         open={settingsOpen}
         initialSection={settingsSection ?? undefined}
@@ -1008,6 +1011,7 @@ function WorkspaceScoped({
             )}
           </div>
         </div>
+      </OfficeRunProvider>
     </WorkspaceContext.Provider>
   );
 }

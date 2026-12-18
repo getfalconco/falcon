@@ -2,9 +2,9 @@
  * The member's office setup run (Make Falcon yours > Start Falcon): what the
  * browser and the route (/api/office/setup) share. Pure, no server imports.
  *
- * After the wizard saves its settings, a full-panel screen ("Setting up
- * Falcon for you", today/FalconSetupRun.tsx) runs the member's own office
- * once over their portfolio, one agent per request, in the order of the org
+ * After the wizard saves its settings, the member's own office reads their
+ * portfolio once in the background (today/office-run.tsx, while Today shows
+ * a "being processed" card), one agent per request, in the order of the org
  * chart: Data, the Sector analysts, Quant research, Macro / strategy, the
  * Investment committee, the Portfolio manager, Risk, Trading / execution,
  * Operations, Investor relations, and Compliance's review of the whole run
@@ -18,11 +18,12 @@ import type { Fact } from "../../../../packages/engine/src/fund/types.ts";
 import type { DepartmentId } from "../../../../packages/engine/src/fund/roster.ts";
 
 /**
- * Developer mode: the setup screen shows every agent's thinking and answer
- * as it streams. Turn this off to show only the departments and their
- * progress (and return to Today by itself when the run ends).
+ * Developer mode: each agent's thinking and answer are written to the
+ * browser console as the run goes (today/office-run.tsx). Off, nothing of
+ * the agents' work is shown; the member sees only Today's "being processed"
+ * card.
  */
-export const SHOW_AGENT_THINKING = true;
+export const SHOW_AGENT_THINKING = false;
 
 /** Hard spending cap per setup run, US dollars at list price (enforced by the route before every model call). */
 export const SETUP_RUN_CAP_USD = 1;
