@@ -542,7 +542,7 @@ function ChoiceRows<T extends string>({ label, options, value, onChange }: { lab
     refs.current[n]?.focus();
   };
   return (
-    <div role="radiogroup" aria-label={label} className="divide-y divide-line/[0.08] border-t border-line/[0.08]">
+    <div role="radiogroup" aria-label={label} className="pb-1.5">
       {options.map((o, i) => {
         const on = o.value === value;
         return (
@@ -557,7 +557,7 @@ function ChoiceRows<T extends string>({ label, options, value, onChange }: { lab
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKey(e, i)}
-            className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors last:rounded-b-xl hover:bg-line/[0.025] ${FOCUS} focus-visible:ring-inset`}
+            className={`flex w-full items-start gap-3 px-4 py-2 text-left transition-colors last:rounded-b-xl hover:bg-line/[0.025] ${FOCUS} focus-visible:ring-inset`}
           >
             <span aria-hidden className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${on ? "border-fore" : "border-line/[0.25]"}`}>
               {on ? <span className="h-2 w-2 rounded-full bg-fore" /> : null}
@@ -576,7 +576,7 @@ function ChoiceRows<T extends string>({ label, options, value, onChange }: { lab
 /** A setting row inside a flush card: label at the left, control at the right. */
 function Row({ label, description, labelId, children }: { label: string; description?: string; labelId: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-[52px] items-center justify-between gap-6 border-t border-line/[0.08] px-4 py-2.5">
+    <div className="flex min-h-[48px] items-center justify-between gap-6 px-4 py-2">
       <div className="min-w-0">
         <div id={labelId} className="text-fs-14 leading-fs-20 text-fore">
           {label}
@@ -648,8 +648,8 @@ function PortfolioStep({
               const name = a.name ?? a.institution ?? "Account";
               const detail = [a.name && a.institution ? a.institution : null, a.numberLast4 ? `••${a.numberLast4}` : null].filter(Boolean).join(" ");
               return (
-                <li key={a.id} className="border-t border-line/[0.08]">
-                  <label htmlFor={box} className="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-line/[0.025]">
+                <li key={a.id}>
+                  <label htmlFor={box} className="flex cursor-pointer items-center gap-3 px-4 py-2 transition-colors hover:bg-line/[0.025]">
                     <Checkbox
                       id={box}
                       checked={checked}
@@ -708,7 +708,7 @@ function InvestStep({ draft, currency, set }: { draft: Draft; currency: Currency
       <Field label="How long do you usually hold a stock?" flush>
         <ChoiceRows label="How long do you usually hold a stock?" options={HOLDING} value={draft.holding} onChange={(holding) => set({ holding })} />
       </Field>
-      <Field label="What do you trade?" hint="Pick any.">
+      <Field label="What do you trade?">
         <Chips label="What do you trade?" options={INSTRUMENTS} value={draft.instruments} onChange={(v) => set({ instruments: v as Instrument[] })} />
       </Field>
       <Field label="Compare my returns to">
@@ -758,7 +758,7 @@ function NotesStep({ draft, set }: { draft: Draft; set: SetDraft }) {
       <Field label="Morning note at" hint={`One hour before the US open is ${morningNoteDefault(zone)} in your time zone (${zone.replace(/_/g, " ")}).`}>
         <TimeInput label="Morning note at" value={draft.morningNote} onChange={(morningNote) => set({ morningNote })} />
       </Field>
-      <Field label="Send it to" hint="Pick any.">
+      <Field label="Send it to">
         <Chips label="Send it to" options={CHANNELS} value={draft.channels} onChange={(v) => set({ channels: v as Channel[] })} />
       </Field>
       <Field label="Alert me" flush>
@@ -841,7 +841,7 @@ function ReviewStep({ draft, currency, accounts, included, onEdit }: { draft: Dr
           <h2 className="px-4 pb-2 text-fs-12 font-medium uppercase tracking-[0.04em] text-quiet">{STEPS[g.step]!.title}</h2>
           <dl>
             {g.rows.map(([k, v]) => (
-              <div key={k} className="flex items-baseline gap-4 border-t border-line/[0.08] px-4 py-3">
+              <div key={k} className="flex items-baseline gap-4 px-4 py-2">
                 <dt className="w-[42%] shrink-0 text-fs-13.5 leading-fs-20 text-quiet">{k}</dt>
                 <dd className="min-w-0 flex-1 text-fs-14 leading-fs-20 text-fore">{v}</dd>
                 <dd className="shrink-0">
