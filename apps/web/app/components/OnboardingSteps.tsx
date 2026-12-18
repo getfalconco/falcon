@@ -268,9 +268,6 @@ function BrokerageStep({ onComplete, preview }: StepProps) {
   return (
     <>
       <StepHeading>Connect your brokerage</StepHeading>
-      <p className="mt-3 text-balance text-center text-sm leading-relaxed text-[#767676]">
-        Bring in your holdings so Falcon can follow them.
-      </p>
 
       <div className="mt-8 flex w-full flex-col gap-3">
         <button
