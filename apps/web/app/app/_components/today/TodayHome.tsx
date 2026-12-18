@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { ArrowRight, ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
 import { OrbBloop } from "@/components/ui/orb-bloop";
-import { BLOOP_PALETTES, BloopPaletteName } from "@/components/ui/orb-bloop-utils/palettes";
+import { hexToRgb, type BloopPalette } from "@/components/ui/orb-bloop-utils/palettes";
 import { BloopState } from "@/components/ui/orb-bloop-utils/types";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
@@ -359,10 +359,24 @@ function DismissButton({ onClick }: { onClick: () => void }) {
 /** A top card's Get started button. */
 const START_BTN = `mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover ${FOCUS}`;
 
-/** The Falcon AI orb's colors: the original OrbBloop (components/ui/orb-bloop.tsx, WebGPU) in its blue palette. */
-const ANALYST_ORB = BLOOP_PALETTES[BloopPaletteName.blue];
-/** The canvas's size; the bloop circle fills about 80% of it. */
-const ORB_SIZE = 160;
+/**
+ * The Falcon AI orb's colors for the original OrbBloop (components/ui/orb-bloop.tsx, WebGPU), in Falcon's orange
+ * (#e8692c, the Falcon Fund's accent) on the same light, airy ramp as the bloop's own palettes: a pale tint, the
+ * orange, a lighter orange and a near-white.
+ */
+const ANALYST_ORB: BloopPalette = {
+  main: hexToRgb("#FFDCC2"),
+  low: hexToRgb("#E8692C"),
+  mid: hexToRgb("#FFC691"),
+  high: hexToRgb("#FFFDF8"),
+};
+/** The canvas's size; the bloop circle fills about 80% of it, and the fade below keeps the middle of that. */
+const ORB_SIZE = 150;
+/** Melts the circle's rim into the card: solid to half the canvas's radius, gone by 78% (the bloop's edge is ~80%). */
+const ORB_FADE: CSSProperties = {
+  maskImage: "radial-gradient(circle closest-side, #000 50%, transparent 78%)",
+  WebkitMaskImage: "radial-gradient(circle closest-side, #000 50%, transparent 78%)",
+};
 const ORB_DELAY_MS = STACK_GLIDE_MS + 150;
 
 /**
@@ -383,7 +397,7 @@ function AnalystCard({ onDismiss }: { onDismiss: () => void }) {
     <section aria-labelledby="today-analyst-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5 [container-type:inline-size]`}>
       <DismissButton onClick={onDismiss} />
       {/* By the card's own width (it can sit in a narrow split pane), so the orb never runs under the text. */}
-      <div aria-hidden className="pointer-events-none absolute right-12 top-1/2 hidden -translate-y-1/2 [@container(min-width:600px)]:block">
+      <div aria-hidden className="pointer-events-none absolute right-10 top-1/2 hidden -translate-y-1/2 [@container(min-width:600px)]:block" style={ORB_FADE}>
         {orb ? (
           <OrbBloop
             size={ORB_SIZE}
