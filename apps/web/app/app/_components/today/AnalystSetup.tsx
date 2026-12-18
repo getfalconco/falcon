@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Steps } from "@ark-ui/react/steps";
-import { ArrowRight, Check, ChevronDown, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Wallet, X } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { requireSupabase } from "@/lib/supabase";
@@ -12,6 +12,8 @@ import { useWorkspace } from "../context";
 import { GEIST, SERIF } from "../parts";
 import { Toggle, TextSegmented, type Option } from "../settings/controls";
 import { StockSearch } from "../StockSearch";
+import { BROKERS, type Broker } from "@/lib/integrations";
+import { BrokerTile, FALCON_PAPER } from "../integrations/IntegrationsView";
 
 /**
  * Make Falcon yours: the setup wizard Today's analyst card opens. It takes
@@ -651,6 +653,42 @@ function TimeInput({ value, onChange, label }: { value: string; onChange: (v: st
 
 /* ---------------------------------------------------------------- steps */
 
+/** The broker behind an account: Falcon Paper, a listed broker by its institution's name, or none (a screenshot or CSV without one). */
+function brokerOf(a: PortfolioAccount): Broker | null {
+  if (a.source === "paper") return FALCON_PAPER;
+  const inst = a.institution?.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!inst) return null;
+  return BROKERS.find((b) => {
+    const n = b.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return inst.includes(n) || n.includes(inst);
+  }) ?? null;
+}
+
+/** A loaded account as a card: the broker's icon (Integrations' tile), its name and detail, and a check that it is in. */
+function AccountCard({ account: a }: { account: PortfolioAccount }) {
+  const broker = brokerOf(a);
+  const name = a.name ?? a.institution ?? "Account";
+  const detail = [a.name ? (broker?.name ?? a.institution) : null, a.numberLast4 ? `••${a.numberLast4}` : null].filter(Boolean).join(" ");
+  return (
+    <div className={`${CARD} flex items-center gap-3 p-3`}>
+      {broker ? (
+        <BrokerTile broker={broker} />
+      ) : (
+        <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-line/[0.08] bg-line/[0.04] text-fore-3">
+          <Wallet width={18} height={18} strokeWidth={1.75} />
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-fs-14 font-medium leading-fs-20 text-fore">{name}</span>
+        {detail ? <span className="block truncate text-fs-13 leading-fs-19 text-quiet">{detail}</span> : null}
+      </span>
+      <span role="img" aria-label="Loaded" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-fore text-surface">
+        <Check width={12} height={12} strokeWidth={3} aria-hidden />
+      </span>
+    </div>
+  );
+}
+
 function PortfolioStep({
   accounts,
   loading,
@@ -677,31 +715,31 @@ function PortfolioStep({
   const ids = useId();
   return (
     <>
-      <Field label="Accounts to include" labelId={`${ids}-accounts`} flush={accounts.length > 0}>
-        {accounts.length ? (
-          <ul>
-            {accounts.map((a) => {
-              const checked = included.includes(a.id);
-              const box = `${ids}-acct-${a.id}`;
-              const name = a.name ?? a.institution ?? "Account";
-              const detail = [a.name && a.institution ? a.institution : null, a.numberLast4 ? `••${a.numberLast4}` : null].filter(Boolean).join(" ");
-              return (
-                <li key={a.id}>
-                  <label htmlFor={box} className="flex cursor-pointer items-center gap-3 px-4 py-2 transition-colors hover:bg-line/[0.025]">
-                    <Checkbox
-                      id={box}
-                      checked={checked}
-                      onCheckedChange={(v) => onIncluded(v === true ? accounts.map((x) => x.id).filter((x) => x === a.id || included.includes(x)) : included.filter((x) => x !== a.id))}
-                      className="rounded-[4px]"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-fs-14 leading-fs-20 text-fore">{name}</span>
-                      {detail ? <span className="block truncate text-fs-13 leading-fs-19 text-quiet">{detail}</span> : null}
-                    </span>
-                  </label>
-                </li>
-              );
-            })}
+      {accounts.length ? (
+        <ul aria-label="Your portfolio" className="space-y-3">
+          {accounts.map((a) => (
+            <li key={a.id}>
+              <AccountCard account={a} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className={`${CARD} p-4`}>
+          {loading ? (
+            <p className="text-fs-13.5 leading-fs-20 text-quiet">Loading your portfolio</p>
+          ) : (
+            <p className="text-fs-13.5 leading-fs-20 text-quiet">
+              No portfolio connected yet.{" "}
+              <button type="button" onClick={onConnect} className={LINK}>
+                Connect a brokerage
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+      {accounts.length ? (
+        <Field label="Also include" labelId={`${ids}-types`} flush>
+          <ul aria-labelledby={`${ids}-types`} className="pb-1.5">
             {ASSET_TYPES.map((t) => {
               const has = held.includes(t.value);
               const box = `${ids}-type-${t.value}`;
@@ -725,17 +763,8 @@ function PortfolioStep({
               );
             })}
           </ul>
-        ) : loading ? (
-          <p className="text-fs-13.5 leading-fs-20 text-quiet">Loading your accounts</p>
-        ) : (
-          <p className="text-fs-13.5 leading-fs-20 text-quiet">
-            No accounts connected yet.{" "}
-            <button type="button" onClick={onConnect} className={LINK}>
-              Connect a brokerage
-            </button>
-          </p>
-        )}
-      </Field>
+        </Field>
+      ) : null}
       <Field label="Also watch" hint="Stocks you don't own but want to follow. Optional." labelId={`${ids}-watch`}>
         <StockSearch hotkey={false} placeholder="Add a ticker" label="Add a stock to watch" onPick={(r) => onWatch(watch.includes(r.ticker) ? watch : [...watch, r.ticker])} />
         {watch.length ? (
@@ -863,7 +892,7 @@ function ReviewStep({ draft, currency, accounts, included, types, onEdit }: { dr
     {
       step: 0,
       rows: [
-        ["Accounts to include", accountText],
+        ["Accounts", accountText],
         ["Also include", types.length ? ASSET_TYPES.filter((t) => types.includes(t.value)).map((t) => t.label).join(", ") : "None"],
         ["Also watch", draft.watch.length ? draft.watch.join(", ") : "None"],
       ],

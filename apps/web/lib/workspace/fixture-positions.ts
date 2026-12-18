@@ -29,7 +29,7 @@ export const FIXTURE_ACCOUNTS: PortfolioAccount[] = [
     id: "b_000000000000000000000001",
     source: "broker",
     name: "Individual",
-    institution: "Sample Brokerage",
+    institution: "Robinhood",
     numberLast4: "4821",
     currency: "USD",
     totalValue: 85_000,

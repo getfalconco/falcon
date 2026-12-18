@@ -37,7 +37,7 @@ const SECONDARY =
   "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover";
 
 /** Falcon's own paper account, first in the grid. Not a SnapTrade broker: its Connect does nothing yet. */
-const FALCON_PAPER: Broker = {
+export const FALCON_PAPER: Broker = {
   slug: "falcon-paper",
   name: "Falcon Paper",
   regions: REGIONS,
@@ -366,7 +366,7 @@ function BrokerCard({ broker, description, busy, disabled, onConnect }: { broker
 }
 
 /** The broker's app icon on a rounded tile (a faint edge keeps white icons' shape); wordmark-only brokers show their first letter. */
-function BrokerTile({ broker }: { broker: Broker }) {
+export function BrokerTile({ broker }: { broker: Broker }) {
   const icon = broker.icon;
   return (
     <span
