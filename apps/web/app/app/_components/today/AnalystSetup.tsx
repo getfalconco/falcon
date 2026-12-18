@@ -13,6 +13,7 @@ import { Toggle, TextSegmented, type Option } from "../settings/controls";
 import { StockSearch } from "../StockSearch";
 import { BROKERS, type Broker } from "@/lib/integrations";
 import { BrokerTile, FALCON_PAPER } from "../integrations/IntegrationsView";
+import { FalconSetupRun } from "./FalconSetupRun";
 
 /**
  * Make Falcon yours: the setup wizard Today's analyst card opens. It takes
@@ -27,7 +28,9 @@ import { BrokerTile, FALCON_PAPER } from "../integrations/IntegrationsView";
  * the setup is left and opened again in this visit). Start Falcon saves
  * them as one versioned object, user_metadata.analyst_setup_v1, the way the
  * onboarding keeps its choices (OnboardingSteps.tsx). The preview (no
- * account) saves nothing. Nothing in the app reads the object yet.
+ * account) saves nothing. Nothing in the app reads the object yet. Then the
+ * setup's place shows "Setting up Falcon for you" (FalconSetupRun.tsx) while
+ * the member's office reads their portfolio; it closes with onDone.
  */
 
 const STEPS = [
@@ -221,6 +224,8 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
   const [furthest, setFurthest] = useState(() => kept?.furthest ?? 0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // After Start Falcon: the settings just saved (or, in the preview, not saved), while the office is set up.
+  const [running, setRunning] = useState<{ setup: AnalystSetupV1; saved: boolean } | null>(null);
   useEffect(() => {
     kept = { draft, step, furthest };
   }, [draft, step, furthest]);
@@ -272,7 +277,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     if (!signedIn) {
       console.log("[preview] would save user_metadata.analyst_setup_v1", setup);
       kept = null;
-      onDone(false);
+      setRunning({ setup, saved: false });
       return;
     }
     setSaving(true);
@@ -281,7 +286,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
       const { error: saveError } = await requireSupabase().auth.updateUser({ data: { analyst_setup_v1: setup } });
       if (saveError) throw saveError;
       kept = null;
-      onDone(true);
+      setRunning({ setup, saved: true });
     } catch {
       setError("Could not save your setup. Please try again.");
       setSaving(false);
@@ -299,6 +304,8 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     onClose();
     openIntegrations({ collapseRail: true });
   };
+
+  if (running) return <FalconSetupRun signedIn={signedIn} setup={running.setup} onDone={() => onDone(running.saved)} />;
 
   const { title, subtitle } = STEPS[step]!;
   return (
