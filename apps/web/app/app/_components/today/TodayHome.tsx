@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { ArrowRight, ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
-import { OrbBloopFallback } from "@/components/ui/orb-bloop-fallback";
+import { OrbBloop } from "@/components/ui/orb-bloop";
 import { BLOOP_PALETTES, BloopPaletteName } from "@/components/ui/orb-bloop-utils/palettes";
 import { BloopState } from "@/components/ui/orb-bloop-utils/types";
 import { readProfile } from "@/lib/account/profile";
@@ -98,12 +98,7 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
     >
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
-        {top.cards.length || showHoldings ? (
-          <div className="today-in mb-8 space-y-4">
-            {top.cards.length ? <TopCardStack cards={top.cards} onDismiss={top.dismiss} /> : null}
-            {showHoldings ? <HoldingsCard data={data} /> : null}
-          </div>
-        ) : null}
+        <TopSlot cards={top.cards} onDismiss={top.dismiss} holdings={showHoldings ? <HoldingsCard data={data} /> : null} />
         <div className="today-in" style={entranceDelay(first)}>
           <Greeting signedIn={signedIn} />
           <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
@@ -191,99 +186,159 @@ function useConnectCard(): boolean {
 
 type TopCard = "connect" | "analyst";
 
-/** Set to "1" once the member closes that card; per member, in this browser. */
-const TOP_CARD_KEY: Record<TopCard, string> = {
-  connect: "falcon.today.connect-dismissed.v2",
-  analyst: "falcon.today.analyst-dismissed.v1",
-};
-const topCardKey = (card: TopCard, userId: string) => `${TOP_CARD_KEY[card]}:${userId}`;
-
 /**
  * The cards stacked at the top of the page, top card first: the connect card
  * (while there is no portfolio) and then Meet your analyst, less the ones the
  * member closed. With a portfolio only Meet your analyst can show (above the
- * holdings section). Empty until the closes are read on the client, so a
- * closed card never flashes in.
+ * holdings section). Closes are kept in memory only, on purpose for now: a
+ * reload brings the cards back.
  */
 function useTopCards(showConnect: boolean, showHoldings: boolean): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
-  const { userId } = useWorkspace();
-  const [closed, setClosed] = useState<{ userId: string; cards: Set<TopCard> } | null>(null);
-  useEffect(() => {
-    const cards = new Set<TopCard>();
-    try {
-      for (const c of ["connect", "analyst"] as const) if (window.localStorage.getItem(topCardKey(c, userId)) === "1") cards.add(c);
-    } catch {
-      // storage blocked: nothing closed
-    }
-    setClosed({ userId, cards });
-  }, [userId]);
-  const dismiss = (card: TopCard) => {
-    setClosed((c) => ({ userId, cards: new Set([...(c?.cards ?? []), card]) }));
-    try {
-      window.localStorage.setItem(topCardKey(card, userId), "1");
-    } catch {
-      // private mode: closed for this visit only
-    }
-  };
-  const done = closed && closed.userId === userId ? closed.cards : null;
+  const [closed, setClosed] = useState<ReadonlySet<TopCard>>(() => new Set());
+  const dismiss = (card: TopCard) => setClosed((c) => new Set([...c, card]));
   const cards: TopCard[] = [];
-  if (done) {
-    if (showConnect && !done.has("connect")) cards.push("connect");
-    if ((showConnect || showHoldings) && !done.has("analyst")) cards.push("analyst");
-  }
+  if (showConnect && !closed.has("connect")) cards.push("connect");
+  if ((showConnect || showHoldings) && !closed.has("analyst")) cards.push("analyst");
   return { cards, dismiss };
 }
 
-/** How long the top card takes to leave when closed. */
+/** The stack's motion: the closed card leaves, the next comes forward and the page below glides to the new height. */
+const STACK_EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 const STACK_LEAVE_MS = 220;
-const STACK_EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
+const STACK_ENTER_MS = 320;
+const STACK_GLIDE_MS = 320;
+
+/**
+ * The slot above the greeting: the card stack and, with a portfolio, the
+ * holdings section, with the gap to the greeting inside it. When a close
+ * changes its height (the next card is shorter, or the last card goes) the
+ * slot's height glides there, so the greeting and everything under it rise
+ * smoothly while the cards move. Instant under reduced motion. Its height is
+ * free (auto) the rest of the time, so the cards' own loading never animates.
+ */
+function TopSlot({ cards, onDismiss, holdings }: { cards: TopCard[]; onDismiss: (card: TopCard) => void; holdings: React.ReactNode }) {
+  const calm = useCalmMotion();
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const pending = useRef(false);
+  const settle = useRef<() => void>();
+  useEffect(() => () => settle.current?.(), []);
+  // After a close has rendered: glide from the pinned height to the new one, then let the height go free again.
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!pending.current || !outer || !inner) return;
+    pending.current = false;
+    void outer.offsetHeight; // the pinned height is laid out first, so the change below transitions
+    outer.style.transition = `height ${STACK_GLIDE_MS}ms ${STACK_EASE}`;
+    outer.style.height = `${inner.offsetHeight}px`;
+    const free = () => {
+      clearTimeout(t);
+      outer.removeEventListener("transitionend", onEnd);
+      outer.style.transition = "";
+      outer.style.height = "";
+      settle.current = undefined;
+    };
+    const onEnd = (e: TransitionEvent) => {
+      if (e.target === outer && e.propertyName === "height") free();
+    };
+    const t = setTimeout(free, STACK_GLIDE_MS + 200);
+    outer.addEventListener("transitionend", onEnd);
+    settle.current = free;
+  });
+  const dismiss = (card: TopCard) => {
+    const outer = outerRef.current;
+    if (!calm && outer) {
+      settle.current?.();
+      outer.style.height = `${outer.offsetHeight}px`;
+      pending.current = true;
+    }
+    onDismiss(card);
+  };
+  const filled = cards.length > 0 || !!holdings;
+  return (
+    <div ref={outerRef} className="today-in">
+      <div ref={innerRef} className={filled ? "space-y-4 pb-8" : undefined}>
+        <TopCardStack cards={cards} onDismiss={dismiss} calm={calm} />
+        {holdings}
+      </div>
+    </div>
+  );
+}
 
 /**
  * The top card with the edge of the next one showing below it, like a deck:
  * the back card slightly narrower, 8px lower and paler. Closing the top card
- * fades it up and away while the back card grows into its place, then the
- * next card's content comes in. Instant under reduced motion. The last card
- * has nothing behind it.
+ * fades it up and away over the next card, which comes forward from the back
+ * card's place; the edge below folds away when nothing is left behind. The
+ * closed card keeps its place in the tree while it leaves (so the orb's
+ * canvas is not remade). Instant under reduced motion.
  */
-function TopCardStack({ cards, onDismiss }: { cards: TopCard[]; onDismiss: (card: TopCard) => void }) {
-  const calm = useCalmMotion();
+function TopCardStack({ cards, onDismiss, calm }: { cards: TopCard[]; onDismiss: (card: TopCard) => void; calm: boolean }) {
   const [leaving, setLeaving] = useState<TopCard | null>(null);
-  // The card that came forward after a close: it fades in once; the first card on the page comes in with the page.
+  // The card that came forward after a close; the first card on the page comes in with the page.
   const [promoted, setPromoted] = useState<TopCard | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const top = cards[0];
+  const top = cards[0] ?? null;
   const behind = cards.length > 1;
-  if (!top) return null;
-  const close = () => {
+  const shown = [...(leaving && leaving !== top ? [leaving] : []), ...(top ? [top] : [])];
+  if (!shown.length) return null;
+  const close = (card: TopCard) => {
     if (leaving) return;
-    const finish = () => {
-      setLeaving(null);
+    if (!calm) {
+      setLeaving(card);
       setPromoted(cards[1] ?? null);
-      onDismiss(top);
-    };
-    if (calm) return finish();
-    setLeaving(top);
-    timer.current = setTimeout(finish, STACK_LEAVE_MS);
+    }
+    onDismiss(card);
   };
-  const motion = calm ? "" : `transition-[opacity,transform] duration-200 ${STACK_EASE}`;
+  const fold = calm ? "" : "transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]";
   return (
     <div className={`relative ${behind ? "pb-2" : ""}`}>
-      {behind ? (
-        // The back card: the top card's size, 8px lower (the stack's bottom padding), so only its lower edge shows.
+      {top ? (
+        // The back card: the top card's size, 8px lower (the stack's bottom padding), so only its lower edge shows; it
+        // folds up behind the top card when nothing is left behind.
         <div
           aria-hidden
-          className={`absolute inset-x-0 bottom-0 top-2 origin-bottom rounded-xl ${CONNECT_SURFACE} ${motion} ${
-            leaving ? "-translate-y-2 opacity-100" : "scale-x-[0.95] opacity-80 dark:opacity-60"
+          className={`absolute inset-x-0 bottom-0 top-2 origin-bottom rounded-xl ${CONNECT_SURFACE} ${fold} ${
+            behind ? "scale-x-[0.95] opacity-80 dark:opacity-60" : "-translate-y-2 opacity-0"
           }`}
         />
       ) : null}
-      <div
-        key={top}
-        className={`relative ${motion} ${promoted === top && !calm ? "[&>section>*]:animate-[today-fade_240ms_ease-out]" : ""} ${leaving ? "pointer-events-none -translate-y-2 opacity-0" : ""}`}
-      >
-        {top === "connect" ? <ConnectBrokerageCard onDismiss={close} /> : <AnalystCard onDismiss={close} />}
-      </div>
+      {shown.map((c) => (
+        <StackCard key={c} leaving={c === leaving} entering={c === promoted && c !== leaving} onLeft={() => setLeaving(null)}>
+          {c === "connect" ? <ConnectBrokerageCard onDismiss={() => close(c)} /> : <AnalystCard onDismiss={() => close(c)} />}
+        </StackCard>
+      ))}
+    </div>
+  );
+}
+
+/** One card in the stack: leaving (laid over the next card, fading up and away) or coming forward from the back card's place. */
+function StackCard({ leaving, entering, onLeft, children }: { leaving: boolean; entering: boolean; onLeft: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onLeftRef = useRef(onLeft);
+  onLeftRef.current = onLeft;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !leaving) return;
+    const a = el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-8px)" }], { duration: STACK_LEAVE_MS, easing: STACK_EASE, fill: "forwards" });
+    a.onfinish = () => onLeftRef.current();
+    return () => a.cancel();
+  }, [leaving]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !entering) return;
+    const a = el.animate(
+      [
+        { opacity: 0.6, transform: "translateY(8px) scaleX(0.95)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: STACK_ENTER_MS, easing: STACK_EASE },
+    );
+    return () => a.cancel();
+  }, [entering]);
+  return (
+    <div ref={ref} className={leaving ? "pointer-events-none absolute inset-x-0 top-0 z-10" : "relative"}>
+      {children}
     </div>
   );
 }
@@ -306,8 +361,11 @@ function DismissButton({ onClick }: { onClick: () => void }) {
 /** A top card's Get started button. */
 const START_BTN = `mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover ${FOCUS}`;
 
-/** The Falcon AI orb: the agent avatars' bloop look-alike (components/ui/orb-bloop-fallback) in the blue palette. */
+/** The Falcon AI orb's colors: the original OrbBloop (components/ui/orb-bloop.tsx, WebGPU) in its blue palette. */
 const ANALYST_ORB = BLOOP_PALETTES[BloopPaletteName.blue];
+/** The canvas's size; the bloop circle fills about 80% of it. */
+const ORB_SIZE = 160;
+const ORB_DELAY_MS = STACK_GLIDE_MS + 150;
 
 /**
  * Meet your analyst: under the connect card in the stack (or the only top
@@ -316,20 +374,31 @@ const ANALYST_ORB = BLOOP_PALETTES[BloopPaletteName.blue];
  * Falcon AI orb sits on its right.
  */
 function AnalystCard({ onDismiss }: { onDismiss: () => void }) {
+  // The orb starts a moment after the card: its WebGPU setup holds the main thread briefly, which would stutter the
+  // stack's glide when this card comes forward.
+  const [orb, setOrb] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setOrb(true), ORB_DELAY_MS);
+    return () => clearTimeout(t);
+  }, []);
   return (
     <section aria-labelledby="today-analyst-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5 [container-type:inline-size]`}>
       <DismissButton onClick={onDismiss} />
       {/* By the card's own width (it can sit in a narrow split pane), so the orb never runs under the text. */}
-      <div aria-hidden className="pointer-events-none absolute right-16 top-1/2 hidden -translate-y-1/2 [@container(min-width:600px)]:block">
-        <OrbBloopFallback
-          size={104}
-          state={BloopState.listen}
-          bloopColorMain={ANALYST_ORB.main}
-          bloopColorLow={ANALYST_ORB.low}
-          bloopColorMid={ANALYST_ORB.mid}
-          bloopColorHigh={ANALYST_ORB.high}
-          className="h-[104px] w-[104px]"
-        />
+      <div aria-hidden className="pointer-events-none absolute right-12 top-1/2 hidden -translate-y-1/2 [@container(min-width:600px)]:block">
+        {orb ? (
+          <OrbBloop
+            size={ORB_SIZE}
+            state={BloopState.listen}
+            audioMode="ambient"
+            bloopColorMain={ANALYST_ORB.main}
+            bloopColorLow={ANALYST_ORB.low}
+            bloopColorMid={ANALYST_ORB.mid}
+            bloopColorHigh={ANALYST_ORB.high}
+            watercolorStrength={0.5}
+            watercolorAnimated={false}
+          />
+        ) : null}
       </div>
       <div className="relative max-w-[420px] pr-8">
         <h2 id="today-analyst-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
