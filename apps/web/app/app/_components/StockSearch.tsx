@@ -22,6 +22,10 @@ import { PositionLogo } from "./tabs/PositionLogo";
  * the input clears it. With the sidebar collapsed, focusing the input widens
  * the sidebar while it has focus (Sidebar.tsx). The dropdown sits in a portal
  * so the sidebar never clips it.
+ *
+ * Elsewhere (the analyst setup's Also watch, today/AnalystSetup.tsx) `onPick`
+ * takes the chosen stock in place of opening it: the input clears and keeps
+ * focus for the next one, and `hotkey` false leaves Cmd/Ctrl+K alone.
  */
 
 const DEBOUNCE_MS = 100;
@@ -34,7 +38,21 @@ type Found = { q: string; results: SymbolResult[]; status: "idle" | "loading" | 
 const cache = new Map<string, SymbolResult[]>();
 const keyOf = (q: string) => q.trim().replace(/\s+/g, " ").toLowerCase();
 
-export function StockSearch({ expanded, hint, tip }: { expanded: boolean; hint: string; tip: TipHandlers }) {
+type StockSearchProps = {
+  /** The sidebar is wide (the input and hint show). */
+  expanded?: boolean;
+  /** The shortcut hint at the right ("⌘K"); none when missing. */
+  hint?: string;
+  tip?: TipHandlers;
+  /** Takes the picked stock instead of opening its ticker tab. */
+  onPick?: (r: SymbolResult) => void;
+  /** Cmd/Ctrl+K focuses this input (the sidebar's); default true. */
+  hotkey?: boolean;
+  placeholder?: string;
+  label?: string;
+};
+
+export function StockSearch({ expanded = true, hint, tip, onPick, hotkey = true, placeholder = "Search", label = "Search stocks" }: StockSearchProps) {
   const { openTicker } = useWorkspace();
   const baseId = useId();
   const listId = `${baseId}-list`;
@@ -96,13 +114,18 @@ export function StockSearch({ expanded, hint, tip }: { expanded: boolean; hint: 
     (r: SymbolResult | undefined) => {
       if (!r) return;
       rememberName(r.ticker, r.name);
-      openTicker(r.ticker);
       pendingEnter.current = false;
+      if (onPick) {
+        onPick(r);
+        setQ("");
+        return;
+      }
+      openTicker(r.ticker);
       returnRef.current = null;
       setQ("");
       inputRef.current?.blur();
     },
-    [openTicker],
+    [onPick, openTicker],
   );
 
   useEffect(() => {
@@ -113,6 +136,7 @@ export function StockSearch({ expanded, hint, tip }: { expanded: boolean; hint: 
 
   // Cmd/Ctrl+K from anywhere in the workspace focuses the input.
   useEffect(() => {
+    if (!hotkey) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
       const input = inputRef.current;
@@ -125,7 +149,7 @@ export function StockSearch({ expanded, hint, tip }: { expanded: boolean; hint: 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [hotkey]);
 
   const hasRows = results.length > 0;
   const emptyText = found.status === "error" ? "Search is unavailable right now" : found.status === "done" && !stale ? "No matches" : null;
@@ -199,15 +223,15 @@ export function StockSearch({ expanded, hint, tip }: { expanded: boolean; hint: 
           ref={inputRef}
           type="text"
           role="combobox"
-          aria-label="Search stocks"
-          aria-keyshortcuts="Control+K Meta+K"
+          aria-label={label}
+          aria-keyshortcuts={hotkey ? "Control+K Meta+K" : undefined}
           aria-expanded={listOpen}
           aria-controls={listId}
           aria-activedescendant={listOpen ? optId(active) : undefined}
           aria-autocomplete="list"
           autoComplete="off"
           spellCheck={false}
-          placeholder="Search"
+          placeholder={placeholder}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onKeyDown}
@@ -219,7 +243,7 @@ export function StockSearch({ expanded, hint, tip }: { expanded: boolean; hint: 
           }}
           className={`${fade} ${wide} ${SEARCH_FIELD_INPUT}`}
         />
-        {q ? null : (
+        {q || !hint ? null : (
           <kbd className={`${fade} ${wide} shrink-0 rounded bg-line/[0.06] px-1 py-px font-sans text-fs-11 leading-fs-15 text-quiet-2`} aria-hidden>
             {hint}
           </kbd>

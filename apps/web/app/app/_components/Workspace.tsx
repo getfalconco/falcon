@@ -380,6 +380,9 @@ function WorkspaceScoped({
   /** Integrations' connect page is open: it brings its own header, so the page header steps aside. */
   const [integrationsConnecting, setIntegrationsConnecting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Today's analyst setup is open in Today's place (today/AnalystSetup.tsx); the page header shows "Today > Make Falcon yours". */
+  const [analystSetup, setAnalystSetup] = useState(false);
+  const todaySetup = useMemo(() => ({ open: analystSetup, onOpen: () => setAnalystSetup(true), onClose: () => setAnalystSetup(false) }), [analystSetup]);
   // The section Settings opens on when something asks for one ("All positions" opens Portfolio).
   const [settingsSection, setSettingsSection] = useState<"portfolio" | null>(null);
   const openSettings = useCallback((section?: "portfolio") => {
@@ -802,6 +805,10 @@ function WorkspaceScoped({
     if (!tab) return null;
     switch (tab.kind) {
       case "dashboard":
+        if (analystSetup) {
+          const back = () => setAnalystSetup(false);
+          return { icon: TAB_ICON.dashboard, name: "Make Falcon yours", trail: { onBack: back, parent: "Today", onParent: back, current: "Make Falcon yours" }, actions, tone: TODAY_BG };
+        }
         return { icon: TAB_ICON.dashboard, name: "Today", detail: <TodayDate />, actions, tone: TODAY_BG };
       case "metrics":
         return { icon: TAB_ICON.metrics, name: "Metrics", actions };
@@ -885,7 +892,7 @@ function WorkspaceScoped({
       // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics and Markets are empty for now.
       return (
         <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
-          {tab.kind === "dashboard" ? <TodayHome signedIn={viewer.client !== null} /> : null}
+          {tab.kind === "dashboard" ? <TodayHome signedIn={viewer.client !== null} setup={todaySetup} /> : null}
         </div>
       );
     }

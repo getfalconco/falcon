@@ -22,6 +22,7 @@ import { useCalmMotion } from "../lab/motion";
 import { ICON_STROKE } from "../Sidebar";
 import HedgeFundBanner, { useHedgeFundCard } from "../HedgeFundBanner";
 import { TodayGlobe } from "./TodayGlobe";
+import { AnalystSetup, SetupSavedNote } from "./AnalystSetup";
 
 /**
  * The top of the Today page: a greeting by the member's local time, a
@@ -72,7 +73,10 @@ const SHOW_TODAY_CARDS = false;
 const ENTRANCE_STEP_MS = 70;
 const entranceDelay = (step: number) => ({ "--today-delay": `${step * ENTRANCE_STEP_MS}ms` }) as CSSProperties;
 
-export function TodayHome({ signedIn }: { signedIn: boolean }) {
+/** The analyst setup (AnalystSetup.tsx), which takes the page's place while open; the Workspace keeps the flag for the pane's header. */
+export type TodaySetup = { open: boolean; onOpen: () => void; onClose: () => void };
+
+export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: TodaySetup }) {
   const data = useTodayData();
   const showConnect = useConnectCard();
   const showHoldings = useHoldingsCard();
@@ -83,6 +87,25 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
   const pageRef = useRef<HTMLDivElement>(null);
   const card = useHedgeFundCard();
   const corner = useCornerCard(pageRef);
+  // The line shown after the analyst setup's Start Falcon (saved, or the preview's nothing saved).
+  const [setupNote, setSetupNote] = useState<{ saved: boolean } | null>(null);
+  const note = setupNote ? <SetupSavedNote saved={setupNote.saved} onGone={() => setSetupNote(null)} /> : null;
+  // While the setup is open it is the Dashboard's page: the rail keeps Dashboard selected, and going elsewhere and
+  // back finds it still open. It is left by the header's back arrow (Today) or by Start Falcon.
+  if (setup.open) {
+    return (
+      <AnalystSetup
+        signedIn={signedIn}
+        onClose={setup.onClose}
+        onDone={(saved) => {
+          // Back to Today with the analyst card closed (as its X does) and a short line.
+          top.dismiss("analyst");
+          setup.onClose();
+          setSetupNote({ saved });
+        }}
+      />
+    );
+  }
   // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 3.5% of the window
   // down (24 to 48px; the globe is placed from the frame, not from this padding), text up to 760px with a narrower composer; above any decoration on the page. The page is a
   // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
@@ -97,7 +120,7 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
     >
       <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
-        <TopSlot cards={top.cards} onDismiss={top.dismiss} />
+        <TopSlot cards={top.cards} onDismiss={top.dismiss} onAnalystStart={setup.onOpen} />
         <div className="today-in" style={entranceDelay(first)}>
           <Greeting signedIn={signedIn} />
           <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
@@ -118,6 +141,7 @@ export function TodayHome({ signedIn }: { signedIn: boolean }) {
         ) : null}
       </div>
     </div>
+    {note}
     {card.show && corner ? (
       // Fixed in the pane's bottom right corner, outside the scrolling page, so it is always in view.
       <HedgeFundBanner
@@ -215,7 +239,7 @@ const STACK_GLIDE_MS = 320;
  * smoothly while the cards move. Instant under reduced motion. Its height is
  * free (auto) the rest of the time, so the cards' own loading never animates.
  */
-function TopSlot({ cards, onDismiss }: { cards: TopCard[]; onDismiss: (card: TopCard) => void }) {
+function TopSlot({ cards, onDismiss, onAnalystStart }: { cards: TopCard[]; onDismiss: (card: TopCard) => void; onAnalystStart: () => void }) {
   const calm = useCalmMotion();
   const outerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
@@ -258,7 +282,7 @@ function TopSlot({ cards, onDismiss }: { cards: TopCard[]; onDismiss: (card: Top
   return (
     <div ref={outerRef} className="today-in">
       <div ref={innerRef} className={filled ? "space-y-4 pb-8" : undefined}>
-        <TopCardStack cards={cards} onDismiss={dismiss} calm={calm} />
+        <TopCardStack cards={cards} onDismiss={dismiss} calm={calm} onAnalystStart={onAnalystStart} />
       </div>
     </div>
   );
@@ -272,7 +296,7 @@ function TopSlot({ cards, onDismiss }: { cards: TopCard[]; onDismiss: (card: Top
  * closed card keeps its place in the tree while it leaves (so the orb's
  * canvas is not remade). Instant under reduced motion.
  */
-function TopCardStack({ cards, onDismiss, calm }: { cards: TopCard[]; onDismiss: (card: TopCard) => void; calm: boolean }) {
+function TopCardStack({ cards, onDismiss, calm, onAnalystStart }: { cards: TopCard[]; onDismiss: (card: TopCard) => void; calm: boolean; onAnalystStart: () => void }) {
   const [leaving, setLeaving] = useState<TopCard | null>(null);
   // The card that came forward after a close; the first card on the page comes in with the page.
   const [promoted, setPromoted] = useState<TopCard | null>(null);
@@ -303,7 +327,7 @@ function TopCardStack({ cards, onDismiss, calm }: { cards: TopCard[]; onDismiss:
       ) : null}
       {shown.map((c) => (
         <StackCard key={c} leaving={c === leaving} entering={c === promoted && c !== leaving} onLeft={() => setLeaving(null)}>
-          {c === "connect" ? <ConnectBrokerageCard onDismiss={() => close(c)} /> : <AnalystCard onDismiss={() => close(c)} />}
+          {c === "connect" ? <ConnectBrokerageCard onDismiss={() => close(c)} /> : <AnalystCard onDismiss={() => close(c)} onStart={onAnalystStart} />}
         </StackCard>
       ))}
     </div>
@@ -376,11 +400,12 @@ const ORB_DELAY_MS = STACK_GLIDE_MS + 150;
 
 /**
  * Make Falcon yours: under the connect card in the stack (or the only top
- * card once a portfolio is connected). Get started opens a new Falcon AI
- * chat, the way the page's composer does (askFalconAI). On wide screens the
+ * card once a portfolio is connected). Get started opens the analyst setup
+ * (AnalystSetup.tsx) in the Today page's place; Start Falcon there closes
+ * this card the way its X does and shows a short line. On wide screens the
  * Falcon AI orb sits on its right.
  */
-function AnalystCard({ onDismiss }: { onDismiss: () => void }) {
+function AnalystCard({ onDismiss, onStart }: { onDismiss: () => void; onStart: () => void }) {
   // The orb starts a moment after the card: its WebGPU setup holds the main thread briefly, which would stutter the
   // stack's glide when this card comes forward.
   const [orb, setOrb] = useState(false);
@@ -414,7 +439,7 @@ function AnalystCard({ onDismiss }: { onDismiss: () => void }) {
         <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
           Falcon already sees your portfolio. Now tell it how you invest, what to watch and when to reach you, and every note it writes will be about your money, not the market in general.
         </p>
-        <button type="button" onClick={() => askFalconAI("")} className={START_BTN}>
+        <button type="button" onClick={onStart} className={START_BTN}>
           Get started
         </button>
       </div>
