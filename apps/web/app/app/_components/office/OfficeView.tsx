@@ -7,7 +7,6 @@ import {
   Activity01Icon,
   Add01Icon,
   ArrowDataTransferHorizontalIcon,
-  Building03Icon,
   Database01Icon,
   Globe02Icon,
   Home01Icon,
@@ -30,7 +29,7 @@ import { ActivityPage } from "./ActivityPage";
  * built. No page header. On its own it is two frames side by side (`frame`,
  * the main panel's frame from Workspace.tsx): the left pane and an empty
  * content frame, 8px apart; in a split pane both sit in that pane. The pane lists Overview and Activity, the fund's departments
- * (roster order, packages/engine/src/fund/roster.ts) and the funds. Picking a
+ * (roster order, packages/engine/src/fund/roster.ts) and a New fund placeholder. Picking a
  * row only selects it for now. The selection and which groups are closed are
  * kept in this browser (STORE_KEY). Below COMPACT_BELOW px of view width (split
  * view, small windows) the pane shrinks to its icons, with names as tooltips.
@@ -38,13 +37,13 @@ import { ActivityPage } from "./ActivityPage";
 
 type HugeIcon = typeof Home01Icon;
 
-/** What the pane selects: a top row, a department, or a fund. */
-type OfficeItem = "overview" | "activity" | `dept:${DepartmentId}` | "fund:falcon";
+/** What the pane selects: a top row or a department. */
+type OfficeItem = "overview" | "activity" | `dept:${DepartmentId}`;
 type Group = "departments" | "funds";
 type Saved = { item: OfficeItem; closed: Group[] };
 
 const STORE_KEY = "falcon.office.v1";
-const DEFAULT: Saved = { item: "fund:falcon", closed: [] };
+const DEFAULT: Saved = { item: "overview", closed: [] };
 const COMPACT_BELOW = 900;
 const PANE_WIDTH = 220;
 const PANE_COMPACT = 56;
@@ -63,7 +62,7 @@ const DEPT_ICON: Record<DepartmentId, HugeIcon> = {
   compliance: JusticeScale01Icon,
 };
 
-const ITEMS = new Set<string>(["overview", "activity", "fund:falcon", ...DEPARTMENTS.map((d) => `dept:${d.id}`)]);
+const ITEMS = new Set<string>(["overview", "activity", ...DEPARTMENTS.map((d) => `dept:${d.id}`)]);
 
 function readSaved(): Saved {
   try {
@@ -174,8 +173,6 @@ export function OfficeView({ frame }: { frame?: string }) {
     );
   };
 
-  const fundOn = saved.item === "fund:falcon";
-
   return (
     <div ref={rootRef} className={`flex min-h-0 min-w-0 flex-1 ${frame ? "gap-2" : ""}`}>
       <nav
@@ -200,24 +197,6 @@ export function OfficeView({ frame }: { frame?: string }) {
           "funds",
           "Funds",
           <ul className={`flex flex-col gap-1.5 pt-1 ${compact ? "" : "px-0.5"}`}>
-            <li>
-              <button
-                type="button"
-                onClick={() => select("fund:falcon")}
-                aria-current={fundOn ? "page" : undefined}
-                aria-label={compact ? "Falcon Fund" : undefined}
-                title={compact ? "Falcon Fund" : undefined}
-                className={`relative flex h-9 items-center gap-2.5 overflow-hidden rounded-lg border text-left text-fs-14 font-medium transition-colors ${FOCUS} ${
-                  compact ? "mx-auto w-9 justify-center" : "w-full px-2.5"
-                } ${fundOn ? "border-iris/25 bg-iris/[0.08] text-fore" : "border-line/[0.08] bg-surface text-fore-3 hover:text-fore"}`}
-              >
-                <span className={fundOn ? "text-iris" : "text-quiet"}>
-                  <Glyph icon={Building03Icon} />
-                </span>
-                {compact ? null : <span className="min-w-0 truncate">Falcon Fund</span>}
-                {fundOn ? <span aria-hidden className="absolute inset-y-0 right-0 w-[3px] bg-iris" /> : null}
-              </button>
-            </li>
             <li>
               <div
                 aria-disabled
