@@ -13,6 +13,8 @@
  * in maintenance). Only brokers SnapTrade offers to this key are listed.
  */
 
+import type { PortfolioImport } from "./portfolio-holdings";
+
 export type BrokerRegion = "us" | "canada" | "europe";
 export const REGION_LABEL: Record<BrokerRegion, string> = { us: "United States", canada: "Canada", europe: "Europe" };
 export const REGIONS: BrokerRegion[] = ["us", "canada", "europe"];
@@ -50,4 +52,79 @@ export function filterBrokers(list: readonly Broker[], query: string, regions: R
   const fold = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const q = fold(query);
   return list.filter((b) => (!q || fold(b.name).includes(q) || fold(b.slug).includes(q)) && (!regions.size || b.regions.some((r) => regions.has(r))));
+}
+
+/* ------------------------------------------------------------------ test integration */
+
+/**
+ * Developer test integration: "Robinhood [TEST]" in Integrations. Its Connect
+ * skips SnapTrade and hands a fixed sample Robinhood portfolio (testBrokerImport)
+ * to the same save path a real broker import takes (setPortfolio, then
+ * saveImport: POST /api/portfolio/holdings, validated and stored on the
+ * member's account; in the preview it is kept in memory for the visit).
+ * Quantities and average costs are fixed; prices and values are live.
+ * Shift+R (DevResetHotkey) clears it. Set to false to hide it.
+ */
+export const TEST_BROKER_INTEGRATION = true;
+
+export const TEST_BROKER: Broker = { slug: "robinhood-test", name: "Robinhood [TEST]", regions: ["us"], icon: app("robinhood.png"), snaptrade: "" };
+export const TEST_BROKER_DESCRIPTION = "Adds a sample Robinhood portfolio. For testing.";
+
+/** A broker account id (lib/portfolio-holdings.ts ACCOUNT_ID); fixed, so connecting again replaces the same account. */
+const TEST_ACCOUNT_ID = "b_7e5700000000000000000001";
+const TEST_CASH = 3_284.17;
+const TEST_HOLDINGS: readonly { kind: "stock" | "etf"; ticker: string; name: string; quantity: number; avgCost: number }[] = [
+  { kind: "stock", ticker: "AAPL", name: "Apple Inc.", quantity: 40, avgCost: 212.4 },
+  { kind: "stock", ticker: "NVDA", name: "NVIDIA Corp", quantity: 120, avgCost: 118.75 },
+  { kind: "stock", ticker: "MSFT", name: "Microsoft Corp", quantity: 18, avgCost: 402.1 },
+  { kind: "stock", ticker: "AMZN", name: "Amazon.com Inc.", quantity: 35, avgCost: 178.6 },
+  { kind: "stock", ticker: "GOOGL", name: "Alphabet Inc.", quantity: 30, avgCost: 165.25 },
+  { kind: "stock", ticker: "TSLA", name: "Tesla Inc.", quantity: 15, avgCost: 241.8 },
+  { kind: "etf", ticker: "VOO", name: "Vanguard S&P 500 ETF", quantity: 12, avgCost: 498.3 },
+];
+
+/**
+ * The sample import, shaped like a SnapTrade broker import (source "broker",
+ * one Robinhood account). No price or market value: the live quote values it.
+ * The account's total is its cash plus the positions at cost.
+ */
+export function testBrokerImport(now = Date.now()): PortfolioImport {
+  const asOf = new Date(now).toISOString();
+  const atCost = TEST_HOLDINGS.reduce((s, h) => s + h.quantity * h.avgCost, 0);
+  return {
+    source: "broker",
+    accounts: [
+      {
+        id: TEST_ACCOUNT_ID,
+        source: "broker",
+        name: "Individual",
+        institution: "Robinhood",
+        numberLast4: "5309",
+        currency: "USD",
+        totalValue: Math.round((TEST_CASH + atCost) * 100) / 100,
+        cash: TEST_CASH,
+        buyingPower: TEST_CASH,
+        holdingsUnavailable: false,
+        asOf,
+      },
+    ],
+    positions: TEST_HOLDINGS.map((h) => ({
+      accountId: TEST_ACCOUNT_ID,
+      kind: h.kind,
+      symbol: h.ticker,
+      ticker: h.ticker,
+      name: h.name,
+      quantity: h.quantity,
+      avgCost: h.avgCost,
+      price: null,
+      marketValue: null,
+      unrealizedPnl: null,
+      currency: "USD",
+      optionType: null,
+      strike: null,
+      expiry: null,
+      multiplier: null,
+      asOf,
+    })),
+  };
 }

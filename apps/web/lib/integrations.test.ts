@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BROKERS, brokerDescription, filterBrokers } from "./integrations";
+import { BROKERS, TEST_BROKER, brokerDescription, filterBrokers, testBrokerImport } from "./integrations";
+import { cleanImport } from "./portfolio-holdings";
 
 const WEB = join(__dirname, "..");
 
@@ -31,4 +32,15 @@ test("search: by name, case and punctuation ignored; regions narrow it", () => {
   assert.deepEqual(names("", ["canada"]), ["Interactive Brokers", "Webull", "Questrade", "Wealthsimple"]);
   assert.deepEqual(names("", ["europe"]), ["Interactive Brokers", "Trading 212"]);
   assert.deepEqual(names("web", ["europe"]), []);
+});
+
+test("the test integration's sample import passes the import validation unchanged", () => {
+  const now = Date.UTC(2026, 11, 19, 15);
+  const imp = testBrokerImport(now);
+  const checked = cleanImport(imp, now);
+  assert.ok(checked.ok);
+  assert.deepEqual(checked.value, imp);
+  assert.equal(imp.accounts[0]!.institution, "Robinhood");
+  assert.ok(imp.positions.length >= 5 && imp.positions.length <= 8);
+  assert.equal(TEST_BROKER.icon.src, BROKERS.find((b) => b.slug === "robinhood")!.icon.src);
 });

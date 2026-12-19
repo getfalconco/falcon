@@ -42,8 +42,8 @@ export type WorkspaceApi = {
   getToken: () => Promise<string | null>;
   /** Sizes and live prices (lib/workspace/holdings.ts): stored rows for the signed-in main workspace, quotes only elsewhere. In memory only. */
   holdings: HoldingsState;
-  /** Saves an import's positions and balances (signed-in main workspace only); `stored` false when sizes cannot be kept. Throws with a message. */
-  saveImport: (imp: PortfolioImport) => Promise<{ stored: boolean }>;
+  /** Saves an import's positions and balances (signed-in main workspace only); `stored` false when sizes cannot be kept. Throws with a message. `keepInMemory`: elsewhere, shown for this page visit instead. */
+  saveImport: (imp: PortfolioImport, opts?: { keepInMemory?: boolean }) => Promise<{ stored: boolean }>;
   /** Removes every stored account and position ("Clear portfolio"). Never throws. */
   clearHoldings: () => Promise<void>;
   /** Re-reads sizes and prices now. */

@@ -4,7 +4,20 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CheckmarkCircle02Icon, Compass01Icon, FilterHorizontalIcon, Search01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { BROKERS, REGIONS, REGION_LABEL, brokerDescription, filterBrokers, type Broker, type BrokerRegion } from "@/lib/integrations";
+import {
+  BROKERS,
+  REGIONS,
+  REGION_LABEL,
+  TEST_BROKER,
+  TEST_BROKER_DESCRIPTION,
+  TEST_BROKER_INTEGRATION,
+  brokerDescription,
+  filterBrokers,
+  testBrokerImport,
+  type Broker,
+  type BrokerRegion,
+} from "@/lib/integrations";
+import { holdingsOf } from "@/lib/portfolio-holdings";
 import { fetchPortfolioSources, importBrokerHoldings, openBrokerWindow, type PortfolioSources } from "@/lib/portfolio-client";
 import { useWorkspace } from "../context";
 import { ConnectPage } from "./ConnectPage";
@@ -24,6 +37,10 @@ import { ConnectPage } from "./ConnectPage";
  * A card's Connect first opens ConnectPage for that integration in place of
  * the grid and its top row; `onConnectPage` tells the Workspace so it hides
  * the page header too. The page's own Connect button runs the import.
+ *
+ * Robinhood [TEST] (TEST_BROKER_INTEGRATION in lib/integrations.ts), after
+ * Falcon Paper: its Connect skips SnapTrade and saves a sample Robinhood
+ * import through the same steps as a real one (connectTest).
  *
  * Entrance: the top row, the heading and the cards fade and rise one after
  * another (.today-in in globals.css; no delays under reduced motion).
@@ -45,6 +62,8 @@ export const FALCON_PAPER: Broker = {
   snaptrade: "",
 };
 const FALCON_PAPER_DESCRIPTION = "Practice trading with a paper account.";
+const CATALOG: Broker[] = TEST_BROKER_INTEGRATION ? [FALCON_PAPER, TEST_BROKER, ...BROKERS] : [FALCON_PAPER, ...BROKERS];
+const DESCRIPTION: Record<string, string> = { [FALCON_PAPER.slug]: FALCON_PAPER_DESCRIPTION, [TEST_BROKER.slug]: TEST_BROKER_DESCRIPTION };
 
 type Tab = "browse" | "connected";
 type Note = { tone: "ok" | "error"; text: string };
@@ -80,7 +99,7 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
   useEffect(() => () => onConnectPage?.(false), [onConnectPage]);
   const closePage = useCallback(() => setOpened(null), []);
 
-  const shown = useMemo(() => (tab === "browse" ? filterBrokers([FALCON_PAPER, ...BROKERS], query, regions) : []), [tab, query, regions]);
+  const shown = useMemo(() => (tab === "browse" ? filterBrokers(CATALOG, query, regions) : []), [tab, query, regions]);
 
   const connect = useCallback(
     async (broker: Broker) => {
@@ -116,6 +135,24 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
     [busy, getToken, preview, saveImport, setPortfolio, sources],
   );
 
+  /** Robinhood [TEST]: the sample import, saved like a real one (in memory in the preview). */
+  const connectTest = useCallback(async () => {
+    if (busy) return;
+    setNote(null);
+    setBusy(TEST_BROKER.slug);
+    try {
+      const imp = testBrokerImport();
+      const holdings = holdingsOf(imp);
+      setPortfolio(holdings.map((h) => ({ ticker: h.ticker, name: h.name })));
+      await saveImport(imp, { keepInMemory: preview });
+      setNote({ tone: "ok", text: `Imported ${holdings.length} ${holdings.length === 1 ? "position" : "positions"} from your broker.` });
+    } catch (err) {
+      setNote({ tone: "error", text: err instanceof Error ? err.message : "We couldn't connect your broker." });
+    } finally {
+      setBusy(null);
+    }
+  }, [busy, preview, saveImport, setPortfolio]);
+
   if (opened) {
     const paper = opened === FALCON_PAPER;
     return (
@@ -125,7 +162,7 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
         note={note}
         onBack={closePage}
         // Falcon Paper: Connect does nothing for now; its instructions will be added later.
-        onConnect={paper ? () => {} : () => void connect(opened)}
+        onConnect={paper ? () => {} : opened === TEST_BROKER ? () => void connectTest() : () => void connect(opened)}
       />
     );
   }
@@ -165,12 +202,11 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
             {shown.length ? (
               <ul className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,272px),1fr))] gap-3">
                 {shown.map((b, i) => {
-                  const paper = b === FALCON_PAPER;
                   return (
                     <li key={b.slug} className="today-in" style={enter(2 + i)}>
                       <BrokerCard
                         broker={b}
-                        description={paper ? FALCON_PAPER_DESCRIPTION : undefined}
+                        description={DESCRIPTION[b.slug]}
                         busy={busy === b.slug}
                         disabled={busy !== null}
                         onConnect={() => setOpened(b)}

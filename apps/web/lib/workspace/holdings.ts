@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FUNNEL_TEST_MODE } from "../funnel-test-mode";
 import { clearHoldings, createPaperAccount, deletePaperAccount, fetchHoldings, saveHoldings, type HoldingsData } from "../portfolio-client";
-import { PAPER_ACCOUNT_ID, type PortfolioAccount, type PortfolioImport } from "../portfolio-holdings";
+import { PAPER_ACCOUNT_ID, valuePortfolio, type PortfolioAccount, type PortfolioImport } from "../portfolio-holdings";
 import { paperAccount, withPaper } from "../paper-account";
 import { marketStatus } from "./market-status";
 import { newTestSeed } from "./test-portfolio";
@@ -30,6 +30,11 @@ import { newTestSeed } from "./test-portfolio";
  * comes back on the next toggle; `paper` and `status` stay the real ones, so
  * the setup card's tasks never move. Saving, clearing and paper actions are
  * refused while it is on. Nothing of it is stored anywhere.
+ *
+ * `saveImport(imp, { keepInMemory: true })` outside sizes mode (the preview's
+ * Robinhood [TEST] integration, lib/integrations.ts) keeps the import for this
+ * page visit: its accounts join `data` and its positions are valued with the
+ * live quotes the ticker list already fetches. Nothing of it is stored.
  */
 
 export type HoldingsMode = "sizes" | "fixture" | "quotes";
@@ -68,6 +73,8 @@ export function useHoldings(
   const [state, setState] = useState<Omit<HoldingsState, "paper" | "paperInMemory" | "test" | "seed">>({ mode, data: null, status: "loading" });
   // A paper account that could not be stored: this page visit's memory only.
   const [localPaper, setLocalPaper] = useState<PortfolioAccount | null>(null);
+  // An import that could not be stored, kept on request (saveImport keepInMemory): this page visit's memory only.
+  const [localImport, setLocalImport] = useState<PortfolioImport | null>(null);
   const key = tickers.join(",");
   const keyRef = useRef(key);
   keyRef.current = key;
@@ -151,10 +158,17 @@ export function useHoldings(
     };
   }, [enabled]);
 
-  /** Saves an import (sizes mode only); `stored` false when sizes cannot be stored here or yet. Throws with a message on failure. */
+  /**
+   * Saves an import (sizes mode only); `stored` false when sizes cannot be stored here or yet. Throws with a message on failure.
+   * `keepInMemory`: outside sizes mode, the import is shown for this page visit instead.
+   */
   const saveImport = useCallback(
-    async (imp: PortfolioImport): Promise<{ stored: boolean }> => {
-      if (mode !== "sizes" || testRef.current) return { stored: false };
+    async (imp: PortfolioImport, { keepInMemory = false }: { keepInMemory?: boolean } = {}): Promise<{ stored: boolean }> => {
+      if (testRef.current) return { stored: false };
+      if (mode !== "sizes") {
+        if (keepInMemory) setLocalImport(imp);
+        return { stored: false };
+      }
       const token = await getToken();
       if (!token) return { stored: false };
       const saved = await saveHoldings({ Authorization: `Bearer ${token}` }, imp);
@@ -168,6 +182,7 @@ export function useHoldings(
   const clear = useCallback(async () => {
     if (testRef.current) return;
     setLocalPaper(null);
+    setLocalImport(null);
     setState((s) => (s.data ? { ...s, data: { ...s.data, accounts: [], positions: [], totals: [], weightCurrency: null, benchmark: null } } : s));
     if (mode !== "sizes") return;
     const token = await getToken();
@@ -210,11 +225,19 @@ export function useHoldings(
 
   const holdings: HoldingsState = useMemo(() => {
     const storedPaper = state.data?.accounts.find((a) => a.id === PAPER_ACCOUNT_ID) ?? null;
-    const data = state.data && localPaper ? { ...state.data, accounts: withPaper(state.data.accounts, localPaper) } : state.data;
+    let data = state.data;
+    if (data && localImport) {
+      // The kept import replaces its own accounts and their positions, valued like the route values stored rows.
+      const ids = new Set(localImport.accounts.map((a) => a.id));
+      const accounts = [...data.accounts.filter((a) => !ids.has(a.id)), ...localImport.accounts];
+      const v = valuePortfolio([...data.positions.filter((p) => !ids.has(p.accountId)), ...localImport.positions], data.market, accounts);
+      data = { ...data, accounts, positions: v.positions, totals: v.totals, weightCurrency: v.weightCurrency };
+    }
+    if (data && localPaper) data = { ...data, accounts: withPaper(data.accounts, localPaper) };
     const paper = localPaper ?? storedPaper;
     if (test) return { ...state, mode: "fixture", data: test.data, paper, paperInMemory: localPaper !== null, test: true, seed: test.seed };
     return { ...state, data, paper, paperInMemory: localPaper !== null, test: false, seed: null };
-  }, [localPaper, state, test]);
+  }, [localImport, localPaper, state, test]);
 
   return { holdings, saveImport, clearHoldings: clear, refreshHoldings: refresh, createPaper, clearPaper, toggleTest };
 }
