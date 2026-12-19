@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE_ROOT } from "../http.ts";
-// @ts-expect-error plain .mjs without types (the Graph's SIC to GICS sector map)
+// @ts-ignore plain .mjs without types in the engine (the Graph's SIC to GICS sector map); typed where allowJs is on (the website)
 import { SECTORS, sectorFor } from "../../../../apps/web/scripts/sic-sectors.mjs";
 import { MARKET_ETF, SECTOR_ETF } from "../study/earnings-events.ts";
 

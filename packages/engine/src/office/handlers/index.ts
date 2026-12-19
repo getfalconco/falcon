@@ -7,10 +7,20 @@
 
 import type { JobHandler } from "../queue.ts";
 import type { Queue } from "../types.ts";
+import { dataHandler } from "./data.ts";
+import { macroHandler } from "./macro.ts";
+import { quantHandler } from "./quant.ts";
+import { researchHandler } from "./research.ts";
+import { riskHandler } from "./risk.ts";
 import { TWIN_HANDLER } from "./twin.ts";
 
 export const OFFICE_HANDLERS: Partial<Record<Queue, JobHandler>> = {
-  // research, quant, risk, macro, data: B2 (this folder)
+  // B2: data, research, quant, macro, risk (this folder)
+  data: dataHandler,
+  research: researchHandler,
+  quant: quantHandler,
+  macro: macroHandler,
+  risk: riskHandler,
   // twin: B3
   // morning, alert, thesis: B4
   twin: TWIN_HANDLER,
@@ -21,3 +31,11 @@ export function officeHandlers(queues?: readonly Queue[]): Partial<Record<Queue,
   if (!queues?.length) return { ...OFFICE_HANDLERS };
   return Object.fromEntries(Object.entries(OFFICE_HANDLERS).filter(([q]) => queues.includes(q as Queue))) as Partial<Record<Queue, JobHandler>>;
 }
+
+export { officeDeps, resetOfficeDeps, setOfficeDeps, type GraphEdge, type OfficeDeps } from "./deps.ts";
+export { anthropicOfficeModel, mockOfficeModel, type OfficeModel } from "./model.ts";
+export { researchCard } from "./research.ts";
+export { quantCard } from "./quant.ts";
+export { riskCard } from "./risk.ts";
+export { macroCard } from "./macro.ts";
+export { dataCard } from "./data.ts";
