@@ -26,3 +26,17 @@ test("targetOf and runnerView: the follow-up after the job, waits, pending", () 
   assert.equal(v.followUps.length, 1);
   assert.equal(runnerView(done, [], "idle", NOW).pending, false);
 });
+
+test("hidden event jobs: driven once the card's own work is done, never shown, pending until they end", () => {
+  const done = job({ state: "done" });
+  const quant = job({ id: "q", queue: "quant", state: "done" });
+  const thesis = job({ id: "t", queue: "thesis", layer: "user", userId: "someone", state: "queued" });
+  const later = job({ id: "w", queue: "thesis", layer: "user", userId: "someone", state: "queued", runAfter: new Date(NOW + 30_000).toISOString() });
+  assert.equal(targetOf(done, [quant], [later, thesis], NOW)!.id, "t", "a due one first");
+  assert.equal(targetOf(job({}), [quant], [thesis], NOW)!.id, "j", "the card's job before any hidden one");
+  const v = runnerView(done, [quant], "stepped", NOW, [thesis]);
+  assert.equal(v.pending, true);
+  assert.equal(v.followUps.length, 1, "hidden jobs are not on the card");
+  assert.equal(runnerView(done, [quant], "waiting", NOW, [later]).retryInMs, 30_000);
+  assert.equal(runnerView(done, [quant], "idle", NOW, [job({ id: "t", state: "done" })]).pending, false);
+});

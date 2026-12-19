@@ -90,6 +90,8 @@ import {
 } from "../news/store.ts";
 import { measurementMarkdown, observations } from "../news/report.ts";
 import type { OutcomeRow } from "../news/measure.ts";
+import { officeConfig } from "../office/budget.ts";
+import { queueStoryAlerts } from "../office/handlers/triggers.ts";
 
 const REPO = path.resolve(ENGINE_ROOT, "..", "..");
 const RESEARCH = path.join(REPO, "research", "news-classification");
@@ -329,6 +331,7 @@ async function cmdLive() {
       const res = await classifyLive(pending, { classifier, universe, ctx: contexts(universe), sink, budgetUsd: budget, concurrency: 4, deadline: now + 8 * 60_000, log, adjust });
       classified = res.records.length;
       cost = res.usage.costUsd;
+      await officeAlerts(pool, res.records);
       if (classified < pending.length) {
         stopped = res.halted ? `account: ${res.halted}` : spent + cost >= cap ? "daily_cap" : cost >= budget ? "budget" : Date.now() >= now + 8 * 60_000 ? "time" : "unanswered";
         if (res.halted) accountWarning(res.halted, pending.length - classified);
@@ -340,6 +343,21 @@ async function cmdLive() {
   } finally {
     await pool.end().catch(() => undefined);
   }
+}
+
+/**
+ * The Analyst Office's alert jobs for stories this run labeled high impact
+ * (office/handlers/triggers.ts queueStoryAlerts): only while OFFICE_SCHEDULES
+ * is on (the workflow passes the repo variable), only on tickers a member
+ * holds. Never stops the labeling.
+ */
+async function officeAlerts(pool: ReturnType<typeof createPool>, records: readonly ClassificationRecord[]): Promise<void> {
+  const config = officeConfig(process.env);
+  if (!config.schedulesOn) return;
+  const high = records.filter((r) => r.status === "ok" && r.label?.impact === "high").map((r) => ({ storyId: r.storyId, tickers: (r.label?.affected ?? []).map((a) => a.ticker) }));
+  if (!high.length) return;
+  const q = await queueStoryAlerts(pool, high, config);
+  log(`office alerts: ${high.length} high impact; ${q.queued} queued, ${q.existing} already queued, ${q.refused} refused, ${q.skipped} not held by a member`);
 }
 
 /** The Actions annotation for a run the Anthropic account stopped (no credit, a refused key): nothing is labeled until someone fixes the account. */

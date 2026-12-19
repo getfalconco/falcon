@@ -10,6 +10,8 @@
 # (apps/web/netlify/functions/news-sweep.mts) runs the news sweeper every
 # minute and the SEC filings sweeper every 2 minutes on production. Netlify
 # bills its wall time, so the sweeps burst rather than sleep between calls.
+# office-schedule.mts (every 10 minutes) runs the Analyst Office's morning
+# notes and queue drain; it returns at once while OFFICE_SCHEDULES is off.
 [functions]
   directory = "apps/web/netlify/functions"
 

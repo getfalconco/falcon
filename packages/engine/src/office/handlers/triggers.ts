@@ -1,0 +1,166 @@
+/**
+ * What sets the office's follow-up work off, and the switches each waits for
+ * (apps/web/lib/office/README.md, "Triggers"):
+ *
+ *   - a shared event_note or test_report clears (pipeline.ts reviewPhase):
+ *     thesis checks for the members watching its tickers. Event driven, so
+ *     they may run while OFFICE_SCHEDULES is off, but then only for documents
+ *     a member asked for (a `requested` job); they are user-layer jobs, so
+ *     they count against the user cap like any other.
+ *   - a test_report clears (the end of research, then quant): a Twin round
+ *     for each member whose paper copy holds its tickers, once a member a
+ *     day, only while OFFICE_TWIN is on (and, with schedules off, again only
+ *     for member-asked documents).
+ *   - the news classifier marks a story high impact (cli/news-classify.ts
+ *     live): an alert job, only while OFFICE_SCHEDULES is on (with no
+ *     runner draining the queue the jobs would only pile up) and only when
+ *     a member holds one of its tickers.
+ *   - the morning notes (dueMorningMembers, enqueueDueMorningNotes): the
+ *     scheduled function apps/web/netlify/functions/office-schedule.mts, which
+ *     returns at once while OFFICE_SCHEDULES is off.
+ *
+ * Nothing here throws into its caller's work: a trigger that fails is
+ * logged (no member data) and the document or label stands.
+ */
+
+import type { OfficeConfig } from "../budget.ts";
+import type { Db } from "../db.ts";
+import { cleanTickers, jobDedupeKey, nyDay } from "../keys.ts";
+import { enqueueJob } from "../queue.ts";
+import type { Job, OfficeDoc } from "../types.ts";
+import { enqueueStoryAlert } from "./alert.ts";
+import { enqueueMorningNote } from "./morning.ts";
+import { holdersOf, localDay, noteSettingsOf, zonedInstant, type NoteSettings } from "./notes.ts";
+import { enqueueThesisChecks, WATCHED_KINDS } from "./thesis.ts";
+
+type Counts = { queued: number; existing: number; refused: number };
+const zero = (): Counts => ({ queued: 0, existing: 0, refused: 0 });
+
+const log = (what: string, err: unknown) => console.warn("[office/triggers]", what, err instanceof Error ? err.message.slice(0, 200) : "failed");
+
+/** Whether follow-ups of a document may be queued: always with schedules on; with them off only for a member-asked job's document. Pure. */
+export function followUpsAllowed(job: Pick<Job, "layer"> | null, config: Pick<OfficeConfig, "schedulesOn">): boolean {
+  return config.schedulesOn || job?.layer === "requested";
+}
+
+/** Members whose active paper copy started with or holds any of the tickers. */
+export async function twinHoldersOf(db: Db, tickers: readonly string[]): Promise<string[]> {
+  const list = cleanTickers(tickers);
+  if (!list.length) return [];
+  const r = await db.query<{ user_id: string }>(
+    `select b.user_id::text as user_id from public.twin_books b
+      where b.status = 'active'
+        and (exists (select 1 from jsonb_array_elements(b.seed) e where upper(e->>'ticker') = any($1::text[]))
+          or exists (select 1 from jsonb_array_elements(b.positions) e where upper(e->>'ticker') = any($1::text[]) and (e->>'shares')::numeric > 0))`,
+    [list],
+  );
+  return r.rows.map((x) => x.user_id);
+}
+
+/** Queues one Twin round per holder (one a member a day: the key leaves the document out). */
+export async function enqueueTwinRounds(db: Db, doc: Pick<OfficeDoc, "id" | "tickers">, config: OfficeConfig, nowMs = Date.now()): Promise<Counts> {
+  const out = zero();
+  if (!config.twinOn) return out;
+  const day = nyDay(nowMs);
+  for (const userId of await twinHoldersOf(db, doc.tickers)) {
+    const dedupeKey = jobDedupeKey({ queue: "twin", layer: "user", userId, tickers: [], eventRef: null, day, question: null });
+    const e = await enqueueJob(db, { queue: "twin", source: "alert", layer: "user", userId, tickers: cleanTickers(doc.tickers), eventRef: doc.id, day, dedupeKey }, { config, nowMs });
+    out[e.outcome]++;
+  }
+  return out;
+}
+
+/**
+ * After a shared document cleared: thesis checks (event_note, test_report)
+ * and Twin rounds (test_report). `job` is the job that wrote it. Safe to call
+ * again (the queue dedupes). Never throws.
+ */
+export async function afterDocCleared(db: Db, doc: Pick<OfficeDoc, "id" | "kind" | "scope" | "status" | "tickers">, job: Pick<Job, "layer"> | null, config: OfficeConfig): Promise<{ thesis: Counts; twin: Counts }> {
+  const out = { thesis: zero(), twin: zero() };
+  if (doc.scope !== "shared" || doc.status !== "cleared" || !(WATCHED_KINDS as readonly string[]).includes(doc.kind)) return out;
+  if (!followUpsAllowed(job, config)) return out;
+  try {
+    out.thesis = await enqueueThesisChecks(db, doc, config);
+  } catch (err) {
+    log("thesis checks", err);
+  }
+  if (doc.kind === "test_report" && config.twinOn) {
+    try {
+      out.twin = await enqueueTwinRounds(db, doc, config);
+    } catch (err) {
+      log("twin rounds", err);
+    }
+  }
+  return out;
+}
+
+/**
+ * Alert jobs for stories the classifier just marked high impact: nothing
+ * while OFFICE_SCHEDULES is off, and only stories on a ticker some member
+ * holds (an alert job for nobody would still reserve its estimate). Never
+ * throws.
+ */
+export async function queueStoryAlerts(db: Db, stories: readonly { storyId: string; tickers: readonly string[] }[], config: OfficeConfig): Promise<{ queued: number; existing: number; refused: number; skipped: number }> {
+  const out = { queued: 0, existing: 0, refused: 0, skipped: 0 };
+  if (!config.schedulesOn || !stories.length) return out;
+  try {
+    const held = new Set((await holdersOf(db, [...new Set(stories.flatMap((s) => cleanTickers(s.tickers)))])).map((h) => h.ticker));
+    for (const s of stories) {
+      if (!cleanTickers(s.tickers).some((t) => held.has(t))) {
+        out.skipped++;
+        continue;
+      }
+      const e = await enqueueStoryAlert(db, s.storyId, config);
+      if (e.outcome === "skipped") out.skipped++;
+      else out[e.outcome]++;
+    }
+  } catch (err) {
+    log("story alerts", err);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ the morning schedule */
+
+/** How long before a member's chosen time their note is queued, and how late a missed run still queues it. */
+export const MORNING_LEAD_MS = 30 * 60_000;
+export const MORNING_LATE_MS = 3 * 3_600_000;
+
+/** Whether a member's morning note is due at `nowMs`: from MORNING_LEAD_MS before their time, on their local date, until MORNING_LATE_MS after it. Pure. */
+export function morningDue(nowMs: number, s: Pick<NoteSettings, "morningNote" | "timeZone">): boolean {
+  // The coming time, or one that passed late in the evening before midnight.
+  const days = new Set([localDay(nowMs + MORNING_LEAD_MS, s.timeZone), localDay(nowMs - MORNING_LATE_MS, s.timeZone)]);
+  return [...days].some((day) => {
+    const at = zonedInstant(day, s.morningNote, s.timeZone);
+    return nowMs >= at - MORNING_LEAD_MS && nowMs < at + MORNING_LATE_MS;
+  });
+}
+
+/** Members a morning note is for (stored holdings or an active thesis) whose note is due now. */
+export async function dueMorningMembers(db: Db, nowMs = Date.now(), limit = 500): Promise<string[]> {
+  const r = await db.query<{ id: string; meta: Record<string, unknown> | null }>(
+    `select u.id::text as id, u.raw_user_meta_data as meta from auth.users u
+      where exists (select 1 from public.portfolio_positions p where p.user_id = u.id)
+         or exists (select 1 from public.user_theses t where t.user_id = u.id and t.status = 'active')
+      order by u.created_at limit $1`,
+    [limit],
+  );
+  return r.rows.filter((x) => morningDue(nowMs, noteSettingsOf(x.meta ?? {}))).map((x) => x.id);
+}
+
+/** Queues today's note for every member it is due for (scheduled source: refused while OFFICE_SCHEDULES is off; the queue dedupes a member's day). */
+export async function enqueueDueMorningNotes(db: Db, config: OfficeConfig, nowMs = Date.now()): Promise<Counts & { due: number }> {
+  const out = { ...zero(), due: 0 };
+  if (!config.schedulesOn) return out;
+  const due = await dueMorningMembers(db, nowMs);
+  out.due = due.length;
+  for (const userId of due) {
+    try {
+      const e = await enqueueMorningNote(db, userId, config, { source: "schedule" });
+      out[e.outcome]++;
+    } catch (err) {
+      log("morning note", err);
+    }
+  }
+  return out;
+}

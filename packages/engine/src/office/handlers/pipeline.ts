@@ -27,6 +27,8 @@ import { markStep, plannedSteps, type JobHandler, type JobStepContext, type JobS
 import { docFromRow, type Row } from "../rows.ts";
 import type { DocKind, Job, JobStep, Layer, OfficeDoc, Queue, RunTrigger, Scope } from "../types.ts";
 import { officeCompliance } from "./compliance.ts";
+import { afterDocCleared } from "./triggers.ts";
+import { officeConfig } from "../budget.ts";
 import { factLines } from "../../fund/facts.ts";
 import { officeDeps, type OfficeDeps } from "./deps.ts";
 import { askOffice, officeSystem, proseOf, withoutDocIds, type OfficeAgent } from "./model.ts";
@@ -285,7 +287,11 @@ export function reviewPhase(r: ReviewSpec): Phase {
           cost = comp.costUsd();
         }
       }
-      if (status === "cleared") return { kind: "next", costUsd: cost, payload: { [`${r.docKey}Status`]: "cleared" } };
+      if (status === "cleared") {
+        // Thesis checks and Twin rounds on a cleared shared note or test (triggers.ts: gated, deduped, never throws).
+        await afterDocCleared(db, { ...doc, status }, job, officeConfig(process.env));
+        return { kind: "next", costUsd: cost, payload: { [`${r.docKey}Status`]: "cleared" } };
+      }
       const rewrites = Number(c.payload[`${r.key}Rewrites`] ?? 0);
       if (r.rewrite && rewrites < 1) {
         const writeKey = r.rewrite;
