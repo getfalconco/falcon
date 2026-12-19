@@ -42,6 +42,7 @@ import { addDays, isNyseSession } from "../study/abnormal.ts";
 import { SCORE_METHOD_VERSION, SCORE_PRICE_SOURCE, anchorOf, correctTimes, scoreClaimWindow, windowOf, type ScoreRow } from "../news/claim-score.ts";
 import { ISSUER_RULE_VERSION, NO_ISSUER_INFO, candidateFlagOf, issuerInfo, issuerRelation, type IssuerInfo } from "../news/issuer.ts";
 import { GRAPH_RELATIONS, LINK_METHOD_VERSION, PROMOTION_RULE, eventKeyOf, independent, linkIdOf, pairKeyOf, promotionDecision, type CandidateObservation } from "../news/link-learning.ts";
+import { NEWEST_DONE } from "../../../../apps/web/lib/news/process/current.ts";
 
 const log = (l: string) => console.log(l);
 const dashed = (t: string) => t.replace(/\./g, "-");
@@ -80,7 +81,8 @@ const CLAIMS_SQL = `
          n.result->'story'->>'primary' as primary_ticker, n.result->>'eventType' as event_type, n.result->'story'->>'headline' as headline,
          (select k.impact from public.news_classifications k where k.story_id = c.story_id and k.status = 'ok' order by k.created_at desc limit 1) as impact,
          (select a from jsonb_array_elements(coalesce(n.result->'affected', '[]'::jsonb)) a where a->>'ticker' = c.ticker limit 1) as affected
-    from public.news_claims c join public.news_processing n on n.id = c.processing_id`;
+    from public.news_claims c join public.news_processing n on n.id = c.processing_id
+   where ${NEWEST_DONE("n")}`;
 
 type Affected = { link?: string; role?: string; reason?: string; graph?: { relation?: string; tier?: string } | null; evidence?: { quote?: string; found?: boolean } | null; sourceLabel?: string | null };
 

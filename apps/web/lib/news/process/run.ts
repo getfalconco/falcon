@@ -67,7 +67,7 @@ import { LINK_METHOD, dotted, historyKinds, measureLinkHistory, roleOfRelation, 
 import { RELATED_METHOD, relatedAsOf, type RelatedCompany } from "./related.ts";
 import { moveSince, referenceSession, sessionsSince } from "./market.ts";
 import { MAX_COST_USD, MAX_TOKENS, OUTPUT_SCHEMA, SYSTEM_BLOCKS, checkAnswer, opusCost, retryNote, userPrompt, worstCaseCost, type ModelAnswer, type PromptSource } from "./prompt.ts";
-import type { ProcessStore } from "./store.ts";
+import type { ProcessStore, ReprocessAttempt } from "./store.ts";
 import type { AutoAttempt } from "./auto.ts";
 import { isMissing, sourceKeyOf } from "./keys.ts";
 import {
@@ -1142,3 +1142,5 @@ export async function processAttempt(store: ProcessStore, id: string, deps: Omit
 
 // The engine CLI news-process-auto calls processAttempt through auto.ts AutoAttempt (loaded by path, untyped otherwise).
 processAttempt satisfies AutoAttempt;
+// The reprocess CLI (news-process-auto reprocess) calls it through store.ts ReprocessAttempt.
+processAttempt satisfies ReprocessAttempt;

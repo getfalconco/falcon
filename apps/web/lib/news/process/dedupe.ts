@@ -18,6 +18,7 @@
 
 import type pg from "pg";
 import { isMissing } from "./keys.ts";
+import { NEWEST_DONE } from "./current.ts";
 import type { ProcessResult } from "./types.ts";
 
 export const DEDUPE_WINDOW_HOURS = 6;
@@ -83,7 +84,7 @@ export const SAME_EVENT_SQL = `
     from public.news_processing p
     join cand on cand.id = p.story_id
     join lateral (select c.event_type, c.affected from public.news_classifications c where c.story_id = p.story_id and c.status = 'ok' order by c.created_at desc limit 1) l on true
-   where p.status = 'done' and l.event_type = $3 and ${PRIMARY_SQL("l", "cand")} = $4
+   where p.status = 'done' and ${NEWEST_DONE("p")} and l.event_type = $3 and ${PRIMARY_SQL("l", "cand")} = $4
      and abs(extract(epoch from (cand.at - $2::timestamptz))) <= $5 * 3600
      and jsonb_typeof(p.result->'followUp') is distinct from 'object'
      and jsonb_typeof(p.result->'duplicateOf') is distinct from 'object'

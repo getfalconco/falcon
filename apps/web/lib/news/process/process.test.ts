@@ -8,7 +8,9 @@ import { CLAIM_RULE_VERSION, buildClaims, isStated, recordOf, withRuleDirections
 import { historyLabel, learnedSign, linksAsOf, measureLinkHistory, type PastEvent, type PitEdge } from "./links.ts";
 import { moveSince, referenceSession } from "./market.ts";
 import { checkAnswer } from "./prompt.ts";
-import { CLAIM_SQL, FileProcessStore, PgProcessStore } from "./store.ts";
+import { CLAIM_SQL, FIND_SQL, FileProcessStore, PgProcessStore, REPROCESS_SQL } from "./store.ts";
+import { FIRST_FINISHED, NEWEST_DONE } from "./current.ts";
+import { SAME_EVENT_SQL } from "./dedupe.ts";
 import { MIN_LINK_EVENTS, cleanCopy, copyProblems, resultProblems, type AffectedCompany, type ProcessResult } from "./types.ts";
 import { askAnalyst, checkFact, quoteFound, sourceEntry, tableScale, type Analyst } from "./run.ts";
 import { nyseSessions } from "../../../../../packages/engine/src/study/abnormal.ts";
@@ -96,6 +98,68 @@ test("migration: one live attempt per story, guarded transitions, no deletes", (
   assert.match(sql, /create trigger news_claim_outcomes_no_update before update on public\.news_claim_outcomes/);
   const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../../../../../packages/engine/scripts/migrate.ts"), "utf8");
   assert.match(registry, /"20261209_news_processing\.sql"/);
+});
+
+// ---------------------------------------------------------------- reprocess (admin only, migration 20261223)
+
+test("migration 20261223: a reprocess attempt is left out of the live index, one live reprocess per superseded attempt, supersedes never changes", () => {
+  const sql = fs.readFileSync(path.resolve(import.meta.dirname, "../../../supabase/migrations/20261223_news_process_reprocess.sql"), "utf8");
+  const code = sql.replace(/^--.*$/gm, "");
+  assert.match(code, /add column if not exists supersedes bigint references public\.news_processing \(id\)/);
+  assert.match(code, /create unique index news_processing_live_story_idx on public\.news_processing \(story_id\) where status <> 'failed' and supersedes is null/);
+  assert.match(code, /create unique index if not exists news_processing_supersedes_live_idx on public\.news_processing \(supersedes\) where status <> 'failed' and supersedes is not null/);
+  assert.match(code, /new\.supersedes is distinct from old\.supersedes/);
+  assert.match(code, /old\.status = 'running' and new\.status in \('done', 'failed'\)/);
+  assert.doesNotMatch(code, /old\.status = 'done' and/);
+  // Additive: no row is rewritten or removed.
+  assert.doesNotMatch(code, /\b(update|delete from|truncate|drop table|drop column)\b/i);
+  const registry = fs.readFileSync(path.resolve(import.meta.dirname, "../../../../../packages/engine/scripts/migrate.ts"), "utf8");
+  assert.match(registry, /"20261223_news_process_reprocess\.sql"/);
+});
+
+test("pg store: a reprocess supersedes the story's newest done attempt as a manual admin attempt, and the normal claim never does", async () => {
+  assert.match(REPROCESS_SQL, /on conflict do nothing/);
+  assert.match(REPROCESS_SQL, /where story_id = \$1 and status = 'done' order by attempt desc limit 1/);
+  assert.match(REPROCESS_SQL, /null, \$2, \$3, 'manual', cur\.id/);
+  assert.match(REPROCESS_SQL, /max\(attempt\) \+ 1/);
+  assert.doesNotMatch(CLAIM_SQL, /supersedes/);
+  const fresh = { id: "9", story_id: "news:1", source_key: "news_items:1", attempt: 2, status: "pending", trigger: "manual", result: null, error: null, cost_usd: 0, created_at: new Date(), started_at: null, finished_at: null };
+  const calls: { sql: string; params: unknown[] }[] = [];
+  let answer: unknown[] = [fresh];
+  const pool = {
+    async query(sql: string, params: unknown[]) {
+      calls.push({ sql, params });
+      return { rows: answer };
+    },
+  };
+  const store = new PgProcessStore(pool as never);
+  const row = await store.reprocess({ storyId: "news:1", model: "m", promptVersion: "v" });
+  assert.equal(row?.id, "9");
+  assert.equal(row?.attempt, 2);
+  assert.equal(row?.trigger, "manual");
+  assert.deepEqual(calls[0]!.params, ["news:1", "m", "v"]);
+  assert.equal(calls[0]!.sql, REPROCESS_SQL);
+  // Nothing to supersede, or a reprocess of the story is already live: no row.
+  answer = [];
+  assert.equal(await store.reprocess({ storyId: "news:1", model: "m", promptVersion: "v" }), null);
+});
+
+test("readers take the newest done attempt of each story; a reprocess keeps the story's first time in windows", () => {
+  assert.equal(
+    NEWEST_DONE("p"),
+    "not exists (select 1 from public.news_processing newer where newer.story_id = p.story_id and newer.status = 'done' and newer.attempt > p.attempt)",
+  );
+  assert.match(FIRST_FINISHED("p"), /min\(earliest\.finished_at\) .* earliest\.status = 'done'\), p\.finished_at\)$/);
+  assert.match(FIND_SQL, /order by \(status <> 'failed'\) desc, attempt desc/);
+  assert.ok(SAME_EVENT_SQL.includes(NEWEST_DONE("p")));
+  const src = (rel: string) => fs.readFileSync(path.resolve(import.meta.dirname, rel), "utf8");
+  for (const rel of ["../../today/brief-server.ts", "../../today/portfolio-summary-server.ts", "../../first-look/server.ts"]) {
+    const s = src(rel);
+    assert.match(s, /where p\.status = 'done' and \$\{NEWEST_DONE\("p"\)\} and \$\{FIRST_FINISHED\("p"\)\} between \$1 and \$2/, rel);
+    assert.match(s, /select p\.story_id, \$\{FIRST_FINISHED\("p"\)\} as finished_at,/, rel);
+  }
+  assert.match(src("./store.ts"), /where n\.status = 'done' and \$\{NEWEST_DONE\("n"\)\}`;/);
+  assert.match(src("../../../../../packages/engine/src/cli/news-score.ts"), /join public\.news_processing n on n\.id = c\.processing_id\n {3}where \$\{NEWEST_DONE\("n"\)\}`;/);
 });
 
 // ---------------------------------------------------------------- measured links

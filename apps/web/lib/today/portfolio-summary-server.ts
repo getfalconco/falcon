@@ -34,6 +34,7 @@ import { loadCalendar } from "../calendar/server";
 import { recordUsage, limitsOff } from "../desk/limits";
 import { yahooChart, yahooQuotes } from "../desk/tools/yahoo";
 import { etfOf } from "../news/process/sector-etf";
+import { FIRST_FINISHED, NEWEST_DONE } from "../news/process/current";
 import { STOCK_LIKE, valuePortfolio } from "../portfolio-holdings";
 import { quotesFor, readPortfolio } from "../portfolio-store";
 import { canSeeOptions, optionsDisplayMode } from "../sightings-options";
@@ -146,7 +147,7 @@ export async function loadMoves(symbols: readonly string[], p: Period, nowMs: nu
 export async function loadHoldingStories(pool: pg.Pool, tickers: readonly string[], fromMs: number, nowMs: number): Promise<ProcessedStory[]> {
   if (!tickers.length) return [];
   const res = await pool.query(
-    `select p.story_id, p.finished_at,
+    `select p.story_id, ${FIRST_FINISHED("p")} as finished_at,
             p.result->'story' as story, p.result->>'eventType' as event_type,
             p.result->'brief'->>'whatIsNew' as what_is_new, p.result->'surprise'->>'verdict' as verdict,
             case when jsonb_typeof(p.result->'followUp') = 'object' then p.result->'followUp' end as follow_up,
@@ -156,7 +157,7 @@ export async function loadHoldingStories(pool: pg.Pool, tickers: readonly string
             p.result->'facts' as facts, p.result->'expectations'->'consensus' as consensus
        from public.news_processing p
        left join lateral (select impact from public.news_classifications c where c.story_id = p.story_id order by c.created_at desc limit 1) c on true
-      where p.status = 'done' and p.finished_at >= $1 and p.finished_at <= $2
+      where p.status = 'done' and ${NEWEST_DONE("p")} and ${FIRST_FINISHED("p")} between $1 and $2
         and (p.result->'story'->>'primary' = any($3::text[])
              or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p.result->'affected') = 'array' then p.result->'affected' else '[]'::jsonb end) a
                          where a->>'link' = 'primary' and a->>'ticker' = any($3::text[])))

@@ -67,6 +67,7 @@ import { lastCloseBefore, mondayOf, nyDateOf, resolveEdition, tradedSince, type 
 import { dotted, type PitEdge } from "../news/process/links.ts";
 import { relatedAsOf } from "../news/process/related.ts";
 import { etfOf } from "../news/process/sector-etf.ts";
+import { FIRST_FINISHED, NEWEST_DONE } from "../news/process/current.ts";
 import type { IssuerInfo } from "../../../../packages/engine/src/news/issuer.ts";
 import pitGraph from "../../../../packages/engine/data/graph-pit.json";
 
@@ -260,7 +261,7 @@ export function storyOfRow(r: StoryRow): ProcessedStory | null {
 /** Processed stories finished in [fromMs, nowMs] (an event in the window is processed after it). */
 export async function loadStories(pool: pg.Pool, fromMs: number, nowMs: number): Promise<ProcessedStory[]> {
   const res = await pool.query<StoryRow>(
-    `select p.story_id, p.finished_at,
+    `select p.story_id, ${FIRST_FINISHED("p")} as finished_at,
             p.result->'story' as story, p.result->>'eventType' as event_type,
             p.result->'brief'->>'whatIsNew' as what_is_new, p.result->'surprise'->>'verdict' as verdict,
             case when jsonb_typeof(p.result->'followUp') = 'object' then p.result->'followUp' end as follow_up,
@@ -270,7 +271,7 @@ export async function loadStories(pool: pg.Pool, fromMs: number, nowMs: number):
             p.result->'facts' as facts, p.result->'expectations'->'consensus' as consensus
        from public.news_processing p
        left join lateral (select impact from public.news_classifications c where c.story_id = p.story_id order by c.created_at desc limit 1) c on true
-      where p.status = 'done' and p.finished_at >= $1 and p.finished_at <= $2`,
+      where p.status = 'done' and ${NEWEST_DONE("p")} and ${FIRST_FINISHED("p")} between $1 and $2`,
     [new Date(fromMs).toISOString(), new Date(nowMs).toISOString()],
   );
   return res.rows.map(storyOfRow).filter((s): s is ProcessedStory => !!s);

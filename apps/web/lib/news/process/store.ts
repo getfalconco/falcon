@@ -17,7 +17,9 @@
  *                     live attempt is locked with an exclusive create
  *                     (open "wx") of <story>.live.
  *
- * A failed attempt is never changed; a retry inserts attempt + 1.
+ * A failed attempt is never changed; a retry inserts attempt + 1. An admin
+ * reprocess (PgProcessStore.reprocess, migration 20261223) inserts attempt + 1
+ * superseding the done one, which stays; readers take the newest done attempt.
  */
 
 import fs from "node:fs";
@@ -25,6 +27,7 @@ import path from "node:path";
 import type pg from "pg";
 import type { Claim, ClaimOutcome, ProcessResult, ProcessStatus, Usage } from "./types.ts";
 import { repeatsOf, type ClaimRepeat } from "./repeats.ts";
+import { NEWEST_DONE } from "./current.ts";
 
 export type ProcessRow = {
   id: string;
@@ -150,6 +153,19 @@ export const MEMBER_USAGE_SQL = `select count(*) filter (where requested_by = $1
     from public.news_processing
    where trigger = 'manual' and requested_by is not null and created_at > now() - interval '24 hours'`;
 
+/**
+ * A reprocess (admin only, migration 20261223): a new attempt that supersedes the story's newest done attempt,
+ * which stays as history. Nothing is inserted when the story has no done attempt or a reprocess of it is live.
+ */
+export const REPROCESS_SQL = `insert into public.news_processing (story_id, source_key, attempt, requested_by, model, prompt_version, trigger, supersedes)
+  select cur.story_id, cur.source_key, (select max(attempt) + 1 from public.news_processing where story_id = $1), null, $2, $3, 'manual', cur.id
+    from (select id, story_id, source_key from public.news_processing where story_id = $1 and status = 'done' order by attempt desc limit 1) cur
+  on conflict do nothing
+  returning ${COLS}`;
+
+/** run.ts processAttempt as the reprocess CLI calls it: manual, the same-event reuse off (a reprocess analyzes again). */
+export type ReprocessAttempt = (store: ProcessStore, id: string, deps: { pool: pg.Pool; trigger: "manual"; log: (l: string) => void; sameEvent: null }) => Promise<"done" | "failed" | "skipped">;
+
 export const FIND_SQL = `select ${COLS} from public.news_processing
   where story_id = $1 or source_key = $2
   order by (status <> 'failed') desc, attempt desc, id desc limit 1`;
@@ -172,6 +188,12 @@ export class PgProcessStore implements ProcessStore {
       if (live && live.status !== "failed") return { row: live, created: false };
     }
     throw new Error("could not claim the story");
+  }
+
+  /** Claims a reprocess of a story already done (REPROCESS_SQL): the new pending row, or null when there is nothing to supersede or a reprocess is live. */
+  async reprocess(input: { storyId: string; model: string; promptVersion: string }): Promise<ProcessRow | null> {
+    const { rows } = await this.pool.query<DbRow>(REPROCESS_SQL, [input.storyId, input.model, input.promptVersion]);
+    return rows[0] ? toRow(rows[0]) : null;
   }
 
   async start(id: string): Promise<ProcessRow | null> {
@@ -303,7 +325,7 @@ const REPEATS_SQL = `
          case when jsonb_typeof(n.result->'followUp') = 'object' then n.result->'followUp'->>'at' end as follow_up_at
     from public.news_claims c join public.news_processing n on n.id = c.processing_id
     join mine m on m.ticker = c.ticker and m.prim = n.result->'story'->>'primary'
-   where n.status = 'done'`;
+   where n.status = 'done' and ${NEWEST_DONE("n")}`;
 
 // ---------------------------------------------------------------- files (development)
 

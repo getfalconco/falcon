@@ -22,6 +22,10 @@
  *     --no-batch           skip the Message Batches steps
  *   pnpm --filter @falcon/engine run news-process-auto -- backfill --from <iso> --to <iso> [--impact high,mid] [--limit <n>] [--dry-run]
  *     queues older stories never processed for the next run's batch (half price)
+ *   pnpm --filter @falcon/engine run news-process-auto -- reprocess --story <id> [--max-usd <n>] [--dry-run]
+ *     admin only: analyzes one story already processed again, as a new attempt that supersedes the
+ *     newest done one (kept as history; readers take the newest, migration 20261223); the same-event
+ *     reuse is off. Refused when the story's last done attempt cost more than --max-usd (default 0.50).
  *   pnpm --filter @falcon/engine run news-process-auto -- estimate
  *     read-only: mid and high stories per New York day over the last 3 days
  *
@@ -37,6 +41,8 @@ import { createPool } from "../news/store.ts";
 import { AUTO_CONCURRENCY, AUTO_MAX_AGE_HOURS, AUTO_PER_RUN, autoDailyCap, autoFrom, autoSummaryLine, runAuto } from "../../../../apps/web/lib/news/process/auto.ts";
 import { FileProcessStore, PgProcessStore, defaultFileDir, processTablesExist } from "../../../../apps/web/lib/news/process/store.ts";
 import type { AutoAttempt } from "../../../../apps/web/lib/news/process/auto.ts";
+import type { ReprocessAttempt } from "../../../../apps/web/lib/news/process/store.ts";
+import { PROCESS_MODEL, PROCESS_PROMPT_VERSION } from "../../../../apps/web/lib/news/process/types.ts";
 
 // The pipeline is loaded at run time by path, never imported statically: a static import pulls run.ts and the
 // website's Desk modules behind it ("@/" paths, extensionless imports, @falcon/backtest/data) into the engine's
@@ -86,6 +92,31 @@ async function main() {
       const batch = (await import(BATCH_MODULE)) as BatchModule;
       const n = await batch.queueBackfill(pool, { from, to, impacts: (arg("impact") ?? "high,mid").split(","), limit: num("limit", 500), dryRun: process.argv.includes("--dry-run") });
       log(`[news-process-auto] backfill ${process.argv.includes("--dry-run") ? "would queue" : "queued"} ${n} stories for the next batch`);
+      return;
+    }
+    if (process.argv.includes("reprocess")) {
+      const storyId = arg("story");
+      if (!storyId || !/^(news|filing):\d{1,20}$/.test(storyId)) throw new Error("reprocess needs --story news:<id> or filing:<id>");
+      if (!(await processTablesExist(pool))) throw new Error("the processing tables are missing");
+      // The estimate is the story's last done attempt's own cost (news_processing.cost_usd, the pipeline's usage accounting).
+      const { rows } = await pool.query<{ id: string; attempt: number; cost_usd: number }>(
+        `select id::text as id, attempt, cost_usd from public.news_processing where story_id = $1 and status = 'done' order by attempt desc limit 1`,
+        [storyId],
+      );
+      const last = rows[0];
+      if (!last) throw new Error(`${storyId} has no done attempt to reprocess (use the normal processing)`);
+      const maxUsd = num("max-usd", 0.5);
+      log(`[news-process-reprocess] ${storyId}: supersedes attempt ${last.attempt} (id ${last.id}), estimate $${Number(last.cost_usd).toFixed(4)}, limit $${maxUsd.toFixed(2)}`);
+      if (Number(last.cost_usd) > maxUsd) throw new Error(`estimate over the limit; nothing claimed`);
+      if (process.argv.includes("--dry-run")) return;
+      const store = new PgProcessStore(pool);
+      const row = await store.reprocess({ storyId, model: PROCESS_MODEL, promptVersion: PROCESS_PROMPT_VERSION });
+      if (!row) throw new Error(`${storyId}: not claimed (a reprocess of it is already live)`);
+      const { processAttempt } = (await import(RUN_MODULE)) as { processAttempt: ReprocessAttempt };
+      const out = await processAttempt(store, row.id, { pool, trigger: "manual", log, sameEvent: null });
+      const cost = (await pool.query<{ cost_usd: number }>(`select cost_usd from public.news_processing where id = $1`, [row.id])).rows[0]?.cost_usd ?? 0;
+      log(`[news-process-reprocess] ${storyId}: attempt ${row.attempt} (id ${row.id}) ${out}, cost $${Number(cost).toFixed(4)}`);
+      if (out !== "done") process.exitCode = 1;
       return;
     }
     const fileStore = process.argv.includes("--file-store");

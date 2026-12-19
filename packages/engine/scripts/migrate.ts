@@ -48,6 +48,7 @@ const FILES = [
   "20261219_drop_admin_invites.sql",
   "20261221_news_process_batches.sql",
   "20261222_falcon_fund.sql",
+  "20261223_news_process_reprocess.sql",
 ];
 
 async function main() {

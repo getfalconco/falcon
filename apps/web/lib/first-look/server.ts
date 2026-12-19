@@ -24,6 +24,7 @@ import { anthropicModel, type ModelClient } from "../../../../packages/engine/sr
 import { agentById, MODEL_SONNET, type AgentSpec } from "../../../../packages/engine/src/fund/roster.ts";
 import type { MarketEvent } from "../../../../packages/engine/src/calendar/events.ts";
 import type { PitEdge } from "../news/process/links";
+import { FIRST_FINISHED, NEWEST_DONE } from "../news/process/current";
 import { historyBars } from "../portfolio-history";
 import { expectedMoveDetails, loadCalendar } from "../calendar/server";
 import { loadEarningsMoveCard } from "../earnings-move-server";
@@ -60,13 +61,13 @@ const fin = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 async function loadStories(p: pg.Pool, tickers: string[], nowMs: number): Promise<StoryInput[]> {
   const res = await p.query(
-    `select p.story_id, p.finished_at, p.result->'story'->>'headline' as headline, p.result->'story'->>'primary' as primary_ticker,
+    `select p.story_id, ${FIRST_FINISHED("p")} as finished_at, p.result->'story'->>'headline' as headline, p.result->'story'->>'primary' as primary_ticker,
             p.result->'story'->>'eventAt' as event_at, p.result->>'eventType' as event_type, p.result->'brief'->>'whatIsNew' as what_is_new,
             p.result->'market'->'moves' as moves, c.impact, n.url, n.source
        from public.news_processing p
        left join lateral (select impact from public.news_classifications c where c.story_id = p.story_id order by c.created_at desc limit 1) c on true
        left join public.news_items n on p.story_id = 'news:' || n.id::text
-      where p.status = 'done' and p.finished_at >= $1 and p.finished_at <= $2 and p.result->'story'->>'primary' = any($3::text[])
+      where p.status = 'done' and ${NEWEST_DONE("p")} and ${FIRST_FINISHED("p")} between $1 and $2 and p.result->'story'->>'primary' = any($3::text[])
       order by p.finished_at desc limit 200`,
     [new Date(nowMs - NEWS_DAYS * DAY_MS).toISOString(), new Date(nowMs).toISOString(), tickers],
   );

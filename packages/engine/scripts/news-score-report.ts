@@ -18,6 +18,7 @@ import { FOLLOW_UP_HOURS, GRACE_SESSIONS, SCORE_METHOD_VERSION, anchorOf, correc
 import { MIN_LINK_EVENTS, MIN_PROMOTION_EVENTS, PROMOTION_RULE, promotionDecision, wilsonLower, type CandidateObservation } from "../src/news/link-learning.ts";
 import { CLAIM_MIN_WILSON_LOWER, CLAIM_RULE_VERSION, recordOf, ruleDirection } from "../../../apps/web/lib/news/process/claims.ts";
 import type { AffectedCompany } from "../../../apps/web/lib/news/process/types.ts";
+import { NEWEST_DONE } from "../../../apps/web/lib/news/process/current.ts";
 import { HIGH_MIN_CAP_USD_BN, IMPACT_RULE_VERSION } from "../src/news/impact-rule.ts";
 import { directionsSection, impactSection } from "./report-v3-calibration.ts";
 
@@ -75,6 +76,7 @@ async function main() {
              s.status, s.hit, s.abnormal_return, s.window_start::text as window_start, s.window_end::text as window_end
         from public.news_claims c join public.news_processing n on n.id = c.processing_id
         left join public.news_claim_scores_current s on s.claim_id = c.id
+       where ${NEWEST_DONE("n")}
        order by c.id`);
     const { rows: lastRows } = await pool.query<{ d: string }>(`select max(date)::text as d from public.prices_daily`);
     const lastDate = lastRows[0]!.d;
@@ -83,7 +85,7 @@ async function main() {
       select count(*)::int as done,
              (count(*) filter (where jsonb_typeof(result->'followUp') = 'object'))::int as follow_ups,
              (count(*) filter (where result->>'claimsBlocked' is not null))::int as blocked
-        from public.news_processing where status = 'done'`);
+        from public.news_processing p where status = 'done' and ${NEWEST_DONE("p")}`);
     const { rows: stats } = await pool.query<{ link_id: string; n: number; hits: number; hit_rate: number | null; wilson_lower: number | null; mean_abnormal: number | null; mean_aligned: number | null; status: string }>(
       `select * from public.news_link_stats($1::timestamptz, null) order by n desc, wilson_lower desc nulls last limit 15`,
       [now.toISOString()],
@@ -101,7 +103,7 @@ async function main() {
     const { rows: claimRows } = await pool.query<{ claim_id: string; ticker: string; direction: AffectedCompany["direction"]; role: string; link_n: number | null; link_hits: number | null; primary_ticker: string; affected: AffectedCompany[]; headline: string; processed_at: string }>(`
       select c.id::text as claim_id, c.ticker, c.direction, c.role, c.link_n, c.link_hits, n.result->'story'->>'primary' as primary_ticker, n.result->'affected' as affected,
              n.result->'story'->>'headline' as headline, n.result->>'processedAt' as processed_at
-        from public.news_claims c join public.news_processing n on n.id = c.processing_id where c.kind = 'claim' order by c.id`);
+        from public.news_claims c join public.news_processing n on n.id = c.processing_id where c.kind = 'claim' and ${NEWEST_DONE("n")} order by c.id`);
 
     // ------------------------------------------------------------ counts
     const scored = rows.filter((r) => r.status !== null);
