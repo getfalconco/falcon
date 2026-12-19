@@ -17,11 +17,13 @@ import {
   numberWord,
   positionsKey,
   shareWords,
+  stoodLine,
   type MeetFacts,
   type MeetHolding,
 } from "./meet.ts";
 import { checkStory, cleanPhrase, phraseProblems } from "./meet-check.ts";
-import { briefOf, profileOf, storyPossible, storyPrompt, summaryOf } from "./meet-server.ts";
+import { briefOf, extrasOf, plainNews, profileOf, roundFigures, storyPossible, storyPrompt, summaryOf } from "./meet-server.ts";
+import type { Candidate, StoryInput } from "../first-look/candidates.ts";
 
 const NOW = Date.parse("2026-12-19T15:00:00Z");
 
@@ -103,8 +105,13 @@ test("code's other findings fill the room; nothing found says so", () => {
     { ticker: "KO", name: "Coca-Cola", kind: "stock", weight: 20, sinceCost: null },
     { ticker: "JNJ", name: "Johnson & Johnson", kind: "stock", weight: 20, sinceCost: null },
   ];
-  const one = buildMeetRecord({ holdings: h, facts: { ...NO_FACTS, extras: ["KO reports earnings on Tue, Jan 5. It is 20.0% of your portfolio.", "x", "y"] }, model: null, costUsd: 0, nowMs: NOW });
-  assert.deepEqual(one.middle, ["I already went through your two positions. Two things stood out.", "KO reports earnings on Tue, Jan 5. It is 20.0% of your portfolio.", "x"]);
+  const extras: MeetFacts["extras"] = [
+    { kind: "event", text: "KO reports earnings on Tue, Jan 5.", weightOf: "KO" },
+    { kind: "return", text: "x" },
+    { kind: "return", text: "y" },
+  ];
+  const one = buildMeetRecord({ holdings: h, facts: { ...NO_FACTS, extras }, model: null, costUsd: 0, nowMs: NOW });
+  assert.deepEqual(one.middle, ["I already went through your two positions. Two things stood out.", "KO reports earnings on Tue, Jan 5. KO is 20.0% of your portfolio.", "x"]);
   const none = buildMeetRecord({ holdings: h, facts: NO_FACTS, model: null, costUsd: 0, nowMs: NOW });
   assert.deepEqual(none.middle, ["I already went through your two positions. Nothing stood out yet. I'll tell you here when something does."]);
   assert.equal(none.story, "none");
@@ -123,6 +130,8 @@ test("look-through only when it adds a point or more", () => {
 test("the question: biggest loss first, a single position, none", () => {
   const h = (ticker: string, weight: number, sinceCost: number | null): MeetHolding => ({ ticker, name: "", kind: "stock", weight, sinceCost });
   assert.match(meetQuestion([h("A", 50, -10), h("B", 30, -30.4)])!.text, /^B is your biggest loss so far, down 30% from what you paid\./);
+  // A small loss is not the strongest question: the largest position is.
+  assert.match(meetQuestion([h("A", 50, 6), h("B", 30, -4)])!.text, /^A is your largest position, 50\.0% of your portfolio\./);
   assert.match(meetQuestion([h("A", 50, -0.2)])!.text, /^A is your only position\. Why did you buy it\?/);
   assert.equal(meetQuestion([]), null);
 });
@@ -164,6 +173,9 @@ test("the story phrase checks", () => {
   // The model's own answer for the member's portfolio (2026-12-19): a name of two words keeps its capital.
   assert.equal(cleanPhrase("United States government defense spending and domestic rare earth magnet supply"), "United States government defense spending and domestic rare earth magnet supply");
   assert.equal(cleanPhrase("Federal Reserve rate cuts"), "Federal Reserve rate cuts");
+  // The model's answer of 2026-12-19 (second run): "Department of Defense" keeps its capital.
+  assert.equal(cleanPhrase("Department of Defense demand and supply chains for rare earth magnets"), "Department of Defense demand and supply chains for rare earth magnets");
+  assert.equal(cleanPhrase("Demand of data centers"), "demand of data centers");
   const h = memberHoldings();
   assert.ok("problems" in checkStory({ tickers: ["MP"], phrase: "rare earth supply" }, h));
   assert.ok("problems" in checkStory({ tickers: ["MP", "TSLA"], phrase: "rare earth supply" }, h));
@@ -208,4 +220,91 @@ test("server helpers: profiles, the brief, the prompt", () => {
   assert.doesNotMatch(prompt, /\$|377|532/);
   assert.equal(storyPossible(h), true);
   assert.equal(storyPossible([{ ticker: "A", name: "", kind: "stock", weight: 90, sinceCost: null }]), false);
+});
+
+/* ------------------------------------------------------------------ the owner's review of 2026-12-19 */
+
+/** A news candidate as lib/first-look/candidates.ts builds it (only what extrasOf reads matters). */
+function newsCandidate(ticker: string, headline: string): Candidate {
+  return {
+    id: "c1",
+    kind: "news",
+    tickers: [ticker],
+    score: 0.9,
+    notable: true,
+    facts: [],
+    key: "F1",
+    draft: { title: `News on ${ticker} this week`, body: `"${headline}" ${ticker} is {F1} of your portfolio.` },
+    sources: [{ kind: "story", label: headline, asOf: new Date(NOW).toISOString() }],
+    quotes: [headline],
+    analysis: [],
+    test: "",
+  };
+}
+const story = (ticker: string, headline: string, whatIsNew: string | null, abnormal: number | null): StoryInput => ({ storyId: "s", ticker, headline, url: null, publisher: null, eventType: "deal", impact: "high", whatIsNew, abnormal, atMs: NOW });
+const QUALCOMM = "Qualcomm Is the Real Loser in Apple\u2019s $8.5 Billion Micron Deal \u201cFor Its Own 5G Modems\u201d";
+
+test("the count line always matches the findings shown", () => {
+  assert.equal(stoodLine(0), "Nothing stood out yet. I'll tell you here when something does.");
+  assert.equal(stoodLine(1), "One thing stood out.");
+  assert.equal(stoodLine(2), "Two things stood out.");
+  const h = memberHoldings();
+  const withStory = { ...NO_FACTS, story: checkStory({ tickers: ["MP", "XAR"], phrase: "US defense spending and the rare earth fight with China" }, h) as { tickers: string[]; phrase: string } };
+  for (const facts of [NO_FACTS, withStory, { ...withStory, funds: { VOOG: VOOG_TOP } }, { ...NO_FACTS, funds: { VOOG: VOOG_TOP }, extras: [{ kind: "return" as const, text: "x" }, { kind: "return" as const, text: "y" }] }]) {
+    const r = buildMeetRecord({ holdings: h, facts, model: null, costUsd: 0, nowMs: NOW });
+    const shown = r.middle.length - 1;
+    assert.match(r.middle[0]!, new RegExp(shown === 0 ? "Nothing stood out" : `${["One thing", "Two things"][shown - 1]} stood out\\.$`));
+  }
+});
+
+test("the shared theme outranks a news line, and news fills the room last", () => {
+  const h = memberHoldings();
+  const theme = checkStory({ tickers: ["MP", "XAR"], phrase: "US defense spending and the rare earth fight with China" }, h) as { tickers: string[]; phrase: string };
+  const news = { kind: "news" as const, text: "This week's news on AAPL: Apple is scaling back Vision Pro work.", weightOf: "AAPL" };
+  // Theme, look-through and news: the news line is the one left out.
+  const full = buildMeetRecord({ holdings: h, facts: { ...NO_FACTS, story: theme, funds: { VOOG: VOOG_TOP }, extras: [news] }, model: null, costUsd: 0, nowMs: NOW });
+  assert.match(full.middle[1]!, /^XAR and MP are almost half your portfolio, and they ride on the same story/);
+  assert.match(full.middle[2]!, /^Your Apple exposure is also bigger/);
+  assert.equal(full.middle.length, 3);
+  // Theme and news: theme first.
+  const two = buildMeetRecord({ holdings: h, facts: { ...NO_FACTS, story: theme, extras: [news] }, model: null, costUsd: 0, nowMs: NOW });
+  assert.match(two.middle[1]!, /ride on the same story/);
+  assert.match(two.middle[2]!, /^This week's news on AAPL/);
+  // Offered news first, an event after it: the event comes first.
+  const order = buildMeetRecord({ holdings: h, facts: { ...NO_FACTS, extras: [news, { kind: "event", text: "MP reports earnings on Thu, Feb 26.", weightOf: "MP" }] }, model: null, costUsd: 0, nowMs: NOW });
+  assert.match(order.middle[1]!, /^MP reports earnings/);
+});
+
+test("news is told in Falcon's words: no pasted headline, no jargon, rounded figures", () => {
+  const sectors = { AAPL: "Technology" };
+  // No "what is new" line: the story is left out rather than its headline pasted.
+  assert.deepEqual(extrasOf([newsCandidate("AAPL", QUALCOMM)], [story("AAPL", QUALCOMM, null, -0.0763)], sectors), []);
+  const what = "Apple is reportedly halting new Vision Pro hardware development and moving those engineers to other projects.";
+  const [x] = extrasOf([newsCandidate("AAPL", "Apple (AAPL) Is Scaling Back Vision Pro Development")], [story("AAPL", "Apple (AAPL) Is Scaling Back Vision Pro Development", what, -0.0763)], sectors);
+  assert.equal(x?.text, `This week's news on AAPL: ${what} Since then AAPL has done about 8% worse than other Technology stocks.`);
+  assert.equal(x?.weightOf, "AAPL");
+  assert.doesNotMatch(x!.text, /["\u201c\u201d]|trailed|its sector by|\d\.\d/);
+  // A line with figures or quotes is the news processing model's wording, not code's: left out.
+  assert.equal(plainNews("Apple agreed to an $8.5 billion deal with Micron."), null);
+  assert.equal(plainNews('Apple called it "a reset" of Vision Pro.'), null);
+  assert.equal(roundFigures("ahead by 7.63% and 12.34 points, 0.45% priced"), "ahead by 8% and 12 points, 0.5% priced");
+});
+
+test("a holding's weight is said once in the whole post", () => {
+  const h = memberHoldings().map((x) => ({ ...x, sinceCost: x.ticker === "MP" ? -5 : x.sinceCost }));
+  const facts: MeetFacts = { ...NO_FACTS, funds: { VOOG: VOOG_TOP }, extras: [{ kind: "news", text: "This week's news on AAPL: Apple is scaling back Vision Pro work.", weightOf: "AAPL" }] };
+  const r = buildMeetRecord({ holdings: h, facts, model: null, costUsd: 0, nowMs: NOW });
+  const text = meetParagraphs("Kuzey", r).join("\n");
+  assert.equal(text.match(/28\.5%/g)?.length, 1, text);
+  assert.equal(r.middle[2], "This week's news on AAPL: Apple is scaling back Vision Pro work.");
+  // No big loss: the question goes to the largest position, its weight already given.
+  assert.equal(r.question?.ticker, "AAPL");
+  assert.match(r.question!.text, /^AAPL is your largest position\. Why did you buy it\?/);
+});
+
+test("the question goes to the big loser, not the largest position", () => {
+  const r = buildMeetRecord({ holdings: memberHoldings(), facts: { ...NO_FACTS, funds: { VOOG: VOOG_TOP } }, model: null, costUsd: 0, nowMs: NOW });
+  assert.equal(memberHoldings()[0]!.ticker, "AAPL");
+  assert.equal(r.question?.ticker, "MP");
+  assert.match(r.question!.text, /^MP is your biggest loss so far, down 24% from what you paid\./);
 });

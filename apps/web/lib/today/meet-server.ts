@@ -12,9 +12,11 @@
  *             lib/first-look/candidates.ts computeCandidates over the same
  *             holdings (weights only): the past year's return against the
  *             benchmark, events in the next 14 days, material stories and
- *             filings of the last 7 days, shared key suppliers. Their code
- *             wording fills the post when the story and look-through leave
- *             room, and the stories' headlines ground the model.
+ *             filings of the last 7 days, shared key suppliers. They fill
+ *             the post when the story and look-through leave room, in
+ *             Falcon's own words (extrasOf: a story is told by its "what is
+ *             new" line, never its headline; figures rounded), and the
+ *             stories' headlines ground the model.
  *
  * The model (Sonnet, the first look's writer, one call per member and set of
  * positions) sees tickers, names, kinds, weights, sectors, industries, what
@@ -32,7 +34,8 @@ import { WRITER, loadInputs } from "../first-look/server";
 import { show } from "../first-look/write";
 import type { SetupBrief } from "../office-setup/shared";
 import { checkStory } from "./meet-check";
-import { buildMeetRecord, isFund, MAX_FINDINGS, STORY_MIN_SHARE, type FundLine, type MeetFacts, type MeetHolding, type MeetRecord } from "./meet";
+import { copyProblems } from "../../../../packages/engine/src/fund/copy.ts";
+import { buildMeetRecord, isFund, STORY_MIN_SHARE, type FundLine, type MeetExtra, type MeetFacts, type MeetHolding, type MeetRecord } from "./meet";
 
 const PROFILE_MS = 8_000;
 /** Holdings the model and the profiles read (the largest). */
@@ -109,15 +112,60 @@ export function briefOf(holdings: readonly MeetHolding[], nowMs: number): SetupB
   };
 }
 
-/** First-look kinds that may fill the post (concentration says what the story finding says). */
-const EXTRA_KINDS = new Set(["return", "event", "news", "overlap"]);
+/** Extras handed to the post at most (it shows what room is left, a news line last). */
+const MAX_EXTRAS = 4;
 
-/** The notable first-look candidates in code's own wording, figures rendered. Pure. */
-export function extrasOf(candidates: readonly Candidate[]): string[] {
-  return candidates
-    .filter((c) => c.notable && EXTRA_KINDS.has(c.kind))
-    .slice(0, MAX_FINDINGS)
-    .map((c) => (c.kind === "news" ? `${show(c.draft.title, c.facts)}: ${show(c.draft.body, c.facts)}` : show(c.draft.body, c.facts)));
+/** Percentages and points rounded for prose: whole numbers from 1 up ("7.63%" -> "8%"), one decimal below. Pure. */
+export function roundFigures(text: string): string {
+  return text.replace(/(\d+\.\d+)(%| points| pp)/g, (_, num: string, unit: string) => {
+    const v = Number(num);
+    return `${v >= 1 ? Math.round(v) : v.toFixed(1)}${unit}`;
+  });
+}
+
+/**
+ * A story's "what is new" line (Falcon's news processing) when it reads as a
+ * plain sentence Falcon can say: no digits (figures come from code), no
+ * quotes, no copy rule breaks. Null otherwise: the story is then left out
+ * rather than its headline pasted. Pure.
+ */
+export function plainNews(text: string | null | undefined): string | null {
+  const t = (text ?? "").replace(/\s+/g, " ").trim();
+  if (t.length < 20 || t.length > 240 || /\d/.test(t) || /["\u201c\u201d\u00ab\u00bb]/.test(t) || copyProblems(t).length) return null;
+  return /[.!?]$/.test(t) ? t : `${t}.`;
+}
+
+/** A news candidate in Falcon's words: what happened (the story's "what is new"), the move against the sector rounded, or the filing's form. Pure. */
+function newsExtra(c: Candidate, stories: readonly StoryInput[], sectors: Readonly<Record<string, string>>): MeetExtra | null {
+  const t = c.tickers[0];
+  if (!t) return null;
+  if (c.sources[0]?.kind === "filing") {
+    const form = c.quotes[1];
+    return form ? { kind: "news", text: `${t} filed ${/^(8|11|18|[AEIOU])/i.test(form) ? "an" : "a"} ${form} with the SEC this week, a kind of filing Falcon treats as a material event.`, weightOf: t } : null;
+  }
+  const s = stories.find((x) => norm(x.ticker) === norm(t) && x.headline === c.quotes[0]);
+  const what = plainNews(s?.whatIsNew);
+  if (!s || !what) return null;
+  const n = s.abnormal === null ? 0 : Math.round(Math.abs(s.abnormal) * 100);
+  const sector = sectors[t] ?? sectors[norm(t)];
+  const move = n >= 1 ? ` Since then ${t} has done about ${n}% ${s.abnormal! >= 0 ? "better" : "worse"} than ${sector ? `other ${sector} stocks` : "similar stocks"}.` : "";
+  return { kind: "news", text: `This week's news on ${t}: ${what}${move}`, weightOf: t };
+}
+
+/** The notable first-look candidates in Falcon's own words, figures rendered and rounded; a holding's weight is left for the post to add once. Pure. */
+export function extrasOf(candidates: readonly Candidate[], stories: readonly StoryInput[] = [], sectors: Readonly<Record<string, string>> = {}): MeetExtra[] {
+  const out: MeetExtra[] = [];
+  for (const c of candidates) {
+    if (!c.notable || out.length >= MAX_EXTRAS) continue;
+    if (c.kind === "news") {
+      const x = newsExtra(c, stories, sectors);
+      if (x) out.push(x);
+    } else if (c.kind === "event") {
+      const t = c.tickers[0];
+      out.push({ kind: "event", text: roundFigures(show(c.draft.body, c.facts).replace(/\s*It is [\d.,]+% of your portfolio\./, "")), ...(t ? { weightOf: t } : {}) });
+    } else if (c.kind === "overlap" || c.kind === "return") out.push({ kind: c.kind, text: roundFigures(show(c.draft.body, c.facts)) });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ the model */
@@ -131,7 +179,7 @@ export const STORY_SCHEMA = {
 
 export const STORY_SYSTEM = `You help Falcon, an investment research app, write its first note to a member about their portfolio. Code gives you the member's holdings with their weights (percent of the portfolio), what each company or fund is, and recent news Falcon processed on them.
 
-Decide whether two to four of these holdings ride on one shared story: one specific driver that would likely hit all of them at the same time, such as a government budget, a trade fight, a commodity, a technology wave or one group of customers. Their weights must add up to at least ${STORY_MIN_SHARE}. Use the facts given and what is widely known about these businesses: what they sell, who buys it, and which governments and policies they depend on. Name a story only when it is specific to these holdings and clearly true of each of them. A broad label like technology, growth stocks or the stock market does not count, and neither does a fund that simply tracks the whole market. If there is no such story, answer found false with no tickers and an empty phrase.
+Decide whether two to four of these holdings ride on one shared story: one specific driver that would likely hit all of them at the same time, such as a government budget, a trade fight, a commodity, a technology wave or one group of customers. Their weights must add up to at least ${STORY_MIN_SHARE}. Use the facts given and what is widely known about these businesses: what they sell, who buys it, and which governments and policies they depend on. Be concrete: when each holding is tied to that driver through something specific, such as a material, a product or a program, name it rather than a vague umbrella. Name a story only when it is specific to these holdings and clearly true of each of them. A broad label like technology, growth stocks or the stock market does not count, and neither does a fund that simply tracks the whole market. If there is no such story, answer found false with no tickers and an empty phrase.
 
 phrase: a noun phrase of four to twelve words that completes the sentence "they ride on the same story: ...". Plain English, lower case except names of countries, governments and agencies. No digits and no numbers in words, no tickers, no company names, no punctuation other than commas, no dashes, no advice and nothing about where prices will go.
 tickers: the tickers in that story, exactly as given.`;
@@ -221,7 +269,7 @@ export async function runMeet(x: { holdings: MeetHolding[]; rawSetup: unknown; n
       x.log?.(JSON.stringify({ model: WRITER.model, failed: msg(e), ms: Date.now() - started }));
     }
   }
-  const facts: MeetFacts = { story, funds, sectors, extras: extrasOf(candidates) };
+  const facts: MeetFacts = { story, funds, sectors, extras: extrasOf(candidates, first?.inputs.stories ?? [], sectors) };
   const record = buildMeetRecord({ holdings: x.holdings, facts, model, costUsd, nowMs: x.nowMs });
   return { record, notes, facts, usage, rejected };
 }

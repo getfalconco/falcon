@@ -18,18 +18,21 @@
  *                     in the fund (the fund's top holdings, Yahoo), when that
  *                     adds LOOK_MIN_ADD points or more.
  *        other        when those two leave room: Falcon's first-look
- *                     candidates (lib/first-look/candidates.ts: the past
- *                     year's return against the benchmark, an event in the
- *                     next 14 days, a material story or filing, a shared key
- *                     supplier), in code's own wording.
- *   5. the closing question: the biggest loss from cost basis, else the
- *      largest position. The answer is kept as the member's thesis for that
- *      ticker (user_metadata.analyst_theses_v1).
+ *                     candidates (lib/first-look/candidates.ts: a shared key
+ *                     supplier, an event in the next 14 days, the past
+ *                     year's return against the benchmark, then a material
+ *                     story or filing last), in Falcon's own words
+ *                     (./meet-server.ts extrasOf: never a pasted headline).
+ *      The count line says exactly how many findings follow.
+ *   5. the closing question: the biggest loss from cost basis when it is
+ *      BIG_LOSS or more, else the largest position. The answer is kept as
+ *      the member's thesis for that ticker (user_metadata.analyst_theses_v1).
  *
  * Every number is computed in code from weights (percent of the portfolio,
  * cash included) and returns since cost; no money amount is in the text, so
- * hiding values changes nothing. The post for a member with no portfolio yet
- * is `introParagraphs`.
+ * hiding values changes nothing. A holding's weight is said once in the post:
+ * a later finding or the question leaves it out. The post for a member with
+ * no portfolio yet is `introParagraphs`.
  */
 
 /* ------------------------------------------------------------------ inputs */
@@ -50,6 +53,13 @@ export type MeetHolding = {
 /** One line of a fund's top holdings: the stock's symbol and its weight in the fund, percent. */
 export type FundLine = { symbol: string; pct: number };
 
+/**
+ * One of code's other findings in Falcon's own words, figures rendered and
+ * rounded. `weightOf`: the holding whose weight the post adds after it,
+ * unless an earlier paragraph already said it.
+ */
+export type MeetExtra = { kind: "overlap" | "event" | "return" | "news"; text: string; weightOf?: string };
+
 /** What the server adds: the story the model named (already checked), the funds' top holdings, sectors and code's other findings. */
 export type MeetFacts = {
   story: { tickers: string[]; phrase: string } | null;
@@ -58,7 +68,7 @@ export type MeetFacts = {
   /** By stock ticker (Yahoo's asset profile sector), for the code fallback. */
   sectors: Record<string, string>;
   /** Other findings, most notable first, already written by code with their figures (first-look candidates). */
-  extras: string[];
+  extras: MeetExtra[];
 };
 
 const FUND_KINDS = new Set(["etf", "fund"]);
@@ -155,7 +165,14 @@ export const STORY_MIN_SHARE = 35;
 
 /* ------------------------------------------------------------------ findings */
 
-export type MeetFinding = { kind: "story" | "sector" | "lookthrough" | "other"; text: (second: boolean) => string };
+/**
+ * How a finding is written: whether it is the second one, and the holdings
+ * whose weight the post has already said (normalized tickers); `text` adds
+ * the ones it says.
+ */
+export type MeetSay = { second: boolean; said: Set<string> };
+
+export type MeetFinding = { kind: "story" | "sector" | "lookthrough" | "other"; text: (say: MeetSay) => string };
 
 /** The model's story as a finding (already checked). */
 function storyFinding(story: { tickers: string[]; phrase: string }, holdings: readonly MeetHolding[]): MeetFinding {
@@ -217,15 +234,33 @@ function lookFinding(l: LookThrough): MeetFinding {
   const holds = l.funds.length === 1 ? "holds" : "hold";
   return {
     kind: "lookthrough",
-    text: (second) =>
-      `Your ${l.name} exposure is${second ? " also" : ""} bigger than it looks. ${l.ticker} is ${pct1(l.direct)} on its own, but ${listText(l.funds)} ${holds} ${l.name} too, so you're closer to ${Math.round(l.total)}%.`,
+    text: ({ second, said }) => {
+      said.add(norm(l.ticker));
+      return `Your ${l.name} exposure is${second ? " also" : ""} bigger than it looks. ${l.ticker} is ${pct1(l.direct)} on its own, but ${listText(l.funds)} ${holds} ${l.name} too, so you're closer to ${Math.round(l.total)}%.`;
+    },
   };
 }
 
 /** At most this many findings. */
 export const MAX_FINDINGS = 2;
 
-/** Up to two findings: the shared story (the model's, checked, else code's sector), the hidden look-through exposure, then code's other findings. Pure. */
+/** The order code's other findings fill the room in: what ties holdings together first, a news line last. */
+const EXTRA_ORDER: Record<MeetExtra["kind"], number> = { overlap: 0, event: 1, return: 2, news: 3 };
+
+/** One of code's other findings, with the weight of its holding when the post has not said it yet. */
+function extraFinding(x: MeetExtra, holdings: readonly MeetHolding[]): MeetFinding {
+  return {
+    kind: "other",
+    text: ({ said }) => {
+      const h = x.weightOf ? holdings.find((r) => norm(r.ticker) === norm(x.weightOf!)) : undefined;
+      if (!h || said.has(norm(h.ticker))) return x.text;
+      said.add(norm(h.ticker));
+      return `${x.text} ${h.ticker} is ${pct1(h.weight)} of your portfolio.`;
+    },
+  };
+}
+
+/** Up to two findings: the shared story (the model's, checked, else code's sector), the hidden look-through exposure, then code's other findings (a news line last). Pure. */
 export function meetFindings(holdings: readonly MeetHolding[], facts: MeetFacts): MeetFinding[] {
   const out: MeetFinding[] = [];
   const held = facts.story && facts.story.tickers.every((t) => holdings.some((h) => norm(h.ticker) === norm(t)));
@@ -233,41 +268,62 @@ export function meetFindings(holdings: readonly MeetHolding[], facts: MeetFacts)
   if (story) out.push(story);
   const look = lookThrough(holdings, facts.funds);
   if (look) out.push(lookFinding(look));
-  for (const text of facts.extras) {
+  const extras = facts.extras.map((x, i) => ({ x, i })).sort((a, b) => EXTRA_ORDER[a.x.kind] - EXTRA_ORDER[b.x.kind] || a.i - b.i);
+  for (const { x } of extras) {
     if (out.length >= MAX_FINDINGS) break;
-    out.push({ kind: "other", text: () => text });
+    out.push(extraFinding(x, holdings));
   }
   return out.slice(0, MAX_FINDINGS);
 }
 
 /* ------------------------------------------------------------------ question */
 
-/** A loss counts from this (percent below cost). */
-export const LOSS_MIN = 0.5;
+/** A loss the question goes to from this (percent below cost); a smaller one leaves it to the largest position. */
+export const BIG_LOSS = 10;
 
 export type MeetQuestion = { ticker: string; text: string };
 
 const WHY = "Why did you buy it? Once I know your reason, I'll watch for anything that supports it or breaks it.";
 
-/** The biggest loss from cost basis, else the largest position; null without positions. Pure. */
-export function meetQuestion(holdings: readonly MeetHolding[]): MeetQuestion | null {
-  const loss = holdings.filter((h) => h.sinceCost !== null && h.sinceCost <= -LOSS_MIN).sort((a, b) => a.sinceCost! - b.sinceCost! || b.weight - a.weight)[0];
-  if (loss) return { ticker: loss.ticker, text: `${loss.ticker} is your biggest loss so far, down ${Math.max(1, Math.round(Math.abs(loss.sinceCost!)))}% from what you paid. ${WHY}` };
+/**
+ * The biggest loss from cost basis when it is BIG_LOSS or more (the strongest
+ * "why did you buy it"), else the largest position; null without positions.
+ * `said`: holdings whose weight the post already gave (normalized tickers),
+ * left out here. Pure.
+ */
+export function meetQuestion(holdings: readonly MeetHolding[], said: ReadonlySet<string> = new Set()): MeetQuestion | null {
+  const loss = holdings.filter((h) => h.sinceCost !== null && h.sinceCost <= -BIG_LOSS).sort((a, b) => a.sinceCost! - b.sinceCost! || b.weight - a.weight)[0];
+  if (loss) return { ticker: loss.ticker, text: `${loss.ticker} is your biggest loss so far, down ${Math.round(Math.abs(loss.sinceCost!))}% from what you paid. ${WHY}` };
   const top = [...holdings].sort((a, b) => b.weight - a.weight)[0];
   if (!top) return null;
   const only = holdings.length === 1;
-  return { ticker: top.ticker, text: `${top.ticker} is your ${only ? "only" : "largest"} position${only ? "" : `, ${pct1(top.weight)} of your portfolio`}. ${WHY}` };
+  const weight = only || said.has(norm(top.ticker)) ? "" : `, ${pct1(top.weight)} of your portfolio`;
+  return { ticker: top.ticker, text: `${top.ticker} is your ${only ? "only" : "largest"} position${weight}. ${WHY}` };
 }
 
 /* ------------------------------------------------------------------ the post */
 
-/** The middle of the post: the count line, then each finding's paragraph. Pure. */
-export function meetMiddle(holdings: readonly MeetHolding[], facts: MeetFacts): string[] {
+/** "Two things stood out.", "One thing stood out.", or nothing yet: always the number of findings that follow. */
+export function stoodLine(count: number): string {
+  if (count <= 0) return "Nothing stood out yet. I'll tell you here when something does.";
+  if (count === 1) return "One thing stood out.";
+  const n = numberWord(count);
+  return `${n.charAt(0).toUpperCase()}${n.slice(1)} things stood out.`;
+}
+
+/** The middle of the post (the count line, then each finding's paragraph) and the question, each weight said once. Pure. */
+export function meetText(holdings: readonly MeetHolding[], facts: MeetFacts): { middle: string[]; question: MeetQuestion | null; findings: MeetFinding[] } {
   const n = holdings.length;
   const findings = meetFindings(holdings, facts);
+  const said = new Set<string>();
+  const paragraphs = findings.map((f, i) => f.text({ second: i > 0, said }));
   const went = n === 1 ? "I already went through your position." : `I already went through your ${numberWord(n)} positions.`;
-  const stood = findings.length >= 2 ? "Two things stood out." : findings.length === 1 ? "One thing stood out." : "Nothing stood out yet. I'll tell you here when something does.";
-  return [`${went} ${stood}`, ...findings.map((f, i) => f.text(i > 0))];
+  return { middle: [`${went} ${stoodLine(paragraphs.length)}`, ...paragraphs], question: meetQuestion(holdings, said), findings };
+}
+
+/** The middle of the post: the count line, then each finding's paragraph. Pure. */
+export function meetMiddle(holdings: readonly MeetHolding[], facts: MeetFacts): string[] {
+  return meetText(holdings, facts).middle;
 }
 
 /** Which positions the post was written for: it is written again only when this changes. */
@@ -304,9 +360,9 @@ export function meetRecordOf(raw: unknown): MeetRecord | null {
 
 /** The record for these holdings and facts. Pure. */
 export function buildMeetRecord(x: { holdings: readonly MeetHolding[]; facts: MeetFacts; model: string | null; costUsd: number; nowMs: number }): MeetRecord {
-  const findings = meetFindings(x.holdings, x.facts);
+  const { middle, question, findings } = meetText(x.holdings, x.facts);
   const story = findings.some((f) => f.kind === "story") ? "model" : findings.some((f) => f.kind === "sector") ? "code" : "none";
-  return { version: 1, key: positionsKey(x.holdings), at: new Date(x.nowMs).toISOString(), middle: meetMiddle(x.holdings, x.facts), question: meetQuestion(x.holdings), story, model: x.model, costUsd: x.costUsd, answered: false };
+  return { version: 1, key: positionsKey(x.holdings), at: new Date(x.nowMs).toISOString(), middle, question, story, model: x.model, costUsd: x.costUsd, answered: false };
 }
 
 /** Facts with nothing found: what the browser shows when the route cannot be reached (code only, never kept). */

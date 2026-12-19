@@ -33,8 +33,12 @@ export function phraseProblems(phrase: string): string[] {
 export function cleanPhrase(phrase: string): string {
   const p = phrase.trim().replace(/[.\s]+$/, "").replace(/\s+/g, " ");
   const [first = "", second = ""] = p.split(" ");
-  // A name: two capitals ("US", "OPEC"), a name Falcon keeps, or the start of a longer name ("United States", "Federal Reserve").
-  const keep = /^[A-Z]{2}/.test(first) || /^(U\.S\.|China|Chinese|America|American|Europe|European|Japan|Taiwan|Fed|India|Russia)$/.test(first) || /^[A-Z]/.test(second);
+  // A name: two capitals ("US", "OPEC"), a name Falcon keeps, or the start of a longer name ("United States", "Federal Reserve", "Department of Defense").
+  const keep =
+    /^[A-Z]{2}/.test(first) ||
+    /^(U\.S\.|China|Chinese|America|American|Europe|European|Japan|Taiwan|Fed|India|Russia|Pentagon|Congress)$/.test(first) ||
+    /^[A-Z]/.test(second) ||
+    /^[A-Z]\S* (of|for|on) [A-Z]/.test(p);
   return keep ? p : p.charAt(0).toLowerCase() + p.slice(1);
 }
 
