@@ -19,11 +19,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
     title: "Features",
     links: [
-      { label: "Relationship graph", href: "#" },
-      { label: "Second-order signals", href: "#" },
-      { label: "Daily top signal", href: "#" },
-      { label: "Company reports", href: "#" },
-      { label: "Desktop app", href: "/download" },
+      { label: "Falcon Duo", href: "#" },
     ],
   },
   {

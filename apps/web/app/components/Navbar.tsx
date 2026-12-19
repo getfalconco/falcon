@@ -9,26 +9,9 @@ import GetStartedButton from "./GetStartedButton";
 
 const FEATURE_MENU: { title: string; href: string }[] = [
   {
-    title: "Portfolio tracking",
-    href: "/portfolio",
-  },
-  {
-    title: "Relationship graph",
+    title: "Falcon Duo",
     href: "#",
   },
-  {
-    title: "Second-order effects",
-    href: "#",
-  },
-  {
-    title: "Market observation",
-    href: "#",
-  },
-  {
-    title: "Risk score",
-    href: "#",
-  },
-
 ];
 
 const TABS: { label: string; href: string }[] = [
