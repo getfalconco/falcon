@@ -70,7 +70,7 @@ export default function Hero({
 
         {/* Subline */}
         <p
-          className="mt-16 text-center"
+          className="mt-16 text-center lg:mt-24"
           style={{
             fontFamily: HEADING_FONT,
             fontWeight: 400,
