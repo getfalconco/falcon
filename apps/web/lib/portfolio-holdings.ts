@@ -374,7 +374,7 @@ export function holdingsOf(imp: Pick<PortfolioImport, "positions">): PickedStock
 
 /* ------------------------------------------------------------------ screenshot */
 
-/** One row of the screenshot reader's structured answer (lib/portfolio-server.ts SCREENSHOT_SCHEMA). */
+/** One row of the screenshot reader's structured answer (lib/portfolio-server.ts HOLDINGS_SCHEMA; text fields come as "" when not shown). */
 export type ScreenshotRow = {
   ticker: string;
   name: string;
@@ -548,14 +548,14 @@ export function screenshotImport(answer: ScreenshotAnswer, now = Date.now()): Po
       accountId: id,
       kind,
       symbol: h.ticker,
-      ticker: kind === "option" ? h.underlying ?? h.ticker : h.ticker,
+      ticker: kind === "option" ? h.underlying || h.ticker : h.ticker,
       name: h.name,
       quantity: h.shares,
       avgCost: passed ?? (mismatch ? null : h.avg_cost),
       price: h.price,
       marketValue: h.value,
       unrealizedPnl: mismatch ? null : h.unrealized_pnl,
-      currency: h.currency ?? account.currency,
+      currency: h.currency || account.currency,
       optionType: typeof h.option_type === "string" ? h.option_type.toLowerCase() : null,
       strike: h.strike,
       expiry: h.expiry,

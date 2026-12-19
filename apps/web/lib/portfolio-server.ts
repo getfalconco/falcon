@@ -79,10 +79,18 @@ export type ScreenshotType = (typeof SCREENSHOT_TYPES)[number];
 const SCREENSHOT_MODEL = "claude-haiku-5-5";
 
 const num = (description: string) => ({ anyOf: [{ type: "number" }, { type: "null" }], description }) as const;
-const str = (description: string) => ({ anyOf: [{ type: "string" }, { type: "null" }], description }) as const;
+/** A text field with "" for not shown: structured outputs take at most 16 nullable or union fields per schema, so text is never nullable here. */
+const text = (description: string) => ({ type: "string", description: `${description} An empty string when not shown.` }) as const;
 
-/** What the reader returns (mapped by screenshotImport in lib/portfolio-holdings.ts). */
-const HOLDINGS_SCHEMA = {
+/** Structured outputs reject a schema with more fields than this that are nullable or a union (anyOf or a type array). */
+export const MAX_UNION_FIELDS = 16;
+
+/**
+ * What the reader returns (mapped by screenshotImport in lib/portfolio-holdings.ts,
+ * which reads "" as not shown). Keep the nullable fields at MAX_UNION_FIELDS or
+ * fewer: one more and every upload fails with a 400 from the model API.
+ */
+export const HOLDINGS_SCHEMA = {
   type: "object",
   properties: {
     is_portfolio: {
@@ -91,14 +99,14 @@ const HOLDINGS_SCHEMA = {
     },
     account: {
       type: "object",
-      description: "Account-level figures shown on screen; null for any that isn't visible.",
+      description: "Account-level figures shown on screen; null (or an empty string for text) for any that isn't visible.",
       properties: {
-        name: str("The account's name or label as shown (e.g. Individual, Roth IRA), without any account number. Not the broker's name."),
-        institution: str(
-          "The name of the broker, bank or app whose screen this is, as it appears on screen (a logo's text, a header or a title), e.g. Robinhood, Fidelity, Wio. Null when no name is visible; never guess it from the design or colors.",
+        name: text("The account's name or label as shown (e.g. Individual, Roth IRA), without any account number. Not the broker's name."),
+        institution: text(
+          "The name of the broker, bank or app whose screen this is, as it appears on screen (a logo's text, a header or a title), e.g. Robinhood, Fidelity, Wio. Never guess it from the design or colors.",
         ),
-        account_number: str("The account number exactly as shown, often masked (e.g. ••••1234). Null if not shown."),
-        currency: str("ISO 4217 code of the account's currency when shown or unambiguous from the symbol (e.g. USD for $), else null."),
+        account_number: text("The account number exactly as shown, often masked (e.g. ••••1234)."),
+        currency: text("ISO 4217 code of the account's currency when shown or unambiguous from the symbol (e.g. USD for $)."),
         total_value: num("Total account or portfolio value as shown."),
         cash: num("Cash balance as shown."),
         buying_power: num("Buying power as shown."),
@@ -131,12 +139,12 @@ const HOLDINGS_SCHEMA = {
           unrealized_pnl_pct: num(
             "The percent shown with that total gain or loss, as a plain number without its sign (24.15 for -$120.28 (24.15%)). Not today's change. Null if not shown.",
           ),
-          currency: str("ISO 4217 code of this row's figures when shown, else null."),
+          currency: text("ISO 4217 code of this row's figures when shown."),
           option_type: { anyOf: [{ type: "string", enum: ["call", "put"] }, { type: "null" }], description: "For options: call or put, else null." },
           strike: num("For options: the strike price, else null."),
-          expiry: str("For options: the expiration date as YYYY-MM-DD, else null."),
+          expiry: text("For options: the expiration date as YYYY-MM-DD."),
           multiplier: num("For options: shares per contract when shown, else null."),
-          underlying: str("For options: the underlying ticker, else null."),
+          underlying: text("For options: the underlying ticker."),
         },
         required: [
           "ticker",
@@ -181,6 +189,21 @@ export type ImportResult = { holdings: PickedStock[]; import: PortfolioImport };
 
 export type ScreenshotResult = ({ ok: true } & ImportResult) | { ok: false; status: number; error: string };
 
+/** What the member is told when a screenshot does not import. */
+export const SCREENSHOT_ERROR = {
+  /** The file itself could not be opened as an image. */
+  unreadable: "We couldn't open that image. Try another screenshot.",
+  /** The image was read, but no position with a symbol was in it (or it is not a holdings list). */
+  noPositions: "We couldn't find any positions in that image. Upload a screenshot of your holdings from your broker's app.",
+  /** Our side or the model failed. */
+  failed: "Something went wrong reading that image. Try again.",
+} as const;
+
+/** Pure: whether a 400 from the model API is about the image itself (corrupt, empty, wrong format) rather than the request. */
+export function badImage(message: string): boolean {
+  return /\bimage\b/i.test(message) && !/schema/i.test(message);
+}
+
 /** Holdings read from one screenshot. The image is not stored anywhere. */
 export async function readScreenshot(data: Buffer, mediaType: ScreenshotType): Promise<ScreenshotResult> {
   // Serverless functions stop well before the SDK default of 10 minutes.
@@ -208,10 +231,10 @@ export async function readScreenshot(data: Buffer, mediaType: ScreenshotType): P
     }
     const parsed = response.parsed_output;
     if (!parsed) {
-      return { ok: false, status: 502, error: "We couldn't read that screenshot. Try again or use a CSV." };
+      return { ok: false, status: 502, error: SCREENSHOT_ERROR.failed };
     }
     if (!parsed.is_portfolio) {
-      return { ok: false, status: 422, error: "That doesn't look like a list of holdings. Try a screenshot of your positions." };
+      return { ok: false, status: 422, error: SCREENSHOT_ERROR.noPositions };
     }
     const answer = parsed as unknown as ScreenshotAnswer;
     const imp = screenshotImport(answer);
@@ -221,22 +244,23 @@ export async function readScreenshot(data: Buffer, mediaType: ScreenshotType): P
     if (mismatched) console.warn("[portfolio screenshot] cost basis check failed", mismatched, "of", gains.rows.length);
     if (gains.totalDisagrees) console.warn("[portfolio screenshot] shown total gain differs from the sum of the rows; the shown total is kept");
     if (imp.positions.length === 0) {
-      return { ok: false, status: 422, error: "We couldn't find any positions in that screenshot." };
+      return { ok: false, status: 422, error: SCREENSHOT_ERROR.noPositions };
     }
     return { ok: true, ...(await withNames(imp)) };
   } catch (error) {
     if (error instanceof Anthropic.RateLimitError) {
       return { ok: false, status: 429, error: "Too many uploads right now. Try again in a minute." };
     }
-    if (error instanceof Anthropic.BadRequestError) {
-      return { ok: false, status: 422, error: "We couldn't read that image. Try a PNG or JPG screenshot." };
+    if (error instanceof Anthropic.BadRequestError && badImage(error.message)) {
+      return { ok: false, status: 422, error: SCREENSHOT_ERROR.unreadable };
     }
     if (error instanceof Anthropic.APIError) {
-      console.error("[portfolio screenshot] API error", error.status);
+      // A 400 that is not about the image is ours (the request or schema): log the API's reason, never the image.
+      console.error("[portfolio screenshot] API error", error.status, error.status === 400 ? error.message.slice(0, 300) : "");
     } else {
       console.error("[portfolio screenshot]", error instanceof Error ? error.name : "unknown error");
     }
-    return { ok: false, status: 502, error: "Reading screenshots is unavailable right now. Try a CSV instead." };
+    return { ok: false, status: 502, error: SCREENSHOT_ERROR.failed };
   }
 }
 

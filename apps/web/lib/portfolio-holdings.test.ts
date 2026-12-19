@@ -274,6 +274,25 @@ const shotAnswer = (institution: string | null, accountNumber: string | null = n
   account: { name: null, institution, account_number: accountNumber, currency: "USD", total_value: null, cash: null, buying_power: null, total_gain: null },
   holdings: tickers.map((ticker) => ({ ticker, name: "", kind: "stock", shares: 1, value: 100, avg_cost: null, price: null, unrealized_pnl: null, currency: null, option_type: null, strike: null, expiry: null, multiplier: null, underlying: null })),
 });
+test("screenshot text fields come as \"\" when not shown (HOLDINGS_SCHEMA): read as not shown", () => {
+  const imp = screenshotImport(
+    {
+      is_portfolio: true,
+      account: { name: "", institution: "", account_number: "", currency: "USD", total_value: null, cash: null, buying_power: null, total_gain: null },
+      holdings: [
+        { ticker: "AAPL", name: "", kind: "stock", shares: 2, value: 460, avg_cost: null, price: null, unrealized_pnl: null, currency: "", option_type: null, strike: null, expiry: "", multiplier: null, underlying: "" },
+        { ticker: "NVDA", name: "", kind: "option", shares: 1, value: null, avg_cost: null, price: null, unrealized_pnl: null, currency: "", option_type: "call", strike: 150, expiry: "2026-12-18", multiplier: null, underlying: "" },
+      ],
+    },
+    NOW,
+  );
+  assert.deepEqual([imp.accounts[0]!.id, imp.accounts[0]!.name, imp.accounts[0]!.institution, imp.accounts[0]!.numberLast4], ["screenshot", null, null, null]);
+  assert.deepEqual(imp.positions.map((p) => [p.symbol, p.ticker, p.currency]), [
+    ["AAPL", "AAPL", "USD"],
+    ["NVDA261218C00150000", "NVDA", "USD"],
+  ], "a row's empty currency takes the account's; an option's empty underlying falls back to its ticker");
+});
+
 const shotAccount = (id: string, institution: string | null, name: string | null = null, numberLast4: string | null = null) =>
   ({ id, source: "screenshot", name, institution, numberLast4 }) as Pick<PortfolioAccount, "id" | "source" | "name" | "institution" | "numberLast4">;
 
