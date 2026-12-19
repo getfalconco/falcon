@@ -18,7 +18,6 @@ import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
 import { useCalmMotion } from "../lab/motion";
 import { ICON_STROKE } from "../Sidebar";
 import HedgeFundBanner, { useHedgeFundCard } from "../HedgeFundBanner";
-import { TodayGlobe } from "./TodayGlobe";
 import { AnalystSetup } from "./AnalystSetup";
 import { ProcessingCard } from "./ProcessingCard";
 import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
@@ -105,18 +104,17 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
     );
   }
   // Proportions of the Today reference: the block 11.5% of the page's width in from the left, 3.5% of the window
-  // down (24 to 48px; the globe is placed from the frame, not from this padding), text up to 760px with a narrower composer; above any decoration on the page. The page is a
+  // down (24 to 48px), text up to 760px with a narrower composer; above any decoration on the page. The page is a
   // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
-  // one after another and the globe fades in (.today-in / .today-page in globals.css).
+  // one after another (.today-in in globals.css).
   return (
     <>
     <div
       ref={pageRef}
-      className={`today-page min-h-0 flex-1 overflow-y-auto ${TODAY_BG} pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)]`}
+      className={`min-h-0 flex-1 overflow-y-auto ${TODAY_BG} pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)]`}
       // Room under the last line for the hedge fund card, so the page always scrolls clear of it.
       style={card.show && corner ? { paddingBottom: corner.height + CORNER_EDGE * 2 } : undefined}
     >
-      <TodayGlobe />
       <div className="relative z-10 ml-[11.5%] max-w-[760px]">
         <TopSlot cards={top.cards} onDismiss={top.dismiss} onAnalystStart={setup.onOpen} />
         <div className="today-in" style={entranceDelay(first)}>
