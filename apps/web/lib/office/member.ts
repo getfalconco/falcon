@@ -41,6 +41,8 @@ export async function memberHoldings(userId: string): Promise<OfficeHoldings | n
         weightPct: p.weight,
         gain: p.unrealized,
         gainPct: p.unrealizedPct,
+        // The day's move as a percent only; the dollar day change stays out.
+        dayChangePct: p.dayChangePct,
         currency: p.group,
         ...(p.kind === "option" ? { option: { type: p.optionType, strike: p.strike, expiry: p.expiry } } : {}),
       }))
