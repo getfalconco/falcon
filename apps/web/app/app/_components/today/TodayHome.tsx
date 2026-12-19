@@ -1,14 +1,10 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
-import { ArrowRight, ArrowUp, Bell, Briefcase, CalendarClock, CalendarDays, ChartLine, Check, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Bell, Check, History, MoonStar, Paperclip, X } from "lucide-react";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
-import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
 import { dayPart, greetingName } from "@/lib/workspace/greeting";
-import type { PortfolioSummary } from "@/lib/today/portfolio-summary";
-import { authHeaders } from "@/lib/workspace/api-auth";
-import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
 import { storyTarget, takeStoryParam } from "@/lib/workspace/ticker-link";
 import { NewsProcessCard, type ProcessTarget } from "../database/NewsProcessCard";
 import { useWorkspace } from "../context";
@@ -31,10 +27,7 @@ import { useMediaQuery } from "@/components/ui/status-bar-utils/use-media-query"
 /**
  * The Today page: a greeting by the member's local time (off for now,
  * SHOW_GREETING), a composer pinned at the foot of the main column that opens
- * a new Falcon AI chat and sends what was typed (with any images), and above
- * it suggestion chips built from the member's portfolio
- * (/api/today/summary?chips=1, built in code, no model call), the market
- * calendar and high impact news (lib/workspace/today-suggestions.ts).
+ * a new Falcon AI chat and sends what was typed (with any images).
  * Above them all, the card stack: "Your portfolio is being processed" while
  * the member's office runs (office-run.tsx), the connect card for a member
  * with no portfolio, then Make Falcon yours. Under them, Falcon's feed
@@ -48,14 +41,11 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 /** The Today page's background: a warm off-white (a lifted dark surface in dark); its header strip (Workspace.tsx) uses it too. */
 export const TODAY_BG = "bg-[#FAFAF9] dark:bg-surface-3";
 const ICON_BTN = `inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fore-4 transition-colors hover:bg-line/[0.06] hover:text-fore disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
-const CHIP = `inline-flex h-8 max-w-full max-lg:h-10 items-center gap-1.5 rounded-full bg-line/[0.05] px-3 text-fs-13 font-medium text-fore-3 transition-colors hover:bg-line/[0.09] hover:text-fore ${FOCUS}`;
 const MAX_INPUT = 200;
 /** The composer: pure white (the elevated surface in dark) with a hairline border and a soft neutral shadow, so it
  * lifts off the off-white Today page. */
 const COMPOSER_SURFACE =
   "border border-line/[0.08] bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.03)] dark:bg-raised dark:shadow-[0_2px_8px_rgba(0,0,0,0.45),0_1px_2px_rgba(0,0,0,0.3)]";
-/** Chips shown before "More". */
-const VISIBLE = 2;
 /**
  * The greeting's waving hand: Apple's emoji artwork on every system (the
  * member's choice), public/emoji/1f44b.png = img/apple/64/1f44b.png from
@@ -64,16 +54,6 @@ const VISIBLE = 2;
  * the 64px source drawn at the heading's size.
  */
 const WAVE_SRC = "/emoji/1f44b.png";
-
-const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
-  earnings: CalendarDays,
-  portfolio: Briefcase,
-  reporting: CalendarClock,
-  news: Newspaper,
-  macro: Landmark,
-  market: ChartLine,
-  strategy: FlaskConical,
-};
 
 /** The greeting ("Good afternoon, Kuzey") and its line under it, off for now; set to true to bring them back under the card stack. */
 const SHOW_GREETING = false;
@@ -89,9 +69,6 @@ const entranceDelay = (step: number) => ({ "--today-delay": `${step * ENTRANCE_S
 export type TodaySetup = { open: boolean; onOpen: () => void; onClose: () => void };
 
 export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: TodaySetup }) {
-  const data = useTodayData();
-  // The portfolio's chips (the summary's facts, built in code; the paid summary itself is not shown or asked for).
-  const portfolioChips = usePortfolioChips(signedIn);
   const showConnect = useConnectCard();
   const showHoldings = useHoldingsCard();
   const office = useOfficeRun();
@@ -167,19 +144,18 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
               <TodayCards />
             </div>
           ) : null}
-          {/* The composer and its chips, pinned at the foot of the main column like a chat composer: pushed down to the
-              pane's bottom when the cards above are short, held there while a long page scrolls under it (over the
-              page's own background, with a short fade on top), and left in the flow so the last card always ends above it. */}
+          {/* The composer, pinned at the foot of the main column like a chat composer: pushed down to the pane's bottom
+              when the cards above are short, held there while a long page scrolls under it (over the page's own
+              background, with a fade on top that runs down to the composer's top edge), and left in the flow so the last
+              card always ends above it. */}
           <div
             ref={footRef}
-            className="sticky bottom-0 z-10 mt-auto pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-6 before:bg-gradient-to-t before:from-[#FAFAF9] before:to-transparent dark:before:from-surface-3"
+            className="sticky bottom-0 z-10 mt-auto pt-8 before:pointer-events-none before:absolute before:-inset-x-2 before:top-0 before:h-8 before:bg-gradient-to-t before:from-[#FAFAF9] before:to-transparent dark:before:from-surface-3"
           >
-            {/* 8px wider than the column on each side, so the edges and shadows of cards scrolling under it never peek out. */}
-            <div className={`-mx-2 px-2 pb-8 ${TODAY_BG} max-lg:pb-3`} style={lift ? { paddingBottom: CORNER_EDGE + lift } : undefined}>
+            {/* 8px wider than the column on each side, so the edges and shadows of cards scrolling under it never peek out.
+                flow-root keeps any child's top margin inside, so the solid background starts right where the fade ends. */}
+            <div className={`flow-root -mx-2 px-2 pb-8 ${TODAY_BG} max-lg:pb-3`} style={lift ? { paddingBottom: CORNER_EDGE + lift } : undefined}>
               <div className="today-in" style={entranceDelay(first + 1)}>
-                <Suggestions data={data} chips={portfolioChips} />
-              </div>
-              <div className="today-in" style={entranceDelay(first + 2)}>
                 <Composer />
               </div>
             </div>
@@ -272,7 +248,7 @@ function useComposerLift(pageRef: RefObject<HTMLDivElement>, footRef: RefObject<
 
 /**
  * The page's scroll padding at its foot: the composer's measured height (its
- * chips, the box and any lift), so focusing or revealing an item near the end
+ * box, the fade over it and any lift), so focusing or revealing an item near the end
  * (the Meet Falcon reply box, the paper balance field) scrolls it fully above
  * the composer instead of behind it.
  */
@@ -963,7 +939,7 @@ function Composer() {
 
   return (
     <form
-      className="mt-3 max-w-[740px]"
+      className="max-w-[740px]"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -1051,227 +1027,6 @@ function Composer() {
       ) : null}
     </form>
   );
-}
-
-/* ------------------------------------------------------------- the data */
-
-const WINDOW_DAYS = 6;
-const TIMEOUT_MS = 8000;
-/** High and mid impact stories asked for at once (about a day of them; counts past it read "at least"). */
-const NEWS_LIMIT = 500;
-
-async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`${res.status}`);
-  return (await res.json()) as T;
-}
-
-type NewsResponse = { items: { datetime: string; related: string[]; classification: { impact?: string; affected?: { ticker: string }[] } | null }[] };
-
-/** What the chips and the summary are built from; null for a source that did not answer. */
-type TodayData = {
-  today: string;
-  windowEnd: string;
-  nowMs: number;
-  events: CalendarItem[] | null;
-  news: NewsStory[] | null;
-  newsTruncated: boolean;
-  portfolio: string[];
-};
-
-/** The calendar (earnings and macro, today and the next six days) and high and mid impact news, fetched once for the chips and the summary. */
-function useTodayData(): TodayData | null {
-  const { portfolio, portfolioLoaded } = useWorkspace();
-  const tickers = useMemo(() => portfolio.map((p) => p.ticker), [portfolio]);
-  const key = tickers.join(",");
-  const [out, setOut] = useState<TodayData | null>(null);
-
-  useEffect(() => {
-    if (!portfolioLoaded) return;
-    let live = true;
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-    const nowMs = Date.now();
-    const today = nyDate(nowMs);
-    const windowEnd = addDays(today, WINDOW_DAYS);
-    const list = key ? key.split(",") : [];
-    Promise.allSettled([
-      getJson<CalendarResponse>(calendarUrl({ from: today, to: windowEnd, types: ["earnings", "macro"], tickers: list }), ctl.signal),
-      getJson<NewsResponse>(`/api/news?impact=high,mid&kind=news&limit=${NEWS_LIMIT}`, ctl.signal),
-    ]).then(([cal, news]) => {
-      clearTimeout(timer);
-      if (!live) return;
-      const items = news.status === "fulfilled" && Array.isArray(news.value.items) ? news.value.items : null;
-      const stories: NewsStory[] | null = items
-        ? items.map((n) => ({
-            datetime: n.datetime,
-            impact: n.classification?.impact === "mid" ? "mid" : "high",
-            tickers: n.classification?.affected?.length ? n.classification.affected.map((a) => a.ticker) : n.related ?? [],
-          }))
-        : null;
-      const oldest = items?.[items.length - 1];
-      setOut({
-        today,
-        windowEnd,
-        nowMs,
-        events: cal.status === "fulfilled" && Array.isArray(cal.value.events) ? cal.value.events : null,
-        news: stories,
-        newsTruncated: !!items && items.length >= NEWS_LIMIT && !!oldest && Date.parse(oldest.datetime) >= nowMs - 86_400_000,
-        portfolio: list,
-      });
-    });
-    return () => {
-      live = false;
-      clearTimeout(timer);
-      ctl.abort();
-    };
-  }, [key, portfolioLoaded]);
-
-  return out;
-}
-
-/* ---------------------------------------------------------- suggestions */
-
-/** The chips: the portfolio's chips first when it has them (only held tickers), then the market and generic ones. */
-function Suggestions({ data, chips }: { data: TodayData | null; chips: PortfolioSummary["chips"] | null }) {
-  const items = useMemo(() => (data ? buildSuggestions({ ...data, portfolioChips: chips }) : null), [data, chips]);
-  const [more, setMore] = useState(false);
-  const listId = useId();
-  if (!items) {
-    // Holds the row's height while the data loads, so nothing jumps.
-    return <div className="mt-[18px] h-8" aria-hidden />;
-  }
-  const shown = more ? items : items.slice(0, VISIBLE);
-  const hasMore = items.length > VISIBLE;
-  return (
-    // Phone (below lg): one row that scrolls sideways, so the pinned composer keeps most of the screen for the page.
-    <div
-      className="mt-[18px] flex flex-wrap gap-2 max-lg:-mx-4 max-lg:mt-3 max-lg:flex-nowrap max-lg:overflow-x-auto max-lg:px-4 max-lg:[scrollbar-width:none] max-lg:[&>button]:shrink-0"
-      role="group"
-      aria-label="Suggested questions"
-      id={listId}
-    >
-      {shown.map((s) => {
-        const I = CHIP_ICON[s.icon];
-        return (
-          <button key={s.id} type="button" className={CHIP} title={s.prompt} onClick={() => askFalconAI(s.prompt, { send: true })}>
-            <I width={14} height={14} strokeWidth={ICON_STROKE} className="shrink-0 text-fore-4" aria-hidden />
-            <span className="truncate">{s.label}</span>
-          </button>
-        );
-      })}
-      {hasMore ? (
-        <button type="button" className={CHIP} aria-expanded={more} aria-controls={listId} onClick={() => setMore((m) => !m)}>
-          <Ellipsis width={14} height={14} strokeWidth={ICON_STROKE} className="shrink-0 text-fore-4" aria-hidden />
-          {more ? "Less" : "More"}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------- portfolio chips */
-
-/** The last chips read in this tab, by request key, so a return to Today shows them at once (and refreshes behind them). */
-const chipsCache = new Map<string, PortfolioSummary["chips"]>();
-
-/** How long one request for the chips may take, and the waits before trying again after a failure (the last repeats). */
-const CHIPS_TIMEOUT_MS = 60_000;
-const CHIPS_RETRY_MS = [3_000, 10_000, 30_000, 60_000];
-
-type ChipsRequest = { key: string; run: (signal: AbortSignal) => Promise<Response> };
-
-/**
- * The request for the reader's portfolio chips (/api/today/summary?chips=1:
- * built in code from the summary's facts, never the model): a member's from
- * their stored portfolio (GET with their token); the preview's from the
- * portfolio held in this page (POST of tickers, kinds, values and
- * currencies). `next dev` only: ?summaryUser=<member id> reads that member's
- * chips and ?summaryLang=en|tr overrides the language, for checking.
- */
-function useChipsRequest(signedIn: boolean): ChipsRequest | null {
-  const { holdings } = useWorkspace();
-  const positions = holdings.data?.positions;
-  const shares = useMemo(
-    () =>
-      (positions ?? [])
-        .filter((p) => p.ticker && p.value !== null && ["stock", "etf", "fund", "adr"].includes(p.kind))
-        .map((p) => ({ ticker: p.ticker!, kind: p.kind, value: Math.abs(p.value!), currency: p.group, name: p.name || null })),
-    [positions],
-  );
-  // Values move with every quote; the request changes only when the names or their rough weights do.
-  const total = shares.reduce((s, h) => s + h.value, 0) || 1;
-  const shape = shares.map((h) => `${h.ticker}:${Math.round((h.value / total) * 20)}`).sort().join(",");
-  const loaded = !!holdings.data;
-  return useMemo(() => {
-    const dev = process.env.NODE_ENV === "development" && typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-    const devUser = dev?.get("summaryUser");
-    const lang = dev?.get("summaryLang");
-    const q = ["chips=1", lang === "en" || lang === "tr" ? `lang=${lang}` : ""].filter(Boolean).join("&");
-    if (devUser) {
-      const url = `/api/today/summary?user=${encodeURIComponent(devUser)}&${q}`;
-      return { key: url, run: (signal) => fetch(url, { signal, cache: "no-store" }) };
-    }
-    const url = `/api/today/summary?${q}`;
-    if (signedIn) return { key: `member:${url}:${shape}`, run: async (signal) => fetch(url, { signal, cache: "no-store", headers: await authHeaders() }) };
-    if (!loaded) return null;
-    return {
-      key: `preview:${url}:${shape}`,
-      run: (signal) => fetch(url, { method: "POST", signal, cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ holdings: shares }) }),
-    };
-    // `shares` is read through `shape`: a new quote alone does not ask again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signedIn, shape, loaded]);
-}
-
-/**
- * The portfolio's chips; null until they arrive (the chips row shows its
- * held-names fallback meanwhile). A failed or timed-out request never clears
- * what is shown: it is tried again quietly, sooner first, then once a minute
- * while the page is open.
- */
-function usePortfolioChips(signedIn: boolean): PortfolioSummary["chips"] | null {
-  const req = useChipsRequest(signedIn);
-  const [state, setState] = useState<{ key: string | null; chips: PortfolioSummary["chips"] | null }>({ key: null, chips: null });
-  const key = req?.key ?? null;
-  if (key && state.key !== key) {
-    // A new request keeps the last chips shown until the new ones arrive.
-    setState({ key, chips: chipsCache.get(key) ?? state.chips });
-  }
-  useEffect(() => {
-    if (!req) return;
-    let live = true;
-    let ctl: AbortController | null = null;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let attempt = 0;
-    const load = () => {
-      const c = new AbortController();
-      ctl = c;
-      const timer = setTimeout(() => c.abort(), CHIPS_TIMEOUT_MS);
-      req
-        .run(c.signal)
-        .then(async (res) => {
-          if (!res.ok) throw new Error(`${res.status}`);
-          const j = (await res.json()) as { chips?: PortfolioSummary["chips"] };
-          if (!Array.isArray(j.chips)) throw new Error("no chips in the answer");
-          if (!live) return;
-          chipsCache.set(req.key, j.chips);
-          setState((s) => (s.key === req.key ? { ...s, chips: j.chips! } : s));
-        })
-        .catch(() => {
-          if (!live) return;
-          retry = setTimeout(load, CHIPS_RETRY_MS[Math.min(attempt++, CHIPS_RETRY_MS.length - 1)]);
-        })
-        .finally(() => clearTimeout(timer));
-    };
-    load();
-    return () => {
-      live = false;
-      clearTimeout(retry);
-      ctl?.abort();
-    };
-  }, [req]);
-  return state.chips;
 }
 
 /**
