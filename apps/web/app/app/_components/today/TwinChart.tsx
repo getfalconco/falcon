@@ -129,7 +129,8 @@ const PILL_H = 18;
 
 const path = (xs: readonly number[], ys: readonly number[]) => xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(1)},${ys[i]!.toFixed(1)}`).join("");
 
-export function TwinChart({ curves, range, currency, hidden, height }: { curves: TwinCurves; range: TwinRange; currency: string; hidden: boolean; height: number }) {
+/** `solo`: Falcon Duo is off, so only the member's line is drawn. */
+export function TwinChart({ curves, range, currency, hidden, height, solo = false }: { curves: TwinCurves; range: TwinRange; currency: string; hidden: boolean; height: number; solo?: boolean }) {
   const { ref, w } = useWidth();
   const hatch = useId().replace(/:/g, "");
   const svgRef = useRef<SVGSVGElement>(null);
@@ -147,7 +148,7 @@ export function TwinChart({ curves, range, currency, hidden, height }: { curves:
   const dateTicks = useMemo(() => timeTicks(scale, Math.max(2, Math.min(5, Math.floor(plotW / 70)))), [scale, plotW]);
 
   const start = { yours: points[0]?.yours ?? 0, falcon: points[0]?.falcon ?? 0 };
-  const values = points.flatMap((p) => [p.yours, p.falcon]);
+  const values = points.flatMap((p) => (solo ? [p.yours] : [p.yours, p.falcon]));
   let lo = Math.min(...values);
   let hi = Math.max(...values);
   if (hi - lo < Math.max(1, Math.abs(hi) * 0.002)) {
@@ -165,7 +166,7 @@ export function TwinChart({ curves, range, currency, hidden, height }: { curves:
   const yYours = points.map((p) => y(p.yours));
   const yFalcon = points.map((p) => y(p.falcon));
   // The hatched room between the lines: only where they part.
-  const apart = yYours.some((v, i) => Math.abs(v - yFalcon[i]!) > 0.5);
+  const apart = !solo && yYours.some((v, i) => Math.abs(v - yFalcon[i]!) > 0.5);
   const between = apart ? `${path(xs, yFalcon)}${path([...xs].reverse(), [...yYours].reverse()).replace(/^M/, "L")}Z` : "";
   const lastX = xs[xs.length - 1] ?? 0;
   const [pillFalcon, pillYours] = spreadLabels(yFalcon[yFalcon.length - 1] ?? 0, yYours[yYours.length - 1] ?? 0, PILL_H + 3, PILL_H / 2, height - PAD.bottom);
@@ -192,7 +193,7 @@ export function TwinChart({ curves, range, currency, hidden, height }: { curves:
           width={w}
           height={height}
           role="img"
-          aria-label={`Falcon Duo ${pctText(curves.falcon.pct ?? 0, 1)} and yours ${pctText(curves.yours.pct ?? 0, 1)} over ${range}`}
+          aria-label={solo ? `Yours ${pctText(curves.yours.pct ?? 0, 1)} over ${range}` : `Falcon Duo ${pctText(curves.falcon.pct ?? 0, 1)} and yours ${pctText(curves.yours.pct ?? 0, 1)} over ${range}`}
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
           className="block touch-none select-none"
@@ -205,9 +206,9 @@ export function TwinChart({ curves, range, currency, hidden, height }: { curves:
           <line x1={PAD.left} x2={PAD.left + plotW} y1={PAD.top + plotH} y2={PAD.top + plotH} stroke="rgb(var(--f-line) / 0.08)" />
           {between ? <path d={between} fill={`url(#${hatch})`} /> : null}
           <path d={path(xs, yYours)} fill="none" stroke={YOURS_COLOR} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
-          <path d={path(xs, yFalcon)} fill="none" stroke={FALCON_COLOR} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
+          {solo ? null : <path d={path(xs, yFalcon)} fill="none" stroke={FALCON_COLOR} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />}
           <circle cx={lastX} cy={yYours[yYours.length - 1]} r={2.5} fill={YOURS_COLOR} />
-          <circle cx={lastX} cy={yFalcon[yFalcon.length - 1]} r={2.5} fill={FALCON_COLOR} />
+          {solo ? null : <circle cx={lastX} cy={yFalcon[yFalcon.length - 1]} r={2.5} fill={FALCON_COLOR} />}
           {dates.map((d) => (
             <text
               key={`${d.label}-${d.x}`}
@@ -223,15 +224,15 @@ export function TwinChart({ curves, range, currency, hidden, height }: { curves:
             <g pointerEvents="none">
               <line x1={xs[hover!]!} x2={xs[hover!]!} y1={PAD.top} y2={PAD.top + plotH} stroke="rgb(var(--f-fore) / 0.2)" />
               <circle cx={xs[hover!]!} cy={yYours[hover!]} r={3} fill={YOURS_COLOR} stroke="rgb(var(--f-raised))" strokeWidth={1.5} />
-              <circle cx={xs[hover!]!} cy={yFalcon[hover!]} r={3} fill={FALCON_COLOR} stroke="rgb(var(--f-raised))" strokeWidth={1.5} />
+              {solo ? null : <circle cx={xs[hover!]!} cy={yFalcon[hover!]} r={3} fill={FALCON_COLOR} stroke="rgb(var(--f-raised))" strokeWidth={1.5} />}
             </g>
           ) : null}
         </svg>
       ) : null}
       {w > 0 && points.length ? (
         <>
-          <Pill y={pillFalcon} left={lastX + 7} className="bg-warn text-surface" text={pctText(curves.falcon.pct ?? 0, 1)} label="Falcon" />
-          <Pill y={pillYours} left={lastX + 7} className="bg-quiet text-surface" text={pctText(curves.yours.pct ?? 0, 1)} label="Yours" />
+          {solo ? null : <Pill y={pillFalcon} left={lastX + 7} className="bg-warn text-surface" text={pctText(curves.falcon.pct ?? 0, 1)} label="Falcon" />}
+          <Pill y={solo ? (yYours[yYours.length - 1] ?? 0) : pillYours} left={lastX + 7} className="bg-quiet text-surface" text={pctText(curves.yours.pct ?? 0, 1)} label="Yours" />
         </>
       ) : null}
       {hp ? (
@@ -240,7 +241,7 @@ export function TwinChart({ curves, range, currency, hidden, height }: { curves:
           style={xs[hover!]! > w / 2 ? { right: w - xs[hover!]! + 10 } : { left: xs[hover!]! + 10 }}
         >
           <div className="text-quiet">{tipDate(hp.t, range)}</div>
-          <TipLine color={FALCON_COLOR} name="Falcon" value={hidden ? HIDDEN : money(hp.falcon, currency, { digits: 0 })} pct={pctText(pctFrom(hp.falcon, start.falcon), 2)} />
+          {solo ? null : <TipLine color={FALCON_COLOR} name="Falcon" value={hidden ? HIDDEN : money(hp.falcon, currency, { digits: 0 })} pct={pctText(pctFrom(hp.falcon, start.falcon), 2)} />}
           <TipLine color={YOURS_COLOR} name="Yours" value={hidden ? HIDDEN : money(hp.yours, currency, { digits: 0 })} pct={pctText(pctFrom(hp.yours, start.yours), 2)} />
         </div>
       ) : null}

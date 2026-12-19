@@ -22,6 +22,8 @@ import { TodayFeed } from "./TodayFeed";
 import { TopFade } from "./TopFade";
 import { TodayPositions, useTodayPositions } from "./TodayPositions";
 import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
+import { DuoRings } from "./DuoRings";
+import { useDuo } from "./duo-store";
 import { useOfficeRun, type OfficeRun } from "./office-run";
 import { useMediaQuery } from "@/components/ui/status-bar-utils/use-media-query";
 
@@ -30,8 +32,9 @@ import { useMediaQuery } from "@/components/ui/status-bar-utils/use-media-query"
  * SHOW_GREETING), a composer pinned at the foot of the main column that opens
  * a new Falcon AI chat and sends what was typed (with any images).
  * Above them all, the card stack: "Your portfolio is being processed" while
- * the member's office runs (office-run.tsx), the connect card for a member
- * with no portfolio, then Make Falcon yours. Under them, Falcon's feed
+ * the member's office runs (office-run.tsx), the Activate popup for Falcon
+ * Duo once the portfolio is in and Meet Falcon is written (useDuoCard), the
+ * connect card for a member with no portfolio, then Make Falcon yours. Under them, Falcon's feed
  * (TodayFeed.tsx, Meet Falcon first; its introduction while there is no
  * portfolio). With a portfolio, the
  * positions card (TodayPositions.tsx) beside the column on wide panes, under
@@ -74,14 +77,15 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
   const showHoldings = useHoldingsCard();
   const office = useOfficeRun();
   const analyst = useSetupDue(signedIn);
-  const top = useTopCards(showConnect, showHoldings, office, analyst.key);
+  const { model: positions, pending: positionsPending } = useTodayPositions();
+  const pageRef = useRef<HTMLDivElement>(null);
+  const duo = useDuoCard(signedIn, !!positions && office.status !== "running", pageRef);
+  const top = useTopCards(showConnect, showHoldings, office, analyst.key, duo);
   // The card stack, when shown on arrival, is the first step and the rest
   // come one step later. Fixed at mount: a delay changed under a running entrance would restart it.
   const [first] = useState(() => (showConnect || showHoldings ? 1 : 0));
-  const pageRef = useRef<HTMLDivElement>(null);
   const card = useHedgeFundCard();
   const corner = useCornerCard(pageRef);
-  const { model: positions, pending: positionsPending } = useTodayPositions();
   // The two columns are laid out while the holdings load too, so the main column does not move when the card comes.
   // Off while the setup has the page's place, so the page is measured again when it comes back.
   const side = useSideColumn(pageRef, (!!positions || positionsPending) && !setup.open, card.show ? corner : null);
@@ -392,7 +396,7 @@ function useSetupDue(signedIn: boolean): { key: string | null; saved: unknown } 
 
 /* ------------------------------------------------------ top card stack */
 
-type TopCard = "processing" | "connect" | "analyst";
+type TopCard = "processing" | "duo" | "connect" | "analyst";
 
 /**
  * The cards stacked at the top of the page, top card first: the connect card
@@ -406,7 +410,7 @@ type TopCard = "processing" | "connect" | "analyst";
  * ends it leaves the way a closed card does (ProcessingCard calls dismiss),
  * and a run that ended while Today was not shown leaves no card behind.
  */
-function useTopCards(showConnect: boolean, showHoldings: boolean, office: OfficeRun, analystKey: string | null): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
+function useTopCards(showConnect: boolean, showHoldings: boolean, office: OfficeRun, analystKey: string | null, duo: DuoCardState): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
   const [closed, setClosed] = useState<ReadonlySet<TopCard>>(() => new Set());
   // Make Falcon yours shows while useSetupDue gives a key; a close holds for that key only, so a new account brings it back.
   const [closedAnalyst, setClosedAnalyst] = useState<string | null>(null);
@@ -416,12 +420,14 @@ function useTopCards(showConnect: boolean, showHoldings: boolean, office: Office
   if (office.status === "running" && seenRun !== office.runId) setSeenRun(office.runId);
   const dismiss = (card: TopCard) => {
     if (card === "processing") setClosedRun(office.runId);
+    else if (card === "duo") duo.close();
     else if (card === "analyst") setClosedAnalyst(analystKey);
     else setClosed((c) => new Set([...c, card]));
   };
   const cards: TopCard[] = [];
   const processing = office.status === "running" || (office.status === "done" && seenRun === office.runId);
   if (processing && closedRun !== office.runId) cards.push("processing");
+  if (duo.show) cards.push("duo");
   if (showConnect && !closed.has("connect")) cards.push("connect");
   if ((showConnect || showHoldings) && analystKey !== null && closedAnalyst !== analystKey) cards.push("analyst");
   return { cards, dismiss };
@@ -531,6 +537,8 @@ function TopCardStack({ cards, onDismiss, calm, onAnalystStart }: { cards: TopCa
         <StackCard key={c} leaving={c === leaving} entering={c === promoted && c !== leaving} onLeft={() => setLeaving(null)}>
           {c === "processing" ? (
             <ProcessingCard surface={CONNECT_SURFACE} onFinished={() => close(c)} />
+          ) : c === "duo" ? (
+            <DuoCard onClose={() => close(c)} />
           ) : c === "connect" ? (
             <ConnectBrokerageCard onDismiss={() => close(c)} />
           ) : (
@@ -711,6 +719,73 @@ function AnalystCard({ onDismiss, onStart }: { onDismiss: () => void; onStart: (
         <button type="button" onClick={onStart} className={START_BTN}>
           Get started
         </button>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------- Falcon Duo */
+
+type DuoCardState = { show: boolean; close: () => void };
+
+/**
+ * Whether the Activate popup shows: the member has positions and their Meet
+ * Falcon post is written (`ready`: the portfolio card has a model and the
+ * office is not processing; Meet Falcon's record in user_metadata, or the
+ * preview with `duo=off`), Falcon Duo is off, and Not now was not chosen in
+ * the last week (the server's `prompt`), or the member opened it from the
+ * Falcon vs Yours card's Start Duo (which also scrolls Today to the top). A
+ * close here only hides it on this page; Not now and Start Duo tell the
+ * server (DuoCard).
+ */
+function useDuoCard(signedIn: boolean, ready: boolean, pageRef: RefObject<HTMLDivElement>): DuoCardState {
+  const duo = useDuo();
+  const user = useAuthUser(signedIn);
+  const [closed, setClosed] = useState(false);
+  const meet = signedIn ? !!user?.user_metadata?.analyst_meet_v1 : duo.state === "off";
+  useEffect(() => {
+    if (!duo.opened) return;
+    setClosed(false);
+    pageRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [duo.opened, pageRef]);
+  return { show: ready && meet && duo.state === "off" && (duo.prompt || duo.opened) && !closed, close: () => setClosed(true) };
+}
+
+/** A top card's quiet second button: the surface with a hairline border. */
+const LATER_BTN = `mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-transparent px-3 text-fs-13 font-medium text-fore transition-colors hover:bg-line/[0.05] ${FOCUS}`;
+
+/**
+ * The Activate popup for Falcon Duo, at the top of the card stack. Start Duo
+ * switches Duo on (the copy is taken from the portfolio now; the first round
+ * runs in the next build window); Not now keeps it away for a week. Both
+ * close the card. On wide cards the Duo mark sits on its right.
+ */
+function DuoCard({ onClose }: { onClose: () => void }) {
+  const duo = useDuo();
+  const choose = (c: "start" | "later") => {
+    void duo.choose(c);
+    onClose();
+  };
+  return (
+    <section aria-labelledby="today-duo-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5 [container-type:inline-size]`}>
+      <DuoRings show="[@container(min-width:700px)]:block" />
+      <div className="relative max-w-[520px] [@container(min-width:700px)]:max-w-[470px]">
+        <p className="text-fs-12 font-semibold uppercase tracking-[0.06em] text-quiet">Activate</p>
+        <h2 id="today-duo-title" className="mt-1 text-fs-16 font-semibold leading-fs-22 text-fore">
+          Falcon Duo
+        </h2>
+        <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">
+          Falcon makes a paper copy of your portfolio and tries to improve it in your own style: the same kinds of assets, a similar level of risk, and your reasons for each stock. Every change comes with an explanation, and you&apos;ll see side by side how the copy does against yours.
+        </p>
+        <p className="mt-2 text-fs-13.5 leading-fs-20 text-quiet">Your real account is never touched. Duo&apos;s trades are ideas to look into, not advice. You can pause or reset it anytime.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => choose("start")} disabled={duo.busy} className={START_BTN}>
+            Start Duo
+          </button>
+          <button type="button" onClick={() => choose("later")} disabled={duo.busy} className={LATER_BTN}>
+            Not now
+          </button>
+        </div>
       </div>
     </section>
   );
