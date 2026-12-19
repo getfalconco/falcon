@@ -505,7 +505,9 @@ export async function readSnapshots(userId: string, db: SupabaseClient | null = 
  * Records the member's FULL stored holdings as a snapshot from now on, after
  * a change (or, with "initial", for a member who had holdings before the
  * table existed). Skipped when they equal the latest snapshot, and for an
- * "initial" when there is nothing held. Never throws; logs the error code
+ * "initial" when there is nothing held. A written snapshot also brings the
+ * member's Twin copy in step (lib/office/twin-server.ts: made on the first
+ * save, seeded again until its first trade). Never throws; logs the error code
  * only, never quantities. Returns the snapshot written, else null.
  */
 export async function recordSnapshot(userId: string, source: SnapshotSource, db: SupabaseClient | null = admin()): Promise<HoldingsSnapshot | null> {
@@ -530,6 +532,8 @@ export async function recordSnapshot(userId: string, source: SnapshotSource, db:
       if (!isMissingTable(insertError)) console.error("[portfolio store] history write failed", insertError.code ?? "unknown");
       return null;
     }
+    // Falcon's paper copy follows the holdings until its first paper trade (made here on the first save); never throws.
+    await import("./office/twin-server").then((m) => m.syncMemberTwin(userId, true)).catch(() => undefined);
     return { at, source, ...next };
   } catch {
     console.error("[portfolio store] history write failed", "exception");

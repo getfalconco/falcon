@@ -1,5 +1,6 @@
 import type { PickedStock } from "./onboarding";
 import { cleanImport, type Benchmark, type CurrencyTotal, type PortfolioAccount, type PortfolioImport, type Quote, type ValuedPosition } from "./portfolio-holdings";
+import type { FalconAnswer, FalconTrade } from "./workspace/twin";
 
 /**
  * Browser side of the portfolio imports (/api/portfolio/*): which sources this
@@ -296,16 +297,53 @@ export async function fetchHistory(symbols: readonly string[], range: string, si
   }
 }
 
-/** `r`: the time-weighted return index (lib/workspace/equity.ts returnIndex); absent from an older server. */
-export type EquityAnswer = { points: { t: number; v: number; spy: number | null; r?: number }[]; firstAt: number | null; from: number; at: number };
+/** `r`: the time-weighted return index (lib/workspace/equity.ts returnIndex); absent from an older server. `falcon`: asked with `twin` only. */
+export type EquityAnswer = { points: { t: number; v: number; spy: number | null; r?: number }[]; firstAt: number | null; from: number; at: number; falcon?: FalconAnswer | null };
+
+type RawPoint = { t?: unknown; v?: unknown; spy?: unknown; r?: unknown } | null;
+
+function cleanPoints(raw: unknown): EquityAnswer["points"] {
+  return (Array.isArray(raw) ? (raw as RawPoint[]) : [])
+    .filter((p): p is { t: number; v: number; spy?: unknown; r?: unknown } => !!p && typeof p.t === "number" && typeof p.v === "number" && Number.isFinite(p.v))
+    .map((p) => ({ t: p.t, v: p.v, spy: typeof p.spy === "number" ? p.spy : null, ...(typeof p.r === "number" && Number.isFinite(p.r) ? { r: p.r } : {}) }));
+}
+
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const VERBS: ReadonlySet<string> = new Set(["trimmed", "sold all of", "added to", "bought"]);
+
+/** Falcon's side as the server sent it, checked; null when anything is off (the card then shows the copy). */
+function cleanFalcon(raw: unknown): FalconAnswer | null {
+  const f = raw as Record<string, unknown> | null;
+  if (!f || typeof f !== "object" || typeof f.currency !== "string" || !finite(f.value) || !finite(f.seededAt) || !finite(f.cash) || !Array.isArray(f.holdings) || !Array.isArray(f.trades)) return null;
+  const day = f.day as { amount?: unknown; pct?: unknown } | null;
+  const holdings = (f.holdings as { ticker?: unknown; weight?: unknown }[]).filter((h) => h && typeof h.ticker === "string" && finite(h.weight)).map((h) => ({ ticker: h.ticker as string, weight: h.weight as number }));
+  const trades: FalconTrade[] = (f.trades as Record<string, unknown>[])
+    .filter((t) => t && finite(t.at) && typeof t.ticker === "string" && (t.side === "buy" || t.side === "sell") && typeof t.verb === "string" && VERBS.has(t.verb))
+    .map((t) => ({ at: t.at as number, ticker: t.ticker as string, side: t.side as FalconTrade["side"], verb: t.verb as FalconTrade["verb"] }));
+  return {
+    currency: f.currency,
+    seededAt: f.seededAt,
+    value: f.value,
+    day: day && finite(day.amount) && finite(day.pct) ? { amount: day.amount, pct: day.pct } : null,
+    costReturn: finite(f.costReturn) ? f.costReturn : null,
+    holdings,
+    cash: f.cash,
+    trades,
+    points: cleanPoints(f.points),
+  };
+}
 
 /**
  * GET /api/portfolio/equity: the Equity chart's points from the member's
  * holdings history, computed on Falcon's server (quantities stay there).
  * `fixture`: development only, as for fetchHoldings. Null on failure.
  */
-export async function fetchEquity(headers: HeadersInit, { range, currency, fixture = false, signal }: { range: string; currency: string; fixture?: boolean | number | "wio"; signal?: AbortSignal }): Promise<EquityAnswer | null> {
+export async function fetchEquity(
+  headers: HeadersInit,
+  { range, currency, fixture = false, twin = null, signal }: { range: string; currency: string; fixture?: boolean | number | "wio"; twin?: "1" | "fixture" | null; signal?: AbortSignal },
+): Promise<EquityAnswer | null> {
   const q = new URLSearchParams({ range, currency });
+  if (twin) q.set("twin", twin);
   if (typeof fixture === "number") {
     q.set("fixture", "random");
     q.set("seed", String(fixture));
@@ -314,10 +352,12 @@ export async function fetchEquity(headers: HeadersInit, { range, currency, fixtu
   try {
     const res = await fetch(`/api/portfolio/equity?${q}`, { headers, cache: "no-store", signal });
     if (!res.ok) return null;
-    const body = (await res.json().catch(() => null)) as Partial<EquityAnswer> | null;
+    const body = (await res.json().catch(() => null)) as (Omit<Partial<EquityAnswer>, "falcon"> & { falcon?: unknown }) | null;
     if (!body || !Array.isArray(body.points)) return null;
-    const points = body.points.filter((p) => p && typeof p.t === "number" && typeof p.v === "number" && Number.isFinite(p.v)).map((p) => ({ t: p.t, v: p.v, spy: typeof p.spy === "number" ? p.spy : null, ...(typeof p.r === "number" && Number.isFinite(p.r) ? { r: p.r } : {}) }));
-    return { points, firstAt: typeof body.firstAt === "number" ? body.firstAt : null, from: typeof body.from === "number" ? body.from : Date.now(), at: typeof body.at === "number" ? body.at : Date.now() };
+    const points = cleanPoints(body.points);
+    const answer: EquityAnswer = { points, firstAt: typeof body.firstAt === "number" ? body.firstAt : null, from: typeof body.from === "number" ? body.from : Date.now(), at: typeof body.at === "number" ? body.at : Date.now() };
+    if (twin) answer.falcon = cleanFalcon(body.falcon);
+    return answer;
   } catch {
     return null;
   }

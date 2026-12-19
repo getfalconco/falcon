@@ -2,7 +2,8 @@
 // The Today page's Falcon vs Yours card: Falcon's copy of the portfolio, the ranges with history, the table, both curves and returns.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_TWIN_RANGE, TWIN_RANGES, falconTwin, spreadLabels, twinCurves, twinRangesOn, twinReturns, twinRows, type TwinHolding, type TwinSide } from "./twin";
+import { snapshotPoints, type HoldingsSnapshot } from "./equity";
+import { DEFAULT_TWIN_RANGE, TWIN_RANGES, falconFigures, falconTwin, spreadLabels, twinCurves, twinRangesOn, twinReturns, twinRows, twinSnapshots, twinTradeViews, type FalconAnswer, type TwinHolding, type TwinSide } from "./twin";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 19, 15);
@@ -136,4 +137,91 @@ test("end labels: kept apart, the first above when they meet, inside the plot", 
   assert.deepEqual(spreadLabels(60, 55, 18, 0, 100), [66.5, 48.5], "the lower one stays below");
   assert.deepEqual(spreadLabels(2, 2, 18, 0, 100), [0, 18], "pushed down from the top edge");
   assert.deepEqual(spreadLabels(99, 99, 18, 0, 100), [82, 100], "pushed up from the bottom edge");
+});
+
+/* ------------------------------------------------------------------ the Twin once it has traded */
+
+const answer = (over: Partial<FalconAnswer> = {}): FalconAnswer => ({
+  currency: "USD",
+  seededAt: NOW - 2 * DAY,
+  value: 1010,
+  day: { amount: 4, pct: 0.4 },
+  costReturn: 5,
+  holdings: [
+    { ticker: "AAPL", weight: 40 },
+    { ticker: "MP", weight: 28 },
+  ],
+  cash: 32,
+  trades: [{ at: NOW - DAY, ticker: "MP", side: "sell", verb: "trimmed" }],
+  points: [],
+  ...over,
+});
+
+test("Falcon stays the exact copy without a paper trade, in another currency, or without an answer", () => {
+  const yours = side();
+  for (const a of [null, answer({ trades: [] }), answer({ currency: "EUR" })]) {
+    const twin = falconTwin(yours, a, "USD");
+    assert.equal(twin.source, "copy");
+    assert.deepEqual(twin.falcon, yours);
+  }
+});
+
+test("after a paper trade: the copy's own value, weights and returns; the member's rows reused, cash its own", () => {
+  const yours = side();
+  const twin = falconTwin(yours, answer({ holdings: [{ ticker: "AAPL", weight: 40 }, { ticker: "MP", weight: 28 }, { ticker: "XAR", weight: 0 }] }), "USD");
+  assert.equal(twin.source, "twin");
+  assert.equal(twin.falcon.value, 1010);
+  assert.equal(twin.falcon.costReturn, 5);
+  assert.deepEqual(twin.falcon.holdings.map((x) => [x.key, x.weight]), [["AAPL", 40], ["MP", 28], ["cash:USD", 32]]);
+  const r = twinReturns(twin, null);
+  assert.equal(r.basis, "cost");
+  assert.equal(r.vs, 1, "Falcon's 5% minus the member's 4%");
+  const rows = twinRows(twin.falcon.holdings, yours.holdings);
+  assert.deepEqual(rows.find((x) => x.holding.key === "cash:USD"), { holding: twin.falcon.holdings[2], falcon: 32, yours: 25 });
+});
+
+test("the copy's history: the member's before it started, its seed, then each paper trade as a rebalance", () => {
+  const seededAt = NOW - 2 * DAY;
+  const member: HoldingsSnapshot[] = [
+    { at: NOW - 5 * DAY, source: "screenshot", positions: [], cash: [{ account_id: "a", currency: "USD", cash: 500 }] },
+    { at: NOW - DAY, source: "screenshot", positions: [], cash: [{ account_id: "a", currency: "USD", cash: 9 }] },
+  ];
+  const book = { seededAt, currency: "USD", seed: [{ ticker: "MP", shares: 10 }], cash: 50, trades: [{ at: NOW - DAY, ticker: "MP", side: "sell" as const, shares: 5, fillPrice: 10 }] };
+  const snaps = twinSnapshots(member, book);
+  assert.deepEqual(snaps.map((x) => x.source), ["screenshot", "twin_seed", "twin_trade"], "the member's later snapshot is not Falcon's");
+  assert.equal(snaps[1]!.cash[0]!.cash, 0, "seed cash: today's cash with the fill undone");
+  assert.equal(snaps[1]!.positions[0]!.quantity, 10);
+  assert.equal(snaps[2]!.positions[0]!.quantity, 5);
+  assert.equal(snaps[2]!.cash[0]!.cash, 50);
+  assert.deepEqual(twinTradeViews({ ...book, trades: [...book.trades, { at: NOW, ticker: "MP", side: "sell", shares: 5, fillPrice: 11 }, { at: NOW + 1, ticker: "XAR", side: "buy", shares: 1, fillPrice: 20 }] }).map((t) => t.verb), ["bought", "sold all of", "trimmed"]);
+});
+
+test("a paper trade is a rebalance: the index moves through it (slippage counts), a seed holds still", () => {
+  const t0 = NOW - 3 * DAY;
+  const series = { MP: { t: [t0, t0 + DAY, t0 + 2 * DAY], c: [10, 10, 12] } };
+  const seed: HoldingsSnapshot = { at: t0, source: "twin_seed", positions: [{ account_id: "twin", kind: "stock", symbol: "MP", ticker: "MP", quantity: 10, multiplier: 1, currency: "USD", price: null }], cash: [{ account_id: "twin", currency: "USD", cash: 0 }] };
+  // Sold half at 9.9 against a 10 price: 1 dollar of slippage on a 100 dollar copy.
+  const trade: HoldingsSnapshot = { at: t0 + DAY + 1000, source: "twin_trade", positions: [{ ...seed.positions[0]!, quantity: 5 }], cash: [{ account_id: "twin", currency: "USD", cash: 49.5 }] };
+  const run = (continues?: (x: HoldingsSnapshot) => boolean) => snapshotPoints({ snapshots: [seed, trade], series, from: t0, nowMs: t0 + 2 * DAY, currency: "USD", continues });
+  const rebalance = run((x) => x.source === "twin_trade").points;
+  const flow = run().points;
+  const last = (ps: typeof flow) => ps[ps.length - 1]!.r!;
+  // Rebalance: 99.5/100 at the trade, then half the copy rises 20%: 0.995 x (5 x 12 + 49.5) / 99.5.
+  assert.ok(Math.abs(last(rebalance) - (0.995 * 109.5) / 99.5) < 1e-9, `got ${last(rebalance)}`);
+  assert.ok(Math.abs(last(flow) - 109.5 / 99.5) < 1e-9, "as a flow the slippage would vanish");
+});
+
+test("Falcon's figures at live prices: value, weights, the day's move, the return against its seed at cost", () => {
+  const quotes = new Map([
+    ["AAPL", { price: 200, change: 2 }],
+    ["MP", { price: 50, change: -1 }],
+  ]);
+  const f = falconFigures([{ ticker: "AAPL", shares: 2 }, { ticker: "MP", shares: 4 }], 200, quotes, [{ ticker: "AAPL", shares: 2, cost: 150 }, { ticker: "MP", shares: 8, cost: 60 }], 0)!;
+  assert.equal(f.value, 800);
+  assert.deepEqual(f.holdings, [{ ticker: "AAPL", weight: 50 }, { ticker: "MP", weight: 25 }]);
+  assert.equal(f.cash, 25);
+  assert.deepEqual(f.day, { amount: 0, pct: 0 });
+  assert.ok(Math.abs(f.costReturn! - ((800 - 780) / 780) * 100) < 1e-9);
+  assert.equal(falconFigures([{ ticker: "TSLA", shares: 1 }], 0, quotes, [], 0), null, "a position without a price: no figures");
+  assert.equal(falconFigures([{ ticker: "MP", shares: 1 }], 0, quotes, [{ ticker: "MP", shares: 1, cost: null }], 0)!.costReturn, null);
 });

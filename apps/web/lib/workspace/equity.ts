@@ -39,7 +39,8 @@ export type PriceSeries = { t: number[]; c: number[]; prev?: number };
 
 /* ------------------------------------------------------------------ snapshots */
 
-export type SnapshotSource = "broker" | "screenshot" | "csv" | "paper" | "clear" | "prune" | "initial";
+/** Stored sources, then the Twin's (lib/workspace/twin.ts twinSnapshots, never stored): its start, and a paper trade (a rebalance, not money in or out). */
+export type SnapshotSource = "broker" | "screenshot" | "csv" | "paper" | "clear" | "prune" | "initial" | "twin_seed" | "twin_trade";
 
 /** One position as a snapshot keeps it: what was held, never what it cost. */
 export type SnapshotPosition = {
@@ -165,7 +166,10 @@ const usable = (s: PriceSeries | null | undefined): s is PriceSeries => !!s && s
  * `fromPrevious` (1D), when the holdings were already in force before the
  * session, the first point is yesterday's close, so the day's change matches
  * the Positions card's "today". Each point carries its return index `r`
- * (returnIndex over the snapshot in force). The live end point is finishCurve's.
+ * (returnIndex over the snapshot in force). A snapshot `continues` says is a
+ * rebalance (the Twin's paper trades: value moved between cash and shares,
+ * none in or out) stays in the segment before it, so the index moves through
+ * it. The live end point is finishCurve's.
  */
 export function snapshotPoints({
   snapshots,
@@ -175,6 +179,7 @@ export function snapshotPoints({
   currency,
   spy = null,
   fromPrevious = false,
+  continues,
 }: {
   snapshots: readonly HoldingsSnapshot[];
   series: Readonly<Record<string, PriceSeries>>;
@@ -183,6 +188,7 @@ export function snapshotPoints({
   currency: string;
   spy?: PriceSeries | null;
   fromPrevious?: boolean;
+  continues?: (s: HoldingsSnapshot) => boolean;
 }): { points: EquityPoint[]; firstAt: number | null } {
   const all = [...snapshots].sort((a, b) => a.at - b.at);
   if (!all.length) return { points: [], firstAt: null };
@@ -230,6 +236,9 @@ export function snapshotPoints({
     return v;
   };
 
+  // Segment of each snapshot in force: its own, or the one before it for a rebalance.
+  const segmentOf: number[] = [];
+  inRange.forEach((s, i) => segmentOf.push(i > 0 && continues?.(s) ? segmentOf[i - 1]! : i));
   let k = 0;
   const points: EquityPoint[] = [];
   const segments: number[] = [];
@@ -247,7 +256,7 @@ export function snapshotPoints({
   }
   for (const t of timeline) {
     points.push({ t, v: valueAt(inForce(t), t, false), spy: usable(spy) ? closeAt(spy, t, spyCursor) : null });
-    segments.push(k);
+    segments.push(segmentOf[k]!);
   }
   const index = returnIndex(points.map((p) => p.v), segments);
   points.forEach((p, i) => (p.r = index[i]!));

@@ -30,6 +30,12 @@ const BENCH = "SPY";
  * size that keeps it under ~250 bars (chooseInterval: 30 days inside 5Y come
  * hourly). Thinned with min/max buckets (downsample), so spikes survive.
  *
+ *   GET /api/portfolio/equity?range=1M&currency=USD&twin=1
+ *     -> also { falcon }: Falcon's side of the Falcon vs Yours card
+ *        (lib/office/twin-server.ts), its own points and figures, once the
+ *        member's paper copy has traded; null before (the card shows the copy).
+ *        `twin=fixture` under `next dev` with a fixture: a copy that trimmed one stock.
+ *
  * A member with holdings but no snapshot yet (stored before the history
  * existed) gets one now ("initial"): their history starts at this request.
  * Under `next dev` without a token: `fixture=1` (the dev fixture, connected 2
@@ -90,6 +96,9 @@ export async function GET(request: Request) {
   if (!isEquityRange(range)) return NextResponse.json({ error: "Unknown range." }, { status: 400, headers: NO_STORE });
   const currency = /^[A-Z]{3}$/.test(url.searchParams.get("currency") ?? "") ? url.searchParams.get("currency")! : "USD";
 
+  const twinParam = url.searchParams.get("twin");
+  const tw = twinParam === "1" || twinParam === "fixture" ? await import("@/lib/office/twin-server") : null;
+  let twin: Awaited<ReturnType<NonNullable<typeof tw>["memberTwin"]>> = null;
   let snapshots: HoldingsSnapshot[];
   if (!bearerToken(request)) {
     if (process.env.NODE_ENV !== "development") return NextResponse.json({ error: "Sign in first." }, { status: 401, headers: NO_STORE });
@@ -104,13 +113,14 @@ export async function GET(request: Request) {
       const first = await recordSnapshot(user.id, "initial");
       if (first) snapshots = [first];
     }
+    if (tw && twinParam === "1") twin = await tw.memberTwin(user.id);
   }
 
   const now = Date.now();
   // 1D starts at the session's first bar (SPY's), the others at their calendar start.
   const bench = await historyFor([BENCH], range);
   const from = nominalStart(range, now) ?? bench[BENCH]?.t[0] ?? now - 86_400_000;
-  if (!snapshots.length) return NextResponse.json({ points: [], firstAt: null, from, at: now }, { headers: NO_STORE });
+  if (!snapshots.length) return NextResponse.json({ points: [], firstAt: null, from, at: now, ...(tw ? { falcon: null } : {}) }, { headers: NO_STORE });
 
   const start = Math.max(from, snapshots[0]!.at);
   const symbols = new Set<string>([BENCH]);
@@ -120,6 +130,7 @@ export async function GET(request: Request) {
         const sym = seriesSymbol(p);
         if (sym) symbols.add(sym);
       }
+  if (twin) for (const sym of tw!.falconSeriesSymbols(twin)) symbols.add(sym);
   // The real part's bars: the timeframe's own when they suit it, else finer, with a few days before the start for the close in force there.
   const base = RANGE_QUERY[range];
   const interval = range === "1D" ? base.interval : chooseInterval(now - start);
@@ -130,5 +141,8 @@ export async function GET(request: Request) {
 
   const real = snapshotPoints({ snapshots, series, from, nowMs: now, currency, spy, fromPrevious: range === "1D" });
   const points = downsample(real.points, 400, (p) => p.r ?? p.v);
-  return NextResponse.json({ points, firstAt: real.firstAt, from, at: now }, { headers: NO_STORE });
+  if (!tw) return NextResponse.json({ points, firstAt: real.firstAt, from, at: now }, { headers: NO_STORE });
+  if (twinParam === "fixture" && !bearerToken(request)) twin = tw.fixtureTwin(snapshots, series, now);
+  const falcon = twin && twin.currency === currency ? await tw.falconAnswer({ twin, member: snapshots, series, from, nowMs: now, currency, fromPrevious: range === "1D" }).catch(() => null) : null;
+  return NextResponse.json({ points, firstAt: real.firstAt, from, at: now, falcon }, { headers: NO_STORE });
 }

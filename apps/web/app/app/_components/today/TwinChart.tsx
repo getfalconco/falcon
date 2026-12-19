@@ -26,7 +26,17 @@ const BENCH = "SPY";
 
 /* ------------------------------------------------------------------ history */
 
-/** The member's value history for a range, refetched on change, after the holdings change, and every few minutes while visible. */
+/** Development only: `twin=1` in the address shows a fixture copy that has made a paper trade (with a fixture portfolio). */
+function fixtureTwinOn(): boolean {
+  if (process.env.NODE_ENV !== "development" || typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).get("twin") === "1";
+}
+
+/**
+ * The member's value history for a range, refetched on change, after the
+ * holdings change, and every few minutes while visible; with Falcon's side
+ * (`answer.falcon`, the paper copy once it has traded) for a signed-in member.
+ */
 export function useTwinHistory(range: TwinRange, currency: string, enabled: boolean): { answer: EquityAnswer | null; loading: boolean } {
   const { holdings, getToken } = useWorkspace();
   const query = TWIN_QUERY[range];
@@ -63,7 +73,8 @@ export function useTwinHistory(range: TwinRange, currency: string, enabled: bool
         const token = member ? await getToken() : null;
         if (!member || token) {
           const fixture = holdings.test ? holdings.seed ?? false : holdings.mode === "fixture" ? fixtureVariant() ?? true : false;
-          answer = await fetchEquity(token ? { Authorization: `Bearer ${token}` } : {}, { range: query, currency, fixture, signal: ctrl.signal });
+          const twin = member ? "1" : !holdings.test && holdings.mode === "fixture" && fixtureTwinOn() ? "fixture" : null;
+          answer = await fetchEquity(token ? { Authorization: `Bearer ${token}` } : {}, { range: query, currency, fixture, twin, signal: ctrl.signal });
         }
       }
       if (ctrl.signal.aborted) return;

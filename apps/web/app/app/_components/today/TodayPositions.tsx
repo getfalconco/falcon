@@ -23,7 +23,8 @@ import {
   type MissingCost,
   type OverviewModel,
 } from "@/lib/workspace/positions-view";
-import { DEFAULT_TWIN_RANGE, TWIN_RANGES, falconTwin, twinCurves, twinRangesOn, twinReturns, twinRows, type TwinHolding, type TwinRange, type TwinRow, type TwinSide } from "@/lib/workspace/twin";
+import { DEFAULT_TWIN_RANGE, TWIN_RANGES, falconTwin, twinCurves, twinRangesOn, twinReturns, twinRows, type FalconAnswer, type TwinHolding, type TwinRange, type TwinRow, type TwinSide } from "@/lib/workspace/twin";
+import { PAPER_LABEL } from "../../../../../../packages/engine/src/office/types";
 import { useWorkspace } from "../context";
 import { ICON_STROKE } from "../Sidebar";
 import { PositionLogo } from "../tabs/PositionLogo";
@@ -32,10 +33,12 @@ import { FALCON_COLOR, TwinChart, YOURS_COLOR, useTwinHistory } from "./TwinChar
 /**
  * The Today page's portfolio card, "Falcon vs Yours", beside the main column
  * on wide panes (under it on narrow ones; placed by TodayHome). Two
- * portfolios side by side: the member's, and Falcon's, which starts as an
- * exact copy (lib/workspace/twin.ts falconTwin: same holdings, weights and
- * value, so today the two match and "vs. You" is 0.00%). Nothing here trades
- * or advises; Falcon Fund stays off.
+ * portfolios side by side: the member's, and Falcon's paper copy (the
+ * Analyst Office's Twin), an exact copy until its first paper trade
+ * (lib/workspace/twin.ts falconTwin: same holdings, weights and value, so the
+ * two match and "vs. You" is 0.00%), then its own value, weights and returns
+ * from the server (the equity answer's `falcon`), its last trade named under
+ * the table with "On paper, not advice". Nothing here trades or advises.
  *
  * Top to bottom: both values; the chart (TwinChart.tsx: the member's real
  * history from their saved holdings x market prices, both lines ending at
@@ -192,19 +195,23 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
   const { openTicker, holdings, saveImport } = useWorkspace();
   const hidden = useHiddenValues();
   const cur = model.currency;
-  const twin = useMemo(() => falconTwin(yourSide(model)), [model]);
-  const rows = useMemo(() => twinRows(twin.falcon.holdings, twin.yours.holdings), [twin]);
-  const names = useMemo(() => new Map(model.groups.flatMap((g) => g.rows).map((r) => [r.key, r.name])), [model.groups]);
-
-  // The account's first day, kept while another range loads, for the range buttons.
+  // The account's first day and Falcon's side, kept while another range loads, for the range buttons and the values.
   const [firstAt, setFirstAt] = useState<number | null>(null);
+  const [keptFalcon, setKeptFalcon] = useState<FalconAnswer | null>(null);
   const [picked, setPicked] = useState<TwinRange>(DEFAULT_TWIN_RANGE);
   const on = twinRangesOn(firstAt, Date.now());
   const range: TwinRange = on[picked] ? picked : "All";
   const { answer, loading } = useTwinHistory(range, cur, true);
   useEffect(() => {
-    if (answer) setFirstAt(answer.firstAt);
+    if (!answer) return;
+    setFirstAt(answer.firstAt);
+    if (answer.falcon !== undefined) setKeptFalcon(answer.falcon);
   }, [answer]);
+  const falcon = answer ? answer.falcon ?? null : keptFalcon;
+  const twin = useMemo(() => falconTwin(yourSide(model), falcon, cur), [model, falcon, cur]);
+  const rows = useMemo(() => twinRows(twin.falcon.holdings, twin.yours.holdings), [twin]);
+  const names = useMemo(() => new Map(model.groups.flatMap((g) => g.rows).map((r) => [r.key, r.name])), [model.groups]);
+  const lastTrade = twin.source === "twin" ? falcon?.trades[0] ?? null : null;
   const curves = useMemo(() => (answer ? twinCurves(answer.points, twin, Math.max(answer.at, Date.now()), answer.firstAt) : null), [answer, twin]);
   const drawn = curves !== null && curves.points.length > 1;
   const returns = twinReturns(twin, drawn ? curves : null);
@@ -230,7 +237,13 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
           {/* The tooltip is placed from this row's left edge, so it stays inside the card (which clips what overflows it). */}
           <div className="relative flex items-center gap-1">
             <h2 className="text-fs-12 font-semibold uppercase tracking-[0.06em] text-quiet">Falcon vs Yours</h2>
-            <InfoTip text="Falcon's analysts will run a copy of your portfolio and improve it over time, so you can compare the two. For now it is the same as yours." />
+            <InfoTip
+              text={
+                twin.source === "twin"
+                  ? `Falcon's analysts run a paper copy of your portfolio and change it when their research gives a reason, so you can compare the two. ${PAPER_LABEL}.`
+                  : "Falcon's analysts will run a copy of your portfolio and improve it over time, so you can compare the two. For now it is the same as yours."
+              }
+            />
           </div>
           <button
             type="button"
@@ -343,8 +356,13 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
           ))}
         </div>
 
-        {model.missing.length || model.prices || historyNote ? (
+        {model.missing.length || model.prices || historyNote || lastTrade ? (
           <div className="border-t border-line/[0.06] px-4 py-2.5 text-fs-12 leading-fs-18 text-quiet">
+            {lastTrade ? (
+              <p className={model.missing.length || model.prices || historyNote ? "mb-1" : undefined}>
+                Falcon&apos;s last trade: {lastTrade.verb} <span className="font-medium text-fore-4">{lastTrade.ticker}</span> on {dateText(lastTrade.at)}. {PAPER_LABEL}.
+              </p>
+            ) : null}
             {model.missing.length ? <MissingCostNote missing={model.missing} editable={editable} data={holdings.data} saveImport={saveImport} /> : null}
             {model.prices ? (
               <p className={model.missing.length ? "mt-1" : undefined} title="Values use these prices, so they can differ a little from your broker's app.">
