@@ -40,7 +40,7 @@ export default function Hero({
               fontFamily: HEADING_FONT,
               fontWeight: 400,
               fontSize: "48px",
-              lineHeight: "48px",
+              lineHeight: "54px",
               color: "rgb(29, 27, 27)",
             }}
           >
