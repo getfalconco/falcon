@@ -19,7 +19,8 @@ const BENCH = "SPY";
  * the curve with the live total.
  *
  *   GET /api/portfolio/equity?range=1M&currency=USD
- *     -> 200 { points: [{ t, v, spy }], firstAt, from, at }
+ *     -> 200 { points: [{ t, v, spy, r }], firstAt, from, at }
+ *        r: the time-weighted return index (prices only; a change of holdings is no gain or loss)
  *        firstAt: the first snapshot (null: no history yet); from: the timeframe's start.
  *        Points start at the later of the two: nothing before the account's
  *        first day, SPY included (the card says "Since Nov 18")
@@ -128,6 +129,6 @@ export async function GET(request: Request) {
   const spy = joinSeries(bench[BENCH], series[BENCH], start);
 
   const real = snapshotPoints({ snapshots, series, from, nowMs: now, currency, spy, fromPrevious: range === "1D" });
-  const points = downsample(real.points, 400);
+  const points = downsample(real.points, 400, (p) => p.r ?? p.v);
   return NextResponse.json({ points, firstAt: real.firstAt, from, at: now }, { headers: NO_STORE });
 }

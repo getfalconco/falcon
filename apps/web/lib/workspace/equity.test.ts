@@ -16,6 +16,7 @@ import {
   niceTicks,
   nominalStart,
   rangeCoverage,
+  returnIndex,
   sessionsBetween,
   sameHoldings,
   snapshotOf,
@@ -37,6 +38,7 @@ const s = (pts: [number, number][], prev?: number): PriceSeries => ({ t: pts.map
 const pos = (symbol: string, quantity: number, extra: Partial<SnapshotPosition> = {}): SnapshotPosition => ({ account_id: "csv", kind: "stock", symbol, ticker: symbol, quantity, multiplier: 1, currency: "USD", price: null, ...extra });
 const snap = (at: number, positions: SnapshotPosition[], cash = 0): HoldingsSnapshot => ({ at, source: "csv", positions, cash: cash ? [{ account_id: "csv", currency: "USD", cash }] : [] });
 const values = (r: { points: { v: number }[] }) => r.points.map((p) => Math.round(p.v * 100) / 100);
+const r6 = (xs: (number | null)[]) => xs.map((x) => (x === null ? null : Math.round(x * 1e6) / 1e6));
 
 test("a snapshot keeps what was held (quantity, multiplier, currency, the import's price), never costs or names; identical holdings are no change", () => {
   const AT = "2026-11-17T15:00:00.000Z";
@@ -127,7 +129,7 @@ test("1D from yesterday's close when the holdings were already held; the live to
   const fresh = snapshotPoints({ snapshots: [snap(open + 30_000, [pos("AAPL", 10)], 0)], series, from: open, nowMs: open + 2 * M, currency: "USD", spy, fromPrevious: true });
   assert.deepEqual(values(fresh), [1010, 1020], "connected after the open: no yesterday");
   const c = finishCurve(held.points, 1030, open + 3 * M, held.firstAt);
-  assert.deepEqual([c.start, c.end, c.change, c.pct], [1000, 1030, 30, 3]);
+  assert.deepEqual(r6([c.start, c.end, c.change, c.pct]), [1000, 1030, 30, 3]);
   assert.deepEqual(c.points.map((p) => Math.round(p.spy!)), [1000, 1010, 1020, 1020], "SPY scaled to the curve's start (693 -> 707: +2%)");
   assert.equal(Math.round(c.spyPct! * 100) / 100, 2.02);
   assert.deepEqual(finishCurve([], 10, NOW, null), { points: [], start: null, end: null, change: null, pct: null, spyPct: null, firstAt: null }, "no history: nothing drawn");
@@ -172,8 +174,8 @@ test("the chart starts on the account's first day: nothing before it, SPY rebase
   const c = finishCurve([...lead, ...real.points], 1120, NOW, real.firstAt);
   assert.ok(c.points.every((p) => p.t >= first), "no point before the account's first day");
   assert.equal(c.points[0]!.t, first);
-  assert.deepEqual([c.start, c.end, c.change, c.pct], [1000, 1120, 120, 12], "the change counts from the first day");
-  assert.equal(c.points[0]!.spy, 1000, "SPY starts at the account's value on its first day");
+  assert.deepEqual(r6([c.start, c.end, c.change, c.pct]), [1000, 1120, 120, 12], "the change counts from the first day");
+  assert.equal(Math.round(c.points[0]!.spy! * 1e6) / 1e6, 1000, "SPY starts at the account's value on its first day");
   assert.equal(Math.round(c.spyPct! * 100) / 100, 2, "SPY's move from the first day: the close in force there (600) to 612");
   assert.equal(historyStart("1M", first, from), first, "the label: Since ...");
   assert.equal(historyStart("1W", first, NOW - 3 * 24 * H), null, "a timeframe inside the history keeps its name");
@@ -324,4 +326,72 @@ test("resolution: the finest bars that keep the real part under ~250; min/max th
   assert.equal(downsample(pts.slice(0, 50), 100).length, 50, "small enough: untouched");
   const flatWithSpy = pts.map((p) => ({ ...p, v: 1, spy: p.t === 500 ? 2 : 1 }));
   assert.ok(downsample(flatWithSpy, 50, (p) => p.spy ?? p.v).some((p) => p.spy === 2), "the lead-in thins by SPY, keeping its spike");
+});
+
+/* ------------------------------------------------------------------ time-weighted return */
+
+test("return index: prices chain; a change of holdings holds it still; a stretch worth nothing is flat and the index goes on after it", () => {
+  assert.deepEqual(r6(returnIndex([100, 110, 121], [0, 0, 0])), [1, 1.1, 1.21], "chained within one stretch");
+  assert.deepEqual(r6(returnIndex([100, 110, 220, 242], [0, 0, 1, 1])), [1, 1.1, 1.1, 1.21], "a doubling import is no gain");
+  assert.deepEqual(r6(returnIndex([100, 110, 0, 0, 50, 55], [0, 0, 1, 1, 2, 2])), [1, 1.1, 1.1, 1.1, 1.1, 1.21], "cleared, then re-imported: on from where it was");
+  assert.deepEqual(returnIndex([], []), []);
+  assert.deepEqual(returnIndex([0, 0, 40, 44], [0, 0, 0, 0]), [1, 1, 1, 1.1], "worth nothing until prices arrive, then on from there");
+});
+
+test("a mid-range import that doubles the value reads as ~0%, not +100%; the line ends at the live total", () => {
+  const t0 = NOW - 10 * H;
+  const series = { AAPL: s([[t0, 100], [NOW - 6 * H, 100], [NOW - 4 * H, 100], [NOW - 2 * H, 100]]), MSFT: s([[t0, 50], [NOW - 6 * H, 50], [NOW - 4 * H, 50], [NOW - 2 * H, 50]]) };
+  const r = snapshotPoints({ snapshots: [snap(t0, [pos("AAPL", 10)]), snap(NOW - 5 * H, [pos("AAPL", 10), pos("MSFT", 20)])], series, from: NOW - 24 * H, nowMs: NOW, currency: "USD" });
+  assert.deepEqual(values(r), [1000, 1000, 1000, 2000, 2000, 2000], "the raw value doubles");
+  assert.ok(r.points.every((p) => p.r === 1), "the index does not move");
+  const c = finishCurve(r.points, 2000, NOW, r.firstAt);
+  assert.equal(c.pct, 0);
+  assert.ok(c.points.every((p) => Math.abs(p.v - 2000) < 1e-9), "drawn flat at the live total");
+});
+
+test("clear then re-import: only the prices inside each stretch count", () => {
+  const t0 = NOW - 10 * H;
+  const series = { AAPL: s([[t0, 100], [NOW - 8 * H, 110], [NOW - 6 * H, 120], [NOW - 4 * H, 120], [NOW - 2 * H, 132]]) };
+  const r = snapshotPoints({
+    snapshots: [snap(t0, [pos("AAPL", 10)]), snap(NOW - 7 * H, []), snap(NOW - 5 * H, [pos("AAPL", 3)])],
+    series,
+    from: NOW - 24 * H,
+    nowMs: NOW,
+    currency: "USD",
+  });
+  // +10% held, nothing while cleared (and 110 -> 120 is not counted: nothing was held), then +10% again.
+  const c = finishCurve(r.points, 3 * 132, NOW, r.firstAt);
+  assert.ok(Math.abs(c.pct! - 21) < 1e-9, `+21%, got ${c.pct}`);
+  assert.equal(Math.round(c.end! * 100) / 100, 396);
+  // The live total moved past the last bar: that move counts (same holdings).
+  assert.ok(Math.abs(finishCurve(r.points, 3 * 132 * 1.01, NOW, r.firstAt).pct! - (1.21 * 1.01 - 1) * 100) < 1e-9);
+});
+
+test("the owner's day: a screenshot, a prune, the Robinhood demo, clears and the Wio import end near the market's move, not -54.8%", () => {
+  // Fri Dec 18 2026 (EST): VTI/NVDA screenshot at 19:20 UTC, $4,146.94; prune to nothing at 21:04 UTC (after the bell);
+  // Sat: the Robinhood [TEST] demo at 06:49 ($73,556), cleared at 08:47, the Wio import ($1,874) at 09:30.
+  const open = Date.UTC(2026, 11, 18, 14, 30);
+  const close = Date.UTC(2026, 11, 18, 21, 0);
+  const shot = Date.UTC(2026, 11, 18, 19, 20);
+  const bars = (p0: number, p1: number): PriceSeries => {
+    const pts: [number, number][] = [];
+    for (let t = open, n = (close - open) / (5 * M), i = 0; i < n; t += 5 * M, i++) pts.push([t, t <= shot ? p0 : p0 + ((p1 - p0) * (t - shot)) / (close - 5 * M - shot)]);
+    return s(pts);
+  };
+  const series = { VTI: bars(330, 331.65), NVDA: bars(178.353, 179.24467), AAPL: bars(245.18667, 245.18667), MSFT: bars(468.5, 468.5) };
+  const snapshots = [
+    snap(shot, [pos("VTI", 5), pos("NVDA", 14)]),
+    snap(Date.UTC(2026, 11, 18, 21, 4), []),
+    snap(Date.UTC(2026, 11, 19, 6, 49), [pos("AAPL", 300)]),
+    snap(Date.UTC(2026, 11, 19, 8, 47), []),
+    snap(Date.UTC(2026, 11, 19, 9, 30), [pos("MSFT", 4)]),
+  ];
+  const now = Date.UTC(2026, 11, 19, 12);
+  const r = snapshotPoints({ snapshots, series, from: open, nowMs: now, currency: "USD", fromPrevious: true });
+  assert.equal(Math.round(r.points[0]!.v * 100) / 100, 4146.94);
+  assert.ok(r.points.some((p) => Math.round(p.v) === 73556) && r.points.some((p) => p.v === 0), "the raw values jump");
+  const c = finishCurve(downsample(r.points, 400, (p) => p.r ?? p.v), 1874, now, r.firstAt);
+  assert.ok(Math.abs(c.pct! - 0.5) < 0.01, `about +0.5% (VTI and NVDA after the screenshot), got ${c.pct}`);
+  assert.equal(c.end, 1874, "ends at the live total");
+  assert.ok(c.points.every((p) => p.v > 1860 && p.v <= 1874 + 1e-9), "no spike, no fall to zero");
 });

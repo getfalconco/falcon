@@ -83,6 +83,25 @@ test("curves: both closed with their live totals; the copy's line is the member'
   assert.deepEqual(twinCurves([{ t: firstAt - DAY, v: 1, spy: null }], falconTwin(side()), NOW, firstAt).points, [], "nothing before the first day");
 });
 
+test("curves: time-weighted, so an import that doubles the value is no gain; Falcon's line from its own series, the same while it is the copy", () => {
+  const firstAt = NOW - 2 * DAY;
+  // 1,000, then an import doubles it at the same prices, then the market adds 1%.
+  const points = [
+    { t: firstAt, v: 1000, spy: null, r: 1 },
+    { t: firstAt + DAY - 1, v: 1000, spy: null, r: 1 },
+    { t: firstAt + DAY, v: 2000, spy: null, r: 1 },
+    { t: firstAt + DAY + 1000, v: 2020, spy: null, r: 1.01 },
+  ];
+  const twin = falconTwin(side({ value: 2020, costReturn: null }));
+  const c = twinCurves(points, twin, NOW, firstAt);
+  assert.ok(Math.abs(c.yours.pct! - 1) < 1e-9, `+1%, got ${c.yours.pct}`);
+  assert.equal(c.yours.end, 2020, "ends at the live total");
+  assert.ok(Math.abs(c.points[0]!.yours - 2000) < 1e-9, "drawn as the index scaled to the live total");
+  assert.deepEqual(c.points.map((p) => p.falcon), c.points.map((p) => p.yours));
+  assert.equal(twinReturns(twin, c).yours, c.yours.pct);
+  assert.notEqual(c.falcon.points, c.yours.points, "Falcon's curve is its own, not the member's copied");
+});
+
 test("returns: since what was paid when both have a cost basis; vs. You is 0 for the copy", () => {
   const twin = falconTwin(side({ costReturn: 6.52 }));
   assert.deepEqual(twinReturns(twin, null), { basis: "cost", falcon: 6.52, yours: 6.52, vs: 0 });

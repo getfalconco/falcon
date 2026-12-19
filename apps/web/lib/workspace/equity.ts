@@ -15,14 +15,18 @@ import { CLOSE_MIN, EARLY_CLOSE_MIN, OPEN_MIN, nyDate } from "./market-status";
  *              account's first day). Nothing is drawn before it, neither the
  *              curve nor SPY: a timeframe that begins earlier starts there
  *              and says so ("Since Nov 18", historyStart, rangeCoverage)
- *   steps      at a snapshot's time the holdings change, so the curve steps
+ *   steps      at a snapshot's time the holdings change, so the value steps
+ *   return     the time-weighted index (returnIndex, `r`): moved by prices
+ *              only, never by a change of holdings (an import, a clear, a
+ *              reset), so money coming or going is no gain or loss
  *   held       options, futures and others are held at the price recorded in
  *              the snapshot (the import's) until a newer snapshot: no
  *              reliable free history for contracts
  *   timeline   the exchange-traded symbols' bars (crypto's 24/7 bars only when
  *              nothing else is priced), plus the snapshot times
  *   now        the live total closes the curve (finishCurve), so it ends at the
- *              Positions card's figure
+ *              Positions card's figure; the drawn line is the index scaled to
+ *              end there
  */
 
 export type EquityRange = "1D" | "1W" | "1M" | "3M" | "YTD" | "1Y" | "5Y";
@@ -110,6 +114,8 @@ export type EquityPoint = {
   v: number;
   /** SPY, raw until finishCurve scales it to the first value. */
   spy: number | null;
+  /** The time-weighted return index (returnIndex): 1 at the first point, moved by prices only; absent from an older answer. */
+  r?: number;
 };
 
 export type EquityCurve = {
@@ -123,6 +129,25 @@ export type EquityCurve = {
   /** When the member's history begins (the first snapshot); null without one. */
   firstAt: number | null;
 };
+
+/**
+ * Pure: the time-weighted return index of a curve's values, 1 at the first.
+ * `segments[i]` names the holdings in force at point i (a snapshot): between
+ * two points of the same holdings the index moves by their values' ratio;
+ * across a change of holdings (an import, a clear, a reset, a broker linked
+ * or removed) it holds still, so money coming or going is no gain or loss. A
+ * stretch worth nothing holds still too, and the index goes on from there
+ * when holdings come back.
+ */
+export function returnIndex(values: readonly number[], segments: readonly number[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < values.length; i++) {
+    const a = values[i - 1];
+    const b = values[i]!;
+    out.push(i === 0 ? 1 : segments[i] === segments[i - 1] && a! > 0 && b > 0 ? out[i - 1]! * (b / a!) : out[i - 1]!);
+  }
+  return out;
+}
 
 /** The last close at or before `t` (series oldest first), or null before the first. */
 function closeAt(s: PriceSeries, t: number, from: { i: number }): number | null {
@@ -139,7 +164,8 @@ const usable = (s: PriceSeries | null | undefined): s is PriceSeries => !!s && s
  * `currency` only (other currencies are left out, as in the total). With
  * `fromPrevious` (1D), when the holdings were already in force before the
  * session, the first point is yesterday's close, so the day's change matches
- * the Positions card's "today". The live end point is finishCurve's.
+ * the Positions card's "today". Each point carries its return index `r`
+ * (returnIndex over the snapshot in force). The live end point is finishCurve's.
  */
 export function snapshotPoints({
   snapshots,
@@ -206,6 +232,7 @@ export function snapshotPoints({
 
   let k = 0;
   const points: EquityPoint[] = [];
+  const segments: number[] = [];
   const inForce = (t: number) => {
     while (k + 1 < inRange.length && inRange[k + 1]!.at <= t) k++;
     return inRange[k]!;
@@ -213,9 +240,17 @@ export function snapshotPoints({
   if (fromPrevious && inRange[0]!.at < start) {
     const s = inRange[0]!;
     const syms = held(s).map(seriesSymbol).filter((x): x is string => x !== null && usable(series[x]));
-    if (syms.length && syms.every((x) => typeof series[x]!.prev === "number")) points.push({ t: start - 1, v: valueAt(s, start, true), spy: usable(spy) && typeof spy.prev === "number" ? spy.prev : null });
+    if (syms.length && syms.every((x) => typeof series[x]!.prev === "number")) {
+      points.push({ t: start - 1, v: valueAt(s, start, true), spy: usable(spy) && typeof spy.prev === "number" ? spy.prev : null });
+      segments.push(0);
+    }
   }
-  for (const t of timeline) points.push({ t, v: valueAt(inForce(t), t, false), spy: usable(spy) ? closeAt(spy, t, spyCursor) : null });
+  for (const t of timeline) {
+    points.push({ t, v: valueAt(inForce(t), t, false), spy: usable(spy) ? closeAt(spy, t, spyCursor) : null });
+    segments.push(k);
+  }
+  const index = returnIndex(points.map((p) => p.v), segments);
+  points.forEach((p, i) => (p.r = index[i]!));
   return { points, firstAt };
 }
 
@@ -223,15 +258,27 @@ export function snapshotPoints({
  * Pure: the curve closed with the live total at `nowMs` (the Positions
  * card's figure), never before the account's first day: points before
  * `firstAt` are dropped (a server or cache that still sends a lead-in draws
- * nothing there). The change counts from the first point; SPY is rebased to
- * the curve's value there, so both start together on the account's first day.
+ * nothing there). With the return index on every point, the line drawn is
+ * the index scaled to end at the live total, and the change is the index's:
+ * the live total links to the last point (the same holdings, its move since
+ * that bar), so holdings coming or going never read as a gain or a loss.
+ * Without it (an older answer), the raw values, the change counted from the
+ * first point. SPY is rebased to the line's value at the first point, so
+ * both start together on the account's first day.
  */
 export function finishCurve(points: readonly EquityPoint[], total: number, nowMs: number, firstAt: number | null): EquityCurve {
   const out = points.filter((p) => firstAt === null || p.t >= firstAt).map((p) => ({ ...p }));
   if (!out.length) return { points: [], start: null, end: null, change: null, pct: null, spyPct: null, firstAt };
   const lastSpy = [...out].reverse().find((p) => p.spy !== null)?.spy ?? null;
-  if (nowMs > out[out.length - 1]!.t) out.push({ t: nowMs, v: total, spy: lastSpy });
-  else out[out.length - 1]!.v = total;
+  const indexed = out.every((p) => typeof p.r === "number" && Number.isFinite(p.r) && p.r > 0);
+  const last = out[out.length - 1]!;
+  const rLive = indexed ? (last.v > 0 && total > 0 ? (last.r! * total) / last.v : last.r!) : undefined;
+  if (nowMs > last.t) out.push({ t: nowMs, v: total, spy: lastSpy, ...(rLive !== undefined ? { r: rLive } : {}) });
+  else {
+    last.v = total;
+    if (rLive !== undefined) last.r = rLive;
+  }
+  if (indexed) for (const p of out) p.v = (p.r! / rLive!) * total;
   const v0 = out[0]!.v;
   // SPY's anchor: its value at the first point (else the nearest one after it).
   const anchor = out.find((p) => p.spy !== null)?.spy ?? null;
@@ -239,15 +286,9 @@ export function finishCurve(points: readonly EquityPoint[], total: number, nowMs
   const end = out[out.length - 1]!.v;
   const change = end - v0;
   const spyEnd = [...out].reverse().find((p) => p.spy !== null)?.spy ?? null;
-  return {
-    points: out,
-    start: v0,
-    end,
-    change,
-    pct: v0 ? (change / Math.abs(v0)) * 100 : 0,
-    spyPct: spyEnd !== null && anchor && v0 ? ((spyEnd - v0) / Math.abs(v0)) * 100 : null,
-    firstAt,
-  };
+  const pct = indexed ? (rLive! / out[0]!.r! - 1) * 100 : v0 ? (change / Math.abs(v0)) * 100 : 0;
+  const spyPct = spyEnd !== null && anchor && v0 ? ((spyEnd - v0) / Math.abs(v0)) * 100 : null;
+  return { points: out, start: v0, end, change, pct, spyPct, firstAt };
 }
 
 /* ------------------------------------------------------------------ resolution */

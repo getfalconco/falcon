@@ -296,7 +296,8 @@ export async function fetchHistory(symbols: readonly string[], range: string, si
   }
 }
 
-export type EquityAnswer = { points: { t: number; v: number; spy: number | null }[]; firstAt: number | null; from: number; at: number };
+/** `r`: the time-weighted return index (lib/workspace/equity.ts returnIndex); absent from an older server. */
+export type EquityAnswer = { points: { t: number; v: number; spy: number | null; r?: number }[]; firstAt: number | null; from: number; at: number };
 
 /**
  * GET /api/portfolio/equity: the Equity chart's points from the member's
@@ -315,7 +316,7 @@ export async function fetchEquity(headers: HeadersInit, { range, currency, fixtu
     if (!res.ok) return null;
     const body = (await res.json().catch(() => null)) as Partial<EquityAnswer> | null;
     if (!body || !Array.isArray(body.points)) return null;
-    const points = body.points.filter((p) => p && typeof p.t === "number" && typeof p.v === "number" && Number.isFinite(p.v)).map((p) => ({ t: p.t, v: p.v, spy: typeof p.spy === "number" ? p.spy : null }));
+    const points = body.points.filter((p) => p && typeof p.t === "number" && typeof p.v === "number" && Number.isFinite(p.v)).map((p) => ({ t: p.t, v: p.v, spy: typeof p.spy === "number" ? p.spy : null, ...(typeof p.r === "number" && Number.isFinite(p.r) ? { r: p.r } : {}) }));
     return { points, firstAt: typeof body.firstAt === "number" ? body.firstAt : null, from: typeof body.from === "number" ? body.from : Date.now(), at: typeof body.at === "number" ? body.at : Date.now() };
   } catch {
     return null;

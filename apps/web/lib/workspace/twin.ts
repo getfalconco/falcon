@@ -12,8 +12,9 @@ import type { AllTime } from "./positions-view";
  * member's own holdings already give.
  *
  * The lines are the member's real history (holdings snapshots x market
- * prices, /api/portfolio/equity, lib/workspace/equity.ts), closed with the
- * live totals; the copy reads the same history.
+ * prices, /api/portfolio/equity, lib/workspace/equity.ts) as time-weighted
+ * returns (an import or a clear is no gain or loss), each scaled to end at
+ * its live total; the copy reads the same history.
  */
 
 /* ------------------------------------------------------------------ ranges */
@@ -110,17 +111,28 @@ export type TwinPoint = { t: number; yours: number; falcon: number };
 export type TwinCurves = { points: TwinPoint[]; yours: EquityCurve; falcon: EquityCurve };
 
 /**
- * Pure: both lines from the member's history (the equity points), each
- * closed with its live total at `nowMs`, never before the account's first
- * day. The copy reads the member's own history, so the two lines are the
- * same while the values are.
+ * Pure: each portfolio's own history (values and return index, no
+ * benchmark). Falcon's copy reads the member's; a managed portfolio brings
+ * its own here.
+ */
+export function twinSeries(points: readonly EquityPoint[]): { yours: EquityPoint[]; falcon: EquityPoint[] } {
+  const plain = (ps: readonly EquityPoint[]): EquityPoint[] => ps.map((p) => ({ t: p.t, v: p.v, spy: null, ...(typeof p.r === "number" ? { r: p.r } : {}) }));
+  // Falcon (source "copy") reads the member's history again, not the member's finished line.
+  return { yours: plain(points), falcon: plain(points) };
+}
+
+/**
+ * Pure: both lines, each from its own history through finishCurve (the
+ * time-weighted return, scaled to end at its live total at `nowMs`), never
+ * before the account's first day. While Falcon's is the copy, the two lines
+ * are the same.
  */
 export function twinCurves(points: readonly EquityPoint[], twin: Twin, nowMs: number, firstAt: number | null): TwinCurves {
-  const plain = points.map((p) => ({ t: p.t, v: p.v, spy: null }));
-  const yours = finishCurve(plain, twin.yours.value, nowMs, firstAt);
-  // A managed portfolio brings its own history here; the copy has the member's.
-  const falcon = finishCurve(plain, twin.falcon.value, nowMs, firstAt);
-  const out: TwinPoint[] = yours.points.map((p, i) => ({ t: p.t, yours: p.v, falcon: falcon.points[i]?.v ?? p.v }));
+  const series = twinSeries(points);
+  const yours = finishCurve(series.yours, twin.yours.value, nowMs, firstAt);
+  const falcon = finishCurve(series.falcon, twin.falcon.value, nowMs, firstAt);
+  const falconAt = new Map(falcon.points.map((p) => [p.t, p.v]));
+  const out: TwinPoint[] = yours.points.map((p) => ({ t: p.t, yours: p.v, falcon: falconAt.get(p.t) ?? p.v }));
   return { points: out, yours, falcon };
 }
 
