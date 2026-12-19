@@ -122,6 +122,9 @@ export function queueCallUsd(queue: Queue, o: EstimateOptions = {}): number {
   return costOf(QUEUE_MODEL[queue], { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: t.input, outputTokens: t.output, thinkingTokens: 0 });
 }
 
+/** Queues whose documents Compliance clears by code alone (handlers/compliance.ts officeCodeCompliance): no Sonnet review in their estimate. */
+export const CODE_REVIEWED_QUEUES: readonly Queue[] = ["morning", "thesis", "alert"];
+
 /**
  * A job's estimated cost, with margin. A research job with follow-ups adds
  * the Quant test and a Compliance review for each document (spec flow D:
@@ -129,7 +132,7 @@ export function queueCallUsd(queue: Queue, o: EstimateOptions = {}): number {
  */
 export function estimateJobUsd(queue: Queue, o: EstimateOptions = {}): number {
   let usd = queueCallUsd(queue, o);
-  if (queue !== "compliance") usd += queueCallUsd("compliance");
+  if (queue !== "compliance" && !CODE_REVIEWED_QUEUES.includes(queue)) usd += queueCallUsd("compliance");
   if (o.withFollowUps && queue === "research") usd += queueCallUsd("quant") + queueCallUsd("compliance");
   return Math.round(usd * ESTIMATE_MARGIN * 1e6) / 1e6;
 }

@@ -22,6 +22,7 @@ import { MODEL_HAIKU } from "../../fund/roster.ts";
 import { officeConfig, type OfficeConfig } from "../budget.ts";
 import type { Db } from "../db.ts";
 import { readDoc, reviewDoc, writeDraft } from "../docs.ts";
+import { officeCodeCompliance } from "./compliance.ts";
 import { cleanTickers } from "../keys.ts";
 import { enqueueJob, type JobHandler } from "../queue.ts";
 import { listTheses, listWatchRules, recordRuleCheck, recordThesisCheck, saveThesis, saveWatchRule, type ThesisInput } from "../theses.ts";
@@ -310,7 +311,7 @@ export const thesisHandler: JobHandler = {
         costUsd: out.usage.costUsd,
         knownAt: doc.knownAt && Date.parse(doc.knownAt) <= Date.now() ? doc.knownAt : startedAt,
       });
-      const { doc: reviewed } = await reviewDoc(db, draft, startedAt, undefined, [docText, t.thesis]);
+      const { doc: reviewed } = await reviewDoc(db, draft, startedAt, officeCodeCompliance(), [docText, t.thesis]);
       docIds.push(reviewed.id);
       const cleared = reviewed.status === "cleared";
       await recordThesisCheck(db, t.id, cleared ? finalState : "unknown", reviewed.id);

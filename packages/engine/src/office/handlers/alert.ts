@@ -25,6 +25,7 @@ import type { OfficeConfig } from "../budget.ts";
 import { officeConfig } from "../budget.ts";
 import type { Db } from "../db.ts";
 import { readDoc, renderDoc, reviewDoc, writeDraft } from "../docs.ts";
+import { officeCodeCompliance } from "./compliance.ts";
 import { postFeedItem } from "../feed.ts";
 import { cleanTickers } from "../keys.ts";
 import { enqueueJob, type JobHandler, type JobStepContext, type JobStepResult } from "../queue.ts";
@@ -124,6 +125,7 @@ async function storyRoot(ctx: JobStepContext): Promise<JobStepResult> {
       jobId: job.id,
       knownAt: story.publishedAt && Date.parse(story.publishedAt) <= Date.now() ? story.publishedAt : startedAt,
     });
+    // The story's own words in quotes (no Falcon wording): code checks only, so a quoted "we recommend" in a press release does not stop the alert.
     const { doc } = await reviewDoc(db, draft, startedAt, undefined, [story.headline.replace(/"/g, "'"), text.replace(/"/g, "'")]);
     if (doc.status !== "cleared") return { kind: "fail", error: "the story's alert document was blocked", retryable: false };
     sharedId = doc.id;
@@ -211,7 +213,7 @@ async function memberStory(ctx: JobStepContext): Promise<JobStepResult> {
     costUsd: out.usage.costUsd,
     knownAt: Date.parse(story.publishedAt) <= Date.now() ? story.publishedAt : startedAt,
   });
-  const { doc } = await reviewDoc(db, draft, startedAt, undefined, sources);
+  const { doc } = await reviewDoc(db, draft, startedAt, officeCodeCompliance(), sources);
   if (doc.status !== "cleared") return { kind: "done", resultDocId: doc.id, costUsd: out.usage.costUsd };
   if (!held) await postAlert(db, userId, doc.id, `alert:${story.id}`, settings.channels.includes("push"));
   return { kind: "done", resultDocId: doc.id, docIds: [doc.id], costUsd: out.usage.costUsd };
@@ -247,7 +249,7 @@ async function memberRule(ctx: JobStepContext): Promise<JobStepResult> {
     jobId: job.id,
     knownAt: check.doc.knownAt,
   });
-  const { doc } = await reviewDoc(db, draft, startedAt);
+  const { doc } = await reviewDoc(db, draft, startedAt, officeCodeCompliance());
   if (doc.status === "cleared" && doc.body.held !== true) await postAlert(db, userId, doc.id, `alert:rule:${rule.id}:${check.doc.inputs[0] ?? check.doc.id}`, settings.channels.includes("push"));
   return { kind: "done", resultDocId: doc.id, docIds: [doc.id] };
 }

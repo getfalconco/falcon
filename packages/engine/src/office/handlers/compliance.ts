@@ -63,6 +63,26 @@ export function officeCodeIssues(doc: Pick<OfficeDoc, "id" | "scope" | "title" |
   return out;
 }
 
+/**
+ * Compliance by code alone, with the office's own checks (advice wording, a
+ * member's question in a shared document) on top of docs.ts codeReview: the
+ * hook for the cheap per-member documents (morning note, alert line, thesis
+ * check). Those are one Haiku call each (a few tenths of a cent) and only
+ * their member reads them; a Sonnet review would cost about ten times the
+ * document. Their writers already check the model's text (notes.ts
+ * memberTextProblems: advice words, figures only from facts or the member's
+ * own words) and fall back to code's template, and this hook blocks any
+ * advice phrase that still gets through. Pure apart from the promise.
+ */
+export function officeCodeCompliance(question: string | null = null): ComplianceHook {
+  return async (doc, codeIssues) => {
+    const mine = officeCodeIssues(doc, question);
+    const halts = [...codeIssues, ...mine].filter((i) => i.severity === "halt");
+    if (halts.length) return { status: "blocked", reviewer: "code", issues: mine, reason: halts.map((h) => h.detail).join("; ").slice(0, 400) };
+    return { status: "cleared", reviewer: "code", issues: mine };
+  };
+}
+
 /* ------------------------------------------------------------------ the Sonnet pass */
 
 export const COMPLIANCE_AGENT: OfficeAgent = (() => {

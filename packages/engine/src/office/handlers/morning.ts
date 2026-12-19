@@ -29,6 +29,7 @@ import type { InputRef, Usage } from "../../fund/types.ts";
 import type { OfficeConfig } from "../budget.ts";
 import type { Db } from "../db.ts";
 import { readDoc, renderDoc, reviewDoc, writeDraft } from "../docs.ts";
+import { officeCodeCompliance } from "./compliance.ts";
 import { postFeedItem } from "../feed.ts";
 import { nyDay } from "../keys.ts";
 import { enqueueJob, type JobHandler } from "../queue.ts";
@@ -210,7 +211,7 @@ export const morningHandler: JobHandler = {
         day,
         knownAt: portfolio?.asOf && Date.parse(portfolio.asOf) <= nowMs ? portfolio.asOf : startedAt,
       });
-      const { doc, verdict } = await reviewDoc(db, draft, new Date(Date.now()).toISOString(), undefined, note.sourceTexts);
+      const { doc, verdict } = await reviewDoc(db, draft, new Date(Date.now()).toISOString(), officeCodeCompliance(), note.sourceTexts);
       await finishRun(db, run.id, { status: doc.status === "cleared" ? "ok" : "failed", model: portfolio?.model ?? null, usage: portfolio?.usage ?? undefined, inputs: portfolio?.inputs ?? [], notes: [`lines ${note.text.split("\n\n").length}`, `facts ${note.facts.length}`], error: doc.status === "cleared" ? null : verdict.issues.map((i) => i.detail).join("; ").slice(0, 400) });
       if (doc.status !== "cleared") return { kind: "fail", error: "the morning note was blocked by compliance", retryable: false, costUsd: portfolio?.usage?.costUsd ?? 0 };
       const showAt = job.payload.deliverNow === true ? new Date().toISOString() : morningDeliverAt(nowMs, settings);
