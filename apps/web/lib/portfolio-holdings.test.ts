@@ -13,6 +13,13 @@ import {
   cleanImport,
   costFromGain,
   screenshotGains,
+  cleanAccount,
+  cleanScreenshotChoice,
+  institutionKey,
+  isScreenshotAccount,
+  placeImport,
+  placeScreenshotImport,
+  screenshotPlacement,
   cleanPosition,
   contractLabel,
   holdingsOf,
@@ -23,10 +30,12 @@ import {
   screenshotImport,
   valuePortfolio,
   watchTickers,
+  type PortfolioAccount,
   type PortfolioPosition,
   type Quote,
   type ScreenshotAnswer,
 } from "./portfolio-holdings";
+import { setupDue } from "./today/setup-due";
 
 const NOW = Date.UTC(2026, 10, 17, 15);
 const B = "b_0123456789abcdef01234567";
@@ -256,4 +265,122 @@ test("a Wio-like screenshot keeps cost basis on the rows that pass, flags the on
   assert.deepEqual([off.totalGain, off.totalDisagrees], [-100, true], "a shown total that disagrees with the rows is kept, and flagged");
   const option = screenshotGains({ ...answer, holdings: [wio("NVDA", 1, 1200, 200, 20, "option")] });
   assert.deepEqual(option.rows, [null], "options are left alone: their value carries a contract size");
+});
+
+/* ------------------------------------------------------------------ which account a screenshot is */
+
+const shotAnswer = (institution: string | null, accountNumber: string | null = null, tickers = ["AAPL"]): ScreenshotAnswer => ({
+  is_portfolio: true,
+  account: { name: null, institution, account_number: accountNumber, currency: "USD", total_value: null, cash: null, buying_power: null, total_gain: null },
+  holdings: tickers.map((ticker) => ({ ticker, name: "", kind: "stock", shares: 1, value: 100, avg_cost: null, price: null, unrealized_pnl: null, currency: null, option_type: null, strike: null, expiry: null, multiplier: null, underlying: null })),
+});
+const shotAccount = (id: string, institution: string | null, name: string | null = null, numberLast4: string | null = null) =>
+  ({ id, source: "screenshot", name, institution, numberLast4 }) as Pick<PortfolioAccount, "id" | "source" | "name" | "institution" | "numberLast4">;
+
+test("screenshot accounts: one per broker account, its id from the broker's name and the last 4; never more of the number", () => {
+  assert.equal(institutionKey("Wio Bank"), "wio");
+  assert.equal(institutionKey("  WIO "), "wio");
+  assert.equal(institutionKey("Interactive Brokers LLC"), "interactivebrokers");
+  assert.equal(institutionKey("Banque Société Générale"), "banquesocietegenerale", "accents are dropped");
+  assert.equal(institutionKey("Bank"), "bank", "a name made only of filler words keeps them");
+  assert.equal(institutionKey("•••"), null);
+  assert.equal(institutionKey(null), null);
+
+  const imp = screenshotImport(shotAnswer("Wio Bank", "Account ••••••1234"), NOW);
+  assert.deepEqual([imp.accounts[0]!.id, imp.accounts[0]!.institution, imp.accounts[0]!.numberLast4], ["screenshot-wio-1234", "Wio Bank", "1234"]);
+  assert.deepEqual(imp.positions.map((p) => p.accountId), ["screenshot-wio-1234"]);
+  assert.equal(screenshotImport(shotAnswer("Wio"), NOW).accounts[0]!.id, "screenshot-wio");
+  assert.equal(screenshotImport(shotAnswer(null, "••1234"), NOW).accounts[0]!.id, "screenshot", "no broker on screen: the plain id");
+
+  for (const id of ["screenshot", "screenshot-wio", "screenshot-wio-1234", "screenshot-wio-1234-2", "screenshot-2"]) {
+    assert.ok(isScreenshotAccount(id), id);
+    assert.equal(cleanAccount({ id })?.source, "screenshot", id);
+  }
+  for (const id of ["screenshot-", "screenshot-WIO", "screenshot_wio", "screenshot-a-b-c-d", "screenshots", "csv-wio"]) {
+    assert.ok(!isScreenshotAccount(id), id);
+    assert.equal(cleanAccount({ id }), null, id);
+  }
+});
+
+test("a screenshot of the same broker account updates it in place; another broker is a new account", () => {
+  // The first screenshot ever: a new account on the plain id or the broker's.
+  assert.deepEqual(screenshotPlacement({ institution: "Wio", numberLast4: null }, []), { ask: false, id: "screenshot-wio", existing: false });
+  assert.deepEqual(screenshotPlacement({ institution: null, numberLast4: null }, []), { ask: false, id: "screenshot", existing: false });
+
+  // A stored account read before brokers were (id "screenshot", no institution), named after its broker.
+  const legacyWio = shotAccount("screenshot", null, "Wio");
+  assert.deepEqual(screenshotPlacement({ institution: "Wio Bank", numberLast4: null }, [legacyWio]), { ask: false, id: "screenshot", existing: true });
+  // ... or named otherwise: it may be that account, so the member is asked.
+  const legacyRoth = shotAccount("screenshot", null, "Roth IRA");
+  assert.deepEqual(screenshotPlacement({ institution: "Wio", numberLast4: null }, [legacyRoth]), { ask: true, newId: "screenshot-wio", candidates: ["screenshot"] });
+
+  // Once it carries its broker, the same broker matches it and another broker is new, with no question.
+  const wio = shotAccount("screenshot", "Wio");
+  assert.deepEqual(screenshotPlacement({ institution: "WIO", numberLast4: null }, [wio]), { ask: false, id: "screenshot", existing: true });
+  assert.deepEqual(screenshotPlacement({ institution: "Interactive Brokers", numberLast4: "9876" }, [wio]), { ask: false, id: "screenshot-interactivebrokers-9876", existing: false });
+
+  // Last 4: a different number at the same broker is another account; a screen without one fits; an exact match wins.
+  const wio1234 = shotAccount("screenshot-wio-1234", "Wio", null, "1234");
+  assert.deepEqual(screenshotPlacement({ institution: "Wio", numberLast4: "5678" }, [wio1234]), { ask: false, id: "screenshot-wio-5678", existing: false });
+  assert.deepEqual(screenshotPlacement({ institution: "Wio", numberLast4: null }, [wio1234]), { ask: false, id: "screenshot-wio-1234", existing: true });
+  const wio5678 = shotAccount("screenshot-wio-5678", "Wio", null, "5678");
+  const wioNoNumber = shotAccount("screenshot-wio", "Wio");
+  assert.deepEqual(screenshotPlacement({ institution: "Wio", numberLast4: null }, [wio1234, wio5678]), { ask: true, newId: "screenshot-wio", candidates: ["screenshot-wio-1234", "screenshot-wio-5678"] });
+  assert.deepEqual(screenshotPlacement({ institution: "Wio", numberLast4: "5678" }, [wioNoNumber, wio5678]), { ask: false, id: "screenshot-wio-5678", existing: true });
+
+  // No broker on screen with screenshot accounts stored: asked, never merged by guess.
+  assert.deepEqual(screenshotPlacement({ institution: null, numberLast4: null }, [wio, wio1234]), { ask: true, newId: "screenshot-2", candidates: ["screenshot", "screenshot-wio-1234"] });
+
+  // Broker, CSV and paper accounts are never a screenshot's, even with the same institution.
+  const broker = { id: "b_0123456789abcdef01234567", source: "broker", name: null, institution: "Wio", numberLast4: null } as const;
+  assert.deepEqual(screenshotPlacement({ institution: "Wio", numberLast4: null }, [broker]), { ask: false, id: "screenshot-wio", existing: false });
+});
+
+test("ids stay put across re-imports, so only a new broker account brings Make Falcon yours back", () => {
+  let stored: Pick<PortfolioAccount, "id" | "source" | "name" | "institution" | "numberLast4">[] = [];
+  const importOnce = (answer: ScreenshotAnswer) => {
+    const placed = placeScreenshotImport(screenshotImport(answer, NOW), { accounts: stored, positions: [] });
+    assert.equal(placed.choice, null);
+    const a = placed.import.accounts[0]!;
+    // saveImport upserts by id, keeping what the screenshot did not show.
+    stored = [...stored.filter((x) => x.id !== a.id), { ...stored.find((x) => x.id === a.id), ...Object.fromEntries(Object.entries(a).filter(([, v]) => v !== null)) } as PortfolioAccount];
+    return stored.map((x) => x.id);
+  };
+  const first = importOnce(shotAnswer("Wio", null, ["AAPL", "MP"]));
+  const known = { known: first };
+  assert.deepEqual(first, ["screenshot-wio"]);
+  assert.equal(setupDue(known, importOnce(shotAnswer("Wio", null, ["AAPL", "MP", "TSLA"]))), false, "the same Wio account again: same id");
+  assert.equal(setupDue(known, importOnce(shotAnswer("Wio Bank"))), false);
+  assert.equal(setupDue(known, importOnce(shotAnswer("Robinhood", "••4821"))), true, "another broker: a new account");
+  assert.deepEqual(stored.map((x) => x.id), ["screenshot-wio", "screenshot-robinhood-4821"]);
+});
+
+test("when it is not clear, the import waits on the new id and the member picks; the choice survives the trip to the browser", () => {
+  const stored = {
+    accounts: [shotAccount("screenshot", null, "Roth IRA"), { id: "csv", source: "csv", name: null, institution: null, numberLast4: null } as const],
+    positions: [
+      { accountId: "screenshot", symbol: "VOO", marketValue: 600 },
+      { accountId: "screenshot", symbol: "AAPL", marketValue: 2300 },
+      { accountId: "screenshot", symbol: "MP", marketValue: 380 },
+      { accountId: "screenshot", symbol: "TSLA", marketValue: 410 },
+      { accountId: "csv", symbol: "NVDA", marketValue: 9000 },
+    ],
+  };
+  const read = screenshotImport(shotAnswer(null, null, ["AMD", "INTC"]), NOW);
+  const placed = placeScreenshotImport(read, stored);
+  assert.deepEqual(placed.choice, { newId: "screenshot-2", options: [{ id: "screenshot", label: "Roth IRA", symbols: ["AAPL", "VOO", "TSLA"], positions: 4 }] });
+  assert.deepEqual(placed.import.positions.map((p) => p.accountId), ["screenshot-2", "screenshot-2"], "saved as is, it never touches a stored account");
+
+  const wire = JSON.parse(JSON.stringify(placed.choice));
+  assert.deepEqual(cleanScreenshotChoice(wire), placed.choice);
+  assert.equal(cleanScreenshotChoice(null), null);
+  assert.equal(cleanScreenshotChoice({ newId: "b_0123456789abcdef01234567", options: wire.options }), null, "only screenshot ids");
+  assert.equal(cleanScreenshotChoice({ newId: "screenshot-2", options: [{ id: "csv", label: "x" }] }), null, "nothing left to pick");
+
+  const picked = placeImport(placed.import, "screenshot");
+  assert.deepEqual([picked.accounts[0]!.id, ...picked.positions.map((p) => p.accountId)], ["screenshot", "screenshot", "screenshot"]);
+  assert.equal(placeImport(placed.import, "csv"), placed.import, "never onto an account that is not a screenshot's");
+  const csv = cleanImport({ source: "csv", accounts: [{ id: "csv" }], positions: [] }, NOW);
+  assert.ok(csv.ok);
+  assert.equal(placeImport(csv.value, "screenshot"), csv.value);
 });

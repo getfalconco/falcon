@@ -1,4 +1,4 @@
-import { STOCK_LIKE, contractLabel, quoteSymbol, type PortfolioAccount, type PositionKind, type Quote, type ValuedPosition } from "../portfolio-holdings";
+import { STOCK_LIKE, contractLabel, isScreenshotAccount, quoteSymbol, type PortfolioAccount, type PositionKind, type Quote, type ValuedPosition } from "../portfolio-holdings";
 import { nyDate } from "./market-status";
 
 /**
@@ -770,7 +770,7 @@ export function missingCosts(positions: readonly ValuedPosition[], currency: str
       key: p.key,
       label: p.kind === "crypto" ? p.symbol.split("-")[0]! : p.symbol,
       flagged: p.costFlag === "mismatch",
-      editable: p.accountId === "screenshot" || p.accountId === "csv",
+      editable: isScreenshotAccount(p.accountId) || p.accountId === "csv",
     }));
 }
 

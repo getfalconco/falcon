@@ -37,11 +37,22 @@ export type AccountSource = ImportOrigin | "paper";
 
 /** Positions kept per member, across accounts (was 30 tickers). */
 export const MAX_POSITIONS = 200;
-/** Accounts kept per member (broker accounts plus "screenshot" and "csv"). */
+/** Accounts kept per member (broker accounts plus screenshot accounts and "csv"). */
 export const MAX_ACCOUNTS = 20;
 
-/** "screenshot", "csv", "paper", or "b_" + 24 hex of sha256(user_id:snaptrade_account_id) (lib/portfolio-store.ts). */
-export const ACCOUNT_ID = /^(screenshot|csv|paper|b_[0-9a-f]{24})$/;
+/**
+ * A screenshot account: "screenshot" (the first one, and the one every
+ * screenshot went to before 2026-12-19), or "screenshot-" + the broker's key,
+ * the account's last 4 and a number when one is needed (screenshotPlacement).
+ */
+const SCREENSHOT_ID = /^screenshot(-[a-z0-9]{1,24}){0,3}$/;
+/** A screenshot account id, "csv", "paper", or "b_" + 24 hex of sha256(user_id:snaptrade_account_id) (lib/portfolio-store.ts). */
+export const ACCOUNT_ID = /^(screenshot(-[a-z0-9]{1,24}){0,3}|csv|paper|b_[0-9a-f]{24})$/;
+
+/** Whether an account id is a screenshot account's. */
+export function isScreenshotAccount(id: string): boolean {
+  return SCREENSHOT_ID.test(id);
+}
 /** The one paper account a member can have. */
 export const PAPER_ACCOUNT_ID = "paper";
 
@@ -199,7 +210,7 @@ export function positionKey(p: Pick<PortfolioPosition, "accountId" | "kind" | "s
 }
 
 function sourceOfAccount(id: string): AccountSource {
-  return id === "screenshot" ? "screenshot" : id === "csv" ? "csv" : id === PAPER_ACCOUNT_ID ? "paper" : "broker";
+  return isScreenshotAccount(id) ? "screenshot" : id === "csv" ? "csv" : id === PAPER_ACCOUNT_ID ? "paper" : "broker";
 }
 
 /** One account from anywhere (an import, a request body, a database row); null when its id is not ours. */
@@ -385,7 +396,18 @@ export type ScreenshotRow = {
 
 export type ScreenshotAnswer = {
   is_portfolio: boolean;
-  account: { name: string | null; currency: string | null; total_value: number | null; cash: number | null; buying_power: number | null; total_gain?: number | null };
+  account: {
+    name: string | null;
+    /** The broker, bank or app named on screen, as read. */
+    institution?: string | null;
+    /** The account number as shown (often masked); only its last 4 are kept. */
+    account_number?: string | null;
+    currency: string | null;
+    total_value: number | null;
+    cash: number | null;
+    buying_power: number | null;
+    total_gain?: number | null;
+  };
   holdings: ScreenshotRow[];
 };
 
@@ -483,25 +505,30 @@ export function screenshotGains(answer: ScreenshotAnswer): ScreenshotGains {
 }
 
 /**
- * Pure: the reader's answer as an import on the "screenshot" account (rows
- * without a readable symbol are dropped). Where a row shows its value and its
- * all-time gain with the percent, and they agree (screenshotGains), the cost
- * basis is kept as value minus gain (average cost = that / shares) with the
- * gain; where they do not agree, neither is kept and the row is flagged
- * "mismatch"; where no gain is shown, only what was shown is kept and the
- * member is asked for what they paid later. The account keeps the all-time
- * result.
+ * Pure: the reader's answer as an import on one screenshot account (rows
+ * without a readable symbol are dropped). Its id is the one a new account
+ * from this broker would get (screenshotBaseId); screenshotPlacement moves it
+ * onto a stored account when it is the same one. Where a row shows its value
+ * and its all-time gain with the percent, and they agree (screenshotGains),
+ * the cost basis is kept as value minus gain (average cost = that / shares)
+ * with the gain; where they do not agree, neither is kept and the row is
+ * flagged "mismatch"; where no gain is shown, only what was shown is kept and
+ * the member is asked for what they paid later. The account keeps the
+ * all-time result.
  */
 export function screenshotImport(answer: ScreenshotAnswer, now = Date.now()): PortfolioImport {
   const asOf = new Date(now).toISOString();
   const a = answer.account ?? ({} as ScreenshotAnswer["account"]);
   const gains = screenshotGains(answer);
+  const institution = shortText(a.institution, 80);
+  const numberLast4 = last4(a.account_number);
+  const id = screenshotBaseId(institution, numberLast4);
   const account: PortfolioAccount = {
-    id: "screenshot",
+    id,
     source: "screenshot",
     name: shortText(a.name, 80),
-    institution: null,
-    numberLast4: null,
+    institution,
+    numberLast4,
     currency: cleanCurrency(a.currency),
     totalValue: clampNumber(a.total_value, LIMIT.value),
     cash: clampNumber(a.cash, LIMIT.value),
@@ -518,7 +545,7 @@ export function screenshotImport(answer: ScreenshotAnswer, now = Date.now()): Po
     const passed = check?.ok === true && shares !== null && shares > 0 ? check.cost / shares : null;
     const mismatch = check?.ok === false && check.reason === "mismatch";
     return {
-      accountId: "screenshot",
+      accountId: id,
       kind,
       symbol: h.ticker,
       ticker: kind === "option" ? h.underlying ?? h.ticker : h.ticker,
@@ -539,6 +566,137 @@ export function screenshotImport(answer: ScreenshotAnswer, now = Date.now()): Po
   });
   const checked = cleanImport({ source: "screenshot", accounts: [account], positions: rows.filter(Boolean) }, now);
   return checked.ok ? checked.value : { source: "screenshot", accounts: [account], positions: [] };
+}
+
+/* ------------------------------------------------------------------ which account a screenshot is */
+
+/** Words that say nothing about which broker it is ("Wio Bank" and "Wio" are the same). */
+const INSTITUTION_FILLER: ReadonlySet<string> = new Set(["the", "inc", "llc", "ltd", "plc", "corp", "co", "bank", "app"]);
+
+/** Pure: a broker's name as a key to compare and build ids with ("Wio Bank" -> "wio"); null when nothing is left. */
+export function institutionKey(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const words = v
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const kept = words.filter((w) => !INSTITUTION_FILLER.has(w));
+  return (kept.length ? kept : words).join("").slice(0, 24) || null;
+}
+
+/** Pure: the id a new screenshot account would get: "screenshot-wio-1234", "screenshot-wio", or "screenshot" when the broker was not read. */
+export function screenshotBaseId(institution: string | null, numberLast4: string | null): string {
+  const key = institutionKey(institution);
+  if (!key) return "screenshot";
+  const tail = (numberLast4 ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return tail ? `screenshot-${key}-${tail}` : `screenshot-${key}`;
+}
+
+type PlacedAccount = Pick<PortfolioAccount, "id" | "source" | "name" | "institution" | "numberLast4">;
+
+export type ScreenshotPlacement =
+  /** Saved on `id`: a stored account (`existing`) or a new one. */
+  | { ask: false; id: string; existing: boolean }
+  /** Not sure: the member picks one of `candidates` (stored ids) or a new account, `newId`. */
+  | { ask: true; newId: string; candidates: string[] };
+
+/**
+ * Pure: which account a read screenshot goes to, given the stored accounts.
+ * Ids never change once given, so updating an account never looks like a new
+ * one (lib/today/setup-due.ts).
+ *   - The broker was read: the stored screenshot account of the same broker
+ *     (institutionKey) and the same last 4 when both show one (the one whose
+ *     last 4 match exactly first). Else a stored screenshot account without a
+ *     broker (one read before brokers were, or with none on screen) whose name
+ *     is the broker's. Else, when such accounts without a broker are left,
+ *     the member is asked (it may be one of them); else a new account.
+ *   - The broker was not read: a new account when there is no screenshot
+ *     account yet, else the member is asked.
+ * A new account's id is screenshotBaseId, with "-2", "-3" when that is taken.
+ */
+export function screenshotPlacement(read: Pick<PortfolioAccount, "institution" | "numberLast4">, stored: readonly PlacedAccount[]): ScreenshotPlacement {
+  const shots = stored.filter((a) => a.source === "screenshot");
+  const taken = new Set(stored.map((a) => a.id));
+  const base = screenshotBaseId(read.institution, read.numberLast4);
+  let newId = base;
+  for (let n = 2; taken.has(newId); n++) newId = `${base}-${n}`;
+  if (!shots.length) return { ask: false, id: newId, existing: false };
+
+  const key = institutionKey(read.institution);
+  if (!key) return { ask: true, newId, candidates: shots.map((a) => a.id) };
+  const last = read.numberLast4?.toLowerCase() ?? null;
+  const fits = (a: PlacedAccount) => !last || !a.numberLast4 || a.numberLast4.toLowerCase() === last;
+  const one = (list: PlacedAccount[]) => (list.length === 1 ? list[0]! : null);
+
+  const same = shots.filter((a) => institutionKey(a.institution) === key && fits(a));
+  const match = one(same) ?? (last ? one(same.filter((a) => a.numberLast4?.toLowerCase() === last)) : null);
+  if (match) return { ask: false, id: match.id, existing: true };
+  if (same.length) return { ask: true, newId, candidates: same.map((a) => a.id) };
+
+  const unnamed = shots.filter((a) => !institutionKey(a.institution));
+  const byName = one(unnamed.filter((a) => institutionKey(a.name) === key && fits(a)));
+  if (byName) return { ask: false, id: byName.id, existing: true };
+  if (unnamed.length) return { ask: true, newId, candidates: unnamed.map((a) => a.id) };
+  return { ask: false, id: newId, existing: false };
+}
+
+/** Pure: a screenshot import moved onto account `id` (its one account and every position); unchanged for another source or an id that is not a screenshot account's. */
+export function placeImport(imp: PortfolioImport, id: string): PortfolioImport {
+  if (imp.source !== "screenshot" || !isScreenshotAccount(id)) return imp;
+  return { ...imp, accounts: imp.accounts.slice(0, 1).map((a) => ({ ...a, id })), positions: imp.positions.map((p) => ({ ...p, accountId: id })) };
+}
+
+/** One stored account the member can pick for a screenshot: its label and what it holds (a few symbols and the count). */
+export type ScreenshotOption = { id: string; label: string; symbols: string[]; positions: number };
+
+/** When the member is asked which account a screenshot is: the stored ones that may be it, and the id a new account gets. */
+export type ScreenshotChoice = { newId: string; options: ScreenshotOption[] };
+
+/** Pure: the route's `choice` as the browser reads it; null when absent or unreadable (or with nothing to pick). */
+export function cleanScreenshotChoice(raw: unknown): ScreenshotChoice | null {
+  const c = obj(raw);
+  const newId = typeof c.newId === "string" && isScreenshotAccount(c.newId) ? c.newId : null;
+  if (!newId || !Array.isArray(c.options)) return null;
+  const options = c.options.flatMap((o): ScreenshotOption[] => {
+    const x = obj(o);
+    if (typeof x.id !== "string" || !isScreenshotAccount(x.id) || x.id === newId) return [];
+    const symbols = Array.isArray(x.symbols) ? x.symbols.map((s) => shortText(s, 32)).filter((s): s is string => s !== null).slice(0, 3) : [];
+    const positions = typeof x.positions === "number" && Number.isInteger(x.positions) && x.positions >= 0 ? x.positions : symbols.length;
+    return [{ id: x.id, label: shortText(x.label, 120) ?? "Screenshot import", symbols, positions }];
+  });
+  return options.length ? { newId, options: options.slice(0, MAX_ACCOUNTS) } : null;
+}
+
+/** "Wio, Individual ••1234", "Roth IRA", "Screenshot import". */
+export function screenshotAccountLabel(a: Pick<PortfolioAccount, "name" | "institution" | "numberLast4">): string {
+  const both = a.institution && a.name && institutionKey(a.institution) !== institutionKey(a.name);
+  const name = both ? `${a.institution}, ${a.name}` : a.name ?? a.institution ?? "Screenshot import";
+  return a.numberLast4 ? `${name} ••${a.numberLast4}` : name;
+}
+
+/**
+ * Pure: a read screenshot import placed among the stored portfolio
+ * (screenshotPlacement). When the member must be asked, the import is on the
+ * new account's id (saving it as is never touches a stored account) and
+ * `choice` lists the stored accounts it may be (each with its largest
+ * positions' symbols).
+ */
+export function placeScreenshotImport(
+  imp: PortfolioImport,
+  stored: { accounts: readonly PlacedAccount[]; positions: readonly Pick<PortfolioPosition, "accountId" | "symbol" | "marketValue">[] },
+): { import: PortfolioImport; choice: ScreenshotChoice | null } {
+  const read = imp.accounts[0];
+  if (imp.source !== "screenshot" || !read) return { import: imp, choice: null };
+  const placed = screenshotPlacement(read, stored.accounts);
+  if (!placed.ask) return { import: placeImport(imp, placed.id), choice: null };
+  const options = placed.candidates.map((id): ScreenshotOption => {
+    const a = stored.accounts.find((x) => x.id === id)!;
+    const held = stored.positions.filter((p) => p.accountId === id).sort((x, y) => Math.abs(y.marketValue ?? 0) - Math.abs(x.marketValue ?? 0));
+    return { id, label: screenshotAccountLabel(a), symbols: held.slice(0, 3).map((p) => p.symbol), positions: held.length };
+  });
+  return { import: placeImport(imp, placed.newId), choice: { newId: placed.newId, options } };
 }
 
 /* ------------------------------------------------------------------ broker (SnapTrade) */

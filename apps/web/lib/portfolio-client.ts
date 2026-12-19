@@ -19,7 +19,7 @@ export function fetchPortfolioSources(): Promise<PortfolioSources> {
     .catch(() => NO_SOURCES);
 }
 
-type ImportBody = { holdings?: PickedStock[]; import?: unknown; error?: string; url?: string; ticket?: unknown };
+type ImportBody = { holdings?: PickedStock[]; import?: unknown; choice?: unknown; error?: string; url?: string; ticket?: unknown };
 
 export async function readJson(res: Response): Promise<ImportBody> {
   try {

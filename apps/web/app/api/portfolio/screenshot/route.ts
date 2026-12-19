@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
 import { SCREENSHOT_TYPES, portfolioSources, readScreenshot, type ScreenshotType } from "@/lib/portfolio-server";
+import { placeScreenshot } from "@/lib/portfolio-store";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -17,9 +18,14 @@ const MAX_MODEL_BYTES = 5 * 1024 * 1024;
  * The image is processed in memory and dropped: never written or logged.
  *
  *   POST /api/portfolio/screenshot  multipart { image }
- *   200 { holdings: [{ ticker, name, shares?, value? }], import: { source: "screenshot", accounts, positions } }
+ *   200 { holdings: [{ ticker, name, shares?, value? }], import: { source: "screenshot", accounts, positions },
+ *         choice: { newId, options: [{ id, label, symbols, positions }] } | null }
  *   (holdings: one row per ticker, as the iPhone app reads it; the client saves
  *   `import` through POST /api/portfolio/holdings)
+ *   `import` is already on the member's account it belongs to (the same broker
+ *   account again, or a new one; lib/portfolio-store.ts placeScreenshot). When
+ *   that is not clear, `choice` lists the stored screenshot accounts it may be
+ *   and `import` is on `newId`; the client asks and moves it (placeImport).
  *   400 bad upload, 401 not signed in, 413 too large, 422 unreadable,
  *   429 rate limited, 502 reading failed, 503 not configured
  */
@@ -71,5 +77,6 @@ export async function POST(request: Request) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status, headers: NO_STORE });
   }
-  return NextResponse.json({ holdings: result.holdings, import: result.import }, { headers: NO_STORE });
+  const placed = await placeScreenshot(user.id, result.import);
+  return NextResponse.json({ holdings: result.holdings, import: placed.import, choice: placed.choice }, { headers: NO_STORE });
 }

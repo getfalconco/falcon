@@ -8,7 +8,7 @@ import { EASE } from "@meridian/ui";
 import { requireSupabase } from "@/lib/supabase";
 import { BROKERS, type Broker } from "@/lib/integrations";
 import { fetchPortfolioSources, importBrokerHoldings, openBrokerWindow, readJson, saveHoldings, type PortfolioSources } from "@/lib/portfolio-client";
-import { cleanImport } from "@/lib/portfolio-holdings";
+import { cleanImport, cleanScreenshotChoice, placeImport, type PortfolioImport, type ScreenshotChoice } from "@/lib/portfolio-holdings";
 import { AUTH_TEXT_LINK, AuthFormError, AuthSubmitButton } from "./AuthFormParts";
 import CountrySelect, { guessCountry } from "./CountrySelect";
 
@@ -134,6 +134,10 @@ function formatSize(bytes: number): string {
  * Skip for now. Closing the SnapTrade window keeps the member here. The choice
  * is kept as user_metadata.onboarding_brokerage (best effort: it never holds
  * the member on this step).
+ *
+ * A screenshot goes to the account it belongs to (the route places it). When
+ * the route cannot tell (no broker on screen, or stored screenshot accounts
+ * without one), the card asks which account it is, or a new one, before saving.
  */
 function BrokerageStep({ onComplete, preview }: StepProps) {
   const [sources, setSources] = useState<PortfolioSources | null>(null);
@@ -142,6 +146,9 @@ function BrokerageStep({ onComplete, preview }: StepProps) {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A read screenshot waiting for the member to say which account it is.
+  const [pending, setPending] = useState<{ imp: PortfolioImport; choice: ScreenshotChoice } | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -216,11 +223,15 @@ function BrokerageStep({ onComplete, preview }: StepProps) {
     if (!SCREENSHOT_TYPES.includes(picked.type)) return setError("Use a PNG, JPG or WEBP image.");
     if (picked.size > SCREENSHOT_MAX_BYTES) return setError("That image is over 10 MB.");
     setFile(picked);
+    setPending(null);
+    setPicked(null);
   }
 
   function removeFile() {
     setFile(null);
     setError(null);
+    setPending(null);
+    setPicked(null);
   }
 
   function onDrop(e: DragEvent) {
@@ -252,6 +263,13 @@ function BrokerageStep({ onComplete, preview }: StepProps) {
       if (!res.ok) throw new Error(body.error ?? "We couldn't read that screenshot. Try again.");
       if (!body.holdings?.length) throw new Error("We couldn't find any positions in that screenshot.");
       const checked = body.import === undefined ? null : cleanImport(body.import);
+      const choice = checked?.ok ? cleanScreenshotChoice(body.choice) : null;
+      if (checked?.ok && choice) {
+        setPending({ imp: checked.value, choice });
+        setPicked(null);
+        setBusy(null);
+        return;
+      }
       if (checked?.ok) await saveHoldings(headers, checked.value);
       await finish("screenshot");
     } catch (err) {
@@ -260,6 +278,24 @@ function BrokerageStep({ onComplete, preview }: StepProps) {
       setBusy(null);
     } finally {
       if (abortRef.current === ctrl) abortRef.current = null;
+    }
+  }
+
+  /** Saves the waiting screenshot on the account the member picked (a stored one, or the new one). */
+  async function savePicked() {
+    if (!pending || !picked || busy) return;
+    const { imp, choice } = pending;
+    if (picked !== choice.newId && !choice.options.some((o) => o.id === picked)) return;
+    setError(null);
+    setBusy("screenshot");
+    try {
+      const headers = await authHeaders();
+      if (!headers) throw new Error("Sign in again to upload a screenshot.");
+      await saveHoldings(headers, placeImport(imp, picked));
+      await finish("screenshot");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "We couldn't save your positions.");
+      setBusy(null);
     }
   }
 
@@ -328,7 +364,7 @@ function BrokerageStep({ onComplete, preview }: StepProps) {
               noValidate
               onSubmit={(e) => {
                 e.preventDefault();
-                void importScreenshot();
+                void (pending ? savePicked() : importScreenshot());
               }}
             >
               <span className="flex items-center gap-3">
@@ -350,9 +386,18 @@ function BrokerageStep({ onComplete, preview }: StepProps) {
                   <X className="h-4 w-4" aria-hidden />
                 </button>
               </span>
-              <AuthSubmitButton loading={busy === "screenshot"} disabled={busy !== null}>
-                {busy === "screenshot" ? "Reading your screenshot" : "Import positions"}
-              </AuthSubmitButton>
+              {pending ? (
+                <>
+                  <AccountChoice choice={pending.choice} value={picked} onChange={setPicked} disabled={busy !== null} />
+                  <AuthSubmitButton loading={busy === "screenshot"} disabled={busy !== null || picked === null}>
+                    {busy === "screenshot" ? "Saving your positions" : "Save positions"}
+                  </AuthSubmitButton>
+                </>
+              ) : (
+                <AuthSubmitButton loading={busy === "screenshot"} disabled={busy !== null}>
+                  {busy === "screenshot" ? "Reading your screenshot" : "Import positions"}
+                </AuthSubmitButton>
+              )}
             </form>
           ) : (
             <button
@@ -388,6 +433,41 @@ function BrokerageStep({ onComplete, preview }: StepProps) {
         Skip for now
       </button>
     </>
+  );
+}
+
+/** "AAPL, MP, TSLA and 2 more": what a stored account holds, for telling accounts apart. */
+function heldText(symbols: readonly string[], positions: number): string {
+  if (!symbols.length) return positions ? `${positions} ${positions === 1 ? "position" : "positions"}` : "No positions";
+  const more = positions - symbols.length;
+  return more > 0 ? `${symbols.join(", ")} and ${more} more` : symbols.join(", ");
+}
+
+/** Which account a screenshot is: the stored screenshot accounts it may be, or a new account. */
+function AccountChoice({ choice, value, onChange, disabled }: { choice: ScreenshotChoice; value: string | null; onChange: (id: string) => void; disabled: boolean }) {
+  const rows = [
+    ...choice.options.map((o) => ({ id: o.id, title: o.label, detail: heldText(o.symbols, o.positions) })),
+    { id: choice.newId, title: "A new account", detail: "Keep it apart from the accounts above." },
+  ];
+  return (
+    <fieldset className="mt-4" disabled={disabled}>
+      <legend className="text-[13px] font-medium leading-[18px] text-fore">Which account is this?</legend>
+      <span className="mt-0.5 block text-[13px] leading-[18px] text-quiet">The positions update on the account you pick.</span>
+      <span className="mt-2.5 flex flex-col gap-1.5">
+        {rows.map((r) => (
+          <label
+            key={r.id}
+            className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-line/20 ${value === r.id ? "border-line/[0.3] bg-line/[0.03]" : "border-line/[0.08] hover:border-line/[0.16]"}`}
+          >
+            <input type="radio" name="screenshot-account" value={r.id} checked={value === r.id} onChange={() => onChange(r.id)} className="h-4 w-4 shrink-0 accent-[#1d1b1b]" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-medium leading-5 text-fore">{r.title}</span>
+              <span className="block truncate text-[13px] leading-[18px] text-quiet">{r.detail}</span>
+            </span>
+          </label>
+        ))}
+      </span>
+    </fieldset>
   );
 }
 

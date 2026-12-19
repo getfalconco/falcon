@@ -12,6 +12,7 @@ import {
   aiWeights,
   cleanAccount,
   cleanPosition,
+  placeScreenshotImport,
   quoteSymbol,
   valuePortfolio,
   watchTickers,
@@ -20,6 +21,7 @@ import {
   type PortfolioImport,
   type PortfolioPosition,
   type PortfolioValuation,
+  type ScreenshotChoice,
 } from "./portfolio-holdings";
 import { liveQuotes } from "./portfolio-prices";
 import { getHistory } from "./prices-api";
@@ -34,8 +36,9 @@ import { sameHoldings, snapshotOf, type HoldingsSnapshot, type SnapshotCash, typ
  * Merge rules:
  *   - a broker import replaces the positions of each account it returned
  *     (other accounts stay);
- *   - a screenshot or CSV import merges by symbol into its account
- *     ("screenshot" / "csv"): rows in the import are replaced, others stay;
+ *   - a screenshot or CSV import merges by symbol into its account (a
+ *     screenshot account per broker account, placeScreenshot; "csv"): rows
+ *     in the import are replaced, others stay;
  *   - every import adds its tickers (stock-like and options' underlyings) to
  *     onboarding_responses.watchlist; tickers that later disappear from an
  *     import stay until "Clear portfolio";
@@ -306,6 +309,23 @@ export async function portfolioForAi(userId: string | null): Promise<{ weights: 
   } catch (error) {
     console.error("[portfolio store] weights for AI failed", error instanceof StoreError ? error.code : "unknown");
     return { weights: [], paper: false };
+  }
+}
+
+/**
+ * A read screenshot import placed on the member's account it belongs to
+ * (lib/portfolio-holdings.ts placeScreenshotImport), with the choice to show
+ * when that is not clear. When the stored accounts cannot be read, the import
+ * keeps the id it was read with and nothing is asked. Never throws.
+ */
+export async function placeScreenshot(userId: string, imp: PortfolioImport, db: SupabaseClient | null = admin()): Promise<{ import: PortfolioImport; choice: ScreenshotChoice | null }> {
+  try {
+    const stored = await readPortfolio(userId, db);
+    if (!stored.available) return { import: imp, choice: null };
+    return placeScreenshotImport(imp, stored);
+  } catch (error) {
+    console.error("[portfolio store] screenshot placement failed", error instanceof StoreError ? error.code : "unknown");
+    return { import: imp, choice: null };
   }
 }
 
