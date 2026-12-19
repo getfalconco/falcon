@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { CheckmarkCircle02Icon, Compass01Icon, FilterHorizontalIcon, Search01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
@@ -20,19 +20,24 @@ import {
 import { holdingsOf } from "@/lib/portfolio-holdings";
 import { fetchPortfolioSources, importBrokerHoldings, openBrokerWindow, type PortfolioSources } from "@/lib/portfolio-client";
 import { useWorkspace } from "../context";
+import { PaperStartForm } from "../today/PaperStartForm";
 import { ConnectPage } from "./ConnectPage";
 
 /**
  * Integrations: the brokerages Falcon imports from (lib/integrations.ts), as
  * cards in a grid under one category, Brokers. Browse lists them all;
- * Connected lists connected ones (none: the import is one-time and keeps no
- * link, so it stays empty). Search filters by name as you type; Filters
+ * Connected lists connected ones (only Falcon Paper once its account
+ * exists: the import is one-time and keeps no link). Search filters by name as you type; Filters
  * narrows by region.
  *
  * Connect runs the read-only SnapTrade import (lib/portfolio-client.ts
  * importBrokerHoldings): a
  * window opens on SnapTrade's Connection Portal at that broker's login; the
  * positions come back into the portfolio and nothing stays linked.
+ *
+ * Falcon Paper: its Connect opens the starting balance field in the card
+ * (PaperStartForm, the Today feed's) and creates the paper account (in memory
+ * in the preview); with one already, the card shows Connected.
  *
  * A card's Connect first opens ConnectPage for that integration in place of
  * the grid and its top row; `onConnectPage` tells the Workspace so it hides
@@ -53,7 +58,7 @@ const enter = (step: number) => ({ "--today-delay": `${step * STEP_MS}ms` }) as 
 const SECONDARY =
   "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover";
 
-/** Falcon's own paper account, first in the grid. Not a SnapTrade broker: its Connect does nothing yet. */
+/** Falcon's own paper account, first in the grid. Not a SnapTrade broker: its Connect creates the paper account. */
 export const FALCON_PAPER: Broker = {
   slug: "falcon-paper",
   name: "Falcon Paper",
@@ -73,7 +78,7 @@ function Hi({ icon, px, className }: { icon: IconSvgElement; px: number; classNa
 }
 
 export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boolean) => void } = {}) {
-  const { getToken, setPortfolio, saveImport, userId } = useWorkspace();
+  const { getToken, setPortfolio, saveImport, userId, holdings } = useWorkspace();
   const [tab, setTab] = useState<Tab>("browse");
   const [query, setQuery] = useState("");
   const [regions, setRegions] = useState<ReadonlySet<BrokerRegion>>(() => new Set());
@@ -81,6 +86,8 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
   const [note, setNote] = useState<Note | null>(null);
   const [sources, setSources] = useState<PortfolioSources | null>(null);
   const [opened, setOpened] = useState<Broker | null>(null);
+  const [paperOpen, setPaperOpen] = useState(false);
+  const paperConnected = holdings.paper !== null;
   const abortRef = useRef<AbortController | null>(null);
   const preview = userId === "preview" || userId.startsWith("preview:");
 
@@ -99,7 +106,10 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
   useEffect(() => () => onConnectPage?.(false), [onConnectPage]);
   const closePage = useCallback(() => setOpened(null), []);
 
-  const shown = useMemo(() => (tab === "browse" ? filterBrokers(CATALOG, query, regions) : []), [tab, query, regions]);
+  const shown = useMemo(
+    () => filterBrokers(tab === "browse" ? CATALOG : paperConnected ? [FALCON_PAPER] : [], query, regions),
+    [tab, query, regions, paperConnected],
+  );
 
   const connect = useCallback(
     async (broker: Broker) => {
@@ -154,15 +164,13 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
   }, [busy, preview, saveImport, setPortfolio]);
 
   if (opened) {
-    const paper = opened === FALCON_PAPER;
     return (
       <ConnectPage
         broker={opened}
         busy={busy === opened.slug}
         note={note}
         onBack={closePage}
-        // Falcon Paper: Connect does nothing for now; its instructions will be added later.
-        onConnect={paper ? () => {} : opened === TEST_BROKER ? () => void connectTest() : () => void connect(opened)}
+        onConnect={opened === TEST_BROKER ? () => void connectTest() : () => void connect(opened)}
       />
     );
   }
@@ -194,7 +202,7 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
           </p>
         ) : null}
 
-        {tab === "browse" ? (
+        {tab === "browse" || shown.length ? (
           <section aria-labelledby="integrations-brokers" className="mt-7">
             <h2 id="integrations-brokers" className="today-in text-fs-13 font-medium leading-fs-20 text-fore-3" style={enter(1)}>
               Brokers
@@ -202,15 +210,19 @@ export function IntegrationsView({ onConnectPage }: { onConnectPage?: (open: boo
             {shown.length ? (
               <ul className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,272px),1fr))] gap-3">
                 {shown.map((b, i) => {
+                  const paper = b === FALCON_PAPER;
                   return (
                     <li key={b.slug} className="today-in" style={enter(2 + i)}>
                       <BrokerCard
                         broker={b}
                         description={DESCRIPTION[b.slug]}
                         busy={busy === b.slug}
-                        disabled={busy !== null}
-                        onConnect={() => setOpened(b)}
-                      />
+                        disabled={busy !== null || (paper && paperOpen)}
+                        connected={paper && paperConnected}
+                        onConnect={paper ? () => setPaperOpen(true) : () => setOpened(b)}
+                      >
+                        {paper && paperOpen && !paperConnected ? <PaperStartForm onCancel={() => setPaperOpen(false)} className="mt-3" /> : null}
+                      </BrokerCard>
                     </li>
                   );
                 })}
@@ -373,22 +385,45 @@ function FiltersMenu({ value, onChange }: { value: ReadonlySet<BrokerRegion>; on
   );
 }
 
-function BrokerCard({ broker, description, busy, disabled, onConnect }: { broker: Broker; description?: string; busy: boolean; disabled: boolean; onConnect: () => void }) {
+function BrokerCard({
+  broker,
+  description,
+  busy,
+  disabled,
+  connected = false,
+  onConnect,
+  children,
+}: {
+  broker: Broker;
+  description?: string;
+  busy: boolean;
+  disabled: boolean;
+  connected?: boolean;
+  onConnect: () => void;
+  children?: ReactNode;
+}) {
   return (
     <article className="flex h-full flex-col rounded-xl border border-line/[0.08] bg-surface p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:bg-raised dark:shadow-none">
       <div className="flex items-start justify-between gap-3">
         <BrokerTile broker={broker} />
-        <button
-          type="button"
-          onClick={onConnect}
-          disabled={disabled}
-          aria-busy={busy || undefined}
-          aria-label={`Connect ${broker.name}`}
-          className={`${SECONDARY} ${FOCUS}`}
-        >
-          {busy ? <span aria-hidden className="h-3 w-3 animate-spin rounded-full border-2 border-line/20 border-t-fore/70 motion-reduce:animate-none" /> : null}
-          {busy ? "Connecting" : "Connect"}
-        </button>
+        {connected ? (
+          <span className="inline-flex h-8 shrink-0 items-center gap-1.5 px-1 text-fs-13 font-medium text-fore-3">
+            <Hi icon={CheckmarkCircle02Icon} px={15} className="text-up" />
+            Connected
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={onConnect}
+            disabled={disabled}
+            aria-busy={busy || undefined}
+            aria-label={`Connect ${broker.name}`}
+            className={`${SECONDARY} ${FOCUS}`}
+          >
+            {busy ? <span aria-hidden className="h-3 w-3 animate-spin rounded-full border-2 border-line/20 border-t-fore/70 motion-reduce:animate-none" /> : null}
+            {busy ? "Connecting" : "Connect"}
+          </button>
+        )}
       </div>
       <h3 className="mt-3 text-fs-14 font-medium leading-fs-20 text-fore">{broker.name}</h3>
       <p className="mt-0.5 text-fs-13 leading-fs-18 text-quiet">
@@ -397,6 +432,7 @@ function BrokerCard({ broker, description, busy, disabled, onConnect }: { broker
           .split(/(Read-only\.)/)
           .map((part, i) => (part === "Read-only." ? <span key={i} className="whitespace-nowrap">{part}</span> : part))}
       </p>
+      {children}
     </article>
   );
 }

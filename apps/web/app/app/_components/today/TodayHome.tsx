@@ -108,6 +108,7 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
   const side = useSideColumn(pageRef, (!!positions || positionsPending) && !setup.open, card.show ? corner : null);
   const footRef = useRef<HTMLDivElement>(null);
   const lift = useComposerLift(pageRef, footRef, !setup.open && card.show ? corner : null);
+  useFootClearance(pageRef, footRef, !setup.open);
   // While the setup is open it is the Dashboard's page: the rail keeps Dashboard selected, and going elsewhere and
   // back finds it still open. It is left by the header's back arrow (Today) or by Start Falcon.
   if (setup.open) {
@@ -265,6 +266,27 @@ function useComposerLift(pageRef: RefObject<HTMLDivElement>, footRef: RefObject<
     return () => ro.disconnect();
   }, [pageRef, footRef, corner]);
   return lift;
+}
+
+/**
+ * The page's scroll padding at its foot: the composer's measured height (its
+ * chips, the box and any lift), so focusing or revealing an item near the end
+ * (the Meet Falcon reply box, the paper balance field) scrolls it fully above
+ * the composer instead of behind it.
+ */
+function useFootClearance(pageRef: RefObject<HTMLDivElement>, footRef: RefObject<HTMLDivElement>, on: boolean) {
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    const foot = footRef.current;
+    if (!on || !page || !foot) return;
+    const measure = () => {
+      page.style.scrollPaddingBottom = `${foot.offsetHeight}px`;
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(foot);
+    return () => ro.disconnect();
+  }, [pageRef, footRef, on]);
 }
 
 /* --------------------------------------------------- positions column */

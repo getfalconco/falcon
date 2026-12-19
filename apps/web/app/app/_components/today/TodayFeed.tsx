@@ -7,7 +7,6 @@ import type { User } from "@supabase/supabase-js";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { MAX_THESIS_CHARS, type Thesis } from "@/lib/first-look/shared";
-import { balanceError, formatBalanceInput, parseBalance } from "@/lib/paper-account";
 import { requireSupabase } from "@/lib/supabase";
 import { ALLOCATION_TOP, allocation, feedPosts, fullTime, relativeTime, roundPct, type Allocation, type AllocationSlice } from "@/lib/today/feed";
 import { answeredLine, buildMeetRecord, introParagraphs, meetHoldingsOf, meetParagraphs, meetRecordOf, NO_FACTS, positionsKey, type MeetHolding, type MeetRecord } from "@/lib/today/meet";
@@ -20,6 +19,7 @@ import { FalconBadge } from "../lab/FalconMark";
 import { ICON_STROKE } from "../Sidebar";
 import { PositionLogo } from "../tabs/PositionLogo";
 import { usePreviewSetup } from "./AnalystSetup";
+import { PaperStartForm, PRIMARY_BTN } from "./PaperStartForm";
 import { SEND_BTN } from "./FirstLookCard";
 import { useTwinHistory } from "./TwinChart";
 import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPositions";
@@ -52,8 +52,6 @@ import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPosi
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
-/** The top cards' Get started button (TodayHome START_BTN), without its margin. */
-const PRIMARY_BTN = `inline-flex h-8 items-center rounded-md border border-transparent bg-[#2B2B2D] px-3 text-fs-13 font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#3A3A3D] disabled:cursor-default disabled:opacity-50 dark:bg-[#E4E4E7] dark:text-[#1C1C1E] dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-[#F0F0F2] ${FOCUS}`;
 /** The secondary button (IntegrationsView SECONDARY). */
 const SECONDARY_BTN = `inline-flex h-8 shrink-0 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] disabled:cursor-default disabled:opacity-50 dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover ${FOCUS}`;
 const PARAGRAPH = "text-fs-14 leading-fs-22 text-fore-3";
@@ -294,13 +292,9 @@ function IntroFeed({ signedIn }: { signedIn: boolean }) {
 
 /** Connect a portfolio (Integrations, as the connect card) and Start with a paper portfolio (a cash balance the member picks). */
 function IntroActions() {
-  const { openIntegrations, createPaper, holdings } = useWorkspace();
+  const { openIntegrations, holdings } = useWorkspace();
   const hidden = useHiddenValues();
   const [paperOpen, setPaperOpen] = useState(false);
-  const [balance, setBalance] = useState("100,000");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const inputId = useId();
   const connect = <button type="button" onClick={() => openIntegrations({ collapseRail: true })} className={PRIMARY_BTN}>Connect a portfolio</button>;
   if (holdings.paper) {
     const cash = holdings.paper.cash;
@@ -313,20 +307,6 @@ function IntroActions() {
       </div>
     );
   }
-  const start = async (e: FormEvent) => {
-    e.preventDefault();
-    const problem = balanceError(balance);
-    if (problem) return setError(problem);
-    setBusy(true);
-    setError(null);
-    try {
-      await createPaper(parseBalance(balance)!, null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "The paper portfolio could not be started.");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <div className="mt-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -337,42 +317,7 @@ function IntroActions() {
           </button>
         )}
       </div>
-      {paperOpen ? (
-        <form onSubmit={start} className="mt-3">
-          <label htmlFor={inputId} className="block text-fs-13 font-medium leading-fs-20 text-fore">
-            Starting balance
-          </label>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <div className="flex h-8 w-[180px] items-center gap-1 rounded-md border border-line/[0.12] bg-surface px-2.5 focus-within:border-line/[0.24] dark:bg-raised">
-              <span className="text-fs-13 text-quiet">$</span>
-              <input
-                id={inputId}
-                inputMode="decimal"
-                autoFocus
-                value={balance}
-                onChange={(e) => {
-                  setBalance(formatBalanceInput(e.target.value));
-                  setError(null);
-                }}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? `${inputId}-error` : undefined}
-                className="min-w-0 flex-1 bg-transparent text-fs-13 tabular-nums text-fore outline-none"
-              />
-            </div>
-            <button type="submit" disabled={busy} className={PRIMARY_BTN}>
-              Start
-            </button>
-            <button type="button" onClick={() => setPaperOpen(false)} className={`h-8 rounded-md px-2 text-fs-13 font-medium text-fore-3 transition-colors hover:text-fore ${FOCUS}`}>
-              Cancel
-            </button>
-          </div>
-          {error ? (
-            <p id={`${inputId}-error`} role="alert" className="mt-1.5 text-fs-12.5 leading-fs-18 text-down">
-              {error}
-            </p>
-          ) : null}
-        </form>
-      ) : null}
+      {paperOpen ? <PaperStartForm onCancel={() => setPaperOpen(false)} className="mt-3" /> : null}
     </div>
   );
 }
