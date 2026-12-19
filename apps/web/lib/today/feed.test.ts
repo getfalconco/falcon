@@ -2,7 +2,8 @@
 // The Today feed: Meet Falcon's allocation, the posts' order and their ages. No network, no model. (Meet Falcon's text: meet.test.ts.)
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allocation, feedPosts, relativeTime, roundPct } from "./feed.ts";
+import { allocation, feedPosts, mergeFeed, relativeTime, roundPct } from "./feed.ts";
+import { notificationTitle, paragraphsOf, thesisState, type FeedReplyView } from "./feed-items.ts";
 import type { TwinHolding } from "../workspace/twin.ts";
 
 const pos = (label: string, weight: number | null): TwinHolding => ({ key: `p:${label}`, kind: "stock", symbol: label, ticker: label, label, weight });
@@ -47,4 +48,33 @@ test("relativeTime and the small text helpers", () => {
   assert.equal(relativeTime(now + 60_000, now), "now");
   assert.equal(roundPct(0.2), "<1%");
   assert.equal(roundPct(61.6), "62%");
+});
+
+test("mergeFeed: stored posts and Meet Falcon by time, newest first; Meet Falcon without a time goes last once something is stored", () => {
+  const meet = [{ id: "meet-falcon" as const, kind: "meet" as const, createdAt: Date.parse("2026-12-18T10:00:00Z") }];
+  const items = [
+    { id: "a", at: "2026-12-19T12:00:00Z" },
+    { id: "b", at: "2026-12-17T12:00:00Z" },
+  ];
+  assert.deepEqual(mergeFeed(meet, items).map((e) => e.key), ["item:a", "meet-falcon", "item:b"]);
+  assert.deepEqual(mergeFeed([{ ...meet[0]!, createdAt: null }], items).map((e) => e.key), ["item:a", "item:b", "meet-falcon"]);
+  assert.deepEqual(mergeFeed([{ ...meet[0]!, createdAt: null }], []).map((e) => e.key), ["meet-falcon"]);
+});
+
+const reply = (r: Partial<FeedReplyView>): FeedReplyView => ({ id: "r", author: "falcon", body: "", createdAt: "", proposal: null, saved: false, ...r });
+
+test("thesisState: ask, confirm, answered without a condition, saved", () => {
+  assert.equal(thesisState(null).kind, "ask");
+  const p = { ticker: "MP", thesis: "t", condition: "if x" };
+  const confirm = thesisState({ replies: [reply({ author: "member" }), reply({ id: "p", proposal: p })] });
+  assert.equal(confirm.kind, "confirm");
+  assert.equal(confirm.kind === "confirm" ? confirm.replyId : null, "p");
+  assert.equal(thesisState({ replies: [reply({ author: "member" }), reply({ proposal: { ...p, condition: null } })] }).kind, "answered");
+  assert.equal(thesisState({ replies: [reply({ proposal: p }), reply({ saved: true })] }).kind, "saved");
+});
+
+test("paragraphsOf and notificationTitle: blank lines split; the notification never carries the post's text", () => {
+  assert.deepEqual(paragraphsOf("One.\n\n  Two.\n\n\n"), ["One.", "Two."]);
+  assert.equal(notificationTitle("morning_note"), "Your morning note is ready");
+  assert.equal(notificationTitle("twin_trade"), "New post from Falcon");
 });

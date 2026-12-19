@@ -110,3 +110,18 @@ export async function dismissFeedItem(db: Db, userId: string, id: string): Promi
 export async function markFeedNotified(db: Db, userId: string, id: string): Promise<void> {
   await db.query("update public.feed_items set notified_at = now(), updated_at = now() where user_id = $1 and id = $2", [userId, id]);
 }
+
+/** When the member's next held item (a morning note at their chosen time) appears, or null; the feed sets a timer for it instead of polling. */
+export async function nextFeedShowAt(db: Db, userId: string): Promise<string | null> {
+  const r = await db.query<{ at: string | null }>("select min(show_at) as at from public.feed_items where user_id = $1 and reply_to is null and dismissed_at is null and show_at > now()", [userId]);
+  const at = r.rows[0]?.at;
+  return at ? new Date(at).toISOString() : null;
+}
+
+/** One item of the member's with its replies (oldest first), or null when it is not theirs. */
+export async function feedThread(db: Db, userId: string, id: string): Promise<(FeedItem & { replies: FeedItem[] }) | null> {
+  const r = await db.query<{ r: Row }>("select to_jsonb(f) as r from public.feed_items f where f.user_id = $1 and f.id = $2 and f.reply_to is null", [userId, id]);
+  if (!r.rows[0]) return null;
+  const rr = await db.query<{ r: Row }>("select to_jsonb(f) as r from public.feed_items f where f.user_id = $1 and f.reply_to = $2 order by f.created_at", [userId, id]);
+  return { ...feedFromRow(r.rows[0].r), replies: rr.rows.map((x) => feedFromRow(x.r)) };
+}

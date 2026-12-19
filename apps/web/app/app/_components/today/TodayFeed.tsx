@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
-import { MAX_THESIS_CHARS, type Thesis } from "@/lib/first-look/shared";
 import { requireSupabase } from "@/lib/supabase";
-import { ALLOCATION_TOP, allocation, feedPosts, fullTime, relativeTime, roundPct, type Allocation, type AllocationSlice } from "@/lib/today/feed";
+import { ALLOCATION_TOP, allocation, feedPosts, fullTime, mergeFeed, relativeTime, roundPct, type Allocation, type AllocationSlice } from "@/lib/today/feed";
 import { answeredLine, buildMeetRecord, introParagraphs, meetHoldingsOf, meetParagraphs, meetRecordOf, NO_FACTS, positionsKey, type MeetHolding, type MeetRecord } from "@/lib/today/meet";
 import { authHeaders } from "@/lib/workspace/api-auth";
 import { greetingName } from "@/lib/workspace/greeting";
@@ -20,7 +19,8 @@ import { ICON_STROKE } from "../Sidebar";
 import { PositionLogo } from "../tabs/PositionLogo";
 import { usePreviewSetup } from "./AnalystSetup";
 import { PaperStartForm, PRIMARY_BTN } from "./PaperStartForm";
-import { SEND_BTN } from "./FirstLookCard";
+import { StoredPost, ThesisTalk } from "./FeedPosts";
+import { useFeedStore, type FeedStore } from "./feed-store";
 import { useTwinHistory } from "./TwinChart";
 import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPositions";
 
@@ -46,6 +46,14 @@ import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPosi
  * a portfolio is connected, and that it can start from a paper portfolio, with
  * Connect a portfolio (Integrations, as the connect card) and Start with a
  * paper portfolio (the paper account, a cash balance the member picks).
+ *
+ * After Meet Falcon come the Analyst Office's posts (feed_items: morning
+ * notes, alerts, the Twin's paper trades, job results; ./FeedPosts.tsx,
+ * fetched and kept fresh by ./feed-store.ts), in one list by time. The
+ * answer to Meet Falcon's question starts the thesis talk under it (POST
+ * /api/today/thesis): Falcon keeps the reason in user_theses and asks, in one
+ * sentence, whether to watch the condition it heard; an answer kept before
+ * (user_metadata.analyst_theses_v1) still shows as answered.
  *
  * A post is a plain row on the page (no card around it); the allocation
  * inside it is a Today card (the same surface as the others).
@@ -77,22 +85,37 @@ function PortfolioFeed({ model, surface, signedIn }: { model: TodayPositionsMode
   const sinceCost = useMemo(() => new Map(positionRows(stored.data?.positions ?? []).map((r) => [r.key, r.unrealizedPct])), [stored.data?.positions]);
   const holdings = useMemo(() => meetHoldingsOf(model.groups.flatMap((g) => g.rows).map((r) => ({ ...r, unrealizedPct: sinceCost.get(r.key) ?? null }))), [model, sinceCost]);
   const meet = useMeet(holdings, member);
-  if (!posts.length) return null;
+  const store = useFeedStore(signedIn, member.user?.id ?? null);
+  const entries = mergeFeed(posts, store.payload.items);
+  if (!entries.length) return null;
+  const question = meet.record?.question ?? null;
   return (
     <section aria-label="Feed" className="divide-y divide-line/[0.08] pb-2">
-      {posts.map((p) => (
-        <article key={p.id} aria-labelledby={`feed-${p.id}`} className="py-5 first:pt-0">
-          <PostHeader createdAt={p.createdAt} now={now} ret={returns.falcon} retTitle={returns.basis === "cost" ? "Falcon's return since what was paid" : "Falcon's return since its copy started"} />
-          <h2 id={`feed-${p.id}`} className="mt-3 text-fs-16 font-semibold leading-fs-22 text-fore">
-            Meet Falcon
-          </h2>
-          <MeetText member={member} record={meet.record} />
-          <AllocationCard alloc={alloc} twin={twin} currency={model.currency} hidden={hidden} surface={surface} />
-          {meet.record?.question ? <Reply key={meet.record.key} question={meet.record.question} answered={meet.answered} onAnswer={meet.answer} /> : null}
-        </article>
-      ))}
+      {entries.map((e) =>
+        e.kind === "stored" ? (
+          <StoredPost key={e.key} item={e.item} now={now} onSeen={store.markSeen} onDismiss={store.dismiss} />
+        ) : (
+          <article key={e.key} aria-labelledby={`feed-${e.post.id}`} className="py-5 first:pt-0">
+            <PostHeader createdAt={e.post.createdAt} now={now} ret={returns.falcon} retTitle={returns.basis === "cost" ? "Falcon's return since what was paid" : "Falcon's return since its copy started"} />
+            <h2 id={`feed-${e.post.id}`} className="mt-3 text-fs-16 font-semibold leading-fs-22 text-fore">
+              Meet Falcon
+            </h2>
+            <MeetText member={member} record={meet.record} />
+            <AllocationCard alloc={alloc} twin={twin} currency={model.currency} hidden={hidden} surface={surface} />
+            {question && (!signedIn || store.loaded) ? (
+              <ThesisTalk key={meet.record?.key} question={question} thread={store.payload.meet} onThread={(t) => onThread(store, t, meet.markAnswered)} signedIn={signedIn} legacyAnswered={meet.answered} legacyLine={answeredLine(question.ticker)} />
+            ) : null}
+          </article>
+        ),
+      )}
     </section>
   );
+}
+
+/** The thesis talk's thread changed: keep it, and mark Meet Falcon answered (its record) once the member has spoken. */
+function onThread(store: FeedStore, thread: Parameters<FeedStore["setMeet"]>[0], markAnswered: () => void) {
+  store.setMeet(thread);
+  if (thread?.replies.some((r) => r.author === "member")) markAnswered();
 }
 
 /* ------------------------------------------------------------------ the member */
@@ -116,7 +139,6 @@ function useMember(signedIn: boolean): Member {
 
 /** The preview's posts and answers, in this page's memory (by positions key). */
 const previewRecords = new Map<string, MeetRecord>();
-const previewTheses: Record<string, Thesis> = {};
 /** One request per set of positions at a time, however often the feed mounts. */
 const inflight = new Map<string, Promise<MeetRecord | null>>();
 
@@ -140,7 +162,7 @@ async function fetchMeet(holdings: readonly MeetHolding[], setup: unknown, mock:
  * route cannot write it, code's own findings (no story, no look-through,
  * never kept) so the post still reads.
  */
-function useMeet(holdings: readonly MeetHolding[], member: Member): { record: MeetRecord | null; answered: boolean; answer: (text: string) => void } {
+function useMeet(holdings: readonly MeetHolding[], member: Member): { record: MeetRecord | null; answered: boolean; markAnswered: () => void } {
   const key = positionsKey(holdings);
   const previewSetup = usePreviewSetup();
   const kept = member.signedIn ? meetRecordOf(member.user?.user_metadata?.analyst_meet_v1) : (previewRecords.get(key) ?? null);
@@ -175,28 +197,22 @@ function useMeet(holdings: readonly MeetHolding[], member: Member): { record: Me
     };
   }, [need, key, signedIn, holdingsRef, setupRef]);
   const ticker = record?.question?.ticker ?? null;
-  const theses = (member.signedIn ? member.user?.user_metadata?.analyst_theses_v1 : previewTheses) as Record<string, unknown> | undefined;
+  // Answers kept before the thesis talk (user_metadata.analyst_theses_v1, no longer written): still answered.
+  const theses = (member.signedIn ? member.user?.user_metadata?.analyst_theses_v1 : undefined) as Record<string, unknown> | undefined;
   const answered = !!record && (record.answered || (ticker !== null && (answeredHere === ticker || !!theses?.[ticker])));
-  const answer = (text: string) => {
-    const t = text.trim().slice(0, MAX_THESIS_CHARS);
-    if (!t || !record || !ticker) return;
+  /** The member answered in the thesis talk: Meet Falcon's record says so (the reason itself is in user_theses). */
+  const markAnswered = () => {
+    if (!record || !ticker || answered) return;
     setAnsweredHere(ticker);
-    const thesis: Thesis = { text: t, at: new Date().toISOString(), from: "meet" };
     if (!member.signedIn) {
-      previewTheses[ticker] = thesis;
       previewRecords.set(record.key, { ...record, answered: true });
-      console.log("[preview] would save user_metadata.analyst_theses_v1", { [ticker]: thesis });
       return;
     }
-    void (async () => {
-      const client = requireSupabase();
-      const { data } = await client.auth.getUser();
-      const prior = (data.user?.user_metadata?.analyst_theses_v1 ?? {}) as Record<string, Thesis>;
-      const { error } = await client.auth.updateUser({ data: { analyst_theses_v1: { ...prior, [ticker]: thesis }, analyst_meet_v1: { ...record, answered: true } } });
-      if (error) throw error;
-    })().catch((e) => console.warn("[meet falcon] thesis not saved:", e instanceof Error ? e.message : e));
+    void requireSupabase()
+      .auth.updateUser({ data: { analyst_meet_v1: { ...record, answered: true } } })
+      .catch((e) => console.warn("[meet falcon] answered not kept:", e instanceof Error ? e.message : e));
   };
-  return { record, answered, answer };
+  return { record, answered, markAnswered };
 }
 
 /** A ref that always holds the latest value (read inside effects without re-running them). */
@@ -227,49 +243,16 @@ function MeetText({ member, record }: { member: Member; record: MeetRecord | nul
   );
 }
 
-/** The reply to the post's question, under the post; once sent it shrinks to one line. */
-function Reply({ question, answered, onAnswer }: { question: { ticker: string; text: string }; answered: boolean; onAnswer: (text: string) => void }) {
-  const [text, setText] = useState("");
-  const id = useId();
-  if (answered) return <p className="mt-4 text-fs-13.5 font-medium leading-fs-20 text-fore">{answeredLine(question.ticker)}</p>;
-  const send = (e?: FormEvent) => {
-    e?.preventDefault();
-    if (text.trim()) onAnswer(text);
-  };
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e);
-  };
-  return (
-    <form onSubmit={send} className="mt-4">
-      <label htmlFor={id} className="sr-only">
-        Your reason for buying {question.ticker}
-      </label>
-      <div className="flex items-end gap-2 rounded-lg border border-line/[0.1] bg-surface p-1.5 pl-3 focus-within:border-line/[0.2] dark:bg-raised">
-        <textarea
-          id={id}
-          value={text}
-          onChange={(e) => setText(e.target.value.slice(0, MAX_THESIS_CHARS))}
-          onKeyDown={onKey}
-          rows={1}
-          placeholder={`Why you bought ${question.ticker}, in a sentence or two`}
-          className="max-h-28 min-h-[32px] flex-1 resize-none bg-transparent py-1.5 text-fs-13.5 leading-fs-20 text-fore outline-none placeholder:text-faint [field-sizing:content]"
-        />
-        <button type="submit" aria-label="Send" title="Send" disabled={!text.trim()} className={SEND_BTN}>
-          <ArrowUp width={16} height={16} strokeWidth={ICON_STROKE} aria-hidden />
-        </button>
-      </div>
-    </form>
-  );
-}
-
 /* ------------------------------------------------------------------ no portfolio */
 
 function IntroFeed({ signedIn }: { signedIn: boolean }) {
   const member = useMember(signedIn);
   const posts = feedPosts({ hasPortfolio: false, startedAt: null, noPortfolio: true });
   const now = useNow();
+  const store = useFeedStore(signedIn, member.user?.id ?? null);
   return (
     <section aria-label="Feed" className="divide-y divide-line/[0.08] pb-2">
+      {mergeFeed([], store.payload.items).map((e) => (e.kind === "stored" ? <StoredPost key={e.key} item={e.item} now={now} onSeen={store.markSeen} onDismiss={store.dismiss} /> : null))}
       {posts.map((p) => (
         <article key={p.id} aria-labelledby={`feed-${p.id}`} className="py-5 first:pt-0">
           <PostHeader createdAt={p.createdAt} now={now} ret={null} retTitle="" />

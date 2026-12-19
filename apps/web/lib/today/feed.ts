@@ -90,6 +90,21 @@ export function feedPosts({ hasPortfolio, startedAt, noPortfolio = false }: { ha
   return posts.sort((a, b) => (b.createdAt ?? Infinity) - (a.createdAt ?? Infinity));
 }
 
+/** One entry of the feed in order: Meet Falcon (the browser's own post) or a stored post (feed_items, lib/today/feed-items.ts). */
+export type FeedEntry<T> = { key: string; kind: "meet"; post: MeetPost } | { key: string; kind: "stored"; item: T };
+
+/**
+ * Pure: Meet Falcon and the stored posts in one list, newest first. A stored
+ * post sits by when it appeared (`at`); Meet Falcon by its own time. Meet
+ * Falcon with no known time yet comes first when nothing is stored (as just
+ * arrived), else last: whatever the office posted came after it.
+ */
+export function mergeFeed<T extends { id: string; at: string }>(meet: readonly MeetPost[], items: readonly T[]): FeedEntry<T>[] {
+  const stored: { at: number; e: FeedEntry<T> }[] = items.map((i) => ({ at: Date.parse(i.at) || 0, e: { key: `item:${i.id}`, kind: "stored", item: i } }));
+  const meets: { at: number; e: FeedEntry<T> }[] = meet.map((m) => ({ at: m.createdAt ?? (items.length ? -Infinity : Infinity), e: { key: m.id, kind: "meet", post: m } }));
+  return [...stored, ...meets].sort((a, b) => b.at - a.at).map((x) => x.e);
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Pure: a post's age: "now", "5m", "9h", "3d", then "Dec 17" ("Dec 17, 2025" in another year). */
