@@ -981,3 +981,12 @@ html[data-f-motion="reduced"] .today-piece {
     animation: none !important;
   }
 }
+
+/* Phones and small tablets (below Tailwind's lg): fields at 16px at least, so iOS Safari does not zoom the page in when one is focused. */
+@media (max-width: 1023.98px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}

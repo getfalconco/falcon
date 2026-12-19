@@ -316,7 +316,7 @@ export function SessionGrid({
         ) : null}
       </div>
     ) : null}
-    <div ref={gridRef} className={`relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,180px),220px))] gap-3 p-5 ${drag ? "select-none" : ""}`}>
+    <div ref={gridRef} className={`relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,180px),220px))] gap-3 p-5 max-lg:grid-cols-2 max-lg:p-4 ${drag ? "select-none" : ""}`}>
       {drag ? (
         // Where the card will land.
         <div

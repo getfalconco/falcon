@@ -92,7 +92,9 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
   const { appearance, update } = useAppearance();
 
   // After the gear menu hands focus back to its trigger (a timeout of its own).
+  // Not on a phone (below lg), where focus would raise the keyboard over the panel.
   useEffect(() => {
+    if (!window.matchMedia("(min-width: 1024px)").matches) return;
     const t = setTimeout(() => searchRef.current?.focus(), 0);
     return () => clearTimeout(t);
   }, []);
@@ -151,7 +153,7 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 p-6 dark:bg-black/60"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 p-6 dark:bg-black/60 max-lg:p-0"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -162,7 +164,7 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={onKeyDown}
-        className="flex h-[min(744px,calc(100dvh-48px))] w-[min(960px,calc(100vw-48px))] flex-col overflow-hidden rounded-[12px] border border-line/10 bg-raised text-fore shadow-[0_24px_64px_rgba(0,0,0,0.18)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
+        className="flex h-[min(744px,calc(100dvh-48px))] w-[min(960px,calc(100vw-48px))] flex-col overflow-hidden rounded-[12px] border border-line/10 bg-raised max-lg:h-[100dvh] max-lg:w-full max-lg:rounded-none max-lg:border-0 max-lg:pb-[env(safe-area-inset-bottom)] max-lg:pt-[env(safe-area-inset-top)] text-fore shadow-[0_24px_64px_rgba(0,0,0,0.18)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
         style={{ fontFamily: GEIST }}
       >
         <div className="flex h-10 shrink-0 items-center justify-between pl-[15px] pr-[7px]">
@@ -174,15 +176,16 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
             onClick={onClose}
             aria-label="Close settings"
             title="Close"
-            className={`flex h-7 w-7 items-center justify-center rounded-md text-fore-3 transition-colors hover:bg-line/[0.06] hover:text-fore ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-md text-fore-3 transition-colors hover:bg-line/[0.06] hover:text-fore max-lg:h-10 max-lg:w-10 ${FOCUS}`}
           >
             <X width={16} height={16} strokeWidth={1.5} aria-hidden />
           </button>
         </div>
 
-        <div className="flex min-h-0 flex-1">
-          <div className="flex w-[197px] shrink-0 flex-col border-r border-line/10 px-[15px] pb-[5px] pt-4">
-            <label className="flex h-[26px] shrink-0 items-center gap-[13px] rounded-[8px] bg-line/[0.06] pl-2 pr-2">
+        {/* Phone (below lg): the sections are a row of tabs that scrolls sideways, over the open section. */}
+        <div className="flex min-h-0 flex-1 max-lg:flex-col">
+          <div className="flex w-[197px] shrink-0 flex-col border-r border-line/10 px-[15px] pb-[5px] pt-4 max-lg:w-full max-lg:border-b max-lg:border-r-0 max-lg:pb-2 max-lg:pt-1">
+            <label className="flex h-[26px] shrink-0 max-lg:h-10 items-center gap-[13px] rounded-[8px] bg-line/[0.06] pl-2 pr-2">
               <Search width={16} height={16} strokeWidth={1.5} className="shrink-0 text-faint" aria-hidden />
               <input
                 ref={searchRef}
@@ -195,10 +198,10 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
               />
             </label>
 
-            <nav aria-label="Settings sections" className="mt-[10px] flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <nav aria-label="Settings sections" className="mt-[10px] flex min-h-0 flex-1 flex-col overflow-y-auto max-lg:-mx-[15px] max-lg:mt-2 max-lg:flex-none max-lg:flex-row max-lg:gap-1 max-lg:overflow-x-auto max-lg:overflow-y-hidden max-lg:px-[15px] max-lg:[scrollbar-width:none]">
               {nav.map((group, gi) => (
                 <Fragment key={gi}>
-                  {gi > 0 ? <span className="mx-[11px] my-[10px] h-px shrink-0 bg-line/10" aria-hidden /> : null}
+                  {gi > 0 ? <span className="mx-[11px] my-[10px] h-px shrink-0 bg-line/10 max-lg:hidden" aria-hidden /> : null}
                   {group.map((n) => {
                     const on = n.id === shown;
                     const I = n.icon;
@@ -208,12 +211,12 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
                         type="button"
                         aria-current={on ? "page" : undefined}
                         onClick={() => setSection(n.id)}
-                        className={`flex h-[31px] shrink-0 items-center gap-3 rounded-[8px] pl-[9px] pr-2 text-left text-fs-14 text-fore transition-colors ${FOCUS} ${
+                        className={`flex h-[31px] shrink-0 items-center gap-3 rounded-[8px] pl-[9px] pr-2 text-left text-fs-14 text-fore transition-colors max-lg:h-10 max-lg:gap-2 max-lg:pr-3 ${FOCUS} ${
                           on ? "bg-line/[0.09]" : "hover:bg-line/[0.05]"
                         }`}
                       >
                         <I width={16} height={16} strokeWidth={1.5} className="shrink-0" aria-hidden />
-                        <span className="min-w-0 flex-1 truncate">{n.label}</span>
+                        <span className="min-w-0 flex-1 truncate max-lg:flex-none max-lg:overflow-visible">{n.label}</span>
                       </button>
                     );
                   })}
@@ -222,7 +225,7 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
             </nav>
           </div>
 
-          <div className="min-w-0 flex-1 overflow-y-auto pb-8 pl-4 pr-[18px] pt-[13px]">
+          <div className="min-w-0 flex-1 overflow-y-auto pb-8 pl-4 pr-[18px] pt-[13px] max-lg:px-[15px]">
             {shown === "appearance" ? (
               <>
                 {rows.length ? (

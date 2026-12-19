@@ -171,7 +171,7 @@ function GuideLine({ at }: { at: number }) {
         className={`absolute left-[-0.25px] top-0 w-[1.5px] rounded-full bg-fore transition-[transform,opacity] duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
           at >= 0 ? "opacity-100" : "opacity-0"
         }`}
-        style={{ height: APP_SUB_STEP - 1, transform: `translateY(${last.current * APP_SUB_STEP}px)` }}
+        style={{ height: "calc(var(--sub-step) - 1px)", transform: `translateY(calc(${last.current} * var(--sub-step)))` }}
       />
     </li>
   );
@@ -218,13 +218,16 @@ const LABEL = `min-w-0 truncate ${LABEL_FADE}`;
 /** A page nested under a rail item: indented, no icon, a soft gray pill when current. */
 const SUB_ROW = "flex h-8 w-full items-center rounded-lg pl-2.5 pr-3 text-left text-fs-14 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
 /** The app's nested page: shorter, beside the guide line; medium weight like the rows above, whether current or not. */
-const APP_SUB_ROW = "flex h-7 w-full items-center rounded-md pl-2.5 pr-3 text-left text-fs-14 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
+const APP_SUB_ROW = "flex h-7 max-lg:h-10 w-full items-center rounded-md pl-2.5 pr-3 text-left text-fs-14 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
 
 const ROW = "flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-fs-14 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-line/20";
 /** The app's rows are a little tighter, as in a document sidebar. */
-/** The app's nested rows: 28px tall, 1px apart; the guide line's dark segment moves by this step. */
-const APP_SUB_STEP = 29;
-const APP_ROW = `flex h-8 items-center gap-2.5 overflow-hidden rounded-lg text-left text-fs-14 font-medium outline-none transition-[width,margin,padding,color,background-color] ${APP_MOTION} focus-visible:ring-2 focus-visible:ring-line/20`;
+/**
+ * The app's nested rows: 28px tall, 1px apart; the guide line's dark segment moves by this step (--sub-step).
+ * Below lg, where the sidebar is the phone's slide-over menu, rows are 40px (tap targets), so the step is 41px.
+ */
+const APP_SUB_STEP = "[--sub-step:29px] max-lg:[--sub-step:41px]";
+const APP_ROW = `flex h-8 max-lg:h-10 items-center gap-2.5 overflow-hidden rounded-lg text-left text-fs-14 font-medium outline-none transition-[width,margin,padding,color,background-color] ${APP_MOTION} focus-visible:ring-2 focus-visible:ring-line/20`;
 /**
  * The app's rail icons are 18px. Expanded, a row spans the rail with the icon
  * 11px in; collapsed, it is a 32px square centered in the 40px column, icon 7px
@@ -395,7 +398,7 @@ export function Sidebar<T extends string>({
 
   /** The pages under a group: indented beside a guide line that runs under the group's icon (row padding 12px plus half the 16px icon). */
   const subList = (sub: NonNullable<RailItem<T>["sub"]>, groupLabel: string) => (
-    <ul aria-label={groupLabel} className={app ? "relative my-px ml-5 flex flex-col gap-px pl-1.5" : "mt-0.5 flex flex-col gap-0.5"}>
+    <ul aria-label={groupLabel} className={app ? `relative my-px ml-5 flex flex-col gap-px pl-1.5 ${APP_SUB_STEP}` : "mt-0.5 flex flex-col gap-0.5"}>
       {app ? <GuideLine at={sub.findIndex((p) => p.id === current)} /> : null}
       {sub.map((page) => {
         const pageOn = current === page.id;
@@ -472,7 +475,7 @@ export function Sidebar<T extends string>({
                     onClick={app.onToggleCollapsed}
                     aria-label="Collapse sidebar"
                     title="Collapse sidebar"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-quiet outline-none transition-colors hover:bg-line/[0.05] hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-quiet outline-none transition-colors max-lg:h-10 max-lg:w-10 hover:bg-line/[0.05] hover:text-fore focus-visible:ring-2 focus-visible:ring-line/20"
                   >
                     <PanelLeft width={17} height={17} strokeWidth={ICON_STROKE} aria-hidden />
                   </button>

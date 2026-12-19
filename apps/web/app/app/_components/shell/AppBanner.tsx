@@ -2,7 +2,7 @@
 
 import { TestTube01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ListChecks } from "lucide-react";
+import { ListChecks, Menu } from "lucide-react";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { useOfficeRun } from "../today/office-run";
 import { useWorkspace } from "../context";
@@ -59,20 +59,31 @@ export const APP_FRAME = "mx-2 rounded-t-xl outline outline-1 outline-offset-0 o
  * left, the setup step (useSetupStep) with a small progress bar on the right.
  * Its color is also the backdrop the app frame (APP_FRAME) sits on.
  */
-export function AppBanner({ signedIn }: { signedIn: boolean }) {
+export function AppBanner({ signedIn, onMenu }: { signedIn: boolean; onMenu?: () => void }) {
   const notice = APP_BANNER_NOTICE;
   const setup = useSetupStep(signedIn);
   const share = setup ? Math.min(1, Math.max(0, setup.step / setup.total)) : 0;
   return (
-    <div className="flex h-10 shrink-0 items-center justify-between gap-4 px-4 text-fs-13 leading-fs-18 text-white/90">
+    <div className="flex h-10 shrink-0 items-center justify-between gap-4 px-4 text-fs-13 leading-fs-18 text-white/90 max-lg:gap-3 max-lg:pl-1 max-lg:pr-3">
       <div className="flex min-w-0 items-center gap-2">
+        {/* Phone only (Workspace passes it below lg): opens the sidebar as a slide-over menu. */}
+        {onMenu ? (
+          <button
+            type="button"
+            onClick={onMenu}
+            aria-label="Open menu"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white/85 outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          >
+            <Menu width={20} height={20} strokeWidth={2} aria-hidden />
+          </button>
+        ) : null}
         {/* Hugeicons' TestTube01 (free stroke-rounded set), drawn at size 32 and fitted to 16px, like the sidebar's Dashboard icon. */}
         <HugeiconsIcon
           icon={TestTube01Icon}
           size={32}
           strokeWidth={2}
           color="currentColor"
-          className="shrink-0 text-white/75"
+          className={`shrink-0 text-white/75 ${onMenu ? "max-sm:hidden" : ""}`}
           style={{ width: 16, height: 16 }}
           aria-hidden
         />
@@ -81,14 +92,14 @@ export function AppBanner({ signedIn }: { signedIn: boolean }) {
       {setup ? (
         <div role="status" className="flex shrink-0 items-center gap-2">
           <ListChecks width={16} height={16} strokeWidth={2} className="text-white/50" aria-hidden />
-          <span className="text-white/55">Setup:</span>
+          <span className="text-white/55 max-sm:hidden">Setup:</span>
           <span className="font-medium text-white">
             Step {setup.step} of {setup.total}
           </span>
           {setup.label ? (
             <>
-              <span className="h-3 w-px bg-white/20" aria-hidden />
-              <span className="text-white/80">{setup.label}</span>
+              <span className="h-3 w-px bg-white/20 max-sm:hidden" aria-hidden />
+              <span className="text-white/80 max-sm:hidden">{setup.label}</span>
             </>
           ) : null}
           <span

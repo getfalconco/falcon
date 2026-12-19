@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = APP_HOST_VIEWPORT;
 
 /**
- * The Workspace owns the whole viewport on desktop; below 1024px it is a scrolling Today page.
+ * The Workspace owns the whole viewport; below 1024px (a phone) its sidebar becomes a slide-over menu.
  * The installed app draws edge to edge (viewport-fit=cover), so the page keeps clear of the
  * notch, the rounded corners and the home indicator.
  * The inline script puts the last-used theme on <html> before the first paint

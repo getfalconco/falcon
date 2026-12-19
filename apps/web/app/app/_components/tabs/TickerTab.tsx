@@ -108,10 +108,11 @@ function CompanyHeader({ ticker }: { ticker: string }) {
   const sector = useCompanySector(ticker);
   const label = name || ticker;
   return (
-    <header className="flex items-center gap-5 px-7 pb-6 pt-7">
+    // Phone (below lg): the buttons go to their own row under the name, so the name keeps the width.
+    <header className="flex items-center gap-5 px-7 pb-6 pt-7 max-lg:flex-wrap max-lg:gap-4 max-lg:px-5 max-lg:pt-5">
       <PositionLogo row={{ kind: "stock", ticker, symbol: ticker, label }} size={56} tile={{ size: 92, radius: 18 }} />
       <div className="min-w-0 flex-1">
-        <h2 className="truncate text-fs-28 font-medium leading-tight tracking-[-0.01em] text-fore">{name ?? ticker}</h2>
+        <h2 className="truncate text-fs-28 font-medium max-lg:line-clamp-2 max-lg:whitespace-normal max-lg:text-fs-24 leading-tight tracking-[-0.01em] text-fore">{name ?? ticker}</h2>
         {sector ? (
           <p className="mt-1.5 flex items-center gap-1.5 text-fs-14 leading-fs-20 text-fore-3">
             <Hi icon={SECTOR_ICON[sector] ?? Building03Icon} px={16} className="shrink-0 text-faint" />
@@ -119,7 +120,7 @@ function CompanyHeader({ ticker }: { ticker: string }) {
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-0.5 self-end">
+      <div className="flex shrink-0 items-center gap-0.5 self-end max-lg:w-full">
         {ORDER_EXECUTION_ENABLED ? <TradeButton ticker={ticker} /> : null}
         <WatchButton ticker={ticker} name={name && name !== ticker ? name : ""} />
         <button

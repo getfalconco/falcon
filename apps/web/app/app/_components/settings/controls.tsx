@@ -17,7 +17,7 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/25";
 /** One setting: 50px tall with a title only, 64px with a description; thin divider below except on the last row. */
 export function SettingRow({ title, description, children, id }: { title: string; description?: ReactNode; children: ReactNode; id?: string }) {
   return (
-    <div className="flex min-h-[50px] items-center justify-between gap-8 border-b border-line/[0.08] py-[10px] last:border-b-0">
+    <div className="flex min-h-[50px] items-center justify-between gap-8 border-b max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-2 border-line/[0.08] py-[10px] last:border-b-0">
       <div className="min-w-0">
         <div id={id} className="text-fs-14 leading-fs-22 text-fore">
           {title}

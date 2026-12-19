@@ -30,7 +30,7 @@ import { MAIN_WORKSPACE_ID, storageScope, useWorkspaceIndex } from "@/lib/worksp
 import { AppearanceContext, useAppearanceState } from "@/lib/workspace/appearance";
 import { deleteStrategy, useStrategies } from "@/lib/workspace/strategies";
 import BrandMark from "../../components/BrandMark";
-import { CompactToday } from "./CompactToday";
+import { useMediaQuery } from "@/components/ui/status-bar-utils/use-media-query";
 import { WorkspaceContext, type WorkspaceApi } from "./context";
 import type { AppAction } from "@/lib/desk/app-actions";
 import { useAppBridge } from "./lab/app-bridge";
@@ -426,10 +426,16 @@ function WorkspaceScoped({
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleTest]);
   const [focusedRole, setFocused] = useState<"primary" | "other">("primary");
+  // Below Tailwind's lg (1024px) the app is the phone layout: the sidebar is a slide-over menu and there is no split view.
+  const mobile = useMediaQuery(MOBILE_QUERY);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!mobile) setMenuOpen(false);
+  }, [mobile]);
 
   /* ----------------------------------------------- what is on screen */
   const primary: string | null = section !== "tab" ? section : layout.activeId || null;
-  const split = layout.split && primary && layout.split.other !== primary ? layout.split : null;
+  const split = !mobile && layout.split && primary && layout.split.other !== primary ? layout.split : null;
   const focused = split ? focusedRole : "primary";
   const focusedTarget = focused === "other" && split ? split.other : primary;
   const primaryRef = useRef(primary);
@@ -952,19 +958,29 @@ function WorkspaceScoped({
         initialSection={settingsSection ?? undefined}
         onClose={closeSettings}
       />
-      <div className="lg:hidden">
-        <CompactToday />
-      </div>
-
-        {/* The dark banner on top; under it the app (sidebar and main frame) in a rounded card on the banner's dark backdrop. */}
-        <div className={`hidden h-[100dvh] flex-col overflow-hidden lg:flex ${BANNER_BG}`} style={{ fontFamily: GEIST }}>
-          <AppBanner signedIn={viewer.client !== null} />
-          <div className={`flex min-h-0 flex-1 overflow-hidden bg-page text-fore ${APP_FRAME}`}>
+        {/* The dark banner on top; under it the app (sidebar and main frame) in a rounded card on the banner's dark backdrop.
+            On a phone (below lg) the layout pads for the notch and home indicator, so this fills what is left. */}
+        <div className={`flex h-[100dvh] flex-col overflow-hidden max-lg:h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] ${BANNER_BG}`} style={{ fontFamily: GEIST }}>
+          <AppBanner signedIn={viewer.client !== null} onMenu={mobile ? () => setMenuOpen(true) : undefined} />
+          <div className={`flex min-h-0 flex-1 overflow-hidden bg-page text-fore ${APP_FRAME} max-lg:mx-0`}>
+            {/* Phone: the sidebar slides over from the left (expanded), behind a dimmed backdrop; picking a view closes it.
+                From lg up the wrapper is display: contents, so the desktop layout is untouched. */}
+            {mobile && menuOpen ? (
+              <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-[89] bg-black/30 lg:hidden dark:bg-black/60" />
+            ) : null}
+            <div
+              className={`lg:contents max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-[90] max-lg:bg-page max-lg:pt-[env(safe-area-inset-top)] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-xl max-lg:transition-[transform,visibility] max-lg:duration-200 max-lg:ease-out motion-reduce:transition-none ${
+                menuOpen ? "" : "max-lg:invisible max-lg:-translate-x-full"
+              }`}
+            >
             <Sidebar
               items={RAILS.portfolio}
               current={current}
-              onNav={nav}
-              split={{
+              onNav={(id) => {
+                setMenuOpen(false);
+                nav(id);
+              }}
+              split={mobile ? undefined : {
                 marked: split && primary ? new Set([primary, split.other]) : EMPTY_SET,
                 primaryTarget: primary,
                 targetOf: navTarget,
@@ -973,10 +989,13 @@ function WorkspaceScoped({
               }}
               onSignOut={signOut}
               app={{
-                collapsed: sidebarCollapsed,
-                onToggleCollapsed: toggleSidebar,
+                collapsed: mobile ? false : sidebarCollapsed,
+                onToggleCollapsed: mobile ? () => setMenuOpen(false) : toggleSidebar,
                 // The selector is off for now (the app stays on the current workspace); flip SHOW_WORKSPACE_SWITCHER to bring it back.
-                account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => openSettings()} onSignOut={signOut} feedbackPage={feedbackPage} />,
+                account: ({ expanded, tip }) => <AccountRow email={viewer.email} expanded={expanded} tip={tip} onSettings={() => {
+                  setMenuOpen(false);
+                  openSettings();
+                }} onSignOut={signOut} feedbackPage={feedbackPage} />,
                 workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,
               }}
               status={
@@ -986,19 +1005,20 @@ function WorkspaceScoped({
                 </>
               }
             />
+            </div>
             {stockTicker ? (
               // A stock page on its own is a split screen: two of the main frame side by side (the right one 352px wide), each with its
               // own header strip; the left carries the back arrow and "Markets > Company", the right holds the earnings card and Linked companies (stock/StockSide.tsx).
               // With nothing for the right frame (no earnings card, no links) it folds away and the left one takes the width (StockScreen).
               <StockScreen key={stockTicker} ticker={stockTicker} label={labelFor(primary ?? "")} strip={stripFor(primary, "single")} />
             ) : officeSolo ? (
-              <div role="region" aria-label="Office" className={`${PANEL_TOP} mb-3 mr-3 flex min-w-0 flex-1`}>
+              <div role="region" aria-label="Office" className={`${PANEL_TOP} mb-3 mr-3 flex min-w-0 flex-1 max-lg:mx-2`}>
                 <OfficeView frame={MAIN_FRAME} />
               </div>
             ) : (
               // One white frame beside the sidebar, from near the rail top down (PANEL_TOP) to the window's bottom edge
               // (square bottom corners, no strip under it, so its foot never reads as a line); the panes fill it.
-              <div className={`${PANEL_TOP} mr-3 flex-1 ${MAIN_FRAME} rounded-b-none`}>
+              <div className={`${PANEL_TOP} mr-3 flex-1 ${MAIN_FRAME} rounded-b-none max-lg:mx-2`}>
                 <div className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
                   {split ? (
                     <SplitArea
@@ -1022,6 +1042,9 @@ function WorkspaceScoped({
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
+/** Below Tailwind's lg breakpoint: the phone layout (Workspace). */
+const MOBILE_QUERY = "(max-width: 1023.98px)";
+
 /** The white frame beside the sidebar (the stock page shows two of them side by side). */
 const MAIN_FRAME = "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]";
 
@@ -1036,7 +1059,7 @@ function StockScreen({ ticker, label, strip }: { ticker: string; label: string; 
   const cols = side.gone ? "grid-cols-[minmax(0,1fr)]" : side.collapsing ? "grid-cols-[minmax(0,1fr)_0px] gap-x-0" : "grid-cols-[minmax(0,1fr)_352px] gap-x-2.5";
   return (
     <div
-      className={`${PANEL_TOP} mb-3 mr-3 grid min-w-0 flex-1 transition-[grid-template-columns,column-gap] ease-out motion-reduce:transition-none ${cols}`}
+      className={`${PANEL_TOP} mb-3 mr-3 grid min-w-0 flex-1 transition-[grid-template-columns,column-gap] ease-out motion-reduce:transition-none ${cols} max-lg:mx-2 max-lg:grid-cols-[minmax(0,1fr)] max-lg:gap-x-0`}
       style={{ transitionDuration: `${COLLAPSE_MS}ms` }}
     >
       <section aria-label={label} className={MAIN_FRAME}>
@@ -1047,7 +1070,7 @@ function StockScreen({ ticker, label, strip }: { ticker: string; label: string; 
         <section
           aria-label={`${ticker} earnings and linked companies`}
           aria-hidden={side.collapsing || undefined}
-          className={`${MAIN_FRAME} transition-opacity ease-out motion-reduce:transition-none ${side.collapsing ? "opacity-0" : ""}`}
+          className={`${MAIN_FRAME} transition-opacity ease-out motion-reduce:transition-none max-lg:hidden ${side.collapsing ? "opacity-0" : ""}`}
           style={{ transitionDuration: `${COLLAPSE_MS}ms` }}
         >
           <div className="h-[54px] shrink-0" />

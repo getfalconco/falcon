@@ -26,6 +26,7 @@ import { TodayFeed } from "./TodayFeed";
 import { TodayPositions, useTodayPositions } from "./TodayPositions";
 import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
 import { useOfficeRun, type OfficeRun } from "./office-run";
+import { useMediaQuery } from "@/components/ui/status-bar-utils/use-media-query";
 
 /**
  * The Today page: a greeting by the member's local time (off for now,
@@ -47,7 +48,7 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 /** The Today page's background: a warm off-white (a lifted dark surface in dark); its header strip (Workspace.tsx) uses it too. */
 export const TODAY_BG = "bg-[#FAFAF9] dark:bg-surface-3";
 const ICON_BTN = `inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fore-4 transition-colors hover:bg-line/[0.06] hover:text-fore disabled:pointer-events-none disabled:opacity-40 ${FOCUS}`;
-const CHIP = `inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-line/[0.05] px-3 text-fs-13 font-medium text-fore-3 transition-colors hover:bg-line/[0.09] hover:text-fore ${FOCUS}`;
+const CHIP = `inline-flex h-8 max-w-full max-lg:h-10 items-center gap-1.5 rounded-full bg-line/[0.05] px-3 text-fs-13 font-medium text-fore-3 transition-colors hover:bg-line/[0.09] hover:text-fore ${FOCUS}`;
 const MAX_INPUT = 200;
 /** The composer: pure white (the elevated surface in dark) with a hairline border and a soft neutral shadow, so it
  * lifts off the off-white Today page. */
@@ -134,11 +135,11 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
     <div
       ref={pageRef}
       // No bottom padding: the composer (pinned at the main column's foot) keeps its own margin to the pane's bottom.
-      className={`min-h-0 flex-1 overflow-y-auto ${TODAY_BG} pr-8 pt-[clamp(24px,3.5vh,48px)]`}
+      className={`min-h-0 flex-1 overflow-y-auto ${TODAY_BG} pr-8 pt-[clamp(24px,3.5vh,48px)] max-lg:px-4 max-lg:pt-4`}
     >
       {/* At least the pane's height, so the composer sits at the bottom even when the cards above are short. */}
       <div
-        className={side ? "relative z-10 flex min-h-full items-start" : "relative z-10 ml-[11.5%] flex min-h-full max-w-[760px] flex-col"}
+        className={side ? "relative z-10 flex min-h-full items-start" : "relative z-10 ml-[11.5%] flex min-h-full max-w-[760px] flex-col max-lg:ml-0"}
         style={side ? { paddingLeft: side.left, columnGap: side.gap } : undefined}
       >
         <div className={side ? "flex min-w-0 max-w-[760px] flex-1 flex-col self-stretch" : "flex flex-1 flex-col"}>
@@ -174,7 +175,7 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
             className="sticky bottom-0 z-10 mt-auto pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-6 before:bg-gradient-to-t before:from-[#FAFAF9] before:to-transparent dark:before:from-surface-3"
           >
             {/* 8px wider than the column on each side, so the edges and shadows of cards scrolling under it never peek out. */}
-            <div className={`-mx-2 px-2 pb-8 ${TODAY_BG}`} style={lift ? { paddingBottom: CORNER_EDGE + lift } : undefined}>
+            <div className={`-mx-2 px-2 pb-8 ${TODAY_BG} max-lg:pb-3`} style={lift ? { paddingBottom: CORNER_EDGE + lift } : undefined}>
               <div className="today-in" style={entranceDelay(first + 1)}>
                 <Suggestions data={data} chips={portfolioChips} />
               </div>
@@ -903,6 +904,8 @@ function Composer() {
   const fileRef = useRef<HTMLInputElement>(null);
   const noticeId = useId();
   const canSend = !!text.trim() || files.length > 0;
+  // On a phone the field is 16px (no zoom on focus, globals.css), so the longer placeholder would wrap.
+  const narrow = useMediaQuery("(max-width: 1023.98px)");
 
   // Grow with the text, then scroll inside; past one line the pill becomes a rounded box.
   const [multiline, setMultiline] = useState(false);
@@ -913,7 +916,7 @@ function Composer() {
     el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT)}px`;
     const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
     setMultiline(el.scrollHeight > line * 1.5 + 8);
-  }, [text]);
+  }, [text, narrow]);
   const filesRef = useRef(files);
   filesRef.current = files;
 
@@ -1000,7 +1003,7 @@ function Composer() {
             aria-label={`Ask ${ASSISTANT_NAME}`}
             aria-describedby={notice ? noticeId : undefined}
             aria-keyshortcuts="Enter Shift+Enter"
-            placeholder={`Ask ${ASSISTANT_NAME} anything...`}
+            placeholder={narrow ? `Ask ${ASSISTANT_NAME}` : `Ask ${ASSISTANT_NAME} anything...`}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
             onPaste={(e) => {
@@ -1141,7 +1144,13 @@ function Suggestions({ data, chips }: { data: TodayData | null; chips: Portfolio
   const shown = more ? items : items.slice(0, VISIBLE);
   const hasMore = items.length > VISIBLE;
   return (
-    <div className="mt-[18px] flex flex-wrap gap-2" role="group" aria-label="Suggested questions" id={listId}>
+    // Phone (below lg): one row that scrolls sideways, so the pinned composer keeps most of the screen for the page.
+    <div
+      className="mt-[18px] flex flex-wrap gap-2 max-lg:-mx-4 max-lg:mt-3 max-lg:flex-nowrap max-lg:overflow-x-auto max-lg:px-4 max-lg:[scrollbar-width:none] max-lg:[&>button]:shrink-0"
+      role="group"
+      aria-label="Suggested questions"
+      id={listId}
+    >
       {shown.map((s) => {
         const I = CHIP_ICON[s.icon];
         return (
