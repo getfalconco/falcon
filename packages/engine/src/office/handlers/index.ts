@@ -13,6 +13,9 @@ import { quantHandler } from "./quant.ts";
 import { researchHandler } from "./research.ts";
 import { riskHandler } from "./risk.ts";
 import { TWIN_HANDLER } from "./twin.ts";
+import { alertHandler } from "./alert.ts";
+import { morningHandler } from "./morning.ts";
+import { thesisHandler } from "./thesis.ts";
 
 export const OFFICE_HANDLERS: Partial<Record<Queue, JobHandler>> = {
   // B2: data, research, quant, macro, risk (this folder)
@@ -23,6 +26,9 @@ export const OFFICE_HANDLERS: Partial<Record<Queue, JobHandler>> = {
   risk: riskHandler,
   // twin: B3
   // morning, alert, thesis: B4
+  morning: morningHandler,
+  alert: alertHandler,
+  thesis: thesisHandler,
   twin: TWIN_HANDLER,
 };
 
