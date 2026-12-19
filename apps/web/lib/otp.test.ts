@@ -1,7 +1,16 @@
 // Run: cd packages/engine && node --import tsx --test ../../apps/web/lib/otp.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { OTP_LENGTH, isResendCooldown, normalizeOtpCode, otpTypesToTry, sendErrorMessage } from "./otp";
+import {
+  OTP_LENGTH,
+  RESEND_COOLDOWN_SECONDS,
+  formatCooldown,
+  isResendCooldown,
+  normalizeOtpCode,
+  otpTypesToTry,
+  resendWaitSeconds,
+  sendErrorMessage,
+} from "./otp";
 
 test("normalizeOtpCode keeps only the digits, cut to the code length", () => {
   assert.equal(OTP_LENGTH, 6);
@@ -38,4 +47,21 @@ test("sendErrorMessage names a failed send and a rate limit plainly", () => {
   assert.match(sendErrorMessage({ message: "Email rate limit exceeded", code: "over_email_send_rate_limit" }), /Too many/);
   assert.match(sendErrorMessage({ message: "For security purposes, you can only request this after 9 seconds." }), /just sent/);
   assert.equal(sendErrorMessage({ message: "Signups not allowed for otp" }), "Signups not allowed for otp");
+});
+
+test("resendWaitSeconds reads Supabase's wait and caps it at the cooldown", () => {
+  assert.equal(resendWaitSeconds({ message: "For security purposes, you can only request this after 42 seconds." }), 42);
+  assert.equal(resendWaitSeconds({ message: "For security purposes, you can only request this after 1 second." }), 1);
+  assert.equal(resendWaitSeconds({ message: "you can only request this after 900 seconds" }), RESEND_COOLDOWN_SECONDS);
+  assert.equal(resendWaitSeconds({ message: "Email rate limit exceeded" }), null);
+  assert.equal(resendWaitSeconds(null), null);
+});
+
+test("formatCooldown shows minutes and padded seconds", () => {
+  assert.equal(formatCooldown(60), "1:00");
+  assert.equal(formatCooldown(42), "0:42");
+  assert.equal(formatCooldown(5), "0:05");
+  assert.equal(formatCooldown(180), "3:00");
+  assert.equal(formatCooldown(0), "0:00");
+  assert.equal(formatCooldown(-3), "0:00");
 });

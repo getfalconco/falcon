@@ -1,10 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, KeyRound } from "lucide-react";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { resendOtpForType, verifyEmailOtp } from "@/lib/auth";
-import { OTP_LENGTH, normalizeOtpCode } from "@/lib/otp";
+import { OTP_LENGTH, RESEND_COOLDOWN_SECONDS, SendCodeError, formatCooldown, normalizeOtpCode } from "@/lib/otp";
 import { requireSupabase } from "@/lib/supabase";
 import { SearchStyleField } from "./AuthFields";
 import { AuthFormFrame, AuthHeading, AuthSubmitButton } from "./AuthFormParts";
@@ -65,6 +65,8 @@ export default function OtpForm({ email, otpType, variant, newEmail, onVerified,
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
+  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
+  const resendingRef = useRef(false);
   const [trusted, setTrusted] = useState(() => (variant === "signin" ? readTrust(email) : false));
   const verifyingRef = useRef(false);
   const complete = value.length === OTP_LENGTH;
@@ -88,8 +90,18 @@ export default function OtpForm({ email, otpType, variant, newEmail, onVerified,
     }
   }
 
+  // A code was just sent when this screen opens, so Resend starts on its
+  // countdown, and every send (or refusal) starts it again: the button can
+  // never fire requests faster than Supabase takes them.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
   async function handleResend() {
-    if (resending || loading) return;
+    if (resendingRef.current || resending || loading || cooldown > 0) return;
+    resendingRef.current = true;
     setErrorMessage(undefined);
     setResent(false);
     setResending(true);
@@ -97,10 +109,13 @@ export default function OtpForm({ email, otpType, variant, newEmail, onVerified,
       await resendOtpForType(requireSupabase(), { email, type: otpType, newEmail });
       setValue("");
       setResent(true);
+      setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
       setErrorMessage(authMessage(err));
+      if (err instanceof SendCodeError && err.retryAfter) setCooldown(err.retryAfter);
     } finally {
       setResending(false);
+      resendingRef.current = false;
     }
   }
 
@@ -162,11 +177,11 @@ export default function OtpForm({ email, otpType, variant, newEmail, onVerified,
             <button
               type="button"
               onClick={() => void handleResend()}
-              disabled={resending || loading}
-              className={`${SECONDARY_BUTTON_CLASS} h-11 shrink-0 px-4 disabled:cursor-not-allowed disabled:opacity-50`}
+              disabled={resending || loading || cooldown > 0}
+              className={`${SECONDARY_BUTTON_CLASS} h-11 shrink-0 px-4 tabular-nums disabled:cursor-not-allowed disabled:opacity-50`}
               style={BUTTON_TEXT_STYLE}
             >
-              {resending ? "Sending" : "Resend"}
+              {resending ? "Sending" : cooldown > 0 ? `Resend in ${formatCooldown(cooldown)}` : "Resend"}
             </button>
           </div>
 

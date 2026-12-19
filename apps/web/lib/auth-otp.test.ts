@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { continueWithEmailPassword, verifyEmailCode } from "./auth";
+import { continueWithEmailPassword, resendOtpForType, verifyEmailCode } from "./auth";
+import { RATE_LIMIT_COOLDOWN_SECONDS, SendCodeError } from "./otp";
 
 type Call = { method: string; args: unknown };
 
@@ -101,4 +102,60 @@ test("a wrong code gives the invalid-code message", async () => {
     verifyEmailCode(client, { email: "a@b.co", token: "000000", type: "signup" }),
     /verification code is invalid/,
   );
+});
+
+/* Resend on the code screen: Supabase answers are mocked, no email is sent. */
+
+function resendClient(error: unknown): { client: SupabaseClient; calls: string[] } {
+  const calls: string[] = [];
+  const answer = async (method: string) => {
+    calls.push(method);
+    return { data: {}, error };
+  };
+  const auth = {
+    resend: () => answer("resend"),
+    signInWithOtp: () => answer("signInWithOtp"),
+    resetPasswordForEmail: () => answer("resetPasswordForEmail"),
+  };
+  return { client: { auth } as unknown as SupabaseClient, calls };
+}
+
+test("resend: a sent code resolves and makes one request", async () => {
+  const { client, calls } = resendClient(null);
+  await resendOtpForType(client, { email: " a@b.co ", type: "signup" });
+  assert.deepEqual(calls, ["resend"]);
+});
+
+test("resend: Supabase's one-minute guard says to wait and carries its seconds", async () => {
+  const { client } = resendClient(
+    Object.assign(new Error("For security purposes, you can only request this after 42 seconds."), { status: 429 }),
+  );
+  const err = await resendOtpForType(client, { email: "a@b.co", type: "signup" }).catch((e: unknown) => e);
+  assert.ok(err instanceof SendCodeError);
+  assert.equal(err.retryAfter, 42);
+  assert.match(err.message, /just sent/);
+});
+
+test("resend: the project-wide email limit (429) keeps Resend off for minutes", async () => {
+  const { client } = resendClient(
+    Object.assign(new Error("Email rate limit exceeded"), { status: 429, code: "over_email_send_rate_limit" }),
+  );
+  const err = await resendOtpForType(client, { email: "a@b.co", type: "recovery" }).catch((e: unknown) => e);
+  assert.ok(err instanceof SendCodeError);
+  assert.equal(err.retryAfter, RATE_LIMIT_COOLDOWN_SECONDS);
+  assert.match(err.message, /Too many/);
+});
+
+test("resend: a mail provider failure is a plain message with no wait", async () => {
+  const { client } = resendClient(Object.assign(new Error("Error sending confirmation email"), { status: 500 }));
+  const err = await resendOtpForType(client, { email: "a@b.co", type: "email" }).catch((e: unknown) => e);
+  assert.ok(err instanceof SendCodeError);
+  assert.equal(err.retryAfter, null);
+  assert.match(err.message, /couldn't send the verification email/);
+});
+
+test("resend: an invite is never re-sent from the code screen", async () => {
+  const { client, calls } = resendClient(null);
+  await assert.rejects(resendOtpForType(client, { email: "a@b.co", type: "invite" }), /admin/);
+  assert.equal(calls.length, 0);
 });

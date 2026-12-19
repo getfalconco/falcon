@@ -1,5 +1,5 @@
 import type { EmailOtpType, Session, SupabaseClient, User } from "@supabase/supabase-js";
-import { isResendCooldown, normalizeOtpCode, otpTypesToTry, sendErrorMessage } from "./otp";
+import { isResendCooldown, normalizeOtpCode, otpTypesToTry, sendCodeError, sendErrorMessage } from "./otp";
 
 type ContinueParams = {
   email: string;
@@ -158,12 +158,12 @@ export async function requestEmailOtp(client: SupabaseClient, email: string): Pr
     email: email.trim(),
     options: { shouldCreateUser: false },
   });
-  if (error) throw new Error(sendErrorMessage(error));
+  if (error) throw sendCodeError(error);
 }
 
 export async function requestPasswordReset(client: SupabaseClient, email: string): Promise<void> {
   const { error } = await client.auth.resetPasswordForEmail(email.trim());
-  if (error) throw new Error(sendErrorMessage(error));
+  if (error) throw sendCodeError(error);
 }
 
 export async function resendSignupOtp(client: SupabaseClient, email: string): Promise<void> {
@@ -171,7 +171,7 @@ export async function resendSignupOtp(client: SupabaseClient, email: string): Pr
     type: "signup",
     email: email.trim(),
   });
-  if (error) throw new Error(sendErrorMessage(error));
+  if (error) throw sendCodeError(error);
 }
 
 /**
