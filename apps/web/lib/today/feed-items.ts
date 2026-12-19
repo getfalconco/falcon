@@ -26,6 +26,19 @@ export type FeedReplyView = {
   saved: boolean;
 };
 
+/** A Falcon Duo trade as its post draws it (feed_items.data.trade, written by the engine's Twin round); every figure from code. */
+export type TwinTradeView = {
+  ticker: string;
+  name: string | null;
+  side: "buy" | "sell";
+  action: "add" | "trim" | "exit";
+  shares: number;
+  fillPrice: number;
+  notional: number;
+  /** When it filled (ISO). */
+  at: string;
+};
+
 export type FeedItemView = {
   id: string;
   kind: Exclude<FeedItemKind, "reply">;
@@ -42,6 +55,9 @@ export type FeedItemView = {
   /** A notification may be shown for it (the member's push channel), and none was yet. */
   notify: boolean;
   replies: FeedReplyView[];
+  /** On a Falcon Duo trade post: the trade, and Falcon Duo's return when it was posted (fraction). */
+  trade?: TwinTradeView | null;
+  bookReturn?: number | null;
 };
 
 export type FeedPayload = {

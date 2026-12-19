@@ -8,6 +8,7 @@ import { authHeaders } from "@/lib/workspace/api-auth";
 import { FalconBadge } from "../lab/FalconMark";
 import { ICON_STROKE } from "../Sidebar";
 import { PRIMARY_BTN } from "./PaperStartForm";
+import { TwinTradePost } from "./TwinTradePost";
 
 /**
  * The Today feed's stored posts (feed_items: morning notes, alerts, the
@@ -49,6 +50,7 @@ export function StoredPost({ item, now, onSeen, onDismiss }: { item: FeedItemVie
     return () => io.disconnect();
   }, [item.id, item.read, onSeen]);
   const headingId = `feed-${item.id}`;
+  if (item.kind === "twin_trade" && item.trade) return <TwinTradePost item={item} trade={item.trade} now={now} articleRef={ref} onDismiss={onDismiss} />;
   return (
     <article ref={ref} aria-labelledby={item.title ? headingId : undefined} className="group/post py-5 first:pt-0">
       <div className="flex items-center gap-2.5">

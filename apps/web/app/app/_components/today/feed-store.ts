@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { requireSupabase } from "@/lib/supabase";
 import { notificationTitle, type FeedItemView, type FeedPayload } from "@/lib/today/feed-items";
 import { authHeaders } from "@/lib/workspace/api-auth";
+import { fixtureTwinPayload } from "./TwinTradePost";
 
 /**
  * The Today feed's stored posts (GET /api/today/feed): fetched once, again
@@ -13,7 +14,8 @@ import { authHeaders } from "@/lib/workspace/api-auth";
  * morning note at the member's time) is due. No polling.
  *
  * The preview (no account) has no stored posts, unless its address has
- * feedUser=<member id> (`next dev` only: that member's feed, read-only).
+ * feedUser=<member id> (`next dev` only: that member's feed, read-only), or
+ * twin=1 (a fixture Falcon Duo trade post, TwinTradePost.tsx).
  *
  * A post the server flags `notify` (the member's push channel) shows one
  * browser notification with a generic title, only when the member already
@@ -64,6 +66,12 @@ export function useFeedStore(signedIn: boolean, userId: string | null): FeedStor
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // The preview with twin=1 (`next dev` only): a Falcon Duo trade post.
+  useEffect(() => {
+    const fixture = fixtureTwinPayload(signedIn);
+    if (fixture) setPayload(fixture);
+  }, [signedIn]);
 
   // New or changed rows of this member's: ask again (a burst of changes is one request).
   useEffect(() => {

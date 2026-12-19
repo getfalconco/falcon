@@ -96,7 +96,7 @@ function PortfolioFeed({ model, surface, signedIn }: { model: TodayPositionsMode
           <StoredPost key={e.key} item={e.item} now={now} onSeen={store.markSeen} onDismiss={store.dismiss} />
         ) : (
           <article key={e.key} aria-labelledby={`feed-${e.post.id}`} className="py-5 first:pt-0">
-            <PostHeader createdAt={e.post.createdAt} now={now} ret={returns.falcon} retTitle={returns.basis === "cost" ? "Falcon's return since what was paid" : "Falcon's return since its copy started"} />
+            <PostHeader createdAt={e.post.createdAt} now={now} ret={returns.falcon} retTitle={returns.basis === "cost" ? "Falcon Duo's return since what was paid" : "Falcon Duo's return since it started"} />
             <h2 id={`feed-${e.post.id}`} className="mt-3 text-fs-16 font-semibold leading-fs-22 text-fore">
               Meet Falcon
             </h2>
