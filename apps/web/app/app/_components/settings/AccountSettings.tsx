@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from "react";
 import type { User } from "@supabase/supabase-js";
-import { Check, ChevronDown, Copy, Loader2 } from "lucide-react";
+import { Camera, Check, ChevronDown, Copy, Loader2 } from "lucide-react";
 import { requireSupabase } from "@/lib/supabase";
 import { AVATAR_ACCEPT, AVATAR_BUCKET, AVATAR_EXTS, avatarPath, checkAvatar, checkAvatarPick, isOwnAvatarPath, monogram, type AvatarExt, type AvatarType } from "@/lib/account/avatar";
 import { squareAvatar } from "@/lib/account/avatar-image";
@@ -379,7 +379,7 @@ function PhotoRow({ user, preview, save, getToken }: { user: User | null; previe
 
   const url = local ?? (preview ? previewPhoto : signed);
   const hasPhoto = preview ? Boolean(previewPhoto) : Boolean(path);
-  const can = (preview || (Boolean(user) && available === true)) && !busy;
+  const canPick = preview || (Boolean(user) && available === true);
   const avatar = (
     <span className="relative block">
       <Avatar name={profile.fullName} seed={user?.id ?? "preview"} fallback={user?.email ?? "P"} url={url} />
@@ -387,11 +387,17 @@ function PhotoRow({ user, preview, save, getToken }: { user: User | null; previe
         <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/30">
           <Loader2 width={16} height={16} strokeWidth={2} className="animate-spin text-white" aria-label="Uploading" />
         </span>
+      ) : canPick ? (
+        <span
+          aria-hidden
+          className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+        >
+          <Camera width={18} height={18} strokeWidth={2} className="text-white" />
+        </span>
       ) : null}
     </span>
   );
 
-  const ring = `rounded-full transition-opacity hover:opacity-90 ${FOCUS}`;
   let hint: ReactNode = null;
   if (error) hint = <span className="text-down">{error}</span>;
   else if (user && available === false) hint = "Photo upload isn't available yet.";
@@ -411,31 +417,23 @@ function PhotoRow({ user, preview, save, getToken }: { user: User | null; previe
           if (file) void upload(file);
         }}
       />
-      {can && hasPhoto ? (
-        <Dropdown
-          label="Profile photo"
-          kind="menu"
-          align="right"
-          width={180}
-          groups={[
-            {
-              items: [
-                { id: "change", label: "Upload new photo" },
-                { id: "remove", label: "Remove photo", danger: true },
-              ],
-            },
-          ]}
-          onSelect={(id) => (id === "remove" ? void remove() : inputRef.current?.click())}
-          button={({ props }) => (
-            <button {...props} className={ring}>
-              {avatar}
+      {canPick ? (
+        <div className="flex items-center gap-2">
+          {hasPhoto ? (
+            <button type="button" onClick={() => void remove()} disabled={busy} className={QUIET_BUTTON}>
+              Remove
             </button>
-          )}
-        />
-      ) : can ? (
-        <button type="button" aria-label="Upload profile photo" title="Upload photo" onClick={() => inputRef.current?.click()} className={ring}>
-          {avatar}
-        </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Change profile photo"
+            disabled={busy}
+            onClick={() => inputRef.current?.click()}
+            className={`group rounded-full disabled:cursor-default ${FOCUS}`}
+          >
+            {avatar}
+          </button>
+        </div>
       ) : (
         avatar
       )}
