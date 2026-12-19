@@ -27,9 +27,10 @@ import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
 import { useOfficeRun, type OfficeRun } from "./office-run";
 
 /**
- * The top of the Today page: a greeting by the member's local time, a
- * composer that opens a new Falcon AI chat and sends what was typed (with any
- * images), and suggestion chips built from the member's portfolio
+ * The Today page: a greeting by the member's local time (off for now,
+ * SHOW_GREETING), a composer pinned at the foot of the main column that opens
+ * a new Falcon AI chat and sends what was typed (with any images), and above
+ * it suggestion chips built from the member's portfolio
  * (/api/today/summary?chips=1, built in code, no model call), the market
  * calendar and high impact news (lib/workspace/today-suggestions.ts).
  * Above them all, the card stack: "Your portfolio is being processed" while
@@ -70,6 +71,9 @@ const CHIP_ICON: Record<SuggestionIcon, typeof History> = {
   strategy: FlaskConical,
 };
 
+/** The greeting ("Good afternoon, Kuzey") and its line under it, off for now; set to true to bring them back under the card stack. */
+const SHOW_GREETING = false;
+
 /** The card row under the summary (TodayCards), off for now; set to true to bring it back with its entrance step. */
 const SHOW_TODAY_CARDS = false;
 
@@ -99,6 +103,8 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
   // The two columns are laid out while the holdings load too, so the main column does not move when the card comes.
   // Off while the setup has the page's place, so the page is measured again when it comes back.
   const side = useSideColumn(pageRef, (!!positions || positionsPending) && !setup.open, card.show ? corner : null);
+  const footRef = useRef<HTMLDivElement>(null);
+  const lift = useComposerLift(pageRef, footRef, !setup.open && card.show ? corner : null);
   // While the setup is open it is the Dashboard's page: the rail keeps Dashboard selected, and going elsewhere and
   // back finds it still open. It is left by the header's back arrow (Today) or by Start Falcon.
   if (setup.open) {
@@ -123,23 +129,22 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
     <>
     <div
       ref={pageRef}
-      className={`min-h-0 flex-1 overflow-y-auto ${TODAY_BG} pb-10 pr-8 pt-[clamp(24px,3.5vh,48px)]`}
-      // Room under the last line for the hedge fund card, so the page always scrolls clear of it.
-      style={card.show && corner ? { paddingBottom: corner.height + CORNER_EDGE * 2 } : undefined}
+      // No bottom padding: the composer (pinned at the main column's foot) keeps its own margin to the pane's bottom.
+      className={`min-h-0 flex-1 overflow-y-auto ${TODAY_BG} pr-8 pt-[clamp(24px,3.5vh,48px)]`}
     >
-      <div className={side ? "relative z-10 flex items-start" : "relative z-10 ml-[11.5%] max-w-[760px]"} style={side ? { paddingLeft: side.left, columnGap: side.gap } : undefined}>
-        <div className={side ? "min-w-0 max-w-[760px] flex-1" : undefined}>
+      {/* At least the pane's height, so the composer sits at the bottom even when the cards above are short. */}
+      <div
+        className={side ? "relative z-10 flex min-h-full items-start" : "relative z-10 ml-[11.5%] flex min-h-full max-w-[760px] flex-col"}
+        style={side ? { paddingLeft: side.left, columnGap: side.gap } : undefined}
+      >
+        <div className={side ? "flex min-w-0 max-w-[760px] flex-1 flex-col self-stretch" : "flex flex-1 flex-col"}>
           <TopSlot cards={top.cards} onDismiss={top.dismiss} onAnalystStart={setup.onOpen} />
-          <div className="today-in" style={entranceDelay(first)}>
-            <Greeting signedIn={signedIn} />
-            <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
-          </div>
-          <div className="today-in" style={entranceDelay(first + 1)}>
-            <Composer />
-          </div>
-          <div className="today-in" style={entranceDelay(first + 2)}>
-            <Suggestions data={data} chips={portfolioChips} />
-          </div>
+          {SHOW_GREETING ? (
+            <div className="today-in" style={entranceDelay(first)}>
+              <Greeting signedIn={signedIn} />
+              <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
+            </div>
+          ) : null}
           <StoryCard />
           {positions && !side ? (
             <div className={`today-in ${SECTION_GAP}`} style={entranceDelay(first + 4)}>
@@ -151,6 +156,22 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
               <TodayCards />
             </div>
           ) : null}
+          {/* The composer and its chips, pinned at the foot of the main column like a chat composer: pushed down to the
+              pane's bottom when the cards above are short, held there while a long page scrolls under it (over the
+              page's own background, with a short fade on top), and left in the flow so the last card always ends above it. */}
+          <div
+            ref={footRef}
+            className="sticky bottom-0 z-10 mt-auto pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-6 before:bg-gradient-to-t before:from-[#FAFAF9] before:to-transparent dark:before:from-surface-3"
+          >
+            <div className={`pb-8 ${TODAY_BG}`} style={lift ? { paddingBottom: CORNER_EDGE + lift } : undefined}>
+              <div className="today-in" style={entranceDelay(first + 1)}>
+                <Suggestions data={data} chips={portfolioChips} />
+              </div>
+              <div className="today-in" style={entranceDelay(first + 2)}>
+                <Composer />
+              </div>
+            </div>
+          </div>
         </div>
         {positions && side ? (
           // Next to the main column, top-aligned with the first card and held in view while the page scrolls, clear of the
@@ -207,6 +228,34 @@ function useCornerCard(pageRef: RefObject<HTMLDivElement>): CornerPlace | null {
     return () => ro.disconnect();
   }, [pageRef]);
   return place;
+}
+
+/**
+ * Extra room under the composer where the hedge fund card would cover it: on
+ * narrow panes the main column runs under the card's corner, so the composer
+ * rises to 16px above the card there. 0 when the two do not meet, or with no
+ * card (`corner` null).
+ */
+function useComposerLift(pageRef: RefObject<HTMLDivElement>, footRef: RefObject<HTMLDivElement>, corner: CornerPlace | null): number {
+  const [lift, setLift] = useState(0);
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    const foot = footRef.current;
+    if (!page || !foot || !corner) {
+      setLift(0);
+      return;
+    }
+    const measure = () => {
+      const right = foot.getBoundingClientRect().right - page.getBoundingClientRect().left;
+      setLift(right + 16 > page.offsetWidth - corner.right - corner.width ? corner.height + 16 : 0);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(page);
+    ro.observe(foot);
+    return () => ro.disconnect();
+  }, [pageRef, footRef, corner]);
+  return lift;
 }
 
 /* --------------------------------------------------- positions column */
@@ -879,7 +928,7 @@ function Composer() {
 
   return (
     <form
-      className="mt-6 max-w-[740px]"
+      className="mt-3 max-w-[740px]"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
