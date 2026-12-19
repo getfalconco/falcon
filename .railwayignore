@@ -1,0 +1,23 @@
+# railway up (Analyst Office worker, packages/engine/Dockerfile): never upload
+# secrets, local data or installs. .gitignore applies as well.
+.env
+.env.*
+**/.env
+**/.env.*
+.mcp.json
+.git/
+node_modules/
+**/node_modules/
+research/
+.falcon-fund/
+.agents/
+.cursor/
+.claude/
+.next/
+**/.next/
+.netlify/
+**/.netlify/
+.turbo/
+**/.turbo/
+packages/engine/.cache/
+**/out/
