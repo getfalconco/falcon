@@ -46,13 +46,10 @@ export const TABLE = [
   { workflow: "options-daily.yml", cron: "30 12 * * 1-5" },
   { workflow: "news-score.yml", cron: "45 22 * * 1-5" },
   { workflow: "news-score.yml", cron: "20 2 * * 2-6" },
-  // Falcon Fund: every 5 minutes from 07:00 to 16:50 New York on weekdays, so
-  // the 08:00 to 09:30 and 16:00 slots, the Friday committee at 16:30 and the
-  // news wake-ups run within 5 minutes. The UTC hours cover both EST and EDT;
-  // `nyWindow` drops the minutes outside the New York window, so daylight
-  // saving costs no extra dispatch. Holidays still dispatch and exit at once
-  // (the fund's own calendar says nothing is due).
-  { workflow: "falcon-fund.yml", cron: "1-56/5 11-21 * * 1-5", nyWindow: [7 * 60, 16 * 60 + 50] },
+  // Falcon Fund: off since 2026-12-19 (Analyst Office spec, section 8; run
+  // falcon-fund.yml by hand). It ran every 5 minutes from 07:00 to 16:50 New
+  // York on weekdays; `nyWindow` dropped the minutes outside that window.
+  // { workflow: "falcon-fund.yml", cron: "1-56/5 11-21 * * 1-5", nyWindow: [7 * 60, 16 * 60 + 50] },
 ];
 
 const NY_PARTS = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });

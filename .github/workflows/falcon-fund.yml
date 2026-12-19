@@ -26,19 +26,21 @@
 # pass the cap is skipped and recorded. Expected spend is well under $1 a
 # trading day (see the README).
 #
-# The Ticker (ticker.yml, .github/scripts/ticker.mjs) starts this workflow
-# every 5 minutes from 07:00 to 16:50 New York on weekdays, because GitHub's
-# own cron drops or delays many scheduled runs of this repo. The cron below
-# stays as a fallback; a second tick in the same minutes finds nothing due
-# (the concurrency group runs them one after the other). A missed tick only
-# delays work: the next tick runs what is due.
+# Schedule OFF since 2026-12-19 (Analyst Office spec, section 8: GitHub
+# Actions keeps only deploys, migrations and daily batch jobs; the office's
+# worker takes over the frequent work). The cron below and the Ticker's
+# falcon-fund.yml row (.github/scripts/ticker.mjs) are commented out; run it
+# by hand with workflow_dispatch. To turn the schedule back on, restore both.
+# A second tick in the same minutes finds nothing due (the concurrency group
+# runs them one after the other). A missed tick only delays work: the next
+# tick runs what is due.
 #
 # Runs here, not as a Netlify function: the website only reads what is stored.
 name: Falcon Fund
 
 on:
-  schedule:
-    - cron: "2,17,32,47 11-22 * * 1-5"
+  # schedule:
+  #   - cron: "2,17,32,47 11-22 * * 1-5"
   workflow_dispatch:
     inputs:
       command:
