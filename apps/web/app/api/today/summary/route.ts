@@ -27,6 +27,10 @@ export const runtime = "nodejs";
  *             writes only under `next dev` (else the code templates), kept in
  *             this instance's memory
  *
+ * ?chips=1 on either: 200 { chips } only, the portfolio's suggestion chips
+ * built in code from the same facts (summaryChips); never calls the model and
+ * never reads or writes today_summary_v1. The Today page uses this.
+ *
  * `next dev` only (never in a production build): GET ?user=<member id> builds
  * that member's summary read-only (their record is not written; the wording
  * is kept in memory), ?lang=en|tr overrides the language and ?model=0 skips
@@ -102,6 +106,25 @@ function thesesOf(meta: Record<string, unknown>): Record<string, string> {
   return out;
 }
 
+const chipsMode = (url: URL) => url.searchParams.get("chips") === "1";
+
+/** The chips alone: the summary's facts with no writer and no record (no paid call, nothing stored), 60 s per portfolio. */
+async function chipsFor(holdings: readonly SummaryHolding[], setup: SummarySetup, setupSaved: boolean, theses: Record<string, string> | undefined, who: string): Promise<PortfolioSummary["chips"]> {
+  if (!holdings.length) return [];
+  const s = await once(`c:${who}:${setup.language}:${setup.currency}:${setup.benchmark}:${holdingsSignature(holdings)}`, async () => {
+    const r = await buildPortfolioSummary({ pool: db(), holdings, setup, setupSaved, theses, record: null, writer: null, nowMs: Date.now(), who, signal: AbortSignal.timeout(50_000) });
+    return r.summary;
+  });
+  return s.chips ?? [];
+}
+
+async function memberChips(user: User, url: URL): Promise<PortfolioSummary["chips"]> {
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const { setup: saved, saved: setupSaved } = setupOf(meta.analyst_setup_v1);
+  const holdings = (await storedHoldings(user.id)) ?? [];
+  return chipsFor(holdings, langOverride(url, saved), setupSaved, thesesOf(meta), user.id);
+}
+
 async function forMember(user: User, url: URL, dev: boolean): Promise<PortfolioSummary> {
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
   const { setup: saved, saved: setupSaved } = setupOf(meta.analyst_setup_v1);
@@ -135,10 +158,12 @@ export async function GET(request: Request) {
       if (!/^[0-9a-f-]{36}$/i.test(devUser)) return NextResponse.json({ error: "Bad member id." }, { status: 400, headers: NO_STORE });
       const { data, error } = await getSupabaseAdmin().auth.admin.getUserById(devUser);
       if (error || !data.user) return NextResponse.json({ error: "No such member." }, { status: 404, headers: NO_STORE });
+      if (chipsMode(url)) return NextResponse.json({ chips: await memberChips(data.user, url) }, { headers: NO_STORE });
       return NextResponse.json({ summary: await forMember(data.user, url, true) }, { headers: NO_STORE });
     }
     const user = await userFromAccessToken(bearerToken(request)).catch(() => null);
     if (!user) return NextResponse.json({ error: "Sign in to see your summary." }, { status: 401, headers: NO_STORE });
+    if (chipsMode(url)) return NextResponse.json({ chips: await memberChips(user, url) }, { headers: NO_STORE });
     return NextResponse.json({ summary: await forMember(user, url, false) }, { headers: NO_STORE });
   } catch (err) {
     await logSystemError("api/today/summary", err, { route: "/api/today/summary" });
@@ -174,6 +199,7 @@ export async function POST(request: Request) {
     const { setup: base, saved } = setupOf(body.setup ?? null);
     const setup = langOverride(url, base);
     const holdings = cleanHoldings(body.holdings);
+    if (chipsMode(url)) return NextResponse.json({ chips: await chipsFor(holdings, setup, saved, undefined, "preview") }, { headers: NO_STORE });
     if (!holdings.length) return NextResponse.json({ summary: emptySummary(setup, saved, Date.now()) }, { headers: NO_STORE });
     const sig = holdingsSignature(holdings);
     const memKey = `preview:${setup.language}:${setup.currency}:${setup.benchmark}`;
