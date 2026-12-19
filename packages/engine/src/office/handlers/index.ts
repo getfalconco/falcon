@@ -12,7 +12,9 @@ import { macroHandler } from "./macro.ts";
 import { quantHandler } from "./quant.ts";
 import { researchHandler } from "./research.ts";
 import { riskHandler } from "./risk.ts";
-import { TWIN_HANDLER } from "./twin.ts";
+import { twinHandler } from "./twin.ts";
+import { officeCompliance } from "./compliance.ts";
+import { officeDeps } from "./deps.ts";
 import { alertHandler } from "./alert.ts";
 import { morningHandler } from "./morning.ts";
 import { thesisHandler } from "./thesis.ts";
@@ -25,11 +27,12 @@ export const OFFICE_HANDLERS: Partial<Record<Queue, JobHandler>> = {
   macro: macroHandler,
   risk: riskHandler,
   // twin: B3
-  // morning, alert, thesis: B4
+  // morning, alert, thesis: B4 (code compliance only: compliance.ts officeCodeCompliance says why)
   morning: morningHandler,
   alert: alertHandler,
   thesis: thesisHandler,
-  twin: TWIN_HANDLER,
+  // The Twin's trade documents get the same code + Sonnet review as research (the Twin itself decides on Sonnet).
+  twin: twinHandler({ compliance: (c) => officeCompliance({ db: c.db, model: officeDeps().model, layer: "user", trigger: c.trigger, jobId: c.jobId, userId: c.userId, question: null, signal: c.signal }) }),
 };
 
 /** The registry, or a subset of its queues. */

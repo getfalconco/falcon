@@ -6,7 +6,7 @@ import type { ModelClient } from "../src/fund/llm.ts";
 import type { Quote } from "../src/fund/paper.ts";
 import { ZERO_USAGE } from "../src/fund/types.ts";
 import { codeOnlyCompliance } from "../src/office/docs.ts";
-import { memoryTwinStore, runTwinRound, tradeSentence, twinMaterial, type MemoryTwinState, type TwinDeps } from "../src/office/handlers/twin.ts";
+import { decideTwinRound, fillTwinRound, memoryTwinStore, runTwinRound, tradeSentence, twinMaterial, TWIN_FILL_MIN_MS, type MemoryTwinState, type TwinDeps, type TwinPlan } from "../src/office/handlers/twin.ts";
 import { seedFromRows } from "../src/office/twin-book.ts";
 import { cleanReason, clipDecisions, parseDecisions, twinFill, twinQuoteProblem, twinSectorOf, valueTwin, type TwinDecision } from "../src/office/twin-plan.ts";
 import { PAPER_LABEL, type OfficeDoc, type TwinBook } from "../src/office/types.ts";
@@ -266,4 +266,34 @@ test("the material and the sentences: weights, no amounts; figures only as fact 
   assert.ok(m.includes("MP: 25.0%, Materials") && m.includes("Cash: 2.5%") && !m.includes("$"));
   assert.equal(tradeSentence({ action: "exit", ticker: "MP", heldBefore: true, reason: "x" }, "F1", "F2"), "In my copy I sold all of MP, which was {F1} of the portfolio, because x.");
   assert.equal(tradeSentence({ action: "add", ticker: "XAR", heldBefore: false, reason: "x" }, "F1", "F2"), "In my copy I bought XAR, now {F2} of the portfolio, because x.");
+});
+
+test("two queue steps: the decision's plan survives JSON, fills stop between orders when time runs short, and a rerun never fills twice", async () => {
+  const state = fresh();
+  state.docs.push(doc("od_aapl", "test_report", ["AAPL"]));
+  const decisions = [
+    { ticker: "MP", action: "trim", size: "small", reason: "the note weakens the case" },
+    { ticker: "AAPL", action: "trim", size: "small", reason: "the test does not support the read" },
+  ];
+  const dp = deps(state, scripted(decisions));
+  const input = { userId: USER, trigger: "system" as const };
+  const d = await decideTwinRound(dp, input);
+  assert.equal(d.result.status, "decided");
+  assert.equal(state.books[0]!.lastRoundDay, DAY, "the round counts once decided");
+  assert.equal(state.trades.length, 0, "the decision step fills nothing");
+  const plan = JSON.parse(JSON.stringify(d.plan)) as TwinPlan;
+  assert.equal(plan.orders.length, 2);
+  // A deadline already short: one order, then the progress for the next step.
+  const first = await fillTwinRound(dp, input, plan, null, NOW + TWIN_FILL_MIN_MS - 1);
+  assert.equal(first.finished, false);
+  assert.equal(first.progress.next, 1);
+  assert.equal(state.trades.length, 1);
+  assert.equal(state.feed.length, 0, "the post waits for the last order");
+  // The step dies before writing its progress: the rerun from the start skips the order already filled.
+  const rerun = await fillTwinRound(dp, input, plan, null, null);
+  assert.equal(rerun.finished, true);
+  assert.equal(state.trades.length, 2);
+  assert.ok(rerun.progress.skipped.some((x) => /earlier attempt/.test(x.why)));
+  assert.equal(state.feed.length, 1);
+  assert.equal(state.runs[0]!.finish!.status, "ok");
 });
