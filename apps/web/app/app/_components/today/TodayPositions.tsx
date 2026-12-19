@@ -88,6 +88,11 @@ function subscribeHidden(l: () => void) {
   return () => hideListeners.delete(l);
 }
 
+/** Whether the card's eye hides money amounts; the Today feed follows it too. */
+export function useHiddenValues(): boolean {
+  return useSyncExternalStore(subscribeHidden, readHidden, () => false);
+}
+
 /* ------------------------------------------------------------------ model */
 
 export type TodayPositionsModel = OverviewModel & {
@@ -142,7 +147,7 @@ export function useTodayPositions(): { model: TodayPositionsModel | null; pendin
 /* ------------------------------------------------------------------- card */
 
 /** The member's side of the comparison, from the overview: value, the day's move, the return since bought, and every holding's weight. */
-function yourSide(model: TodayPositionsModel): TwinSide {
+export function yourSide(model: TodayPositionsModel): TwinSide {
   const day = model.indicator?.today ?? null;
   const holdings: TwinHolding[] = [
     ...model.groups
@@ -177,7 +182,7 @@ const RANGE_WORDS: Record<TwinRange, string> = { "1D": "the day", "7D": "the pas
  */
 export function TodayPositions({ model, surface, column }: { model: TodayPositionsModel; surface: string; column: boolean }) {
   const { openTicker, holdings, saveImport } = useWorkspace();
-  const hidden = useSyncExternalStore(subscribeHidden, readHidden, () => false);
+  const hidden = useHiddenValues();
   const cur = model.currency;
   const twin = useMemo(() => falconTwin(yourSide(model)), [model]);
   const rows = useMemo(() => twinRows(twin.falcon.holdings, twin.yours.holdings), [twin]);

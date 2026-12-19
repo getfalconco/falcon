@@ -22,6 +22,7 @@ import { requireSupabase } from "@/lib/supabase";
 import { savedSetup, setupDue } from "@/lib/today/setup-due";
 import { AnalystSetup, usePreviewSetup } from "./AnalystSetup";
 import { ProcessingCard } from "./ProcessingCard";
+import { TodayFeed } from "./TodayFeed";
 import { TodayPositions, useTodayPositions } from "./TodayPositions";
 import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
 import { useOfficeRun, type OfficeRun } from "./office-run";
@@ -35,7 +36,8 @@ import { useOfficeRun, type OfficeRun } from "./office-run";
  * calendar and high impact news (lib/workspace/today-suggestions.ts).
  * Above them all, the card stack: "Your portfolio is being processed" while
  * the member's office runs (office-run.tsx), the connect card for a member
- * with no portfolio, then Make Falcon yours. With a portfolio, the
+ * with no portfolio, then Make Falcon yours. Under them, with a portfolio,
+ * Falcon's feed (TodayFeed.tsx, Meet Falcon first). With a portfolio, the
  * positions card (TodayPositions.tsx) beside the column on wide panes, under
  * it on narrow ones.
  */
@@ -146,6 +148,11 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
             </div>
           ) : null}
           <StoryCard />
+          {positions ? (
+            <div className="today-in" style={entranceDelay(first + 3)}>
+              <TodayFeed model={positions} />
+            </div>
+          ) : null}
           {positions && !side ? (
             <div className={`today-in ${SECTION_GAP}`} style={entranceDelay(first + 4)}>
               <TodayPositions model={positions} surface={CONNECT_SURFACE} column={false} />
