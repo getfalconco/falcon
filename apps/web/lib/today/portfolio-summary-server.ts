@@ -4,7 +4,9 @@
  *   loadSummaryInputs  the period's price moves (Yahoo Finance: quotes while
  *                      the period ends today, daily closes otherwise) for the
  *                      holdings, their sector funds, the benchmark, USD/TRY and
- *                      the S&P 500; the holdings' processed stories of the
+ *                      the S&P 500, with each holding's usual daily move and
+ *                      its sessions in the period (historyOf); the holdings'
+ *                      processed stories of the
  *                      period (public.news_processing, the shared company
  *                      notes) and their calendar for the next 7 days
  *                      (lib/calendar/server.ts: earnings with the options
@@ -39,7 +41,6 @@ import { STOCK_LIKE, valuePortfolio } from "../portfolio-holdings";
 import { quotesFor, readPortfolio } from "../portfolio-store";
 import { canSeeOptions, optionsDisplayMode } from "../sightings-options";
 import { storyOfRow } from "./brief-server";
-import type { ProcessedStory } from "./brief.ts";
 import {
   BENCH,
   FX_SYMBOL,
@@ -60,6 +61,7 @@ import {
   wordingOf,
   ySym,
   type CalendarRow,
+  type HoldingStory,
   type Period,
   type PortfolioSummary,
   type PriceMove,
@@ -106,14 +108,49 @@ function closeOnOrBefore(closes: Map<string, number>, date: string): number | nu
 
 const sessionEndMs = (ymd: string) => Date.parse(`${ymd}T21:00:00Z`);
 
+/** Sessions of daily history the usual move is measured over (about three months), and the fewest that make one. */
+const VOL_SESSIONS = 60;
+const VOL_MIN_SESSIONS = 20;
+
+/**
+ * A symbol's usual daily move (sample standard deviation of daily returns
+ * over the VOL_SESSIONS sessions up to `base`, so the period's own move does
+ * not count), and each session's move after `base` up to `session`. Pure.
+ */
+export function historyOf(closes: Map<string, number>, base: string, session: string): { vol: number | null; days: { date: string; r: number }[] } {
+  const rows = [...closes.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const rets: number[] = [];
+  const days: { date: string; r: number }[] = [];
+  for (let i = 1; i < rows.length; i++) {
+    const [d, v] = rows[i]!;
+    const r = v / rows[i - 1]![1] - 1;
+    if (d <= base) rets.push(r);
+    else if (d <= session) days.push({ date: d, r });
+  }
+  const last = rets.slice(-VOL_SESSIONS);
+  if (last.length < VOL_MIN_SESSIONS) return { vol: null, days };
+  const mean = last.reduce((s, x) => s + x, 0) / last.length;
+  return { vol: Math.sqrt(last.reduce((s, x) => s + (x - mean) ** 2, 0) / (last.length - 1)), days };
+}
+
 /**
  * Each symbol's move over the period: quotes (price against the previous
  * close) while the period ends today, daily closes from the base session to
  * the period's session otherwise. A symbol Yahoo does not price is left out.
+ * The symbols in `history` (the holdings) also get their usual daily move
+ * and, from daily closes, each session's move inside the period (from one
+ * more chart each while the period ends today).
  */
-export async function loadMoves(symbols: readonly string[], p: Period, nowMs: number, signal?: AbortSignal): Promise<Record<string, PriceMove>> {
+export async function loadMoves(symbols: readonly string[], p: Period, nowMs: number, signal?: AbortSignal, history: readonly string[] = []): Promise<Record<string, PriceMove>> {
   const out: Record<string, PriceMove> = {};
   const list = [...new Set(symbols)];
+  const wantHistory = new Set(history.map((s) => s.toUpperCase()));
+  const pool = async (items: string[], run: (sym: string) => Promise<void>) => {
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(6, items.length) }, async () => {
+      while (i < items.length) await run(items[i++]!);
+    }));
+  };
   if (p.kind === "day" && p.session === p.today) {
     for (let i = 0; i < list.length; i += 100) {
       const rows = await yahooQuotes(list.slice(i, i + 100), signal).catch(() => []);
@@ -124,27 +161,27 @@ export async function loadMoves(symbols: readonly string[], p: Period, nowMs: nu
         if (fin(price) && fin(prev) && price > 0 && prev > 0) out[String(r.symbol).toUpperCase()] = { start: prev, end: price, endMs: fin(time) ? time * 1000 : nowMs, source: "quote" };
       }
     }
+    await pool(list.filter((s) => wantHistory.has(s.toUpperCase()) && out[s.toUpperCase()]), async (sym) => {
+      const closes = await dailyCloses(sym, signal).catch(() => new Map<string, number>());
+      out[sym.toUpperCase()]!.vol = historyOf(closes, p.base, p.base).vol;
+    });
     return out;
   }
-  let i = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(6, list.length) }, async () => {
-      while (i < list.length) {
-        const sym = list[i++]!;
-        const closes = await dailyCloses(sym, signal).catch(() => new Map<string, number>());
-        const start = closeOnOrBefore(closes, p.base);
-        const end = closeOnOrBefore(closes, p.session);
-        if (start && end) out[sym.toUpperCase()] = { start, end, endMs: sessionEndMs(p.session), source: "close" };
-      }
-    }),
-  );
+  await pool(list, async (sym) => {
+    const closes = await dailyCloses(sym, signal).catch(() => new Map<string, number>());
+    const start = closeOnOrBefore(closes, p.base);
+    const end = closeOnOrBefore(closes, p.session);
+    if (!start || !end) return;
+    const h = wantHistory.has(sym.toUpperCase()) ? historyOf(closes, p.base, p.session) : null;
+    out[sym.toUpperCase()] = { start, end, endMs: sessionEndMs(p.session), source: "close", ...(h ? { vol: h.vol, days: h.days } : {}) };
+  });
   return out;
 }
 
 /* ------------------------------------------------------------------ stories */
 
-/** Processed stories (done) whose primary company is one of `tickers`, finished from `fromMs` (a week before for follow-ups) to now. */
-export async function loadHoldingStories(pool: pg.Pool, tickers: readonly string[], fromMs: number, nowMs: number): Promise<ProcessedStory[]> {
+/** Processed stories (done; the newest done attempt per story) whose primary company is one of `tickers`, finished from `fromMs` (a week before for follow-ups) to now, with the analysis' summary. */
+export async function loadHoldingStories(pool: pg.Pool, tickers: readonly string[], fromMs: number, nowMs: number): Promise<HoldingStory[]> {
   if (!tickers.length) return [];
   const res = await pool.query(
     `select p.story_id, ${FIRST_FINISHED("p")} as finished_at,
@@ -154,7 +191,8 @@ export async function loadHoldingStories(pool: pg.Pool, tickers: readonly string
             p.result->'market'->>'measuredFrom' as measured_from,
             case when jsonb_typeof(p.result->'market'->'sessionsSinceNews') = 'number' then (p.result->'market'->>'sessionsSinceNews')::int end as sessions,
             p.result->'market'->'moves' as moves, p.result->'affected' as affected, c.impact,
-            p.result->'facts' as facts, p.result->'expectations'->'consensus' as consensus
+            p.result->'facts' as facts, p.result->'expectations'->'consensus' as consensus,
+            p.result->>'summary' as summary
        from public.news_processing p
        left join lateral (select impact from public.news_classifications c where c.story_id = p.story_id order by c.created_at desc limit 1) c on true
       where p.status = 'done' and ${NEWEST_DONE("p")} and ${FIRST_FINISHED("p")} between $1 and $2
@@ -164,7 +202,10 @@ export async function loadHoldingStories(pool: pg.Pool, tickers: readonly string
       limit 400`,
     [new Date(fromMs).toISOString(), new Date(nowMs).toISOString(), tickers],
   );
-  return (res.rows as Parameters<typeof storyOfRow>[0][]).map(storyOfRow).filter((s): s is ProcessedStory => !!s);
+  return (res.rows as (Parameters<typeof storyOfRow>[0] & { summary?: string | null })[]).flatMap((r) => {
+    const s = storyOfRow(r);
+    return s ? [{ ...s, summary: typeof r.summary === "string" ? r.summary : null }] : [];
+  });
 }
 
 /* ------------------------------------------------------------------ inputs */
@@ -188,16 +229,16 @@ export async function loadSummaryInputs(
   const bench = BENCH[setup.benchmark].symbol;
   const symbols = [...tickers.map(ySym), ...Object.values(etfs), FX_SYMBOL, MARKET_SYMBOL, ...(bench ? [bench] : [])];
   const [moves, stories, calendar] = await Promise.all([
-    loadMoves(symbols, period, nowMs, opts.signal).catch((err) => {
+    loadMoves(symbols, period, nowMs, opts.signal, tickers.map(ySym)).catch((err) => {
       notes.push(`Prices failed (${msg(err)}).`);
       return {} as Record<string, PriceMove>;
     }),
     pool
       ? loadHoldingStories(pool, tickers, period.fromMs - 7 * 86_400_000, nowMs).catch((err) => {
           notes.push(`Stories could not be read (${msg(err)}).`);
-          return [] as ProcessedStory[];
+          return [] as HoldingStory[];
         })
-      : Promise.resolve([] as ProcessedStory[]),
+      : Promise.resolve([] as HoldingStory[]),
     loadCalendar({
       from: period.today,
       to: addDay(period.today, NEXT_DAYS),

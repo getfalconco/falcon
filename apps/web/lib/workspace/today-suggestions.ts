@@ -4,7 +4,15 @@
  * macro events, the member's portfolio, high impact news), then generic ones
  * that are always true. A chip only names data it was given; when a source
  * did not answer (null) its chip falls back to a generic prompt that names
- * nothing. Pure: no fetch, no clock (the caller passes `today` and `nowMs`).
+ * nothing.
+ *
+ * With a portfolio the chips are the portfolio's: the Daily summary's own
+ * chips first when it has them (lib/today/portfolio-summary.ts summaryChips:
+ * a holding's earnings in the next 7 days from the summary's calendar, what
+ * moved the biggest notable holding, the portfolio against its benchmark),
+ * else earnings of held names only and "What moved my portfolio". A ticker
+ * the member does not hold is never named in an earnings chip.
+ * Pure: no fetch, no clock (the caller passes `today` and `nowMs`).
  */
 
 export type SuggestionIcon = "earnings" | "portfolio" | "reporting" | "news" | "macro" | "market" | "strategy";
@@ -49,6 +57,8 @@ export type SuggestionInput = {
   portfolio: string[];
   /** High (and mid) impact stories, newest first; null when the news did not answer. Only high ones make a chip. */
   news: NewsStory[] | null;
+  /** The Daily summary's chips for the same portfolio (only held tickers); null or empty while it has none. */
+  portfolioChips?: { id: string; kind: string; label: string; prompt: string }[] | null;
 };
 
 const DAY_MS = 86_400_000;
@@ -89,15 +99,30 @@ export function uniqueTickers(events: CalendarItem[]): CalendarItem[] {
 export function buildSuggestions(input: SuggestionInput): Suggestion[] {
   const { today, windowEnd, nowMs, events, portfolio, news } = input;
   const out: Suggestion[] = [];
+  const own = input.portfolioChips?.length ? input.portfolioChips : null;
   const mine = new Set(portfolio);
-  const earnings = events ? uniqueTickers(events.filter((e) => e.type === "earnings" && e.date >= today && e.date <= windowEnd)) : null;
+  const all = events ? uniqueTickers(events.filter((e) => e.type === "earnings" && e.date >= today && e.date <= windowEnd)) : null;
+  // A member with holdings sees earnings of their own names only.
+  const earnings = all && mine.size ? all.filter((e) => mine.has(e.ticker!)) : all;
 
-  // Earnings today, else the next ones in the window; the member's names first.
-  if (earnings) {
+  if (own) {
+    for (const c of own) out.push({ id: `own-${c.id}`, icon: c.kind === "earnings" ? "reporting" : "portfolio", label: c.label, prompt: c.prompt, live: true });
+  } else if (mine.size) {
+    // The portfolio's own chips while the summary has none: held names reporting in the window, then what moved.
+    if (earnings?.length) {
+      const named = earnings.map((e) => `${e.ticker} (${e.date === today ? "today" : dayLabel(e.date)}${timing(e) ? `, ${timing(e)}` : ""})`);
+      out.push({
+        id: "reporting",
+        icon: "reporting",
+        label: `My earnings ahead: ${shortList(earnings.map((e) => e.ticker!))}`,
+        prompt: `Holdings of mine reporting earnings soon: ${named.join(", ")}. What is priced in, and how have they moved after past reports?`,
+        live: true,
+      });
+    }
+  } else if (earnings) {
     const todays = earnings.filter((e) => e.date === today);
-    const byMine = (list: CalendarItem[]) => [...list.filter((e) => mine.has(e.ticker!)), ...list.filter((e) => !mine.has(e.ticker!))];
     if (todays.length) {
-      const list = byMine(todays);
+      const list = todays;
       const named = list.slice(0, 12).map((e) => (timing(e) ? `${e.ticker} (${timing(e)})` : e.ticker!));
       out.push({
         id: "earnings-today",
@@ -126,7 +151,7 @@ export function buildSuggestions(input: SuggestionInput): Suggestion[] {
     });
   }
 
-  if (portfolio.length) {
+  if (portfolio.length && !own) {
     out.push({
       id: "portfolio",
       icon: "portfolio",
@@ -161,20 +186,6 @@ export function buildSuggestions(input: SuggestionInput): Suggestion[] {
     }
   }
 
-  // The member's own names reporting in the window (not already named as today's earnings).
-  if (earnings && mine.size) {
-    const theirs = earnings.filter((e) => mine.has(e.ticker!));
-    if (theirs.length && !(out[0]?.id === "earnings-today" && theirs.every((e) => e.date === today))) {
-      const named = theirs.map((e) => `${e.ticker} (${e.date === today ? "today" : dayLabel(e.date)}${timing(e) ? `, ${timing(e)}` : ""})`);
-      out.push({
-        id: "reporting",
-        icon: "reporting",
-        label: `My earnings ahead: ${shortList(theirs.map((e) => e.ticker!))}`,
-        prompt: `Holdings of mine reporting earnings soon: ${named.join(", ")}. What is priced in, and how have they moved after past reports?`,
-        live: true,
-      });
-    }
-  }
 
   // Macro events from today on (a release earlier today still counts: it is today's news).
   if (events) {

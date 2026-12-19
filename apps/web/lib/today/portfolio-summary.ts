@@ -4,27 +4,36 @@
  *
  *   1. perf      how the portfolio did (the last session, or the week on
  *                weekends and holidays) against the member's benchmark, in
- *                their currency
- *   2. holdings  up to MAX_HOLDINGS holdings that moved or had news, biggest
- *                impact on the portfolio first (|weight x move|): what
- *                happened and why it matters to this member
+ *                percent and in money, in their currency
+ *   2. holdings  every priced holding is considered; those with a notable
+ *                move (for that holding's own usual move, see moveCheck),
+ *                a notable single day inside the week, most of the
+ *                portfolio's move, or material news get a line, biggest
+ *                impact on the portfolio first (|weight x move|), at most
+ *                MAX_HOLDINGS: what happened, in percent and money, and what
+ *                the news was when it plausibly explains the move ("no clear
+ *                reason" when nothing does). The weight is said only when it
+ *                is notable (weightNote). The rest share one line ("Nothing
+ *                notable in MP and XAR.")
  *   3. next      what is scheduled for the holdings in the next 7 days
  *                (earnings with the move traders are pricing, lock-ups,
  *                index changes); one line when nothing is
  *   4. context   the whole market's move, only when it explains holdings
  *                that moved without company news; one line at most
  *
- * When no holding moved or had news, one plain line says so.
+ * When no holding moved or had news, one plain line says so. The Today
+ * page's portfolio chips come from the same facts (summaryChips).
  *
  * Numbers come from code; a model only writes words. Every number, and every
  * comparison or direction ("rose", "while similar companies fell", "profit
  * beat what analysts expected"), is a {placeholder} whose text code writes in
  * the member's language with its source and time. The model gets those texts
- * with numbers masked, writes sentences with the placeholders, and code fills
- * them. A section whose text has a digit, a number word, an unknown or a
- * missing placeholder, a direction word of its own, advice, jargon (unless
- * "Explain finance terms" is on) or a copy problem is replaced by its code
- * template. So the model can never put a number on the page.
+ * with numbers masked (amounts too: no account value reaches it), writes
+ * sentences with the placeholders, and code fills them. A section whose text
+ * has a digit, a number word, an unknown or a missing placeholder, a
+ * direction word of its own, advice, jargon (unless "Explain finance terms"
+ * is on), a copy problem, or that leaves out what the news was, is replaced
+ * by its code template. So the model can never put a number on the page.
  *
  * The model's wording is kept (./portfolio-summary-server.ts) and filled with
  * fresh numbers on every load while each section's shape (its placeholders
@@ -35,19 +44,41 @@
  */
 
 import { sessionCloseMs } from "../../../../packages/engine/src/study/abnormal.ts";
-import { copyProblems } from "../news/process/types.ts";
+import { cleanCopy, copyProblems } from "../news/process/types.ts";
 import { maskNumbers, templateProblems, type ProcessedStory } from "./brief.ts";
 import { epsPair, moveReason, revenuePair } from "./brief-events.ts";
 import { resolveEdition, weekday, type Edition } from "./market-session.ts";
 
-export const SUMMARY_PROMPT_VERSION = "psum-v1";
+/** psum-v2: money next to percents, the news itself, notable moves by each holding's own volatility, weight only when notable, the rest in one line. */
+export const SUMMARY_PROMPT_VERSION = "psum-v2";
 export const MAX_HOLDINGS = 4;
 export const MAX_NEXT = 4;
 /** Days after today the "what's coming" window reaches. */
 export const NEXT_DAYS = 7;
-/** A holding "moved" when its own move or its pull on the portfolio is at least this (fractions), per period. */
+/** Without a usual move (no price history), a holding's move is notable from this size (fractions), per period. */
 export const MOVE_MIN = { day: 0.02, week: 0.04 } as const;
+/** The portfolio's move must be at least this for one holding to "carry" it (fractions), per period. */
 export const PULL_MIN = { day: 0.003, week: 0.005 } as const;
+/**
+ * A move is notable for its own holding when it is at least NOTABLE_Z of its
+ * usual moves over the period (daily volatility before the period times the
+ * square root of the sessions in it) and at least NOTABLE_FLOOR; or at least
+ * BIG_MOVE whatever its usual move.
+ */
+export const NOTABLE_Z = 1.25;
+export const NOTABLE_FLOOR = { day: 0.01, week: 0.02 } as const;
+export const BIG_MOVE = { day: 0.05, week: 0.1 } as const;
+/** One session inside a week is notable on its own from BIG_DAY, or from DAY_FLOOR when it is at least DAY_Z daily moves. */
+export const BIG_DAY = 0.05;
+export const DAY_FLOOR = 0.02;
+export const DAY_Z = 2;
+/** The weight is worth saying when the largest holding is at least this share, or this many times the next one. */
+export const BIG_WEIGHT = 0.35;
+export const BIG_WEIGHT_RATIO = 1.5;
+/** A holding under this share that carried the portfolio's move is called a small part of it. */
+export const SMALL_WEIGHT = 0.05;
+/** A story's measured reaction must be at least this (fraction, against its sector fund) and the same way as the move to explain it. */
+export const REACTION_MIN = 0.005;
 /** The market's move that can explain holdings without news (fractions). */
 export const MARKET_MIN = { day: 0.01, week: 0.02 } as const;
 /** Portfolio against benchmark closer than this (fraction) reads as level. */
@@ -132,9 +163,17 @@ export function periodOf(nowMs: number): Period {
 /* ================================================================== inputs */
 
 export type SummaryHolding = { ticker: string; name: string | null; kind: string; value: number; currency: string };
-/** A symbol's move over the period: the close it starts from, the price it ends at, and where that came from. */
-export type PriceMove = { start: number; end: number; endMs: number; source: string };
+/**
+ * A symbol's move over the period: the close it starts from, the price it
+ * ends at, and where that came from. For holdings also its usual daily move
+ * (the standard deviation of daily returns over the sessions before the
+ * period) and, from daily closes, each session's move inside the period.
+ */
+export type PriceMove = { start: number; end: number; endMs: number; source: string; vol?: number | null; days?: { date: string; r: number }[] };
 export type CalendarRow = { type: string; ticker: string | null; title: string; date: string; details: Record<string, unknown> };
+
+/** A processed story with its analysis' summary (the first sentence stands in for the brief's line when an older analysis has none). */
+export type HoldingStory = ProcessedStory & { summary?: string | null };
 
 export type SummaryInputs = {
   nowMs: number;
@@ -146,7 +185,7 @@ export type SummaryInputs = {
   /** Sector fund per ticker (the analyses' own benchmark, lib/news/process/sector-etf.ts). */
   etfOf: Readonly<Record<string, string>>;
   /** Processed stories (news_processing) whose primary company is a holding, from the period's start. */
-  stories: readonly ProcessedStory[];
+  stories: readonly HoldingStory[];
   /** Calendar rows for the holdings from today to NEXT_DAYS ahead. */
   calendar: readonly CalendarRow[] | null;
   /** The member's reasons for holding a name (user_metadata.analyst_theses_v1), by ticker. */
@@ -164,11 +203,23 @@ export function pct(fraction: number, lang: Lang, decimals = 1): string {
   return lang === "tr" ? `%${s.replace(".", ",")}` : `${s}%`;
 }
 
-/** A move as a verb phrase: "rose 2.1%", "fell 0.4%", "was flat" / "%2,1 yükseldi", "yatay kaldı". Pure. */
-export function moveText(fraction: number, lang: Lang): string {
+/** An amount of money, unsigned (the verb carries the direction): "$27", "$4.50", "₺1.150", "TRY 1,150". Pure. */
+export function money(amount: number, currency: Currency, lang: Lang): string {
+  const a = Math.abs(amount);
+  const d = a < 10 ? 2 : 0;
+  return new Intl.NumberFormat(lang === "tr" ? "tr-TR" : "en-US", { style: "currency", currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(a);
+}
+
+/**
+ * A move as a verb phrase, with the money it made or lost when given:
+ * "rose 2.1% ($27)", "fell 0.4%", "was flat" / "%2,1 ($27) yükseldi",
+ * "yatay kaldı". Pure.
+ */
+export function moveText(fraction: number, lang: Lang, amount?: { value: number; currency: Currency }): string {
   if (Math.abs(fraction) < 0.0005) return lang === "tr" ? "yatay kaldı" : "was flat";
-  if (lang === "tr") return `${pct(fraction, lang)} ${fraction > 0 ? "yükseldi" : "düştü"}`;
-  return `${fraction > 0 ? "rose" : "fell"} ${pct(fraction, lang)}`;
+  const m = amount && Math.abs(amount.value) >= 0.005 ? ` (${money(amount.value, amount.currency, lang)})` : "";
+  if (lang === "tr") return `${pct(fraction, lang)}${m} ${fraction > 0 ? "yükseldi" : "düştü"}`;
+  return `${fraction > 0 ? "rose" : "fell"} ${pct(fraction, lang)}${m}`;
 }
 
 /** "around 8%" style: whole percents from 3%, one decimal below. Pure. */
@@ -223,10 +274,13 @@ export type PricedHolding = {
   moveCcy: number;
   /** Its pull on the portfolio's move (start weight x move in the member's currency). */
   pull: number;
+  /** Money it made or lost over the period in the member's currency (current value minus its value at the start). */
+  gain: number;
   symbol: string;
 };
 
-export type PortfolioMove = { r: number; covered: number; priced: PricedHolding[]; endMs: number; fx: number | null };
+/** The portfolio's move; `gain` is the money made or lost by the priced stocks and funds, in the member's currency. */
+export type PortfolioMove = { r: number; gain: number; covered: number; priced: PricedHolding[]; endMs: number; fx: number | null };
 
 /**
  * The stocks and funds' move over the period in the member's currency,
@@ -248,7 +302,7 @@ export function portfolioMove(inputs: Pick<SummaryInputs, "holdings" | "moves" |
     by.set(k, row);
   }
   let total = 0;
-  const rows: (Omit<PricedHolding, "weight" | "pull"> & { start: number })[] = [];
+  const rows: (Omit<PricedHolding, "weight" | "pull" | "gain"> & { start: number })[] = [];
   let endMs = 0;
   for (const h of by.values()) {
     const r8 = rate(h.currency);
@@ -268,9 +322,9 @@ export function portfolioMove(inputs: Pick<SummaryInputs, "holdings" | "moves" |
   const startTotal = rows.reduce((s, x) => s + x.start, 0);
   const pricedValue = rows.reduce((s, x) => s + x.value, 0);
   const priced = rows
-    .map(({ start, ...x }) => ({ ...x, weight: x.value / pricedValue, pull: (start / startTotal) * x.moveCcy }))
+    .map(({ start, ...x }) => ({ ...x, weight: x.value / pricedValue, pull: (start / startTotal) * x.moveCcy, gain: x.value - start }))
     .sort((a, b) => b.value - a.value || a.ticker.localeCompare(b.ticker));
-  return { r: priced.reduce((s, x) => s + x.pull, 0), covered: pricedValue / total, priced, endMs, fx };
+  return { r: priced.reduce((s, x) => s + x.pull, 0), gain: pricedValue - startTotal, covered: pricedValue / total, priced, endMs, fx };
 }
 
 /** The benchmark's move in the member's currency; null without a series (inflation in TRY) or without USD/TRY. Pure. */
@@ -299,7 +353,35 @@ export type StoryNote = {
   sales: "above" | "below" | "in_line" | null;
   /** A forecast against what analysts expected, when the verified facts give one. */
   outlook: "above" | "below" | null;
+  /** The stock's measured reaction to the story (its move against its sector fund at processing); null when not measured. */
+  reaction: number | null;
+  /** What the news was, in the analysis' own words: one sentence, no end stop (the brief's line, else the summary's first sentence); null when none fits. */
+  news: string | null;
 };
+
+/** A line that reports the stock's own price move (its numbers would clash with the period's move) or the analysis' market timing. */
+const PRICE_TALK = /\b(?:shares|stock)\b[^.]*\b(?:rose|fell|slid|slipped|jumped|dropped|gained|climbed|surged|plunged|tumbled|rallied|sank|soared|sold off)\b|\b(?:investors|traders)\s+(?:sold|bought)\b|\bafter (?:hours|the bell)\b|\bpre-?market\b/i;
+/** Finance shorthand a reader may not know; such a line is not shown (the summary never defines terms inside the analysis' words). */
+const NEWS_JARGON = /\b(?:EPS|EBITDA|consensus|GAAP|non-GAAP|guid(?:ance|ed|es|ing)|implied|straddle|basis points?|bps|ETFs?|volatility|YoY|year-over-year)\b/i;
+
+/**
+ * The analysis' own one-line account of the news, cleaned (no end stop, copy
+ * rules met): the brief's line, else the summary's first sentence. Null when
+ * neither fits: too short or long, finance shorthand, or a line about the
+ * stock's own price move. Pure.
+ */
+export function newsSentence(whatIsNew: string | null | undefined, summary: string | null | undefined): string | null {
+  const firstOf = (t: string) => t.replace(/\s+/g, " ").trim().split(/(?<=[a-z0-9)"'][.!?])\s+(?=[A-Z"])/)[0] ?? "";
+  for (const raw of [whatIsNew, summary]) {
+    if (!raw || !raw.trim()) continue;
+    let t = cleanCopy(firstOf(raw)).replace(/[.!?\s]+$/, "");
+    t = t.replace(/^(?:This item|This article|This story|The article)\b.*$/i, "");
+    const words = t.split(/\s+/).filter(Boolean).length;
+    if (words < 4 || words > 40 || copyProblems(t).length || /[{}[\]]/.test(t) || PRICE_TALK.test(t) || NEWS_JARGON.test(t)) continue;
+    return t;
+  }
+  return null;
+}
 
 /** Kinds kept even without a high or mid impact classification. */
 const ALWAYS_KINDS = new Set(["earnings_result", "guidance_change", "m_and_a", "bankruptcy_or_going_concern", "fda_or_clinical"]);
@@ -309,10 +391,14 @@ const ALWAYS_KINDS = new Set(["earnings_result", "guidance_change", "m_and_a", "
  * follow-ups merged, their verified facts read together), with what the
  * facts say against expectations. Null when nothing material. Pure.
  */
-export function storyNote(ticker: string, stories: readonly ProcessedStory[], fromMs: number, nowMs: number): StoryNote | null {
+export function storyNote(ticker: string, stories: readonly HoldingStory[], fromMs: number, nowMs: number, move?: number): StoryNote | null {
   const mine = stories.filter((s) => s.primary === ticker && s.finishedAtMs <= nowMs && (s.followUp ? s.followUp.atMs >= fromMs : s.eventAtMs >= fromMs));
   const material = mine.filter((s) => s.impact === "high" || s.impact === "mid" || ALWAYS_KINDS.has(s.eventType));
-  const analyzed = material.filter((s) => !s.followUp).sort((a, b) => Number(b.impact === "high") - Number(a.impact === "high") || a.eventAtMs - b.eventAtMs || a.storyId.localeCompare(b.storyId));
+  // High impact first; then, given the holding's move, a story whose measured reaction went the same way; then the earliest.
+  const fits = (s: ProcessedStory) => (move === undefined || !fin(s.moves[ticker]) ? 0 : Math.sign(s.moves[ticker]!) === Math.sign(move) && Math.abs(s.moves[ticker]!) >= REACTION_MIN ? 1 : 0);
+  const analyzed = material
+    .filter((s) => !s.followUp)
+    .sort((a, b) => Number(b.impact === "high") - Number(a.impact === "high") || fits(b) - fits(a) || a.eventAtMs - b.eventAtMs || a.storyId.localeCompare(b.storyId));
   const rep = analyzed[0];
   if (!rep) return null;
   const same = mine.filter((s) => s.eventType === rep.eventType);
@@ -336,28 +422,131 @@ export function storyNote(ticker: string, stories: readonly ProcessedStory[], fr
   const guideAbove = moveReason({ facts }, "above");
   const isOutlook = (s: string | null) => !!s && /\b(?:outlook|guidance|forecast)\b/i.test(s) && /estimate/.test(s);
   const outlook = isOutlook(guideBelow) ? "below" : isOutlook(guideAbove) ? "above" : null;
-  return { storyId: rep.storyId, eventType: rep.eventType, headline: rep.headline, note: rep.whatIsNew, impact: rep.impact ?? null, profit, sales, outlook };
+  const reaction = fin(rep.moves[ticker]) ? rep.moves[ticker]! : null;
+  return { storyId: rep.storyId, eventType: rep.eventType, headline: rep.headline, note: rep.whatIsNew, impact: rep.impact ?? null, profit, sales, outlook, reaction, news: newsSentence(rep.whatIsNew, (rep as HoldingStory).summary) };
+}
+
+/**
+ * Whether a story plausibly explains a move: its measured reaction went the
+ * same way and was not tiny; unmeasured, only the kinds that usually move a
+ * stock (results, forecasts, deals, bankruptcy, drug trials) or a high impact
+ * story. Pure.
+ */
+export function explainsMove(story: Pick<StoryNote, "reaction" | "eventType" | "impact">, move: number): boolean {
+  if (story.reaction !== null) return Math.sign(story.reaction) === Math.sign(move) && Math.abs(story.reaction) >= REACTION_MIN;
+  return ALWAYS_KINDS.has(story.eventType) || story.impact === "high";
 }
 
 /* ---- selection */
 
-export type HoldingItem = PricedHolding & { rank: number; story: StoryNote | null; etf: { symbol: string; move: number } | null };
+/** A holding's move against its own usual move: notable or not, and the single session inside a week that stood out (when the week hides it). */
+export type MoveCheck = { notable: boolean; typical: number | null; z: number | null; day: { date: string; r: number } | null };
 
-/** Holdings that moved or had news, biggest pull on the portfolio first, at most MAX_HOLDINGS. Pure. */
-export function pickHoldings(inputs: SummaryInputs, pm: PortfolioMove | null): HoldingItem[] {
-  if (!pm) return [];
+/**
+ * Whether a move is notable for this holding: at least NOTABLE_Z of its usual
+ * move over the period's sessions (daily volatility x square root of the
+ * sessions) and NOTABLE_FLOOR, or BIG_MOVE whatever its usual move; MOVE_MIN
+ * when there is no price history. In a week, the session that moved it more
+ * than the whole week did, when that session was big on its own (BIG_DAY, or
+ * DAY_FLOOR and DAY_Z daily moves). Pure.
+ */
+export function moveCheck(move: number, m: PriceMove | undefined, kind: Period["kind"]): MoveCheck {
+  const vol = m && fin(m.vol) && m.vol > 0 ? m.vol : null;
+  const sessions = kind === "day" ? 1 : Math.max(1, m?.days?.length || 5);
+  const typical = vol === null ? null : vol * Math.sqrt(sessions);
+  const a = Math.abs(move);
+  const notable = typical === null ? a >= MOVE_MIN[kind] : a >= BIG_MOVE[kind] || (a >= NOTABLE_FLOOR[kind] && a >= NOTABLE_Z * typical);
+  let day: MoveCheck["day"] = null;
+  if (kind === "week") {
+    for (const d of m?.days ?? []) {
+      const x = Math.abs(d.r);
+      const big = x >= BIG_DAY || (vol !== null && x >= DAY_FLOOR && x >= DAY_Z * vol);
+      if (big && x > a && (!day || x > Math.abs(day.r))) day = d;
+    }
+  }
+  return { notable, typical, z: typical ? a / typical : null, day };
+}
+
+/** A holding carried the portfolio: it pulled the same way as the portfolio's move and for at least half of it, and that move was not tiny. Pure. */
+export function carriedMove(h: Pick<PricedHolding, "pull">, pm: Pick<PortfolioMove, "r"> | null, kind: Period["kind"]): boolean {
+  return !!pm && pm.r !== 0 && Math.sign(h.pull) === Math.sign(pm.r) && Math.abs(h.pull) >= 0.5 * Math.abs(pm.r) && Math.abs(pm.r) >= PULL_MIN[kind];
+}
+
+/**
+ * The holding's weight, only when it is worth saying: the largest holding
+ * when it clearly is (BIG_WEIGHT of the portfolio, or BIG_WEIGHT_RATIO times
+ * the next one), or a small one (under SMALL_WEIGHT) that carried the
+ * portfolio's move. Null otherwise: four holdings of 20 to 28% get no weight
+ * line at all. Pure.
+ */
+export function weightNote(h: PricedHolding, priced: readonly PricedHolding[], carried: boolean): "largest" | "small" | null {
+  const byValue = [...priced].sort((a, b) => b.value - a.value || a.ticker.localeCompare(b.ticker));
+  if (byValue.length > 1 && byValue[0]!.ticker === h.ticker && (h.weight >= BIG_WEIGHT || h.weight >= BIG_WEIGHT_RATIO * byValue[1]!.weight)) return "largest";
+  if (h.weight < SMALL_WEIGHT && carried) return "small";
+  return null;
+}
+
+/**
+ * How a holding's line treats the news: "explains" (a notable move the story
+ * plausibly explains), "small_move" (material news, a move that is not
+ * notable: the news is told, no cause claimed), "no_clear_reason" (a notable
+ * move no usable story explains), "none" (a fund, or nothing to say).
+ */
+export type NewsCase = "explains" | "small_move" | "no_clear_reason" | "none";
+
+export type HoldingItem = PricedHolding & {
+  rank: number;
+  /** The story the line tells (explains and small_move only). */
+  story: StoryNote | null;
+  etf: { symbol: string; move: number } | null;
+  check: MoveCheck;
+  carried: boolean;
+  weightNote: "largest" | "small" | null;
+  newsCase: NewsCase;
+};
+
+/** Kinds whose own name says what the news was when the analysis has no line for it. */
+const NAMED_KINDS = new Set(["earnings_result", "guidance_change"]);
+
+/**
+ * Every priced holding considered: those with a notable move, a notable day
+ * inside the week, most of the portfolio's move, or usable material news get
+ * a line, biggest pull on the portfolio first, at most MAX_HOLDINGS (`cut`
+ * names the notable ones past it); `rest` names the others, for one "nothing
+ * notable" line. Pure.
+ */
+export function pickHoldings(inputs: SummaryInputs, pm: PortfolioMove | null): { items: HoldingItem[]; rest: string[]; cut: string[] } {
+  if (!pm) return { items: [], rest: [], cut: [] };
   const p = inputs.period;
   const byValue = [...pm.priced].sort((a, b) => b.value - a.value);
   const out: HoldingItem[] = [];
+  const rest: string[] = [];
   for (const h of pm.priced) {
-    const story = storyNote(h.ticker, inputs.stories, p.fromMs, inputs.nowMs);
-    const moved = Math.abs(h.move) >= MOVE_MIN[p.kind] || Math.abs(h.pull) >= PULL_MIN[p.kind];
-    if (!moved && !story) continue;
+    const fund = h.kind === "etf" || h.kind === "fund";
+    const check = moveCheck(h.move, inputs.moves[h.symbol], p.kind);
+    const carried = carriedMove(h, pm, p.kind);
+    const found = fund ? null : storyNote(h.ticker, inputs.stories, p.fromMs, inputs.nowMs, h.move);
+    const usable = found && (found.news || NAMED_KINDS.has(found.eventType)) ? found : null;
+    const newsCase: NewsCase = fund ? "none" : check.notable ? (usable && explainsMove(usable, h.move) ? "explains" : "no_clear_reason") : usable ? "small_move" : "none";
+    if (!check.notable && !carried && !check.day && !usable) {
+      rest.push(h.ticker);
+      continue;
+    }
     const etfSym = inputs.etfOf[h.ticker];
     const etfMove = etfSym && etfSym !== h.symbol ? ret(inputs.moves[etfSym]) : null;
-    out.push({ ...h, rank: byValue.indexOf(h), story, etf: etfSym && etfMove !== null ? { symbol: etfSym, move: etfMove } : null });
+    out.push({
+      ...h,
+      rank: byValue.indexOf(h),
+      story: newsCase === "explains" || newsCase === "small_move" ? usable : null,
+      etf: etfSym && etfMove !== null ? { symbol: etfSym, move: etfMove } : null,
+      check,
+      carried,
+      weightNote: weightNote(h, pm.priced, carried),
+      newsCase,
+    });
   }
-  return out.sort((a, b) => Math.abs(b.pull) - Math.abs(a.pull) || Number(!!b.story) - Number(!!a.story) || a.ticker.localeCompare(b.ticker)).slice(0, MAX_HOLDINGS);
+  const sorted = out.sort((a, b) => Math.abs(b.pull) - Math.abs(a.pull) || Number(!!b.story) - Number(!!a.story) || a.ticker.localeCompare(b.ticker));
+  return { items: sorted.slice(0, MAX_HOLDINGS), rest, cut: sorted.slice(MAX_HOLDINGS).map((h) => h.ticker) };
 }
 
 /* ---- upcoming */
@@ -418,10 +607,15 @@ export type Section = {
   required: string[];
   /** Words the text must contain (the holding's or events' tickers). */
   mustName: string[];
+  /** A story's placeholder, and the names a text that does not use it must keep (any one): what the news was must be said. */
+  newsKey?: string;
+  mentionAny?: string[];
   maxSentences: number;
   maxWords: number;
   /** The code's own text (placeholders), used when the model's is missing or rejected. */
   template: string;
+  /** The example the model reads when it differs from the template (Turkish: the news in its own words, not the English quote). */
+  example?: string;
   /** Changes when the section's shape changes: its placeholders and their words with digits stripped. */
   sig: string;
   /** What the model reads besides the placeholders (masked). */
@@ -438,9 +632,12 @@ export type SummaryFacts = {
   asOf: string;
   values: Record<string, Val>;
   sections: Section[];
-  /** Code-only lines (no model): the quiet line and the empty calendar. */
+  /** Code-only lines (no model): the quiet line, the holdings with nothing notable, and the empty calendar. */
   quietLine: string | null;
+  restLines: string[];
   nextEmpty: string | null;
+  /** The Today page's portfolio chips (summaryChips). */
+  chips: SummaryChip[];
   notes: string[];
 };
 
@@ -532,10 +729,117 @@ export function peersWords(move: number, etf: number | null, period: Period["kin
   return lang === "tr" ? `benzer şirketler de ${etf > 0 ? "yükseldi" : "düştü"}, ama daha az` : `similar companies also ${etf > 0 ? "rose" : "fell"}, but by less`;
 }
 
-/** Why the holding matters to this member: its place in the portfolio, in words (the weight is in the source). Pure. */
-export function weightWords(rank: number, weight: number, lang: Lang): string {
-  if (lang === "tr") return rank === 0 ? "portföyündeki en büyük pozisyon" : weight >= 0.15 ? "portföyündeki en büyük pozisyonlardan biri" : weight >= 0.05 ? "portföyünün kayda değer bir parçası" : "portföyünün küçük bir parçası";
-  return rank === 0 ? "your largest holding" : weight >= 0.15 ? "one of your largest holdings" : weight >= 0.05 ? "a sizable part of your portfolio" : "a small part of your portfolio";
+/** A notable weight in words (weightNote; the share is in the source). Pure. */
+export function weightWords(note: "largest" | "small", lang: Lang): string {
+  if (lang === "tr") return note === "largest" ? "portföyündeki en büyük pozisyon" : "portföyünün küçük bir parçası";
+  return note === "largest" ? "your largest holding" : "a small part of your portfolio";
+}
+
+/** "A, B and C" / "A, B ve C". Pure. */
+export function listWords(items: readonly string[], lang: Lang): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} ${lang === "tr" ? "ve" : "and"} ${items.at(-1)}`;
+}
+
+/** Words that open a sentence in lower case after "news that" (a name stays as written). */
+const COMMON_OPENERS = /^(?:The|A|An|Its|It|Investors|Analysts|Reports|This|That|Some|New|Two|Three|Four|Five|Six|Several|Police|Regulators|Lawmakers|Officials|Senators|Judges?|Courts?|States)\b/;
+
+/** The news as a clause after "after": "news that Apple is halting new Vision Pro hardware work". Pure. */
+export const newsClause = (sentence: string) => `news that ${COMMON_OPENERS.test(sentence) ? sentence.charAt(0).toLowerCase() + sentence.slice(1) : sentence}`;
+
+/**
+ * Names in the news a paraphrase must keep (any one of them): capitalized
+ * words after the first, without digits, not the company's own name or
+ * ticker. "Apple is reportedly halting new Vision Pro hardware work" gives
+ * Vision, Pro. Pure.
+ */
+export function keyTerms(sentence: string, own: readonly (string | null | undefined)[]): string[] {
+  const mine = new Set(own.flatMap((x) => (x ?? "").split(/[^A-Za-z]+/)).filter((w) => w.length > 1).map((w) => w.toLowerCase()));
+  const skip = new Set(["the", "a", "an", "it", "its", "this", "that", "inc", "corp", "co", "ltd", "plc", "company", "i"]);
+  const words = sentence.split(/\s+/).slice(1).map((w) => w.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, ""));
+  return [...new Set(words.filter((w) => /^[A-Z][A-Za-z&-]*$/.test(w) && w.length >= 2 && !mine.has(w.toLowerCase()) && !skip.has(w.toLowerCase())))].slice(0, 6);
+}
+
+/** The holdings with nothing notable, in one line: "Nothing notable in MP and XAR." (code only). Pure. */
+export function restLine(rest: readonly string[], lang: Lang): string | null {
+  if (!rest.length) return null;
+  if (rest.length > 4) return lang === "tr" ? `Diğer ${rest.length} pozisyonunda kayda değer bir şey yok.` : `Nothing notable in your other ${rest.length} holdings.`;
+  return lang === "tr" ? `${listWords(rest, lang)} tarafında kayda değer bir şey yok.` : `Nothing notable in ${listWords(rest, lang)}.`;
+}
+
+/** Notable holdings past MAX_HOLDINGS, named so they are not mistaken for quiet ones (code only). Pure. */
+export function cutLine(cut: readonly string[], lang: Lang): string | null {
+  if (!cut.length) return null;
+  const names = cut.length > 6 ? `${cut.slice(0, 6).join(", ")} +${cut.length - 6}` : listWords(cut, lang);
+  return lang === "tr" ? `Kayda değer hareket eden diğerleri: ${names}.` : `Also notable: ${names}.`;
+}
+
+/* ---- chips */
+
+/** A suggestion chip from the member's own portfolio (the Today page shows these first; lib/workspace/today-suggestions.ts). */
+export type SummaryChip = { id: string; kind: "earnings" | "mover" | "benchmark" | "portfolio"; label: string; prompt: string };
+
+const DAY_SHORT = (ymd: string, lang: Lang) => new Intl.DateTimeFormat(lang === "tr" ? "tr-TR" : "en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${ymd}T12:00:00Z`)).replace(",", "");
+
+/**
+ * The portfolio's chips, in order: earnings of a holding in the next
+ * NEXT_DAYS days (the summary's own calendar), what moved the holding with
+ * the biggest pull among the notable ones, how the portfolio did against the
+ * benchmark; "What moved my portfolio" when neither of the last two can be
+ * said. Only held tickers are ever named. Pure.
+ */
+export function summaryChips(x: { lang: Lang; period: Period; items: readonly HoldingItem[]; next: readonly UpcomingItem[] | null; perf: { r: number; bench: number; benchName: string } | null; tickers: readonly string[] }): SummaryChip[] {
+  const { lang } = x;
+  const tr = lang === "tr";
+  const words = periodWords(x.period, lang);
+  const out: SummaryChip[] = [];
+  const earnings = (x.next ?? []).filter((e) => e.type === "earnings");
+  if (earnings.length) {
+    const named = earnings.map((e) => `${e.ticker} (${e.date === x.period.today ? (tr ? "bugün" : "today") : DAY_SHORT(e.date, lang)})`).join(", ");
+    const list = listWords(earnings.slice(0, 3).map((e) => e.ticker), lang) + (earnings.length > 3 ? ` +${earnings.length - 3}` : "");
+    out.push({
+      id: "earnings",
+      kind: "earnings",
+      label: tr ? `Yaklaşan bilanço: ${list}` : `Earnings ahead: ${list}`,
+      prompt: tr
+        ? `Önümüzdeki ${NEXT_DAYS} günde bilanço açıklayacak pozisyonlarım: ${named}. Fiyatlara ne yansımış durumda, geçmiş raporlardan sonra nasıl hareket ettiler?`
+        : `Holdings of mine reporting earnings in the next ${NEXT_DAYS} days: ${named}. What is priced in, and how have they moved after past reports?`,
+    });
+  }
+  const mover = x.items.find((h) => h.check.notable || h.carried || h.check.day);
+  if (mover) {
+    const verb = tr ? (mover.move >= 0 ? "yükseldi" : "düştü") : mover.move >= 0 ? "rise" : "fall";
+    out.push({
+      id: `mover-${mover.ticker}`,
+      kind: "mover",
+      label: tr ? `${mover.ticker} neden hareket etti` : `What moved ${mover.ticker}`,
+      prompt: tr
+        ? `${mover.ticker} ${words} neden ${pct(mover.move, lang)} ${verb}? Bunu neyin sürüklediğini ve portföyüm için ne anlama geldiğini açıkla.`
+        : `Why did ${mover.ticker} ${verb} ${pct(mover.move, lang)} ${words}? Explain what drove it and what it means for my portfolio.`,
+    });
+  }
+  if (x.perf) {
+    const { r, bench, benchName } = x.perf;
+    out.push({
+      id: "benchmark",
+      kind: "benchmark",
+      label: tr ? `${benchName} karşısında nasıl gittim` : `How did I do vs ${benchName}`,
+      prompt: tr
+        ? `Portföyüm ${words} ${moveText(r, lang)}, ${benchName} ise ${moveText(bench, lang)}. Aradaki farkı pozisyon pozisyon açıkla.`
+        : `My portfolio ${moveText(r, lang)} ${words}, while ${benchName} ${moveText(bench, lang)}. What explains the gap, holding by holding?`,
+    });
+  }
+  if (!mover && !x.perf && x.tickers.length) {
+    out.push({
+      id: "portfolio",
+      kind: "portfolio",
+      label: tr ? "Portföyümü ne hareket ettirdi" : "What moved my portfolio",
+      prompt: tr
+        ? `Portföyümde ${words} neler hareket etti? Pozisyonlarımı (${x.tickers.slice(0, 40).join(", ")}) hareketlerine göre sırala ve en büyüklerini açıkla.`
+        : `What moved in my portfolio ${words}? Rank my holdings (${x.tickers.slice(0, 40).join(", ")}) by their move and explain the biggest ones.`,
+    });
+  }
+  return out;
 }
 
 /** A placeholder id from a ticker: "h_brkxb" for BRK.B. Pure. */
@@ -556,12 +860,13 @@ export function buildSummaryFacts(inputs: SummaryInputs): SummaryFacts {
 
   // 1. The portfolio against the benchmark.
   const pm = portfolioMove(inputs);
+  let perf: { r: number; bench: number; benchName: string } | null = null;
   if (pm && pm.covered >= MIN_COVERAGE) {
     const fxNote = setup.currency === "TRY" && pm.fx !== null ? `; dollar returns moved into lira with USD/TRY (TRY=X), which ${moveText(pm.fx, "en")}` : "";
     values.port_move = {
-      text: moveText(pm.r, lang),
+      text: moveText(pm.r, lang, { value: pm.gain, currency: setup.currency }),
       tone: toneOf(pm.r),
-      source: `Your stocks and funds (${pct(pm.covered, "en", 0)} of your portfolio's value; options, crypto and cash left out), each weighted by its value at the start, from Yahoo Finance ${p.open ? "quotes against the previous close" : `daily closes, ${monthDay(p.base, "en")} to ${monthDay(p.session, "en")}`}${fxNote}`,
+      source: `Your stocks and funds (${pct(pm.covered, "en", 0)} of your portfolio's value; options, crypto and cash left out), each weighted by its value at the start, from Yahoo Finance ${p.open ? "quotes against the previous close" : `daily closes, ${monthDay(p.base, "en")} to ${monthDay(p.session, "en")}`}${fxNote}; the amount is their value now minus their value at the start (computed from your holdings)`,
     };
     if (setup.currency === "TRY") values.ccy_note = { text: lang === "tr" ? "TL bazında" : "in lira terms" };
     const bm = benchmarkMove(inputs);
@@ -587,6 +892,7 @@ export function buildSummaryFacts(inputs: SummaryInputs): SummaryFacts {
         source: `Your move minus the benchmark's: ${(gap * 100).toFixed(2)} percentage points (computed)`,
       };
       keys.push("bench_move", "verdict");
+      perf = { r: pm.r, bench: bm.r, benchName: BENCH_NAME[lang][setup.benchmark] };
     } else {
       values.bench_missing = {
         text:
@@ -604,77 +910,141 @@ export function buildSummaryFacts(inputs: SummaryInputs): SummaryFacts {
     sections.push({ key: "perf", kind: "perf", allowed: keys, required: keys.filter((k) => k !== "period" && k !== "ccy_note"), mustName: [], maxSentences: 3, maxWords: 45, template, sig: `perf|${sig(keys)}`, context: { currency: setup.currency === "TRY" ? "Turkish lira" : "US dollars" } });
   } else notes.push(pm ? `Only ${pct(pm.covered, "en", 0)} of the portfolio could be priced; the portfolio line is left out.` : "No holding could be priced; the portfolio line is left out.");
 
-  // 2. Holdings that moved or had news.
-  const items = pickHoldings(inputs, pm);
+  // 2. Holdings: every priced one considered; notable ones get a line, the rest share one.
+  const { items, rest, cut } = pickHoldings(inputs, pm);
+  const ccy = setup.currency;
+  const tr = lang === "tr";
   for (const h of items) {
     const id = tickerId("h", h.ticker);
     const k = (s: string) => `${id}_${s}`;
+    const T = h.ticker;
     const src = inputs.moves[h.symbol];
-    values[k("move")] = { text: moveText(h.move, lang), tone: toneOf(h.move), source: src ? moveSource(h.symbol, src, p, "en") : undefined };
-    values[k("weight")] = { text: weightWords(h.rank, h.weight, lang), source: `${pct(h.weight, "en", 0)} of your priced stocks and funds by today's value; its pull on your portfolio's move: ${(h.pull * 100).toFixed(2)} percentage points (computed from your holdings)` };
-    const keys = [k("move"), k("weight")];
-    // A fund is a basket: no company news and no sector to set it against.
+    // A fund is a basket: no company news, no sector to set it against, no "no clear reason".
     const fund = h.kind === "etf" || h.kind === "fund";
-    const peers = fund ? null : peersWords(h.move, h.etf?.move ?? null, p.kind, lang);
+    const st = h.story;
+    const usual = h.check.typical !== null ? `; its usual move over this many sessions is about ${pct(h.check.typical, "en")} (daily moves of the three months before)` : "";
+    values[k("move")] = {
+      text: moveText(h.move, lang, { value: h.gain, currency: ccy }),
+      tone: toneOf(h.move),
+      source: `${src ? moveSource(h.symbol, src, p, "en") : "Yahoo Finance"}${usual}; the amount is its value now minus its value at the start, in ${ccy}${Math.abs(h.move - h.moveCcy) > 1e-12 ? " with USD/TRY (TRY=X)" : ""} (computed from your holdings)`,
+    };
+    const keys = [k("move")];
+    const required = [k("move")];
+    const peers = fund || h.newsCase === "none" ? null : peersWords(h.move, h.etf?.move ?? null, p.kind, lang);
     if (peers && h.etf) {
       values[k("peers")] = { text: peers, source: `Its sector fund ${h.etf.symbol} ${moveText(h.etf.move, "en")} over the same period (${inputs.moves[h.etf.symbol] ? moveSource(h.etf.symbol, inputs.moves[h.etf.symbol]!, p, "en") : "Yahoo Finance"})` };
       keys.push(k("peers"));
     }
-    if (pm && pm.r !== 0 && Math.sign(h.pull) === Math.sign(pm.r) && Math.abs(h.pull) >= 0.5 * Math.abs(pm.r) && Math.abs(pm.r) >= PULL_MIN[p.kind]) {
-      values[k("carried")] = { text: lang === "tr" ? "portföyündeki hareketin çoğu buradan geldi" : "it accounts for most of your portfolio's move", source: `Its pull of ${(h.pull * 100).toFixed(2)} points against your portfolio's ${(pm.r * 100).toFixed(2)}% (computed)` };
+    if (h.carried && pm) {
+      values[k("carried")] = {
+        text: pm.r > 0 ? (tr ? "portföyündeki kazancın çoğu" : "most of your portfolio's gain") : tr ? "portföyündeki kaybın çoğu" : "most of your portfolio's loss",
+        source: `Its pull of ${(h.pull * 100).toFixed(2)} points against your portfolio's ${(pm.r * 100).toFixed(2)}% (computed)`,
+      };
       keys.push(k("carried"));
     }
-    let template: string;
-    const T = h.ticker;
-    if (h.story) {
-      const st = h.story;
+    const noReason = !fund && (h.newsCase === "no_clear_reason" || (h.check.day !== null && !st));
+    if (noReason) {
+      values[k("noreason")] = { text: tr ? "haberlerde bunu açıklayan net bir neden yok" : "with no clear reason in the news", source: st ? `Falcon's analyses since ${monthDay(p.base, "en")} have no story that explains this move` : `No analyzed story on ${T} since ${monthDay(p.base, "en")} (Falcon news analyses)` };
+      keys.push(k("noreason"));
+      required.push(k("noreason"));
+    }
+    if (h.check.day) {
+      const d = h.check.day;
+      const wd = weekday(d.date);
+      values[k("day")] = {
+        text: tr ? `${DAYS_TR[wd]} günü tek başına ${moveText(d.r, lang)}` : `on ${wd} alone it ${moveText(d.r, lang)}`,
+        tone: toneOf(d.r),
+        source: `Yahoo Finance daily closes for ${h.symbol}, ${monthDay(d.date, "en")} against the session before${src?.vol ? `; its usual daily move is about ${pct(src.vol, "en")}` : ""}`,
+      };
+      keys.push(k("day"));
+      required.push(k("day"));
+    }
+    let mentionAny: string[] = [];
+    let newsKey: string | undefined;
+    if (st) {
       const storySource = `Falcon's analysis of "${st.headline.slice(0, 120)}"`;
-      values[k("what")] = { text: whatOf(st.eventType, lang), source: storySource };
-      keys.push(k("what"));
-      const res = resultWords(st.profit, st.sales, lang);
+      const sentence = st.news;
+      newsKey = k("news");
+      values[newsKey] = {
+        text:
+          h.newsCase === "explains"
+            ? sentence ? (tr ? `"${sentence}" haberi` : newsClause(sentence)) : whatOf(st.eventType, lang)
+            : sentence ? (tr ? `"${sentence}"` : sentence) : whatOf(st.eventType, lang),
+        source: `${storySource}, in its own words`,
+      };
+      keys.push(newsKey);
+      mentionAny = sentence ? keyTerms(sentence, [T, h.name, inputs.stories.find((x) => x.storyId === st.storyId)?.primaryName]) : [];
+      const res = h.newsCase === "explains" ? resultWords(st.profit, st.sales, lang) : null;
       if (res) {
         values[k("result")] = { text: res, source: `${storySource}: earnings against the analyst estimate, from the verified figures` };
         keys.push(k("result"));
+        required.push(k("result"));
       }
-      const why = reasonWords(st, h.move, p.kind, lang);
+      const why = h.newsCase === "explains" ? reasonWords(st, h.move, p.kind, lang) : null;
       if (why) {
         values[k("reason")] = { text: why, source: st.outlook ? `${storySource}: the forecast against the analyst estimate, from the verified figures` : "A pattern, not a measured cause: the company's own explanation was not in the verified figures" };
         keys.push(k("reason"));
+        required.push(k("reason"));
       }
-      template =
-        lang === "tr"
-          ? `${T}, {${k("what")}} sonrasında {${k("move")}}.${res ? ` {${k("result")}}.` : ""}${why ? ` {${k("reason")}}.` : ""}${peers ? ` {${k("peers")}}.` : ""}${values[k("carried")] ? ` {${k("carried")}}.` : ""} Bu hisse {${k("weight")}}.`
-          : `${T} {${k("move")}} after {${k("what")}}.${res ? ` {${k("result")}}.` : ""}${why ? ` {${k("reason")}}.` : ""}${peers ? ` {${k("peers")}}.` : ""}${values[k("carried")] ? ` {${k("carried")}}.` : ""} It is {${k("weight")}}.`;
-    } else if (fund) {
-      template =
-        lang === "tr"
-          ? `${T} {${k("move")}}.${values[k("carried")] ? ` {${k("carried")}}.` : ""} Bu fon {${k("weight")}}.`
-          : `${T} {${k("move")}}.${values[k("carried")] ? ` {${k("carried")}}.` : ""} It is {${k("weight")}}.`;
-    } else {
-      values[k("news")] = { text: lang === "tr" ? "şirkete özel bir haber yoktu" : "there was no company news", source: `No analyzed story on ${T} since ${monthDay(p.base, "en")} (Falcon news analyses)` };
-      keys.push(k("news"));
-      template =
-        lang === "tr"
-          ? `${T} {${k("move")}}. {${k("news")}}${peers ? `, {${k("peers")}}` : ""}.${values[k("carried")] ? ` {${k("carried")}}.` : ""} Bu hisse {${k("weight")}}.`
-          : `${T} {${k("move")}}. {${k("news")}}${peers ? `; {${k("peers")}}` : ""}.${values[k("carried")] ? ` {${k("carried")}}.` : ""} It is {${k("weight")}}.`;
     }
-    const required = keys.filter((x) => !x.endsWith("_peers") && !x.endsWith("_carried"));
+    if (h.weightNote) {
+      values[k("weight")] = { text: weightWords(h.weightNote, lang), source: `${pct(h.weight, "en", 0)} of your priced stocks and funds by today's value${h.weightNote === "largest" ? "" : `; its pull on your portfolio's move: ${(h.pull * 100).toFixed(2)} percentage points`} (computed from your holdings)` };
+      keys.push(k("weight"));
+      required.push(k("weight"));
+    }
+
+    // The template: one shape per case, so lines do not all end the same way.
+    const P = (key: string) => (values[k(key)] ? key : null);
+    const ph = (key: string) => `{${k(key)}}`;
+    let t: string;
+    const dayClause = P("day") ? `; ${ph("day")}${P("noreason") && !st ? `, ${ph("noreason")}` : ""}` : "";
+    const carriedSentence = P("carried") ? (tr ? ` ${ph("carried")} bu ${fund ? "fondan" : "hisseden"} geldi.` : ` That was ${ph("carried")}.`) : "";
+    if (h.newsCase === "explains") {
+      t = tr ? `${T}, ${ph("news")} sonrasında ${ph("move")}.` : `${T} ${ph("move")} after ${ph("news")}.`;
+      if (P("result")) t += ` ${ph("result")}.`;
+      if (P("reason")) t += ` ${ph("reason")}.`;
+      if (P("peers")) t += ` ${ph("peers")}.`;
+      if (P("day")) t += ` ${ph("day")}.`;
+      t += carriedSentence;
+    } else if (h.newsCase === "no_clear_reason") {
+      t = tr ? `${T} ${ph("move")}; ${ph("noreason")}${P("peers") ? `, ${ph("peers")}` : ""}.` : `${T} ${ph("move")} ${ph("noreason")}${P("peers") ? `; ${ph("peers")}` : ""}.`;
+      if (P("day")) t += ` ${ph("day")}.`;
+      t += carriedSentence;
+    } else if (h.newsCase === "small_move") {
+      t = `${T} ${ph("move")}${P("peers") ? `; ${ph("peers")}` : ""}.`;
+      if (P("day")) t += ` ${ph("day")}.`;
+      t += tr ? ` Hakkındaki haber: ${ph("news")}.` : ` The news on it: ${ph("news")}.`;
+      t += carriedSentence;
+    } else if (P("day")) {
+      t = tr ? `${T} {period} ${ph("move")}${dayClause}.${carriedSentence}` : `${T} ${ph("move")} {period}${dayClause}.${carriedSentence}`;
+      keys.push("period");
+    } else {
+      // Carried the portfolio without a notable move of its own, or a notable move of a fund: one sentence.
+      t = P("carried") ? (tr ? `${T} ${ph("move")}; ${ph("carried")} buradan geldi.` : `${T} ${ph("move")}, ${ph("carried")}.`) : `${T} ${ph("move")}.`;
+    }
+    if (h.weightNote) t += tr ? ` Bu ${fund ? "fon" : "hisse"} ${ph("weight")}.` : h.weightNote === "small" ? ` It is only ${ph("weight")}.` : ` It is ${ph("weight")}.`;
+
     sections.push({
-      key: h.ticker,
+      key: T,
       kind: "holding",
-      ticker: h.ticker,
-      ...(h.story ? { storyId: h.story.storyId, headline: h.story.headline } : {}),
-      allowed: keys,
+      ticker: T,
+      ...(st ? { storyId: st.storyId, headline: st.headline } : {}),
+      // In Turkish the news placeholder is the analysis' English line in quotes, for the code template only: the model says it in Turkish.
+      allowed: tr && newsKey ? keys.filter((x) => x !== newsKey) : keys,
       required,
-      mustName: [h.ticker],
+      mustName: [T],
+      ...(newsKey ? { newsKey, mentionAny } : {}),
       maxSentences: 5,
-      maxWords: 70,
-      template,
-      sig: `h|${T}|${sig(keys)}`,
+      maxWords: st ? 80 : 60,
+      template: t,
+      ...(tr && newsKey ? { example: t.replace(`{${newsKey}}`, "<haberin ne olduğu, kendi Türkçe sözlerinle>") } : {}),
+      sig: `h|${T}|${h.newsCase}|${sig(keys)}`,
       context: {
         ticker: T,
         company: h.name,
-        event: h.story ? { type: h.story.eventType.replace(/_/g, " "), headline: maskNumbers(h.story.headline), analysis_note: h.story.note ? maskNumbers(h.story.note) : null } : null,
+        kind: fund ? "fund" : "stock",
+        news_case: h.newsCase,
+        event: st ? { type: st.eventType.replace(/_/g, " "), headline: maskNumbers(st.headline), what_happened: st.news ? maskNumbers(st.news) : null, names_to_keep: mentionAny } : null,
         reason_for_holding: inputs.theses?.[T] ? maskNumbers(inputs.theses[T]!).slice(0, 240) : null,
       },
     });
@@ -685,6 +1055,7 @@ export function buildSummaryFacts(inputs: SummaryInputs): SummaryFacts {
         ? `${cap(periodText, lang)} yatırımlarında kayda değer bir şey olmadı: büyük bir hareket de şirket haberi de yok.`
         : `Nothing notable happened to your holdings ${periodText}: no big moves and no company news.`
       : null;
+  const restLines = items.length ? [cutLine(cut, lang), restLine(rest, lang)].filter((x): x is string => !!x) : [];
 
   // 3. What's coming.
   const next = upcoming(inputs);
@@ -692,8 +1063,8 @@ export function buildSummaryFacts(inputs: SummaryInputs): SummaryFacts {
   if (next === null) notes.push("The calendar did not answer; the coming section is left out.");
   else if (!next.length) {
     nextEmpty = p.kind === "week"
-      ? lang === "tr" ? "Önümüzdeki hafta hisselerin için planlanmış bir şey yok." : "Nothing is scheduled for your stocks next week."
-      : lang === "tr" ? `Önümüzdeki ${NEXT_DAYS} günde hisselerin için planlanmış bir şey yok.` : `Nothing is scheduled for your stocks in the next ${NEXT_DAYS} days.`;
+      ? lang === "tr" ? "Önümüzdeki hafta pozisyonların için planlanmış bir şey yok." : "Nothing is scheduled for your holdings next week."
+      : lang === "tr" ? `Önümüzdeki ${NEXT_DAYS} günde pozisyonların için planlanmış bir şey yok.` : `Nothing is scheduled for your holdings in the next ${NEXT_DAYS} days.`;
   } else {
     const keys: string[] = [];
     const parts: string[] = [];
@@ -749,7 +1120,9 @@ export function buildSummaryFacts(inputs: SummaryInputs): SummaryFacts {
     values,
     sections,
     quietLine,
+    restLines,
     nextEmpty,
+    chips: summaryChips({ lang, period: p, items, next, perf, tickers: [...new Set(inputs.holdings.map((h) => h.ticker))] }),
     notes,
   };
 }
@@ -779,7 +1152,7 @@ export function modelView(f: SummaryFacts): Record<string, unknown> {
       must_use: s.required.map((k) => `{${k}}`),
       max_sentences: s.maxSentences,
       max_words: s.maxWords,
-      example: s.template,
+      example: s.example ?? s.template,
     })),
   };
 }
@@ -790,15 +1163,20 @@ You get a JSON object with sections. Write each section's text in the given lang
 
 Hard rules (a section that breaks one is thrown away and replaced):
 1. Never write a digit (0-9) or a number word (two, half, double, dozen, iki, üç, yüzde, yarı...). Every number is inside a {placeholder}. Write placeholders exactly as given, in braces, and code fills them. Use only the placeholders listed for that section; use every one in "must_use", each once.
-2. Never write a direction or comparison word yourself: no rose, fell, gained, dropped, jumped, slid, beat, missed, above, below, higher, lower, outperformed, trailed, biggest, largest (Turkish: yükseldi, düştü, arttı, azaldı, kazandı, kaybetti, aştı, geride, geriledi, en büyük...). Those come only from the placeholders, which are already worded.
+2. Never write a direction or comparison word yourself: no rose, fell, gained, dropped, jumped, slid, beat, missed, above, below, higher, lower, outperformed, trailed, biggest, largest (Turkish: yükseldi, düştü, arttı, azaldı, kazandı, kaybetti, aştı, geride, geriledi, en büyük...). Those come only from the placeholders, which are already worded. This holds for every word you write, the news in your own words too, even when it is not about a price: in Turkish never use the stems yüksel, düş, art, azal, kazan, kaybet, geri (write "kaydırıyor", "durduruyor", "ara veriyor", "küçültüyor" instead of "azaltıyor").
 3. No advice and no prediction: never buy, sell, hold, should, consider, recommend, expect the stock to, will rise, will fall (Turkish: al, sat, tut, almalı, satmalı, öneririm, tavsiye).
 4. No jargon. Never write EPS, consensus, GAAP, guidance, options imply, implied move, basis points, ETF, sector fund, volatility. If "explain_terms" is true you may use one such term per section, defined once in plain words in parentheses right after it.
 5. No em dashes, no emoji, no exclamation marks, no middle dots, no square brackets. Do not mention Falcon, AI, data or the facts.
 6. Each placeholder's text is shown in "placeholders" with numbers as [number]: it shows you the exact words code will put there, so your grammar fits. A move placeholder is a full verb phrase ("rose [number]", "[number] yükseldi"): never put a verb or "by" in front of it. Read your sentence with each placeholder replaced by its text: it must be correct and natural.
 
 What to write, per section kind:
-- perf: how the portfolio did over the period against the benchmark. Two short sentences, like "Your portfolio {port_move} {period}. {bench} {bench_move}, {verdict}."
-- holding: what happened to that stock and why it matters to this person. Name the ticker. If "event" is given, say in plain words what the news was, using the headline and analysis_note for words only (never their numbers, never their direction words), then the given result and reason placeholders. If {x_news} is given there was no company news: say so. Always say why it matters with {x_weight}. If "reason_for_holding" is given you may tie the news to it in a few words, without judging it.
+- perf: how the portfolio did over the period against the benchmark. Two short sentences, like "Your portfolio {port_move} {period}. {bench} {bench_move}, {verdict}." The move placeholder already carries the money amount in parentheses.
+- holding: what happened to that holding. Name the ticker. Follow "news_case":
+  - "explains": the move came after the news. Say what the news was: use the news placeholder, or say it in your own words from "what_happened" keeping at least one of "names_to_keep" (never its numbers, never direction words). Then the result and reason placeholders when given.
+  - "small_move": the move was small; tell what the news was the same way, but never say or hint that the news caused the move.
+  - "no_clear_reason": nothing in the news explains the move; say so with the no-reason placeholder and never suggest a cause.
+  - "none": just the move, and the other placeholders given.
+  In Turkish there is no news placeholder: write the news in your own Turkish words from "what_happened" (names_to_keep stay as written; the example marks the spot with angle brackets, never write those). Say the weight only if a weight placeholder is given. A placeholder for most of the portfolio's gain or loss, or for one day of the week, must read naturally in your sentence. Vary the sentence shapes; do not end every holding the same way. If "reason_for_holding" is given you may tie the news to it in a few words, without judging it.
 - next: one short sentence per event, naming the ticker, with its placeholders.
 - context: one sentence on the whole market, only with its placeholders.
 The "example" shows a correct text for each section; improve its flow, keep its facts, add no new facts. Keep within max_sentences and max_words.`;
@@ -844,7 +1222,7 @@ const PREDICTION = /\b(?:will (?:rise|fall|climb|drop|go up|go down)|is (?:likel
  * definition in parentheses when the member asked for terms), a required
  * placeholder or ticker missing, a middle dot, too many words. Pure.
  */
-export function sectionProblems(text: unknown, s: Pick<Section, "allowed" | "required" | "mustName" | "maxSentences" | "maxWords">, lang: Lang, explainTerms: boolean): string[] {
+export function sectionProblems(text: unknown, s: Pick<Section, "allowed" | "required" | "mustName" | "maxSentences" | "maxWords" | "newsKey" | "mentionAny">, lang: Lang, explainTerms: boolean): string[] {
   const p = templateProblems(text, new Set(s.allowed), s.maxSentences);
   if (typeof text !== "string" || !text.trim()) return p;
   const bare = text.replace(PLACEHOLDER, " ");
@@ -852,7 +1230,14 @@ export function sectionProblems(text: unknown, s: Pick<Section, "allowed" | "req
   for (const r of s.required) if (!used.includes(r)) p.push(`missing {${r}}`);
   for (const k of new Set(used)) if (used.filter((u) => u === k).length > 1) p.push(`{${k}} used twice`);
   for (const n of s.mustName) if (!bare.toUpperCase().includes(n.toUpperCase())) p.push(`does not name ${n}`);
+  // What the news was must be said: its placeholder, or the news in the model's own words keeping one of its names.
+  if (s.newsKey && !used.includes(s.newsKey)) {
+    const terms = s.mentionAny ?? [];
+    const kept = terms.some((t) => new RegExp(`(?:^|[^\\p{L}])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "iu").test(bare));
+    if (terms.length ? !kept : lang !== "tr") p.push("does not say what the news was");
+  }
   if (/·/.test(bare)) p.push("middle dot");
+  if (/[<>]/.test(bare)) p.push("angle bracket");
   const nw = (lang === "tr" ? NUMBER_WORDS_TR : NUMBER_WORDS_EN).exec(bare) ?? NUMBER_WORDS_EN.exec(bare);
   if (nw) p.push(`number word "${nw[0].trim()}"`);
   if (lang === "tr") {
@@ -905,7 +1290,7 @@ export const partsText = (parts: readonly SummaryPart[]) => parts.map((x) => x.t
 
 /* ================================================================== assembly */
 
-export type SummaryLine = { key: string; kind: SectionKind | "quiet" | "next_empty"; parts: SummaryPart[]; written: "model" | "template" | "code"; ticker?: string; storyId?: string; headline?: string };
+export type SummaryLine = { key: string; kind: SectionKind | "quiet" | "rest" | "next_empty"; parts: SummaryPart[]; written: "model" | "template" | "code"; ticker?: string; storyId?: string; headline?: string };
 
 export type PortfolioSummary = {
   v: 1;
@@ -922,6 +1307,8 @@ export type PortfolioSummary = {
   /** The settings it used, and whether the member saved them (defaults otherwise). */
   setup: SummarySetup;
   setupSaved: boolean;
+  /** Suggestion chips from this portfolio (only held tickers named); empty without one. */
+  chips: SummaryChip[];
   problems: string[];
   notes: string[];
 };
@@ -978,6 +1365,7 @@ export function assembleSummary(f: SummaryFacts, wording: Wording | null, meta: 
   };
   for (const s of f.sections.filter((x) => x.kind === "perf")) lines.push(line(s));
   for (const s of f.sections.filter((x) => x.kind === "holding")) lines.push(line(s));
+  f.restLines.forEach((text, i) => lines.push({ key: `rest${i}`, kind: "rest", parts: [{ text }], written: "code" }));
   if (f.quietLine) lines.push({ key: "quiet", kind: "quiet", parts: [{ text: f.quietLine }], written: "code" });
   for (const s of f.sections.filter((x) => x.kind === "context")) lines.push(line(s));
   for (const s of f.sections.filter((x) => x.kind === "next")) lines.push(line(s));
@@ -995,6 +1383,7 @@ export function assembleSummary(f: SummaryFacts, wording: Wording | null, meta: 
     model: model ? meta.model : null,
     setup: f.setup,
     setupSaved: meta.setupSaved,
+    chips: f.chips,
     problems,
     notes: f.notes,
   };
@@ -1004,7 +1393,7 @@ export function assembleSummary(f: SummaryFacts, wording: Wording | null, meta: 
 export function noPortfolioSummary(setup: SummarySetup, saved: boolean, nowMs: number): PortfolioSummary {
   const lang = setup.language;
   const text = lang === "tr" ? "Bir portföy bağladığında burası her gün kendi yatırımlarının özeti olacak." : "Connect a portfolio and this becomes a daily summary of your own holdings.";
-  return { v: 1, state: "no_portfolio", lang, heading: HEADINGS[lang].heading, periodLabel: "", nextHeading: HEADINGS[lang].next, asOf: new Date(nowMs).toISOString(), lines: [{ key: "empty", kind: "quiet", parts: [{ text }], written: "code" }], written: "template", model: null, setup, setupSaved: saved, problems: [], notes: [] };
+  return { v: 1, state: "no_portfolio", lang, heading: HEADINGS[lang].heading, periodLabel: "", nextHeading: HEADINGS[lang].next, asOf: new Date(nowMs).toISOString(), lines: [{ key: "empty", kind: "quiet", parts: [{ text }], written: "code" }], written: "template", model: null, setup, setupSaved: saved, chips: [], problems: [], notes: [] };
 }
 
 /** The holdings' signature: a change (a name added or gone, a weight moving past a rounding step) asks for new wording. Pure. */

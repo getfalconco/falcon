@@ -29,8 +29,9 @@ import { useOfficeRun, type OfficeRun } from "./office-run";
 /**
  * The top of the Today page: a greeting by the member's local time, a
  * composer that opens a new Falcon AI chat and sends what was typed (with any
- * images), suggestion chips built from the market calendar, the portfolio
- * and high impact news (lib/workspace/today-suggestions.ts), and the Daily
+ * images), suggestion chips built from the member's portfolio (the Daily
+ * summary's own chips), the market calendar and high impact news
+ * (lib/workspace/today-suggestions.ts), and the Daily
  * summary: the reader's own portfolio (/api/today/summary,
  * lib/today/portfolio-summary.ts).
  * Above them all, the card stack: "Your portfolio is being processed" while
@@ -83,6 +84,8 @@ export type TodaySetup = { open: boolean; onOpen: () => void; onClose: () => voi
 
 export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: TodaySetup }) {
   const data = useTodayData();
+  // Read once here: the chips are built from the summary's portfolio (its own chips), the summary shows it.
+  const summary = useSummary(signedIn);
   const showConnect = useConnectCard();
   const showHoldings = useHoldingsCard();
   const office = useOfficeRun();
@@ -137,10 +140,10 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
             <Composer />
           </div>
           <div className="today-in" style={entranceDelay(first + 2)}>
-            <Suggestions data={data} />
+            <Suggestions data={data} chips={summary.summary?.state === "ok" ? (summary.summary.chips ?? null) : null} />
           </div>
           <div className="today-in" style={entranceDelay(first + 3)}>
-            <Summary signedIn={signedIn} slotDelay={(first + 3) * ENTRANCE_STEP_MS} />
+            <Summary state={summary} slotDelay={(first + 3) * ENTRANCE_STEP_MS} />
           </div>
           {positions && !side ? (
             <div className={`today-in ${SECTION_GAP}`} style={entranceDelay(first + 4)}>
@@ -1049,8 +1052,9 @@ function useTodayData(): TodayData | null {
 
 /* ---------------------------------------------------------- suggestions */
 
-function Suggestions({ data }: { data: TodayData | null }) {
-  const items = useMemo(() => (data ? buildSuggestions(data) : null), [data]);
+/** The chips: the summary's portfolio chips first when it has them (only held tickers), then the market and generic ones. */
+function Suggestions({ data, chips }: { data: TodayData | null; chips: PortfolioSummary["chips"] | null }) {
+  const items = useMemo(() => (data ? buildSuggestions({ ...data, portfolioChips: chips }) : null), [data, chips]);
   const [more, setMore] = useState(false);
   const listId = useId();
   if (!items) {
@@ -1234,8 +1238,8 @@ const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-for
  * out and the text comes in piece by piece. A summary already read in this
  * tab skips the skeleton and comes in with the page's entrance.
  */
-function Summary({ signedIn, slotDelay }: { signedIn: boolean; slotDelay: number }) {
-  const { summary, cached } = useSummary(signedIn);
+function Summary({ state, slotDelay }: { state: { summary: PortfolioSummary | null; cached: boolean }; slotDelay: number }) {
+  const { summary, cached } = state;
   const card = useStoryCard(summary);
   const { openTicker } = useWorkspace();
   const ready = !!summary;
@@ -1316,7 +1320,8 @@ function SummaryBody({ summary, headingId, baseDelay, openStory }: { summary: Po
   const piece = () => ({ "--piece-delay": `${baseDelay + PIECE_STEP_MS * step++}ms` }) as CSSProperties;
   const lines = summary.lines;
   const top = lines.filter((l) => l.kind === "perf" || l.kind === "quiet");
-  const held = lines.filter((l) => l.kind === "holding");
+  // The holdings' lines, then the one naming those with nothing notable ("Nothing notable in MP and XAR.").
+  const held = lines.filter((l) => l.kind === "holding" || l.kind === "rest");
   const context = lines.filter((l) => l.kind === "context");
   const next = lines.filter((l) => l.kind === "next" || l.kind === "next_empty");
   return (

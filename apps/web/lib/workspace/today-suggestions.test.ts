@@ -24,7 +24,7 @@ test("dates", () => {
   assert.equal(dayLabel("2026-12-14"), "Mon Dec 14");
 });
 
-test("earnings today, portfolio, news, own names, macro, then generic", () => {
+test("no portfolio: the market's earnings today, news, macro, then generic", () => {
   const out = buildSuggestions({
     today,
     windowEnd,
@@ -35,19 +35,47 @@ test("earnings today, portfolio, news, own names, macro, then generic", () => {
       ev("earnings", "ORCL", "2026-12-14"),
       ev("macro", null, today, { allDay: false, end: "2026-12-10T14:00:00Z", timeLabel: "8:30 AM ET" }),
     ],
-    portfolio: ["ORCL", "AAPL"],
+    portfolio: [],
     news: [{ datetime: "2026-12-10T13:00:00Z", tickers: ["CIEN"] }, { datetime: "2026-12-08T13:00:00Z", tickers: ["OLD"] }],
   });
   assert.deepEqual(
     out.map((s) => s.id),
-    ["earnings-today", "portfolio", "news", "reporting", "macro", "market", "strategy"],
+    ["earnings-today", "news", "macro", "market", "strategy"],
   );
   assert.equal(out[0]!.label, "Earnings today: CIEN, COST");
   assert.match(out[0]!.prompt, /CIEN \(before the open\), COST \(after the close\)/);
-  assert.match(out[2]!.prompt, /on CIEN\)/);
-  assert.doesNotMatch(out[2]!.prompt, /OLD/);
-  assert.match(out[3]!.prompt, /ORCL \(Mon Dec 14\)/);
-  assert.match(out[4]!.prompt, /CPI inflation report \(today, 8:30 AM ET, already out\)/);
+  assert.match(out[1]!.prompt, /on CIEN\)/);
+  assert.doesNotMatch(out[1]!.prompt, /OLD/);
+  assert.match(out[2]!.prompt, /CPI inflation report \(today, 8:30 AM ET, already out\)/);
+});
+
+test("a portfolio: only held names' earnings, never another ticker's", () => {
+  const events = [ev("earnings", "PAYX", "2026-12-14"), ev("earnings", "ORCL", "2026-12-15", { details: { when: "after the close" } })];
+  const out = buildSuggestions({ today, windowEnd, nowMs, events, portfolio: ["ORCL", "AAPL"], news: [] });
+  assert.deepEqual(out.map((s) => s.id), ["reporting", "portfolio", "market", "strategy"]);
+  assert.equal(out[0]!.label, "My earnings ahead: ORCL");
+  assert.match(out[0]!.prompt, /ORCL \(Tue Dec 15, after the close\)/);
+  assert.ok(!out.some((s) => s.label.includes("PAYX") || s.prompt.includes("PAYX")));
+  // Nothing held reports: no earnings chip at all.
+  const none = buildSuggestions({ today, windowEnd, nowMs, events: [ev("earnings", "PAYX", "2026-12-14")], portfolio: ["AAPL"], news: [] });
+  assert.ok(!none.some((s) => /earnings/i.test(s.label)));
+});
+
+test("the summary's portfolio chips lead and replace the generic portfolio ones", () => {
+  const out = buildSuggestions({
+    today,
+    windowEnd,
+    nowMs,
+    events: [ev("earnings", "PAYX", "2026-12-14")],
+    portfolio: ["AAPL", "MP", "XAR", "VOOG"],
+    news: [],
+    portfolioChips: [
+      { id: "mover-VOOG", kind: "mover", label: "What moved VOOG", prompt: "Why did VOOG rise 5.2% this week?" },
+      { id: "benchmark", kind: "benchmark", label: "How did I do vs the S&P 500", prompt: "My portfolio rose 1.5% this week..." },
+    ],
+  });
+  assert.deepEqual(out.slice(0, 2).map((s) => s.label), ["What moved VOOG", "How did I do vs the S&P 500"]);
+  assert.ok(!out.some((s) => s.id === "portfolio" || s.id === "reporting" || s.id.startsWith("earnings")));
 });
 
 test("no sources: only generic, accurate prompts", () => {
