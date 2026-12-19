@@ -192,7 +192,7 @@ export function TwinChart({ curves, range, currency, hidden, height }: { curves:
           width={w}
           height={height}
           role="img"
-          aria-label={`Falcon ${pctText(curves.falcon.pct ?? 0, 1)} and yours ${pctText(curves.yours.pct ?? 0, 1)} over ${range}`}
+          aria-label={`Falcon Duo ${pctText(curves.falcon.pct ?? 0, 1)} and yours ${pctText(curves.yours.pct ?? 0, 1)} over ${range}`}
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
           className="block touch-none select-none"

@@ -6,7 +6,7 @@
  *   office_docs       search the office's documents (summaries and ids); free, the first place Falcon looks
  *   office_doc        one document whole: rendered text, its figures with sources, its input chain
  *   office_portfolio  the member's own positions as weights and returns, latest risk brief, theses and watch rules
- *   office_twin       Falcon's paper copy of the member's portfolio as weights, its trades and reasons, against the real one
+ *   office_twin       Falcon Duo (Falcon's own paper portfolio, started with the member's money) as weights, its trades and reasons, against the real one
  *
  * The member's own money never reaches the model: office_portfolio and
  * office_twin return weights, percent returns, tickers, theses and rules, never
@@ -148,7 +148,7 @@ export const OFFICE_TOOLS = [
   {
     name: "office_twin",
     description:
-      "Falcon's paper copy of the member's portfolio (the Twin): what it holds now as weights, every paper trade (what it did, its size as a % of the copy, Falcon's reason), and how it compares with the member's real portfolio (weights side by side, the copy's change since it started, %). It never gives dollar amounts or share counts. Every trade is on paper and labelled \"On paper, not advice\". Until the Twin has traded, the copy holds exactly what the member holds.",
+      "Falcon Duo, Falcon's own paper portfolio, started with the same money as the member's portfolio and built and managed by the office: what it holds now as weights, every paper trade (what it did, its size as a % of Falcon Duo, Falcon's reason), and how it compares with the member's real portfolio (weights side by side, Falcon Duo's change since it started, %). It never gives dollar amounts or share counts. Every trade is on paper and labelled \"On paper, not advice\". Until Falcon has built it, it holds no positions of its own yet.",
     input_schema: {
       type: "object",
       properties: { trades: { type: "integer", minimum: 0, maximum: 30, description: "Recent paper trades to include (default 10)." } },
@@ -240,7 +240,7 @@ export function officeToolLabel(name: string, input: unknown, phase: "running" |
     case "office_portfolio":
       return `${run ? "Reading" : "Read"} your portfolio and theses`;
     case "office_twin":
-      return `${run ? "Reading" : "Read"} Falcon's paper copy of your portfolio`;
+      return `${run ? "Reading" : "Read"} Falcon Duo`;
     case "office_run": {
       const q = (MEMBER_QUEUES as readonly string[]).includes(String(i.queue)) ? (i.queue as MemberQueue) : "research";
       const [a, b] = QUEUE_RUNNING[q];
@@ -360,7 +360,7 @@ export function portfolioResult(h: OfficeHoldings | null, riskBrief: (DocSummary
 
 type TwinHolding = { ticker: string; shares: number };
 
-/** One paper trade as office_twin reads it: the action word, its size as a share of the copy, Falcon's reason. */
+/** One paper trade as office_twin reads it: the action word, its size as a share of Falcon Duo, Falcon's reason. */
 export type TwinTradeIn = Pick<TwinTrade, "day" | "at" | "ticker" | "side" | "docId"> & { reason?: string | null; action?: string | null; sizePct?: number | null; weightAfterPct?: number | null };
 
 const ACTION_WORDS: Record<string, string> = { buy: "bought", add: "added to", trim: "trimmed", exit: "sold all of" };
@@ -423,21 +423,22 @@ export function twinResult(
           ...(twinValue !== null ? { cashPct: pctOf(book.cash, twinValue) } : {}),
           ...(twinValue !== null && book.startValue > 0 ? { twinChangePct: round(((twinValue - book.startValue) / book.startValue) * 100, 2) } : {}),
         }
-      : { note: "Falcon's copy has not traded yet: it holds exactly what the member holds." }),
+      : { note: "Falcon Duo does not exist yet: Falcon builds it from the member's starting money. The weights shown are the member's own." }),
+    ...(book && !trades.length ? { note: "Falcon has not built Falcon Duo yet: it is still the member's starting money." } : {}),
     holdings: tickers.slice(0, 60).map((t) => ({ ticker: t, twinWeightPct: twinWeight(t), yourWeightPct: yours.has(t) ? round(yours.get(t)!.weight, 1) : 0 })),
     trades: trades.map((t) => ({
       day: t.day,
       at: t.at,
       ticker: t.ticker,
       action: (t.action && ACTION_WORDS[t.action]) || (t.side === "buy" ? "bought" : "sold"),
-      ...(t.sizePct !== undefined && t.sizePct !== null ? { sizePctOfCopy: t.sizePct } : {}),
+      ...(t.sizePct !== undefined && t.sizePct !== null ? { sizePctOfDuo: t.sizePct } : {}),
       ...(t.weightAfterPct !== undefined && t.weightAfterPct !== null ? { weightAfterPct: t.weightAfterPct } : {}),
       reason: t.reason ?? null,
       ...(t.docId ? { docId: t.docId } : {}),
       label: PAPER_LABEL,
     })),
-    money: "Weights and percent changes only. Falcon never shares dollar amounts or share counts of the member's portfolio or its copy with you; for what either is worth, point them to the Falcon vs Yours card.",
-    source: "Falcon's paper copy (twin_books, twin_trades), weighted with live quotes or the last close.",
+    money: "Weights and percent changes only. Falcon never shares dollar amounts or share counts of the member's portfolio or Falcon Duo with you; for what either is worth, point them to the Falcon vs Yours card.",
+    source: "Falcon Duo, Falcon's paper portfolio (twin_books, twin_trades), weighted with live quotes or the last close.",
   };
 }
 

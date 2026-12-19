@@ -33,12 +33,13 @@ import { FALCON_COLOR, TwinChart, YOURS_COLOR, useTwinHistory } from "./TwinChar
 /**
  * The Today page's portfolio card, "Falcon vs Yours", beside the main column
  * on wide panes (under it on narrow ones; placed by TodayHome). Two
- * portfolios side by side: the member's, and Falcon's paper copy (the
- * Analyst Office's Twin), an exact copy until its first paper trade
+ * portfolios side by side: the member's, and Falcon Duo, Falcon's own paper
+ * portfolio started with the same money (the Analyst Office's Twin). Until
+ * Falcon has built it, the card shows the member's portfolio on both sides
  * (lib/workspace/twin.ts falconTwin: same holdings, weights and value, so the
- * two match and "vs. You" is 0.00%), then its own value, weights and returns
- * from the server (the equity answer's `falcon`), its last trade named under
- * the table with "On paper, not advice". Nothing here trades or advises.
+ * two match and "vs. You" is 0.00%); then Falcon Duo's own value, weights and
+ * returns from the server (the equity answer's `falcon`), its last trade named
+ * under the table with "On paper, not advice". Nothing here trades or advises.
  *
  * Top to bottom: both values; the chart (TwinChart.tsx: the member's real
  * history from their saved holdings x market prices, both lines ending at
@@ -240,8 +241,8 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
             <InfoTip
               text={
                 twin.source === "twin"
-                  ? `Falcon's analysts run a paper copy of your portfolio and change it when their research gives a reason, so you can compare the two. ${PAPER_LABEL}.`
-                  : "Falcon's analysts will run a copy of your portfolio and improve it over time, so you can compare the two. For now it is the same as yours."
+                  ? `Falcon Duo is Falcon's own portfolio, started with the same money as yours and managed by its analysts, so you can compare the two. ${PAPER_LABEL}.`
+                  : "Falcon Duo will be Falcon's own portfolio, started with the same money as yours and managed by its analysts, so you can compare the two. Until Falcon builds it, both sides show yours."
               }
             />
           </div>
@@ -257,7 +258,7 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
           </button>
         </div>
         <div className="mt-1 grid grid-cols-2 gap-3">
-          <BigValue value={big(twin.falcon.value)} label="Falcon" color={FALCON_COLOR} />
+          <BigValue value={big(twin.falcon.value)} label="Falcon Duo" color={FALCON_COLOR} />
           <BigValue value={big(twin.yours.value)} label="Yours" color={YOURS_COLOR} />
         </div>
       </div>
@@ -305,7 +306,7 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
       </div>
 
       <div className="mx-4 mt-2.5 grid shrink-0 grid-cols-2 border-t border-line/[0.08]">
-        <Stat label="Portfolio Value" title="Falcon's portfolio, cash included" className="border-b border-r pr-3">
+        <Stat label="Portfolio Value" title="Falcon Duo, cash included" className="border-b border-r pr-3">
           <span className="text-fore">{big(twin.falcon.value)}</span>
           {twin.falcon.day ? (
             <Sub title={day?.when === "last session" ? "The last session's change" : "Today's change"}>
@@ -316,7 +317,7 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
             </Sub>
           ) : null}
         </Stat>
-        <Stat label="Total Return" tag={rangeTag} title={returns.basis === "cost" ? "Falcon's return since what was paid, at the prices below" : rangeTitle} className="border-b pl-3">
+        <Stat label="Total Return" tag={rangeTag} title={returns.basis === "cost" ? "Falcon Duo's return since what was paid, at the prices below" : rangeTitle} className="border-b pl-3">
           <Ret pct={returns.falcon} />
         </Stat>
         <Stat label="Your Return" tag={rangeTag} title={returns.basis === "cost" ? "Your return since what you paid, at the prices below" : rangeTitle} className="border-r pr-3">
@@ -327,7 +328,7 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
             </Sub>
           ) : null}
         </Stat>
-        <Stat label="vs. You" title="Falcon's return minus yours, in percentage points" className="pl-3">
+        <Stat label="vs. You" title="Falcon Duo's return minus yours, in percentage points" className="pl-3">
           <Ret pct={returns.vs} />
         </Stat>
       </div>
@@ -360,7 +361,7 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
           <div className="border-t border-line/[0.06] px-4 py-2.5 text-fs-12 leading-fs-18 text-quiet">
             {lastTrade ? (
               <p className={model.missing.length || model.prices || historyNote ? "mb-1" : undefined}>
-                Falcon&apos;s last trade: {lastTrade.verb} <span className="font-medium text-fore-4">{lastTrade.ticker}</span> on {dateText(lastTrade.at)}. {PAPER_LABEL}.
+                Falcon Duo&apos;s last trade: {lastTrade.verb} <span className="font-medium text-fore-4">{lastTrade.ticker}</span> on {dateText(lastTrade.at)}. {PAPER_LABEL}.
               </p>
             ) : null}
             {model.missing.length ? <MissingCostNote missing={model.missing} editable={editable} data={holdings.data} saveImport={saveImport} /> : null}

@@ -1,7 +1,8 @@
 /**
- * The Twin on the website (server only): keeping a member's paper copy in
- * step with the book lifecycle (packages/engine/src/office/twin-book.ts),
- * and Falcon's side of the Falcon vs Yours card once the copy has traded
+ * The Twin (Falcon Duo) on the website (server only): keeping a member's
+ * book in step with its lifecycle (packages/engine/src/office/twin-book.ts:
+ * cash equal to their portfolio until Falcon builds it), and Falcon Duo's
+ * side of the Falcon vs Yours card once it has traded
  * (lib/workspace/twin.ts FalconAnswer), served with the member's history by
  * /api/portfolio/equity?twin=1. Every figure from code at live prices; the
  * browser gets values and weights, never the copy's quantities. Reads the
@@ -16,8 +17,9 @@ import { downsample, seriesSymbol, snapshotPoints, type HoldingsSnapshot, type P
 import { falconFigures, twinSeedCash, twinSnapshots, twinTradeViews, type FalconAnswer, type TwinBookHistory } from "../workspace/twin";
 
 /**
- * After a save (`reseed`: the copy follows the member until its first
- * trade) or when Meet Falcon is written (made if missing, else kept). Never
+ * After a save (`reseed`: the starting money follows the member's value
+ * until Falcon builds the book) or when Meet Falcon is written (made if
+ * missing, else kept). Never
  * throws; logs an error code only.
  */
 export async function syncMemberTwin(userId: string, reseed: boolean): Promise<void> {

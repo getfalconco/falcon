@@ -3,14 +3,14 @@ import type { AllTime } from "./positions-view";
 
 /**
  * Pure: the Today page's "Falcon vs Yours" card (today/TodayPositions.tsx).
- * Two portfolios side by side: the member's, and Falcon's, its paper copy
- * (the Analyst Office's Twin: twin_books and twin_trades). Until the copy's
- * first paper trade it is the member's portfolio exactly (same holdings,
- * weights, value and cost), so both lines, both values and both weight
- * columns match and "vs. You" is 0.00%. Once it has traded, `falconTwin`
- * shows the copy's own value, weights and returns from the server's answer
- * (FalconAnswer, /api/portfolio/equity?twin=1). Nothing here trades, stores
- * or advises.
+ * Two portfolios side by side: the member's, and Falcon Duo, Falcon's own
+ * paper portfolio started with the same money (the Analyst Office's Twin:
+ * twin_books and twin_trades). Until Falcon has built it (no paper trade
+ * yet) both sides show the member's portfolio (same holdings, weights, value
+ * and cost), so both lines, both values and both weight columns match and
+ * "vs. You" is 0.00%. Once it has traded, `falconTwin` shows Falcon Duo's own
+ * value, weights and returns from the server's answer (FalconAnswer,
+ * /api/portfolio/equity?twin=1). Nothing here trades, stores or advises.
  *
  * The lines are real history (holdings snapshots x market prices,
  * /api/portfolio/equity, lib/workspace/equity.ts) as time-weighted returns

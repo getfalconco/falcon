@@ -173,7 +173,7 @@ test("office_portfolio: positions, theses and rules of this member", () => {
   assert.equal(portfolioResult({ ...HOLDINGS, paper: true }, null, [], []).paper, true);
 });
 
-test("office_twin: without a book the copy is the member's holdings; every trade is on paper", () => {
+test("office_twin: without a book the weights are the member's own; every trade is on paper", () => {
   const prices = { MP: 45.5, AAPL: 227.5, NVDA: 180 };
   const copy = twinResult(null, [], HOLDINGS, prices);
   assert.equal(copy.status, "copy");
@@ -190,7 +190,7 @@ test("office_twin: without a book the copy is the member's holdings; every trade
   const r = twinResult(book, [trade], HOLDINGS, prices);
   assert.equal(r.trades[0]!.label, PAPER_LABEL);
   assert.equal(r.trades[0]!.action, "trimmed");
-  assert.equal(r.trades[0]!.sizePctOfCopy, 20);
+  assert.equal(r.trades[0]!.sizePctOfDuo, 20);
   assert.equal(r.trades[0]!.reason, "Cut MP after the guidance");
   assert.deepEqual(r.holdings.find((h) => h.ticker === "MP"), { ticker: "MP", twinWeightPct: 20, yourWeightPct: 40.1 });
   assert.equal((r as { cashPct?: number }).cashPct, 20);
