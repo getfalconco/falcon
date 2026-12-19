@@ -16,6 +16,7 @@ import type { Icon } from "../shell/ui";
 import { SectionHeading, Segmented, SettingRow, TextSelect, type Option } from "./controls";
 import { AccountSettings } from "./AccountSettings";
 import { NOTIFICATION_TERMS, NotificationsSection } from "./NotificationsSection";
+import { BILLING_TERMS, BillingSection } from "./BillingSection";
 
 /**
  * Settings, laid out after the Claude desktop app's Settings dialog (about
@@ -109,15 +110,16 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
   const rows = general.filter((r) => hit(r.title));
   const appearanceHits = rows.length > 0;
   const notificationsHits = NOTIFICATION_TERMS.some(hit);
+  const billingHits = BILLING_TERMS.some(hit);
   const portfolioHits = hit("Clear portfolio") || hit("Holdings") || hit("Accounts") || hit("Positions") || hit("Paper") || hit("Position cap");
   const accountHits =
     hit("Profile") || hit("Profile photo") || hit("Full name") || hit("What should Falcon call you?") || hit("What best describes your work?") || hit("Account ID") || hit("Where you're logged in") || hit("Log out of all devices");
   const nav = useMemo(
     () =>
-      NAV.map((g) => g.filter((n) => !query || n.label.toLowerCase().includes(query) || (n.id === "appearance" && appearanceHits) || (n.id === "portfolio" && portfolioHits) || (n.id === "account" && accountHits) || (n.id === "notifications" && notificationsHits))).filter(
+      NAV.map((g) => g.filter((n) => !query || n.label.toLowerCase().includes(query) || (n.id === "appearance" && appearanceHits) || (n.id === "portfolio" && portfolioHits) || (n.id === "account" && accountHits) || (n.id === "notifications" && notificationsHits) || (n.id === "billing" && billingHits))).filter(
         (g) => g.length,
       ),
-    [accountHits, appearanceHits, notificationsHits, portfolioHits, query],
+    [accountHits, appearanceHits, billingHits, notificationsHits, portfolioHits, query],
   );
   const visible = nav.flat().map((n) => n.id);
   // While searching, the right side shows the first section that matches when the open one does not.
@@ -240,6 +242,8 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
               <AccountSettings headingId={`${baseId}-account`} />
             ) : shown === "notifications" ? (
               <NotificationsSection headingId={`${baseId}-notifications`} />
+            ) : shown === "billing" ? (
+              <BillingSection headingId={`${baseId}-billing`} />
             ) : shown === "portfolio" ? (
               <PortfolioSettings headingId={`${baseId}-portfolio`} />
             ) : shown ? (
