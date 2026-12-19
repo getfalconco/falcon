@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
 import { AVATAR_BUCKET } from "./avatar";
@@ -41,10 +41,47 @@ const URL_TTL_S = 3600;
 const cache = new Map<string, { url: string; until: number }>();
 const listeners = new Set<() => void>();
 
-/** Forget cached photo URLs (after an upload replaces the file at the same path). */
+/** Forget cached photo URLs (after the photo is removed). */
 export function invalidateAvatar(): void {
+  for (const hit of cache.values()) if (hit.url.startsWith("blob:")) URL.revokeObjectURL(hit.url);
   cache.clear();
   listeners.forEach((l) => l());
+}
+
+/**
+ * Show a just-uploaded photo everywhere at once from its local copy (an
+ * object URL), with no round trip; a later visit signs a fresh URL as usual.
+ */
+export function primeAvatar(path: string, localUrl: string): void {
+  for (const [key, hit] of cache) {
+    if (hit.url.startsWith("blob:") && hit.url !== localUrl) URL.revokeObjectURL(hit.url);
+    cache.delete(key);
+  }
+  cache.set(path, { url: localUrl, until: Number.POSITIVE_INFINITY });
+  listeners.forEach((l) => l());
+}
+
+/* The preview (no account) keeps a picked photo in memory only, for this page. */
+let previewPhoto: string | null = null;
+const previewListeners = new Set<() => void>();
+
+export function setPreviewPhoto(url: string | null): void {
+  if (previewPhoto && previewPhoto !== url) URL.revokeObjectURL(previewPhoto);
+  previewPhoto = url;
+  previewListeners.forEach((l) => l());
+}
+
+export function usePreviewPhoto(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      previewListeners.add(l);
+      return () => {
+        previewListeners.delete(l);
+      };
+    },
+    () => previewPhoto,
+    () => null,
+  );
 }
 
 /** A short-lived signed URL for the member's own photo, or null (none, loading, or the bucket is not there yet). */

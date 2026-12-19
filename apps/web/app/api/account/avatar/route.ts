@@ -7,10 +7,10 @@ import { bearerToken, userFromAccessToken } from "@/lib/auth-server";
  * GET: whether profile photos can be uploaded yet, i.e. whether the private
  * `avatars` bucket exists (supabase/migrations/20261124_avatars_bucket.sql).
  * Until it does, Settings shows the monogram with a quiet note. The upload
- * itself goes straight from the browser to Supabase Storage with the member's
- * own token (a 10MB body would not fit through a Netlify function); the
- * bucket's size and type limits and its per-user policies enforce the rules
- * on the server side.
+ * itself (a 512px square the browser has already cropped and re-encoded)
+ * goes straight from the browser to Supabase Storage with the member's own
+ * token; the bucket's size and type limits and its per-user policies enforce
+ * the rules on the server side.
  */
 
 export const dynamic = "force-dynamic";

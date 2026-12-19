@@ -1,11 +1,13 @@
 -- Profile photos for Settings > Account. Private bucket: each member reads and
 -- writes only their own file, `<user_id>/avatar.<png|jpg|webp>`, and the app
--- shows it through a short-lived signed URL. The size and type limits match
--- lib/account/avatar.ts, so Storage rejects anything the browser check misses.
--- The path is kept in auth user_metadata.avatar_path.
+-- shows it through a short-lived signed URL. The browser crops and re-encodes
+-- the picked image to a 512px WebP or JPEG before upload, so 1MB is plenty;
+-- the size and type limits match lib/account/avatar.ts, so Storage rejects
+-- anything the browser check misses. The path is kept in auth
+-- user_metadata.avatar_path.
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('avatars', 'avatars', false, 10485760, array['image/png', 'image/jpeg', 'image/webp'])
+values ('avatars', 'avatars', false, 1048576, array['image/png', 'image/jpeg', 'image/webp'])
 on conflict (id) do update set
   public = false,
   file_size_limit = excluded.file_size_limit,

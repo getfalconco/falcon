@@ -5,9 +5,10 @@ import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from "react"
 import type { User } from "@supabase/supabase-js";
 import { Check, ChevronDown, Copy, Loader2 } from "lucide-react";
 import { requireSupabase } from "@/lib/supabase";
-import { AVATAR_ACCEPT, AVATAR_BUCKET, AVATAR_EXTS, avatarPath, checkAvatar, isOwnAvatarPath, monogram } from "@/lib/account/avatar";
+import { AVATAR_ACCEPT, AVATAR_BUCKET, AVATAR_EXTS, avatarPath, checkAvatar, checkAvatarPick, isOwnAvatarPath, monogram, type AvatarExt, type AvatarType } from "@/lib/account/avatar";
+import { squareAvatar } from "@/lib/account/avatar-image";
 import { NAME_MAX, WORK_ROLES, cleanName, readProfile, type WorkRoleId } from "@/lib/account/profile";
-import { invalidateAvatar, useAuthUser, useAvatarUrl } from "@/lib/account/profile-client";
+import { invalidateAvatar, primeAvatar, setPreviewPhoto, useAuthUser, useAvatarUrl, usePreviewPhoto } from "@/lib/account/profile-client";
 import type { SessionView, SessionsResponse } from "@/lib/account/sessions";
 import { deviceLabel } from "@/lib/account/user-agent";
 import { firstName } from "@/lib/workspace/greeting";
@@ -21,7 +22,8 @@ import { SectionHeading, SettingRow } from "./controls";
  * devices signed in. Names and work live in auth user_metadata
  * (lib/account/profile.ts); the photo in the private `avatars` bucket; the
  * device list comes from GET /api/account/sessions. In the preview (no
- * account) everything shows disabled with placeholders.
+ * account) everything shows disabled with placeholders, except the photo,
+ * which is kept in memory for the page so the picker can be tried.
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/25";
@@ -59,7 +61,7 @@ export function AccountSettings({ headingId }: { headingId: string }) {
         <SectionHeading id={headingId}>Profile</SectionHeading>
         {preview ? <p className="mt-1 text-fs-14 leading-fs-22 text-quiet">Preview, no account. Nothing here is saved.</p> : null}
         <div className="mt-3">
-          <PhotoRow user={account} save={save} getToken={getToken} />
+          <PhotoRow user={account} preview={preview} save={save} getToken={getToken} />
           <NameRow
             key={`full:${account?.id ?? "none"}`}
             title="Full name"
@@ -281,13 +283,16 @@ function Avatar({ name, seed, fallback, url, size = 40 }: { name: string; seed: 
   );
 }
 
-function PhotoRow({ user, save, getToken }: { user: User | null; save: Save; getToken: () => Promise<string | null> }) {
+function PhotoRow({ user, preview, save, getToken }: { user: User | null; preview: boolean; save: Save; getToken: () => Promise<string | null> }) {
   const profile = readProfile(user?.user_metadata);
   const path = user && isOwnAvatarPath(user.id, profile.avatarPath) ? profile.avatarPath : null;
-  const url = useAvatarUrl(path);
+  const signed = useAvatarUrl(path);
+  const previewPhoto = usePreviewPhoto();
   const [available, setAvailable] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The picked photo, shown at once while it uploads.
+  const [local, setLocal] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -305,33 +310,63 @@ function PhotoRow({ user, save, getToken }: { user: User | null; save: Save; get
     };
   }, [user, getToken]);
 
+  /** The picked file as the stored square, or null after showing why not. */
+  const prepare = async (file: File): Promise<{ blob: Blob; ext: AvatarExt; type: AvatarType } | null> => {
+    const pick = checkAvatarPick(file);
+    if (!pick.ok) {
+      setError(pick.error);
+      return null;
+    }
+    const blob = await squareAvatar(file).catch(() => null);
+    const check = blob ? checkAvatar(blob) : null;
+    if (!blob || !check?.ok) {
+      setError(check && !check.ok ? check.error : "Could not read that image.");
+      return null;
+    }
+    return { blob, ext: check.ext, type: check.type };
+  };
+
   const upload = async (file: File) => {
-    if (!user) return;
     setError(null);
-    const check = checkAvatar(file);
-    if (!check.ok) return setError(check.error);
+    if (preview) {
+      setBusy(true);
+      const photo = await prepare(file);
+      setBusy(false);
+      if (photo) setPreviewPhoto(URL.createObjectURL(photo.blob));
+      return;
+    }
+    if (!user) return;
     setBusy(true);
+    let shown: string | null = null;
     try {
+      const photo = await prepare(file);
+      if (!photo) return;
+      shown = URL.createObjectURL(photo.blob);
+      setLocal(shown);
       const storage = requireSupabase().storage.from(AVATAR_BUCKET);
-      const next = avatarPath(user.id, check.ext);
-      const { error: upErr } = await storage.upload(next, file, { upsert: true, contentType: check.type, cacheControl: "3600" });
+      const next = avatarPath(user.id, photo.ext);
+      const { error: upErr } = await storage.upload(next, photo.blob, { upsert: true, contentType: photo.type, cacheControl: "3600" });
       if (upErr) {
         console.error("[settings/account] upload", (upErr as { statusCode?: string }).statusCode ?? upErr.name);
         return setError("Could not upload that photo. Try again.");
       }
       // A photo saved under another extension earlier would otherwise linger.
-      const stale = AVATAR_EXTS.filter((e) => e !== check.ext).map((e) => avatarPath(user.id, e));
+      const stale = AVATAR_EXTS.filter((e) => e !== photo.ext).map((e) => avatarPath(user.id, e));
       void storage.remove(stale).catch(() => undefined);
+      primeAvatar(next, shown);
+      shown = null;
       if (!(await save({ avatar_path: next }))) return setError("Uploaded, but it could not be saved to your profile.");
-      invalidateAvatar();
     } finally {
+      if (shown) URL.revokeObjectURL(shown);
+      setLocal(null);
       setBusy(false);
     }
   };
 
   const remove = async () => {
-    if (!user || !path) return;
     setError(null);
+    if (preview) return setPreviewPhoto(null);
+    if (!user || !path) return;
     setBusy(true);
     try {
       if (!(await save({ avatar_path: null }))) return setError("Could not remove the photo. Try again.");
@@ -342,9 +377,11 @@ function PhotoRow({ user, save, getToken }: { user: User | null; save: Save; get
     }
   };
 
-  const can = Boolean(user) && available === true && !busy;
+  const url = local ?? (preview ? previewPhoto : signed);
+  const hasPhoto = preview ? Boolean(previewPhoto) : Boolean(path);
+  const can = (preview || (Boolean(user) && available === true)) && !busy;
   const avatar = (
-    <span className="relative">
+    <span className="relative block">
       <Avatar name={profile.fullName} seed={user?.id ?? "preview"} fallback={user?.email ?? "P"} url={url} />
       {busy ? (
         <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/30">
@@ -355,9 +392,9 @@ function PhotoRow({ user, save, getToken }: { user: User | null; save: Save; get
   );
 
   const ring = `rounded-full transition-opacity hover:opacity-90 ${FOCUS}`;
-  let hint: ReactNode = "PNG, JPEG, or WebP, up to 10MB.";
+  let hint: ReactNode = null;
   if (error) hint = <span className="text-down">{error}</span>;
-  else if (user && available === false) hint = "PNG, JPEG, or WebP, up to 10MB. Photo upload isn't available yet.";
+  else if (user && available === false) hint = "Photo upload isn't available yet.";
 
   return (
     <SettingRow title="Profile photo" description={hint}>
@@ -374,7 +411,7 @@ function PhotoRow({ user, save, getToken }: { user: User | null; save: Save; get
           if (file) void upload(file);
         }}
       />
-      {can && path ? (
+      {can && hasPhoto ? (
         <Dropdown
           label="Profile photo"
           kind="menu"

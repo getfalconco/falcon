@@ -4,7 +4,7 @@ import { useCallback, useRef, useState, type HTMLAttributes } from "react";
 import { ChevronsUpDown } from "lucide-react";
 import { isOwnAvatarPath } from "@/lib/account/avatar";
 import { readProfile } from "@/lib/account/profile";
-import { useAuthUser, useAvatarUrl } from "@/lib/account/profile-client";
+import { useAuthUser, useAvatarUrl, usePreviewPhoto } from "@/lib/account/profile-client";
 import { FeedbackPanel } from "./shell/FeedbackPanel";
 import { AccountMenu } from "./shell/topbar-parts";
 import { ICON_STROKE } from "./Sidebar";
@@ -34,11 +34,13 @@ export function AccountRow({
   onSignOut: (() => void) | null;
   feedbackPage: string;
 }) {
-  // The member's photo and name from Settings > Account, when set (never in the preview).
+  // The member's photo and name from Settings > Account, when set; the preview shows a photo picked there, kept in memory.
   const user = useAuthUser(onSignOut !== null);
   const profile = user ? readProfile(user.user_metadata) : null;
   const avatarPath = profile?.avatarPath ?? null;
-  const photo = useAvatarUrl(user && isOwnAvatarPath(user.id, avatarPath) ? avatarPath : null);
+  const signedPhoto = useAvatarUrl(user && isOwnAvatarPath(user.id, avatarPath) ? avatarPath : null);
+  const previewPhoto = usePreviewPhoto();
+  const photo = onSignOut === null ? previewPhoto : signedPhoto;
   const name = profile?.fullName || profile?.preferredName || null;
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const shown = name ?? email ?? "Preview";
