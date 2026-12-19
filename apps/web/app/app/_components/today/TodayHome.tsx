@@ -19,6 +19,7 @@ import { savedSetup, setupDue } from "@/lib/today/setup-due";
 import { AnalystSetup, usePreviewSetup } from "./AnalystSetup";
 import { ProcessingCard } from "./ProcessingCard";
 import { TodayFeed } from "./TodayFeed";
+import { TopFade } from "./TopFade";
 import { TodayPositions, useTodayPositions } from "./TodayPositions";
 import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
 import { useOfficeRun, type OfficeRun } from "./office-run";
@@ -120,6 +121,7 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
         style={side ? { paddingLeft: side.left, columnGap: side.gap } : undefined}
       >
         <div className={side ? "flex min-w-0 max-w-[760px] flex-1 flex-col self-stretch" : "flex flex-1 flex-col"}>
+          <TopFade scrollRef={pageRef} />
           <TopSlot cards={top.cards} onDismiss={top.dismiss} onAnalystStart={setup.onOpen} />
           {SHOW_GREETING ? (
             <div className="today-in" style={entranceDelay(first)}>
