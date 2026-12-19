@@ -173,7 +173,8 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
             ref={footRef}
             className="sticky bottom-0 z-10 mt-auto pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-6 before:bg-gradient-to-t before:from-[#FAFAF9] before:to-transparent dark:before:from-surface-3"
           >
-            <div className={`pb-8 ${TODAY_BG}`} style={lift ? { paddingBottom: CORNER_EDGE + lift } : undefined}>
+            {/* 8px wider than the column on each side, so the edges and shadows of cards scrolling under it never peek out. */}
+            <div className={`-mx-2 px-2 pb-8 ${TODAY_BG}`} style={lift ? { paddingBottom: CORNER_EDGE + lift } : undefined}>
               <div className="today-in" style={entranceDelay(first + 1)}>
                 <Suggestions data={data} chips={portfolioChips} />
               </div>

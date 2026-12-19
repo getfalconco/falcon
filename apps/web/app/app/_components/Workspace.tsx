@@ -996,8 +996,9 @@ function WorkspaceScoped({
                 <OfficeView frame={MAIN_FRAME} />
               </div>
             ) : (
-              // One white frame beside the sidebar, from near the rail top down (PANEL_TOP); the panes fill it.
-              <div className={`${PANEL_TOP} mb-3 mr-3 flex-1 ${MAIN_FRAME}`}>
+              // One white frame beside the sidebar, from near the rail top down (PANEL_TOP) to the window's bottom edge
+              // (square bottom corners, no strip under it, so its foot never reads as a line); the panes fill it.
+              <div className={`${PANEL_TOP} mr-3 flex-1 ${MAIN_FRAME} rounded-b-none`}>
                 <div className={`flex min-h-0 min-w-0 flex-1 ${split ? "p-1.5" : ""}`}>
                   {split ? (
                     <SplitArea
