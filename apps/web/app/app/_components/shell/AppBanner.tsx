@@ -47,11 +47,12 @@ export const BANNER_BG = "bg-[#1f1f21] dark:bg-[#2b2b2e]";
 
 /**
  * The app frame: a card on the banner's dark backdrop, 8px in from the
- * window's sides and bottom, 12px corners, with a 1px outline just outside
- * its edge (on the backdrop, so it takes no layout space and never meets the
- * main panel's own border): white at 22%, 16% in dark.
+ * window's sides and down to its bottom edge (no dark strip under it), 12px
+ * top corners, with a 1px outline just outside its edge (on the backdrop, so
+ * it takes no layout space and never meets the main panel's own border):
+ * white at 22%, 16% in dark.
  */
-export const APP_FRAME = "mx-2 mb-2 rounded-xl outline outline-1 outline-offset-0 outline-white/[0.22] dark:outline-white/[0.16]";
+export const APP_FRAME = "mx-2 rounded-t-xl outline outline-1 outline-offset-0 outline-white/[0.22] dark:outline-white/[0.16]";
 
 /**
  * The dark strip (40px) across the top of the desktop app: the notice on the
