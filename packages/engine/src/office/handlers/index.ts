@@ -7,11 +7,13 @@
 
 import type { JobHandler } from "../queue.ts";
 import type { Queue } from "../types.ts";
+import { TWIN_HANDLER } from "./twin.ts";
 
 export const OFFICE_HANDLERS: Partial<Record<Queue, JobHandler>> = {
   // research, quant, risk, macro, data: B2 (this folder)
   // twin: B3
   // morning, alert, thesis: B4
+  twin: TWIN_HANDLER,
 };
 
 /** The registry, or a subset of its queues. */
