@@ -1,0 +1,1062 @@
+/**
+ * The Today page's Daily summary for one member: their own portfolio, in
+ * this order (the member's spec):
+ *
+ *   1. perf      how the portfolio did (the last session, or the week on
+ *                weekends and holidays) against the member's benchmark, in
+ *                their currency
+ *   2. holdings  up to MAX_HOLDINGS holdings that moved or had news, biggest
+ *                impact on the portfolio first (|weight x move|): what
+ *                happened and why it matters to this member
+ *   3. next      what is scheduled for the holdings in the next 7 days
+ *                (earnings with the move traders are pricing, lock-ups,
+ *                index changes); one line when nothing is
+ *   4. context   the whole market's move, only when it explains holdings
+ *                that moved without company news; one line at most
+ *
+ * When no holding moved or had news, one plain line says so.
+ *
+ * Numbers come from code; a model only writes words. Every number, and every
+ * comparison or direction ("rose", "while similar companies fell", "profit
+ * beat what analysts expected"), is a {placeholder} whose text code writes in
+ * the member's language with its source and time. The model gets those texts
+ * with numbers masked, writes sentences with the placeholders, and code fills
+ * them. A section whose text has a digit, a number word, an unknown or a
+ * missing placeholder, a direction word of its own, advice, jargon (unless
+ * "Explain finance terms" is on) or a copy problem is replaced by its code
+ * template. So the model can never put a number on the page.
+ *
+ * The model's wording is kept (./portfolio-summary-server.ts) and filled with
+ * fresh numbers on every load while each section's shape (its placeholders
+ * and their words with digits stripped) is unchanged: one paid build per
+ * trading day, another only when the shape or the holdings change.
+ *
+ * Pure: no fetch, no clock, no model.
+ */
+
+import { sessionCloseMs } from "../../../../packages/engine/src/study/abnormal.ts";
+import { copyProblems } from "../news/process/types.ts";
+import { maskNumbers, templateProblems, type ProcessedStory } from "./brief.ts";
+import { epsPair, moveReason, revenuePair } from "./brief-events.ts";
+import { resolveEdition, weekday, type Edition } from "./market-session.ts";
+
+export const SUMMARY_PROMPT_VERSION = "psum-v1";
+export const MAX_HOLDINGS = 4;
+export const MAX_NEXT = 4;
+/** Days after today the "what's coming" window reaches. */
+export const NEXT_DAYS = 7;
+/** A holding "moved" when its own move or its pull on the portfolio is at least this (fractions), per period. */
+export const MOVE_MIN = { day: 0.02, week: 0.04 } as const;
+export const PULL_MIN = { day: 0.003, week: 0.005 } as const;
+/** The market's move that can explain holdings without news (fractions). */
+export const MARKET_MIN = { day: 0.01, week: 0.02 } as const;
+/** Portfolio against benchmark closer than this (fraction) reads as level. */
+export const LEVEL_GAP = 0.001;
+/** The share of the portfolio that must be priced for the portfolio line. */
+export const MIN_COVERAGE = 0.5;
+
+/* ================================================================== setup */
+
+export type Lang = "en" | "tr";
+export type Currency = "USD" | "TRY";
+export type BenchmarkKey = "sp500" | "bist100" | "gold" | "try_inflation" | "usd_cash";
+export type SummarySetup = { benchmark: BenchmarkKey; currency: Currency; explainTerms: boolean; language: Lang };
+
+export const DEFAULT_SETUP: SummarySetup = { benchmark: "sp500", currency: "USD", explainTerms: false, language: "en" };
+const BENCHMARKS: readonly BenchmarkKey[] = ["sp500", "bist100", "gold", "try_inflation", "usd_cash"];
+
+/** The member's settings from user_metadata.analyst_setup_v1 (AnalystSetupV1), defaults for what is missing. Pure. */
+export function setupOf(raw: unknown): { setup: SummarySetup; saved: boolean } {
+  const s = raw && typeof raw === "object" ? (raw as { investing?: Record<string, unknown>; watching?: Record<string, unknown>; notes?: Record<string, unknown> }) : null;
+  if (!s) return { setup: DEFAULT_SETUP, saved: false };
+  const b = s.investing?.benchmark;
+  const c = s.investing?.currency;
+  const l = s.notes?.language;
+  return {
+    setup: {
+      benchmark: BENCHMARKS.includes(b as BenchmarkKey) ? (b as BenchmarkKey) : DEFAULT_SETUP.benchmark,
+      currency: c === "TRY" ? "TRY" : "USD",
+      explainTerms: s.watching?.explainTerms === true,
+      language: l === "tr" ? "tr" : "en",
+    },
+    saved: true,
+  };
+}
+
+/* ================================================================== symbols */
+
+/** Each benchmark's Yahoo symbol and quote currency; none for inflation (no series) and USD cash (no price move in dollars). */
+export const BENCH: Record<BenchmarkKey, { symbol: string | null; currency: Currency }> = {
+  sp500: { symbol: "^GSPC", currency: "USD" },
+  bist100: { symbol: "XU100.IS", currency: "TRY" },
+  gold: { symbol: "GC=F", currency: "USD" },
+  usd_cash: { symbol: null, currency: "USD" },
+  try_inflation: { symbol: null, currency: "TRY" },
+};
+/** USD/TRY: lira per dollar. */
+export const FX_SYMBOL = "TRY=X";
+export const MARKET_SYMBOL = "^GSPC";
+
+/** The Yahoo symbol of a ticker: BRK-B for BRK.B. Pure. */
+export const ySym = (ticker: string) => ticker.toUpperCase().replace(/\./g, "-");
+
+/* ================================================================== period */
+
+export type Period = {
+  kind: "day" | "week";
+  edition: Edition;
+  /** The market is open: the day so far. */
+  open: boolean;
+  /** The session the move ends at, and the session whose close it starts from (New York dates). */
+  session: string;
+  base: string;
+  today: string;
+  /** Changes once per trading day (weekends and holidays: once per break). */
+  dayKey: string;
+  /** News of the period: after the base session's close. */
+  fromMs: number;
+};
+
+/** The period at an instant (the shared brief's editions). Pure. */
+export function periodOf(nowMs: number): Period {
+  const e = resolveEdition(nowMs);
+  if (e.edition === "weekend" || e.edition === "holiday") return { kind: "week", edition: e.edition, open: false, session: e.session, base: e.prevSession, today: e.today, dayKey: e.key, fromMs: sessionCloseMs(e.prevSession) };
+  if (e.edition === "premarket") {
+    // Before the open the last session is yesterday's: its move from the close before it.
+    const prior = resolveEdition(sessionCloseMs(e.prevSession) - 60_000).prevSession;
+    return { kind: "day", edition: e.edition, open: false, session: e.prevSession, base: prior, today: e.today, dayKey: `day:${e.today}`, fromMs: sessionCloseMs(prior) };
+  }
+  return { kind: "day", edition: e.edition, open: e.edition === "open", session: e.today, base: e.prevSession, today: e.today, dayKey: `day:${e.today}`, fromMs: sessionCloseMs(e.prevSession) };
+}
+
+/* ================================================================== inputs */
+
+export type SummaryHolding = { ticker: string; name: string | null; kind: string; value: number; currency: string };
+/** A symbol's move over the period: the close it starts from, the price it ends at, and where that came from. */
+export type PriceMove = { start: number; end: number; endMs: number; source: string };
+export type CalendarRow = { type: string; ticker: string | null; title: string; date: string; details: Record<string, unknown> };
+
+export type SummaryInputs = {
+  nowMs: number;
+  period: Period;
+  setup: SummarySetup;
+  holdings: readonly SummaryHolding[];
+  /** By Yahoo symbol: holdings, their sector funds, the benchmark, USD/TRY and the S&P 500. */
+  moves: Readonly<Record<string, PriceMove | undefined>>;
+  /** Sector fund per ticker (the analyses' own benchmark, lib/news/process/sector-etf.ts). */
+  etfOf: Readonly<Record<string, string>>;
+  /** Processed stories (news_processing) whose primary company is a holding, from the period's start. */
+  stories: readonly ProcessedStory[];
+  /** Calendar rows for the holdings from today to NEXT_DAYS ahead. */
+  calendar: readonly CalendarRow[] | null;
+  /** The member's reasons for holding a name (user_metadata.analyst_theses_v1), by ticker. */
+  theses?: Readonly<Record<string, string>>;
+};
+
+/* ================================================================== formats */
+
+const DAYS_TR: Record<string, string> = { Monday: "Pazartesi", Tuesday: "Salı", Wednesday: "Çarşamba", Thursday: "Perşembe", Friday: "Cuma", Saturday: "Cumartesi", Sunday: "Pazar" };
+const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** "2.1%" / "%2,1" (unsigned, a fraction in). Pure. */
+export function pct(fraction: number, lang: Lang, decimals = 1): string {
+  const s = Math.abs(fraction * 100).toFixed(decimals);
+  return lang === "tr" ? `%${s.replace(".", ",")}` : `${s}%`;
+}
+
+/** A move as a verb phrase: "rose 2.1%", "fell 0.4%", "was flat" / "%2,1 yükseldi", "yatay kaldı". Pure. */
+export function moveText(fraction: number, lang: Lang): string {
+  if (Math.abs(fraction) < 0.0005) return lang === "tr" ? "yatay kaldı" : "was flat";
+  if (lang === "tr") return `${pct(fraction, lang)} ${fraction > 0 ? "yükseldi" : "düştü"}`;
+  return `${fraction > 0 ? "rose" : "fell"} ${pct(fraction, lang)}`;
+}
+
+/** "around 8%" style: whole percents from 3%, one decimal below. Pure. */
+export const roughPct = (fraction: number, lang: Lang) => pct(fraction, lang, Math.abs(fraction) >= 0.03 ? 0 : 1);
+
+const toneOf = (v: number): "up" | "down" | undefined => (Math.abs(v) < 0.0005 ? undefined : v > 0 ? "up" : "down");
+
+const monthDay = (ymd: string, lang: Lang) => new Intl.DateTimeFormat(lang === "tr" ? "tr-TR" : "en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${ymd}T12:00:00Z`));
+const clock = (ms: number) => `${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms)} ET`;
+
+/** The period in words: "so far today", "today", "yesterday", "on Friday", "this week". Pure. */
+export function periodWords(p: Period, lang: Lang): string {
+  if (p.kind === "week") return lang === "tr" ? "bu hafta" : "this week";
+  if (p.open) return lang === "tr" ? "bugün şu ana kadar" : "so far today";
+  if (p.session === p.today) return lang === "tr" ? "bugün" : "today";
+  const day = weekday(p.session);
+  const yesterday = new Date(Date.parse(`${p.today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10) === p.session;
+  if (lang === "tr") return yesterday ? "dün" : `${DAYS_TR[day]} günü`;
+  return yesterday ? "yesterday" : `on ${day}`;
+}
+
+/** A source line for a move: "Yahoo Finance daily closes for NVDA, Dec 11 to Dec 18". Pure. */
+export function moveSource(symbol: string, m: PriceMove, p: Period, lang: Lang): string {
+  const what = m.source.startsWith("quote") ? `Yahoo Finance quote for ${symbol} at ${clock(m.endMs)} against the previous close` : `Yahoo Finance daily closes for ${symbol}, ${monthDay(p.base, lang)} to ${monthDay(p.session, lang)}`;
+  return what;
+}
+
+/* ================================================================== computations */
+
+/** A return in one currency moved into another, given USD/TRY's change over the same time; null when it cannot be. Pure. */
+export function inCurrency(r: number, from: string, to: Currency, fx: number | null): number | null {
+  if (from === to) return r;
+  if (fx === null) return null;
+  if (from === "USD" && to === "TRY") return (1 + r) * (1 + fx) - 1;
+  if (from === "TRY" && to === "USD") return (1 + r) / (1 + fx) - 1;
+  return null;
+}
+
+const ret = (m: PriceMove | undefined) => (m && m.start > 0 && m.end > 0 ? m.end / m.start - 1 : null);
+
+export type PricedHolding = {
+  ticker: string;
+  name: string | null;
+  kind: string;
+  /** Current value in the member's currency. */
+  value: number;
+  /** Share of the priced portfolio's current value. */
+  weight: number;
+  /** The stock's own move in its own currency. */
+  move: number;
+  /** Its move in the member's currency. */
+  moveCcy: number;
+  /** Its pull on the portfolio's move (start weight x move in the member's currency). */
+  pull: number;
+  symbol: string;
+};
+
+export type PortfolioMove = { r: number; covered: number; priced: PricedHolding[]; endMs: number; fx: number | null };
+
+/**
+ * The stocks and funds' move over the period in the member's currency,
+ * weighted by their value at the period's start (current value over one plus
+ * the move); the share of current value that could be priced. Options,
+ * crypto and cash are left out. Null when nothing is priced. Pure.
+ */
+export function portfolioMove(inputs: Pick<SummaryInputs, "holdings" | "moves" | "setup">): PortfolioMove | null {
+  const cur = inputs.setup.currency;
+  const fxMove = inputs.moves[FX_SYMBOL];
+  const fx = ret(fxMove);
+  const rate = (from: string): number | null => (from === cur ? 1 : !fxMove ? null : from === "USD" && cur === "TRY" ? fxMove.end : from === "TRY" && cur === "USD" ? 1 / fxMove.end : null);
+  const by = new Map<string, { ticker: string; name: string | null; kind: string; value: number; currency: string }>();
+  for (const h of inputs.holdings) {
+    if (!(h.value > 0) || !["stock", "etf", "fund", "adr"].includes(h.kind)) continue;
+    const k = `${h.ticker}|${h.currency}`;
+    const row = by.get(k) ?? { ticker: h.ticker, name: h.name, kind: h.kind, value: 0, currency: h.currency };
+    row.value += h.value;
+    by.set(k, row);
+  }
+  let total = 0;
+  const rows: (Omit<PricedHolding, "weight" | "pull"> & { start: number })[] = [];
+  let endMs = 0;
+  for (const h of by.values()) {
+    const r8 = rate(h.currency);
+    if (r8 === null) continue;
+    const value = h.value * r8;
+    total += value;
+    const sym = ySym(h.ticker);
+    const m = inputs.moves[sym];
+    const move = ret(m);
+    if (move === null) continue;
+    const moveCcy = inCurrency(move, h.currency, cur, fx);
+    if (moveCcy === null) continue;
+    endMs = Math.max(endMs, m!.endMs);
+    rows.push({ ticker: h.ticker, name: h.name, kind: h.kind, value, move, moveCcy, symbol: sym, start: value / (1 + moveCcy) });
+  }
+  if (!rows.length || total <= 0) return null;
+  const startTotal = rows.reduce((s, x) => s + x.start, 0);
+  const pricedValue = rows.reduce((s, x) => s + x.value, 0);
+  const priced = rows
+    .map(({ start, ...x }) => ({ ...x, weight: x.value / pricedValue, pull: (start / startTotal) * x.moveCcy }))
+    .sort((a, b) => b.value - a.value || a.ticker.localeCompare(b.ticker));
+  return { r: priced.reduce((s, x) => s + x.pull, 0), covered: pricedValue / total, priced, endMs, fx };
+}
+
+/** The benchmark's move in the member's currency; null without a series (inflation in TRY) or without USD/TRY. Pure. */
+export function benchmarkMove(inputs: Pick<SummaryInputs, "moves" | "setup">): { r: number; symbol: string | null } | null {
+  const { benchmark, currency } = inputs.setup;
+  const fx = ret(inputs.moves[FX_SYMBOL]);
+  if (benchmark === "usd_cash") return currency === "USD" ? { r: 0, symbol: null } : fx === null ? null : { r: fx, symbol: FX_SYMBOL };
+  const b = BENCH[benchmark];
+  if (!b.symbol) return null;
+  const r = ret(inputs.moves[b.symbol]);
+  if (r === null) return null;
+  const inCcy = inCurrency(r, b.currency, currency, fx);
+  return inCcy === null ? null : { r: inCcy, symbol: b.symbol };
+}
+
+/* ---- stories */
+
+export type StoryNote = {
+  storyId: string;
+  eventType: string;
+  headline: string;
+  /** The analysis' first line (model text; masked before a model reads it, never shown). */
+  note: string | null;
+  impact: string | null;
+  profit: "above" | "below" | "in_line" | null;
+  sales: "above" | "below" | "in_line" | null;
+  /** A forecast against what analysts expected, when the verified facts give one. */
+  outlook: "above" | "below" | null;
+};
+
+/** Kinds kept even without a high or mid impact classification. */
+const ALWAYS_KINDS = new Set(["earnings_result", "guidance_change", "m_and_a", "bankruptcy_or_going_concern", "fda_or_clinical"]);
+
+/**
+ * A holding's story of the period: its earliest analyzed event (repeats and
+ * follow-ups merged, their verified facts read together), with what the
+ * facts say against expectations. Null when nothing material. Pure.
+ */
+export function storyNote(ticker: string, stories: readonly ProcessedStory[], fromMs: number, nowMs: number): StoryNote | null {
+  const mine = stories.filter((s) => s.primary === ticker && s.finishedAtMs <= nowMs && (s.followUp ? s.followUp.atMs >= fromMs : s.eventAtMs >= fromMs));
+  const material = mine.filter((s) => s.impact === "high" || s.impact === "mid" || ALWAYS_KINDS.has(s.eventType));
+  const analyzed = material.filter((s) => !s.followUp).sort((a, b) => Number(b.impact === "high") - Number(a.impact === "high") || a.eventAtMs - b.eventAtMs || a.storyId.localeCompare(b.storyId));
+  const rep = analyzed[0];
+  if (!rep) return null;
+  const same = mine.filter((s) => s.eventType === rep.eventType);
+  const seen = new Set<string>();
+  const facts = [rep, ...same.filter((s) => s !== rep)]
+    .flatMap((s) => s.facts ?? [])
+    .filter((f) => {
+      const k = `${f.label}|${f.value}`;
+      return !seen.has(k) && (seen.add(k), true);
+    });
+  const consensus = rep.consensus ?? same.find((s) => s.consensus)?.consensus ?? null;
+  let profit: StoryNote["profit"] = null;
+  let sales: StoryNote["sales"] = null;
+  if (rep.eventType === "earnings_result") {
+    const eps = epsPair({ facts, consensus });
+    if (eps) profit = eps.actual.n > eps.estimate.n ? "above" : eps.actual.n < eps.estimate.n ? "below" : "in_line";
+    const rev = revenuePair({ facts });
+    if (rev) sales = rev.actual.n > rev.estimate.n ? "above" : rev.actual.n < rev.estimate.n ? "below" : "in_line";
+  }
+  const guideBelow = moveReason({ facts }, "below");
+  const guideAbove = moveReason({ facts }, "above");
+  const isOutlook = (s: string | null) => !!s && /\b(?:outlook|guidance|forecast)\b/i.test(s) && /estimate/.test(s);
+  const outlook = isOutlook(guideBelow) ? "below" : isOutlook(guideAbove) ? "above" : null;
+  return { storyId: rep.storyId, eventType: rep.eventType, headline: rep.headline, note: rep.whatIsNew, impact: rep.impact ?? null, profit, sales, outlook };
+}
+
+/* ---- selection */
+
+export type HoldingItem = PricedHolding & { rank: number; story: StoryNote | null; etf: { symbol: string; move: number } | null };
+
+/** Holdings that moved or had news, biggest pull on the portfolio first, at most MAX_HOLDINGS. Pure. */
+export function pickHoldings(inputs: SummaryInputs, pm: PortfolioMove | null): HoldingItem[] {
+  if (!pm) return [];
+  const p = inputs.period;
+  const byValue = [...pm.priced].sort((a, b) => b.value - a.value);
+  const out: HoldingItem[] = [];
+  for (const h of pm.priced) {
+    const story = storyNote(h.ticker, inputs.stories, p.fromMs, inputs.nowMs);
+    const moved = Math.abs(h.move) >= MOVE_MIN[p.kind] || Math.abs(h.pull) >= PULL_MIN[p.kind];
+    if (!moved && !story) continue;
+    const etfSym = inputs.etfOf[h.ticker];
+    const etfMove = etfSym && etfSym !== h.symbol ? ret(inputs.moves[etfSym]) : null;
+    out.push({ ...h, rank: byValue.indexOf(h), story, etf: etfSym && etfMove !== null ? { symbol: etfSym, move: etfMove } : null });
+  }
+  return out.sort((a, b) => Math.abs(b.pull) - Math.abs(a.pull) || Number(!!b.story) - Number(!!a.story) || a.ticker.localeCompare(b.ticker)).slice(0, MAX_HOLDINGS);
+}
+
+/* ---- upcoming */
+
+export type UpcomingItem = { ticker: string; type: "earnings" | "lockup" | "index"; date: string; time: string; options: number | null; falcon: number | null; optionsAsOf: string | null };
+
+const TIME_ORDER: Record<string, number> = { before_open: 0, during: 1, unknown: 2, after_close: 3 };
+const frac = (v: unknown) => (fin(v) && v > 0 ? v : null);
+const addDay = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Held names' earnings, lock-ups and index changes still ahead in the next NEXT_DAYS days, by date. Pure. */
+export function upcoming(inputs: Pick<SummaryInputs, "calendar" | "period" | "holdings">): UpcomingItem[] | null {
+  if (!inputs.calendar) return null;
+  const p = inputs.period;
+  const held = new Set(inputs.holdings.map((h) => h.ticker));
+  const last = addDay(p.today, NEXT_DAYS);
+  const ahead = (e: CalendarRow) => {
+    if (e.date < p.today || e.date > last) return false;
+    if (e.date > p.today) return true;
+    const t = e.details.time;
+    if (e.type !== "earnings") return p.edition === "premarket";
+    if (t === "after_close") return p.edition !== "afterclose";
+    return p.edition === "premarket";
+  };
+  const seen = new Set<string>();
+  return inputs.calendar
+    .filter((e) => (e.type === "earnings" || e.type === "lockup" || e.type === "index") && e.ticker && held.has(e.ticker) && ahead(e))
+    .map((e): UpcomingItem => {
+      const em = e.details.expectedMove as Record<string, unknown> | undefined;
+      const snap = typeof em?.optionsSnapshot === "string" ? em.optionsSnapshot : null;
+      const t = typeof e.details.time === "string" ? e.details.time : "unknown";
+      return { ticker: e.ticker!, type: e.type as UpcomingItem["type"], date: e.date, time: t, options: frac(em?.straddleImplied) ?? frac(em?.optionsImplied), falcon: frac(em?.expected), optionsAsOf: snap };
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || (TIME_ORDER[a.time] ?? 2) - (TIME_ORDER[b.time] ?? 2) || a.ticker.localeCompare(b.ticker))
+    .filter((e) => {
+      const k = `${e.type}|${e.ticker}`;
+      return !seen.has(k) && (seen.add(k), true);
+    })
+    .slice(0, MAX_NEXT);
+}
+
+/* ================================================================== facts */
+
+/** A placeholder's text, written by code, with its source and tone. */
+export type Val = { text: string; source?: string; tone?: "up" | "down" };
+
+export type SectionKind = "perf" | "holding" | "next" | "context";
+export type Section = {
+  /** "perf", "next", "context", or the holding's ticker. */
+  key: string;
+  kind: SectionKind;
+  ticker?: string;
+  storyId?: string;
+  /** The story's headline, for the analysis card the line opens. */
+  headline?: string;
+  /** Placeholders this section may use, and those its text must contain. */
+  allowed: string[];
+  required: string[];
+  /** Words the text must contain (the holding's or events' tickers). */
+  mustName: string[];
+  maxSentences: number;
+  maxWords: number;
+  /** The code's own text (placeholders), used when the model's is missing or rejected. */
+  template: string;
+  /** Changes when the section's shape changes: its placeholders and their words with digits stripped. */
+  sig: string;
+  /** What the model reads besides the placeholders (masked). */
+  context: Record<string, unknown>;
+};
+
+export type SummaryFacts = {
+  v: 1;
+  promptVersion: string;
+  lang: Lang;
+  setup: SummarySetup;
+  period: Period;
+  periodLabel: string;
+  asOf: string;
+  values: Record<string, Val>;
+  sections: Section[];
+  /** Code-only lines (no model): the quiet line and the empty calendar. */
+  quietLine: string | null;
+  nextEmpty: string | null;
+  notes: string[];
+};
+
+const BENCH_NAME: Record<Lang, Record<BenchmarkKey, string>> = {
+  en: { sp500: "the S&P 500", bist100: "the BIST 100", gold: "gold", usd_cash: "cash held in US dollars", try_inflation: "inflation in lira" },
+  tr: { sp500: "S&P 500", bist100: "BIST 100", gold: "altın", usd_cash: "dolar olarak tutulan nakit", try_inflation: "TL enflasyonu" },
+};
+
+const WHAT: Record<Lang, Record<string, string>> = {
+  en: {
+    earnings_result: "its quarterly results",
+    guidance_change: "an update to its forecast",
+    m_and_a: "deal news",
+    analyst_rating: "an analyst changing its view on the stock",
+    executive_change: "a change in its leadership",
+    product_launch: "product news",
+    regulatory_or_legal: "legal or regulatory news",
+    fda_or_clinical: "news from a drug trial or the FDA",
+    contract_win_loss: "contract news",
+    buyback_dividend: "news on its buyback or dividend",
+    equity_offering_dilution: "a share sale",
+    debt_financing: "news on its borrowing",
+    supply_chain_disruption: "supply chain news",
+    index_change: "an index change",
+    insider_trade: "share trades by its insiders",
+    activist_or_13d: "an activist investor's stake",
+    bankruptcy_or_going_concern: "news on its finances",
+  },
+  tr: {
+    earnings_result: "çeyrek sonuçları",
+    guidance_change: "beklenti güncellemesi",
+    m_and_a: "birleşme ya da satın alma haberi",
+    analyst_rating: "bir analistin hisseye bakışını değiştirmesi",
+    executive_change: "yönetim değişikliği",
+    product_launch: "ürün haberi",
+    regulatory_or_legal: "hukuki ya da düzenleyici haber",
+    fda_or_clinical: "ilaç denemesi ya da FDA haberi",
+    contract_win_loss: "sözleşme haberi",
+    buyback_dividend: "hisse geri alımı ya da temettü haberi",
+    equity_offering_dilution: "hisse satışı",
+    debt_financing: "borçlanma haberi",
+    supply_chain_disruption: "tedarik zinciri haberi",
+    index_change: "endeks değişikliği",
+    insider_trade: "şirket içinden hisse işlemleri",
+    activist_or_13d: "aktivist yatırımcı payı",
+    bankruptcy_or_going_concern: "şirketin mali durumuyla ilgili haber",
+  },
+};
+const whatOf = (eventType: string, lang: Lang) => WHAT[lang][eventType] ?? (lang === "tr" ? "şirket haberi" : "company news");
+
+/** "profit beat what analysts expected" / "kâr analistlerin beklentisini aştı". Pure. */
+export function resultWords(profit: StoryNote["profit"], sales: StoryNote["sales"], lang: Lang): string | null {
+  const en = { above: "beat what analysts expected", below: "came in under what analysts expected", in_line: "matched what analysts expected" };
+  const tr = { above: "analistlerin beklentisini aştı", below: "analistlerin beklentisinin altında kaldı", in_line: "analistlerin beklentisiyle aynı geldi" };
+  const w = lang === "tr" ? tr : en;
+  const profitWord = lang === "tr" ? "kâr" : "profit";
+  const salesWord = lang === "tr" ? "satışlar" : "sales";
+  if (profit && sales && profit === sales) return lang === "tr" ? `kâr da satışlar da ${w[profit]}` : `profit and sales both ${w[profit]}`;
+  if (profit && sales) return lang === "tr" ? `kâr ${w[profit]}, satışlar ise ${w[sales]}` : `profit ${w[profit]}, while sales ${w[sales]}`;
+  if (profit) return `${profitWord} ${w[profit]}`;
+  if (sales) return `${salesWord} ${w[sales]}`;
+  return null;
+}
+
+/** Why a stock moved against its result (a beat that fell, a miss that rose), in plain words. Pure. */
+export function reasonWords(story: StoryNote, move: number, period: Period["kind"], lang: Lang): string | null {
+  const min = MOVE_MIN[period] / 2;
+  const beat = story.profit === "above" || (story.profit === null && story.sales === "above");
+  const miss = story.profit === "below" || (story.profit === null && story.sales === "below");
+  if (beat && move <= -min) {
+    if (story.outlook === "below") return lang === "tr" ? "düşüş, şirketin önümüzdeki dönem için verdiği tahminin analistlerin beklentisinin altında kalmasından geldi" : "the drop came from the company's forecast for the months ahead, which came in under what analysts expected";
+    return lang === "tr" ? "iyi sonuca rağmen gelen düşüş genelde görünümün hayal kırıklığı yarattığı anlamına gelir" : "a fall after a beat usually means the outlook disappointed";
+  }
+  if (miss && move >= min) {
+    if (story.outlook === "above") return lang === "tr" ? "yükseliş, şirketin önümüzdeki dönem için verdiği tahminin analistlerin beklentisini aşmasından geldi" : "the rise came from the company's forecast for the months ahead, which beat what analysts expected";
+    return lang === "tr" ? "zayıf sonuca rağmen gelen yükseliş genelde görünümün yatıştırdığı anlamına gelir" : "a rise after a miss usually means the outlook reassured investors";
+  }
+  return null;
+}
+
+/** How the stock moved against similar companies (its sector fund), as a sentence; null when the fund is not priced. Pure. */
+export function peersWords(move: number, etf: number | null, period: Period["kind"], lang: Lang): string | null {
+  if (etf === null) return null;
+  const flat = Math.abs(etf) < (period === "day" ? 0.003 : 0.005);
+  const near = Math.abs(move - etf) < (period === "day" ? 0.01 : 0.02);
+  if (near) return lang === "tr" ? "benzer şirketler de aşağı yukarı aynı hareket etti" : "similar companies moved about the same";
+  if (flat) return lang === "tr" ? "benzer şirketler yatay kaldı" : "similar companies were flat";
+  if (Math.sign(move) !== Math.sign(etf)) return lang === "tr" ? `benzer şirketler ise ${etf > 0 ? "yükseldi" : "düştü"}` : `similar companies ${etf > 0 ? "rose" : "fell"} over the same days`;
+  return lang === "tr" ? `benzer şirketler de ${etf > 0 ? "yükseldi" : "düştü"}, ama daha az` : `similar companies also ${etf > 0 ? "rose" : "fell"}, but by less`;
+}
+
+/** Why the holding matters to this member: its place in the portfolio, in words (the weight is in the source). Pure. */
+export function weightWords(rank: number, weight: number, lang: Lang): string {
+  if (lang === "tr") return rank === 0 ? "portföyündeki en büyük pozisyon" : weight >= 0.15 ? "portföyündeki en büyük pozisyonlardan biri" : weight >= 0.05 ? "portföyünün kayda değer bir parçası" : "portföyünün küçük bir parçası";
+  return rank === 0 ? "your largest holding" : weight >= 0.15 ? "one of your largest holdings" : weight >= 0.05 ? "a sizable part of your portfolio" : "a small part of your portfolio";
+}
+
+/** A placeholder id from a ticker: "h_brkxb" for BRK.B. Pure. */
+export const tickerId = (prefix: string, ticker: string) => `${prefix}_${ticker.toLowerCase().replace(/[^a-z]/g, "x")}`;
+
+const strip = (s: string) => s.replace(/\d+(?:[.,]\d+)?/g, "#");
+
+/** Every fact, placeholder and code template of one summary. Pure. */
+export function buildSummaryFacts(inputs: SummaryInputs): SummaryFacts {
+  const { setup, period: p } = inputs;
+  const lang = setup.language;
+  const values: Record<string, Val> = {};
+  const sections: Section[] = [];
+  const notes: string[] = [];
+  const periodText = periodWords(p, lang);
+  values.period = { text: periodText };
+  const sig = (keys: string[]) => keys.map((k) => `${k}=${values[k] ? strip(values[k]!.text) : ""}`).join("|");
+
+  // 1. The portfolio against the benchmark.
+  const pm = portfolioMove(inputs);
+  if (pm && pm.covered >= MIN_COVERAGE) {
+    const fxNote = setup.currency === "TRY" && pm.fx !== null ? `; dollar returns moved into lira with USD/TRY (TRY=X), which ${moveText(pm.fx, "en")}` : "";
+    values.port_move = {
+      text: moveText(pm.r, lang),
+      tone: toneOf(pm.r),
+      source: `Your stocks and funds (${pct(pm.covered, "en", 0)} of your portfolio's value; options, crypto and cash left out), each weighted by its value at the start, from Yahoo Finance ${p.open ? "quotes against the previous close" : `daily closes, ${monthDay(p.base, "en")} to ${monthDay(p.session, "en")}`}${fxNote}`,
+    };
+    if (setup.currency === "TRY") values.ccy_note = { text: lang === "tr" ? "TL bazında" : "in lira terms" };
+    const bm = benchmarkMove(inputs);
+    values.bench = { text: BENCH_NAME[lang][setup.benchmark] };
+    const keys = ["port_move", "period", "bench"];
+    if (values.ccy_note) keys.push("ccy_note");
+    if (bm) {
+      const gap = pm.r - bm.r;
+      values.bench_move = {
+        text: moveText(bm.r, lang),
+        tone: toneOf(bm.r),
+        source: bm.symbol
+          ? `${bm.symbol === FX_SYMBOL ? "USD/TRY" : bm.symbol}, ${inputs.moves[bm.symbol] ? moveSource(bm.symbol, inputs.moves[bm.symbol]!, p, "en") : "Yahoo Finance"}${setup.currency !== BENCH[setup.benchmark].currency && bm.symbol !== FX_SYMBOL ? `, in ${setup.currency} with USD/TRY (TRY=X)` : ""}`
+          : "Cash in dollars does not change in price in dollars",
+      };
+      values.verdict = {
+        text:
+          Math.abs(gap) < LEVEL_GAP
+            ? lang === "tr" ? "yani onunla hemen hemen aynı gittin" : "so you were about level with it"
+            : gap > 0
+              ? lang === "tr" ? "yani ondan iyi gittin" : "so you did better than it"
+              : lang === "tr" ? "yani onun gerisinde kaldın" : "so you trailed it",
+        source: `Your move minus the benchmark's: ${(gap * 100).toFixed(2)} percentage points (computed)`,
+      };
+      keys.push("bench_move", "verdict");
+    } else {
+      values.bench_missing = {
+        text:
+          setup.benchmark === "try_inflation"
+            ? lang === "tr" ? "Falcon'da henüz günlük bir TL enflasyonu verisi yok, bu yüzden karşılaştırma yapılamadı" : "Falcon has no inflation figure for the lira yet, so there is no comparison"
+            : lang === "tr" ? "Karşılaştırma ölçütünün fiyatı şu an alınamadı" : "The benchmark's price could not be read right now",
+      };
+      keys.push("bench_missing");
+    }
+    const c = values.ccy_note ? " {ccy_note}" : "";
+    const template =
+      lang === "tr"
+        ? `Portföyün${c} {period} {port_move}. ${bm ? "{bench} aynı dönemde {bench_move}, {verdict}." : "{bench_missing}."}`
+        : `${c ? "{ccy_note}, your" : "Your"} portfolio {port_move} {period}. ${bm ? "{bench} {bench_move}, {verdict}." : "{bench_missing}."}`;
+    sections.push({ key: "perf", kind: "perf", allowed: keys, required: keys.filter((k) => k !== "period" && k !== "ccy_note"), mustName: [], maxSentences: 3, maxWords: 45, template, sig: `perf|${sig(keys)}`, context: { currency: setup.currency === "TRY" ? "Turkish lira" : "US dollars" } });
+  } else notes.push(pm ? `Only ${pct(pm.covered, "en", 0)} of the portfolio could be priced; the portfolio line is left out.` : "No holding could be priced; the portfolio line is left out.");
+
+  // 2. Holdings that moved or had news.
+  const items = pickHoldings(inputs, pm);
+  for (const h of items) {
+    const id = tickerId("h", h.ticker);
+    const k = (s: string) => `${id}_${s}`;
+    const src = inputs.moves[h.symbol];
+    values[k("move")] = { text: moveText(h.move, lang), tone: toneOf(h.move), source: src ? moveSource(h.symbol, src, p, "en") : undefined };
+    values[k("weight")] = { text: weightWords(h.rank, h.weight, lang), source: `${pct(h.weight, "en", 0)} of your priced stocks and funds by today's value; its pull on your portfolio's move: ${(h.pull * 100).toFixed(2)} percentage points (computed from your holdings)` };
+    const keys = [k("move"), k("weight")];
+    // A fund is a basket: no company news and no sector to set it against.
+    const fund = h.kind === "etf" || h.kind === "fund";
+    const peers = fund ? null : peersWords(h.move, h.etf?.move ?? null, p.kind, lang);
+    if (peers && h.etf) {
+      values[k("peers")] = { text: peers, source: `Its sector fund ${h.etf.symbol} ${moveText(h.etf.move, "en")} over the same period (${inputs.moves[h.etf.symbol] ? moveSource(h.etf.symbol, inputs.moves[h.etf.symbol]!, p, "en") : "Yahoo Finance"})` };
+      keys.push(k("peers"));
+    }
+    if (pm && pm.r !== 0 && Math.sign(h.pull) === Math.sign(pm.r) && Math.abs(h.pull) >= 0.5 * Math.abs(pm.r) && Math.abs(pm.r) >= PULL_MIN[p.kind]) {
+      values[k("carried")] = { text: lang === "tr" ? "portföyündeki hareketin çoğu buradan geldi" : "it accounts for most of your portfolio's move", source: `Its pull of ${(h.pull * 100).toFixed(2)} points against your portfolio's ${(pm.r * 100).toFixed(2)}% (computed)` };
+      keys.push(k("carried"));
+    }
+    let template: string;
+    const T = h.ticker;
+    if (h.story) {
+      const st = h.story;
+      const storySource = `Falcon's analysis of "${st.headline.slice(0, 120)}"`;
+      values[k("what")] = { text: whatOf(st.eventType, lang), source: storySource };
+      keys.push(k("what"));
+      const res = resultWords(st.profit, st.sales, lang);
+      if (res) {
+        values[k("result")] = { text: res, source: `${storySource}: earnings against the analyst estimate, from the verified figures` };
+        keys.push(k("result"));
+      }
+      const why = reasonWords(st, h.move, p.kind, lang);
+      if (why) {
+        values[k("reason")] = { text: why, source: st.outlook ? `${storySource}: the forecast against the analyst estimate, from the verified figures` : "A pattern, not a measured cause: the company's own explanation was not in the verified figures" };
+        keys.push(k("reason"));
+      }
+      template =
+        lang === "tr"
+          ? `${T}, {${k("what")}} sonrasında {${k("move")}}.${res ? ` {${k("result")}}.` : ""}${why ? ` {${k("reason")}}.` : ""}${peers ? ` {${k("peers")}}.` : ""}${values[k("carried")] ? ` {${k("carried")}}.` : ""} Bu hisse {${k("weight")}}.`
+          : `${T} {${k("move")}} after {${k("what")}}.${res ? ` {${k("result")}}.` : ""}${why ? ` {${k("reason")}}.` : ""}${peers ? ` {${k("peers")}}.` : ""}${values[k("carried")] ? ` {${k("carried")}}.` : ""} It is {${k("weight")}}.`;
+    } else if (fund) {
+      template =
+        lang === "tr"
+          ? `${T} {${k("move")}}.${values[k("carried")] ? ` {${k("carried")}}.` : ""} Bu fon {${k("weight")}}.`
+          : `${T} {${k("move")}}.${values[k("carried")] ? ` {${k("carried")}}.` : ""} It is {${k("weight")}}.`;
+    } else {
+      values[k("news")] = { text: lang === "tr" ? "şirkete özel bir haber yoktu" : "there was no company news", source: `No analyzed story on ${T} since ${monthDay(p.base, "en")} (Falcon news analyses)` };
+      keys.push(k("news"));
+      template =
+        lang === "tr"
+          ? `${T} {${k("move")}}. {${k("news")}}${peers ? `, {${k("peers")}}` : ""}.${values[k("carried")] ? ` {${k("carried")}}.` : ""} Bu hisse {${k("weight")}}.`
+          : `${T} {${k("move")}}. {${k("news")}}${peers ? `; {${k("peers")}}` : ""}.${values[k("carried")] ? ` {${k("carried")}}.` : ""} It is {${k("weight")}}.`;
+    }
+    const required = keys.filter((x) => !x.endsWith("_peers") && !x.endsWith("_carried"));
+    sections.push({
+      key: h.ticker,
+      kind: "holding",
+      ticker: h.ticker,
+      ...(h.story ? { storyId: h.story.storyId, headline: h.story.headline } : {}),
+      allowed: keys,
+      required,
+      mustName: [h.ticker],
+      maxSentences: 5,
+      maxWords: 70,
+      template,
+      sig: `h|${T}|${sig(keys)}`,
+      context: {
+        ticker: T,
+        company: h.name,
+        event: h.story ? { type: h.story.eventType.replace(/_/g, " "), headline: maskNumbers(h.story.headline), analysis_note: h.story.note ? maskNumbers(h.story.note) : null } : null,
+        reason_for_holding: inputs.theses?.[T] ? maskNumbers(inputs.theses[T]!).slice(0, 240) : null,
+      },
+    });
+  }
+  const quietLine =
+    pm && !items.length
+      ? lang === "tr"
+        ? `${cap(periodText, lang)} yatırımlarında kayda değer bir şey olmadı: büyük bir hareket de şirket haberi de yok.`
+        : `Nothing notable happened to your holdings ${periodText}: no big moves and no company news.`
+      : null;
+
+  // 3. What's coming.
+  const next = upcoming(inputs);
+  let nextEmpty: string | null = null;
+  if (next === null) notes.push("The calendar did not answer; the coming section is left out.");
+  else if (!next.length) {
+    nextEmpty = p.kind === "week"
+      ? lang === "tr" ? "Önümüzdeki hafta hisselerin için planlanmış bir şey yok." : "Nothing is scheduled for your stocks next week."
+      : lang === "tr" ? `Önümüzdeki ${NEXT_DAYS} günde hisselerin için planlanmış bir şey yok.` : `Nothing is scheduled for your stocks in the next ${NEXT_DAYS} days.`;
+  } else {
+    const keys: string[] = [];
+    const parts: string[] = [];
+    for (const e of next) {
+      const id = tickerId(`n_${e.type.slice(0, 1)}`, e.ticker);
+      const day = e.date === p.today ? (lang === "tr" ? "bugün" : "today") : lang === "tr" ? `${DAYS_TR[weekday(e.date)]} günü` : `on ${weekday(e.date)}`;
+      const when =
+        e.type === "earnings"
+          ? lang === "tr"
+            ? `${day}${e.time === "before_open" ? " açılıştan önce" : e.time === "after_close" ? " kapanıştan sonra" : ""} sonuçlarını açıklıyor`
+            : `reports results ${day}${e.time === "before_open" ? " before the market opens" : e.time === "after_close" ? " after the market closes" : ""}`
+          : e.type === "lockup"
+            ? lang === "tr" ? `${day} erken yatırımcıların hisse satma yasağı bitiyor` : `has early investors free to sell their shares ${day}`
+            : lang === "tr" ? `${day} bir endeks değişikliği yaşıyor` : `has an index change ${day}`;
+      values[`${id}_when`] = { text: when, source: `Falcon market calendar, ${e.date}` };
+      keys.push(`${id}_when`);
+      let move = "";
+      if (e.type === "earnings" && (e.options !== null || e.falcon !== null)) {
+        const opt = e.options !== null;
+        const x = (opt ? e.options : e.falcon)!;
+        values[`${id}_move`] = {
+          text: opt
+            ? lang === "tr" ? `yatırımcılar ${roughPct(x, lang)} civarında bir hareket bekliyor` : `traders are betting on a move of around ${roughPct(x, lang)}, up or down`
+            : lang === "tr" ? `geçmiş raporlara göre tipik hareket ${roughPct(x, lang)} civarında` : `its usual move after a report is around ${roughPct(x, lang)}, up or down`,
+          source: opt ? `Options prices: the straddle to the first expiry after the report${e.optionsAsOf ? `, as of ${e.optionsAsOf}` : ""} (Falcon earnings card)` : "Falcon's expected move from its past reports (Falcon earnings card)",
+        };
+        keys.push(`${id}_move`);
+        move = `; {${id}_move}`;
+      }
+      parts.push(`${e.ticker} {${id}_when}${move}.`);
+    }
+    sections.push({ key: "next", kind: "next", allowed: keys, required: keys, mustName: next.map((e) => e.ticker), maxSentences: next.length + 1, maxWords: 25 * next.length, template: parts.join(" "), sig: `next|${sig(keys)}`, context: { events: next.map((e) => ({ ticker: e.ticker, type: e.type })) } });
+  }
+
+  // 4. Market context, only when it explains a holding that moved without company news.
+  const mkt = ret(inputs.moves[MARKET_SYMBOL]);
+  const plain = items.filter((h) => !h.story && mkt !== null && Math.sign(h.move) === Math.sign(mkt) && Math.abs(h.move) >= MOVE_MIN[p.kind] / 2);
+  if (mkt !== null && Math.abs(mkt) >= MARKET_MIN[p.kind] && plain.length && setup.benchmark !== "sp500") {
+    values.mkt_move = { text: moveText(mkt, lang), tone: toneOf(mkt), source: `S&P 500, ${moveSource(MARKET_SYMBOL, inputs.moves[MARKET_SYMBOL]!, p, "en")}` };
+    const keys = ["mkt_move", "period"];
+    const template = lang === "tr" ? "Genel piyasa {period} {mkt_move}; şirket haberi olmayan hareketlerin çoğunu bu açıklıyor." : "The whole US market {mkt_move} {period}, which explains most of the moves that came without company news.";
+    sections.push({ key: "context", kind: "context", allowed: keys, required: ["mkt_move"], mustName: [], maxSentences: 1, maxWords: 30, template, sig: `ctx|${sig(keys)}|${plain.map((h) => h.ticker).join(",")}`, context: { tickers_without_news: plain.map((h) => h.ticker) } });
+  }
+
+  return {
+    v: 1,
+    promptVersion: SUMMARY_PROMPT_VERSION,
+    lang,
+    setup,
+    period: p,
+    periodLabel: cap(periodText, lang),
+    asOf: new Date(inputs.nowMs).toISOString(),
+    values,
+    sections,
+    quietLine,
+    nextEmpty,
+    notes,
+  };
+}
+
+const cap = (s: string, lang: Lang) => (s ? s.charAt(0).toLocaleUpperCase(lang === "tr" ? "tr-TR" : "en-US") + s.slice(1) : s);
+
+/* ================================================================== the model's view */
+
+/** Each placeholder and the text it becomes, numbers masked. Pure. */
+export function readsAs(values: Record<string, Val>, keys: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of keys) if (values[k]) out[`{${k}}`] = maskNumbers(values[k]!.text);
+  return out;
+}
+
+/** What the model reads: digit-free, every number and direction behind a placeholder. Pure. */
+export function modelView(f: SummaryFacts): Record<string, unknown> {
+  return {
+    language: f.lang === "tr" ? "Turkish" : "English",
+    explain_terms: f.setup.explainTerms,
+    period: f.values.period?.text,
+    sections: f.sections.map((s) => ({
+      key: s.key,
+      kind: s.kind,
+      ...s.context,
+      placeholders: readsAs(f.values, s.allowed),
+      must_use: s.required.map((k) => `{${k}}`),
+      max_sentences: s.maxSentences,
+      max_words: s.maxWords,
+      example: s.template,
+    })),
+  };
+}
+
+export const SUMMARY_SYSTEM = `You write the Daily summary of one person's own stock portfolio for Falcon, a US stock research app. Write like a smart friend who works at a bank and is texting them: plain words, short sentences, warm but not chatty. Not like a terminal.
+
+You get a JSON object with sections. Write each section's text in the given language ("English" or "Turkish"; in Turkish use the informal "sen" and natural Turkish word order and suffixes, e.g. "NVDA'nın").
+
+Hard rules (a section that breaks one is thrown away and replaced):
+1. Never write a digit (0-9) or a number word (two, half, double, dozen, iki, üç, yüzde, yarı...). Every number is inside a {placeholder}. Write placeholders exactly as given, in braces, and code fills them. Use only the placeholders listed for that section; use every one in "must_use", each once.
+2. Never write a direction or comparison word yourself: no rose, fell, gained, dropped, jumped, slid, beat, missed, above, below, higher, lower, outperformed, trailed, biggest, largest (Turkish: yükseldi, düştü, arttı, azaldı, kazandı, kaybetti, aştı, geride, geriledi, en büyük...). Those come only from the placeholders, which are already worded.
+3. No advice and no prediction: never buy, sell, hold, should, consider, recommend, expect the stock to, will rise, will fall (Turkish: al, sat, tut, almalı, satmalı, öneririm, tavsiye).
+4. No jargon. Never write EPS, consensus, GAAP, guidance, options imply, implied move, basis points, ETF, sector fund, volatility. If "explain_terms" is true you may use one such term per section, defined once in plain words in parentheses right after it.
+5. No em dashes, no emoji, no exclamation marks, no middle dots, no square brackets. Do not mention Falcon, AI, data or the facts.
+6. Each placeholder's text is shown in "placeholders" with numbers as [number]: it shows you the exact words code will put there, so your grammar fits. A move placeholder is a full verb phrase ("rose [number]", "[number] yükseldi"): never put a verb or "by" in front of it. Read your sentence with each placeholder replaced by its text: it must be correct and natural.
+
+What to write, per section kind:
+- perf: how the portfolio did over the period against the benchmark. Two short sentences, like "Your portfolio {port_move} {period}. {bench} {bench_move}, {verdict}."
+- holding: what happened to that stock and why it matters to this person. Name the ticker. If "event" is given, say in plain words what the news was, using the headline and analysis_note for words only (never their numbers, never their direction words), then the given result and reason placeholders. If {x_news} is given there was no company news: say so. Always say why it matters with {x_weight}. If "reason_for_holding" is given you may tie the news to it in a few words, without judging it.
+- next: one short sentence per event, naming the ticker, with its placeholders.
+- context: one sentence on the whole market, only with its placeholders.
+The "example" shows a correct text for each section; improve its flow, keep its facts, add no new facts. Keep within max_sentences and max_words.`;
+
+export const SUMMARY_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sections"],
+  properties: {
+    sections: { type: "array", items: { type: "object", additionalProperties: false, required: ["key", "text"], properties: { key: { type: "string" }, text: { type: "string" } } } },
+  },
+} as const;
+
+export type SummaryOutput = { sections: { key: string; text: string }[] };
+
+/** The model's answer, or null when it is not the schema. Pure. */
+export function parseSummaryOutput(raw: string): SummaryOutput | null {
+  try {
+    const j = JSON.parse(raw) as { sections?: unknown };
+    if (!Array.isArray(j.sections)) return null;
+    return { sections: j.sections.filter((s): s is { key: string; text: string } => !!s && typeof (s as { key?: unknown }).key === "string" && typeof (s as { text?: unknown }).text === "string") };
+  } catch {
+    return null;
+  }
+}
+
+/* ================================================================== the check */
+
+const PLACEHOLDER = /\{([^{}]*)\}/g;
+const TR_DIRECTION = /(?:yüksel|düş(?:tü|üş|en|er)|art(?:tı|ış)|azal|kazandı|kaybetti|aştı|aşarak|geride|gerisinde|geriledi|önde|en büyük|en çok|rekor|sıçra|çakıl|tırman)/iu;
+const TR_ADVICE = /(?:^|[^\p{L}])(?:al(?:ın|malı\w*)?|sat(?:ın|malı\w*)?|tut(?:malı\w*)?|öneri\w*|tavsiye\w*)(?=$|[^\p{L}])/iu;
+const NUMBER_WORDS_EN = /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred|thousand|million|billion|trillion|percent|half|halved|double[sd]?|doubling|triple[sd]?|dozens?|quarter of)\b/i;
+const NUMBER_WORDS_TR = /(?:^|[^\p{L}])(?:iki|üç|dört|beş|yedi|sekiz|dokuz|yirmi|otuz|kırk|elli|yüz(?:de)?|bin|milyon|milyar|yarı(?:sı)?|katı)(?=$|[^\p{L}])/iu;
+const JARGON_EN = /\b(?:EPS|consensus|GAAP|non-GAAP|guidance|implied|straddle|basis points?|bps|ETFs?|volatility|year-over-year|YoY)\b|options imply/i;
+const JARGON_TR = /(?:HBK|konsensüs|ima edilen|baz puan|volatilite|oynaklık|\bETF\b)/iu;
+const PREDICTION = /\b(?:will (?:rise|fall|climb|drop|go up|go down)|is (?:likely|set) to|expect(?:s|ed)? (?:it|the stock|shares) to)\b/i;
+
+/**
+ * Problems of one model-written section (empty when it can be shown): the
+ * shared brief's checks (placeholders, digits, brackets, advice, English
+ * direction words, copy problems, length) plus number words, Turkish
+ * direction and advice words, predictions, jargon (allowed only with a
+ * definition in parentheses when the member asked for terms), a required
+ * placeholder or ticker missing, a middle dot, too many words. Pure.
+ */
+export function sectionProblems(text: unknown, s: Pick<Section, "allowed" | "required" | "mustName" | "maxSentences" | "maxWords">, lang: Lang, explainTerms: boolean): string[] {
+  const p = templateProblems(text, new Set(s.allowed), s.maxSentences);
+  if (typeof text !== "string" || !text.trim()) return p;
+  const bare = text.replace(PLACEHOLDER, " ");
+  const used = [...text.matchAll(PLACEHOLDER)].map((m) => m[1]!);
+  for (const r of s.required) if (!used.includes(r)) p.push(`missing {${r}}`);
+  for (const k of new Set(used)) if (used.filter((u) => u === k).length > 1) p.push(`{${k}} used twice`);
+  for (const n of s.mustName) if (!bare.toUpperCase().includes(n.toUpperCase())) p.push(`does not name ${n}`);
+  if (/·/.test(bare)) p.push("middle dot");
+  const nw = (lang === "tr" ? NUMBER_WORDS_TR : NUMBER_WORDS_EN).exec(bare) ?? NUMBER_WORDS_EN.exec(bare);
+  if (nw) p.push(`number word "${nw[0].trim()}"`);
+  if (lang === "tr") {
+    const d = TR_DIRECTION.exec(bare);
+    if (d) p.push(`direction word "${d[0]}" (must come from a placeholder)`);
+    const a = TR_ADVICE.exec(bare);
+    if (a) p.push(`advice language "${a[0].trim()}"`);
+  }
+  const pr = PREDICTION.exec(bare);
+  if (pr) p.push(`prediction "${pr[0]}"`);
+  const j = (lang === "tr" ? JARGON_TR : JARGON_EN).exec(bare) ?? JARGON_EN.exec(bare);
+  if (j) {
+    const defined = explainTerms && /^\s*\(/.test(bare.slice((j.index ?? 0) + j[0].length));
+    if (!defined) p.push(`jargon "${j[0]}"`);
+  }
+  const words = bare.split(/\s+/).filter(Boolean).length + used.length;
+  if (words > s.maxWords + 15) p.push(`${words} words (at most ${s.maxWords})`);
+  for (const c of copyProblems(bare)) if (!p.includes(c)) p.push(c);
+  return p;
+}
+
+/* ================================================================== filling */
+
+export type SummaryPart = { text: string; bold?: boolean; tone?: "up" | "down"; source?: string };
+
+/** The text with placeholders filled (values bold, with their tone and source); a value that starts a sentence is capitalized. Pure. */
+export function fillParts(template: string, values: Record<string, Val>, lang: Lang): SummaryPart[] {
+  const out: SummaryPart[] = [];
+  let last = 0;
+  const upper = (s: string) => cap(s, lang);
+  for (const m of template.matchAll(PLACEHOLDER)) {
+    const before = template.slice(last, m.index);
+    if (before) out.push({ text: before });
+    const v = values[m[1]!];
+    const prev = out.map((x) => x.text).join("");
+    if (v) {
+      const text = !prev.trim() || /[.?;:]\s*$/.test(prev) ? (/[;:]\s*$/.test(prev) ? v.text : upper(v.text)) : v.text;
+      const bold = /%/.test(v.text);
+      out.push({ text, ...(bold ? { bold: true } : {}), ...(v.tone ? { tone: v.tone } : {}), ...(v.source ? { source: v.source } : {}) });
+    }
+    last = (m.index ?? 0) + m[0].length;
+  }
+  if (last < template.length) out.push({ text: template.slice(last) });
+  const tidy = out.map((x) => ({ ...x, text: x.text.replace(/\s{2,}/g, " ").replace(/\s+([,.;:])/g, "$1") })).filter((x) => x.text);
+  if (tidy[0]) tidy[0] = { ...tidy[0], text: upper(tidy[0].text.replace(/^\s+/, "")) };
+  return tidy;
+}
+
+export const partsText = (parts: readonly SummaryPart[]) => parts.map((x) => x.text).join("");
+
+/* ================================================================== assembly */
+
+export type SummaryLine = { key: string; kind: SectionKind | "quiet" | "next_empty"; parts: SummaryPart[]; written: "model" | "template" | "code"; ticker?: string; storyId?: string; headline?: string };
+
+export type PortfolioSummary = {
+  v: 1;
+  state: "ok" | "no_portfolio";
+  lang: Lang;
+  heading: string;
+  periodLabel: string;
+  nextHeading: string;
+  asOf: string;
+  lines: SummaryLine[];
+  /** How the words were written: the model's (kept wording), code templates, or a mix. */
+  written: "model" | "template" | "mixed";
+  model: string | null;
+  /** The settings it used, and whether the member saved them (defaults otherwise). */
+  setup: SummarySetup;
+  setupSaved: boolean;
+  problems: string[];
+  notes: string[];
+};
+
+/** Kept wording per section key: the model's text and the shape it was written for. */
+export type Wording = Record<string, { sig: string; text: string }>;
+
+/** Sections whose kept wording no longer fits (shape changed, or none kept). Pure. */
+export function staleSections(f: SummaryFacts, wording: Wording | null): Section[] {
+  return f.sections.filter((s) => !wording?.[s.key] || wording[s.key]!.sig !== s.sig);
+}
+
+/** The model's answer as wording for this summary's sections (problems listed; a rejected section is left out). Pure. */
+export function wordingOf(f: SummaryFacts, output: SummaryOutput | null): { wording: Wording; problems: string[] } {
+  const wording: Wording = {};
+  const problems: string[] = [];
+  if (!output) return { wording, problems: f.sections.length ? ["no model answer"] : [] };
+  for (const s of f.sections) {
+    const text = output.sections.find((x) => x.key === s.key)?.text;
+    const p = sectionProblems(text, s, f.lang, f.setup.explainTerms);
+    if (p.length) problems.push(`${s.key}: ${p.join("; ")}`);
+    else wording[s.key] = { sig: s.sig, text: text!.trim() };
+  }
+  return { wording, problems };
+}
+
+const HEADINGS = { en: { heading: "Daily summary", next: "Coming up" }, tr: { heading: "Günlük özet", next: "Önümüzdeki günler" } } as const;
+
+/**
+ * The summary: each section in the kept wording when its shape still fits
+ * (checked again here), else its code template; the code-only lines in their
+ * places. Pure.
+ */
+export function assembleSummary(f: SummaryFacts, wording: Wording | null, meta: { model: string | null; setupSaved: boolean; problems?: string[] }): PortfolioSummary {
+  const lines: SummaryLine[] = [];
+  const problems = [...(meta.problems ?? [])];
+  let model = 0;
+  let template = 0;
+  const line = (s: Section): SummaryLine => {
+    const kept = wording?.[s.key];
+    let text = s.template;
+    let written: SummaryLine["written"] = "template";
+    if (kept && kept.sig === s.sig) {
+      const p = sectionProblems(kept.text, s, f.lang, f.setup.explainTerms);
+      if (p.length) problems.push(`${s.key} (kept): ${p.join("; ")}`);
+      else {
+        text = kept.text;
+        written = "model";
+      }
+    }
+    if (written === "model") model++;
+    else template++;
+    return { key: s.key, kind: s.kind, parts: fillParts(text, f.values, f.lang), written, ...(s.ticker ? { ticker: s.ticker } : {}), ...(s.storyId ? { storyId: s.storyId, headline: s.headline ?? "" } : {}) };
+  };
+  for (const s of f.sections.filter((x) => x.kind === "perf")) lines.push(line(s));
+  for (const s of f.sections.filter((x) => x.kind === "holding")) lines.push(line(s));
+  if (f.quietLine) lines.push({ key: "quiet", kind: "quiet", parts: [{ text: f.quietLine }], written: "code" });
+  for (const s of f.sections.filter((x) => x.kind === "context")) lines.push(line(s));
+  for (const s of f.sections.filter((x) => x.kind === "next")) lines.push(line(s));
+  if (f.nextEmpty) lines.push({ key: "next_empty", kind: "next_empty", parts: [{ text: f.nextEmpty }], written: "code" });
+  return {
+    v: 1,
+    state: "ok",
+    lang: f.lang,
+    heading: HEADINGS[f.lang].heading,
+    periodLabel: f.periodLabel,
+    nextHeading: HEADINGS[f.lang].next,
+    asOf: f.asOf,
+    lines,
+    written: model && !template ? "model" : model ? "mixed" : "template",
+    model: model ? meta.model : null,
+    setup: f.setup,
+    setupSaved: meta.setupSaved,
+    problems,
+    notes: f.notes,
+  };
+}
+
+/** The summary for a member without a stored portfolio: one line pointing to the connect card. Pure. */
+export function noPortfolioSummary(setup: SummarySetup, saved: boolean, nowMs: number): PortfolioSummary {
+  const lang = setup.language;
+  const text = lang === "tr" ? "Bir portföy bağladığında burası her gün kendi yatırımlarının özeti olacak." : "Connect a portfolio and this becomes a daily summary of your own holdings.";
+  return { v: 1, state: "no_portfolio", lang, heading: HEADINGS[lang].heading, periodLabel: "", nextHeading: HEADINGS[lang].next, asOf: new Date(nowMs).toISOString(), lines: [{ key: "empty", kind: "quiet", parts: [{ text }], written: "code" }], written: "template", model: null, setup, setupSaved: saved, problems: [], notes: [] };
+}
+
+/** The holdings' signature: a change (a name added or gone, a weight moving past a rounding step) asks for new wording. Pure. */
+export function holdingsSignature(holdings: readonly SummaryHolding[]): string {
+  const total = holdings.reduce((s, h) => s + Math.max(0, h.value), 0) || 1;
+  return [...holdings]
+    .filter((h) => h.value > 0)
+    .map((h) => `${h.ticker}:${Math.round((h.value / total) * 20)}`)
+    .sort()
+    .join(",");
+}
+
+/* ================================================================== the kept wording */
+
+/** Paid builds per member and trading day for the same holdings (a second one only when a section's shape changed). */
+export const MAX_BUILDS_PER_DAY = 2;
+/** Paid builds per member and trading day, holdings changes included. */
+export const HARD_BUILDS_PER_DAY = 4;
+
+
+/** What a member keeps (user_metadata.today_summary_v1): words with placeholders, no numbers or amounts. */
+export type SummaryRecord = {
+  v: 1;
+  prompt: string;
+  /** Trading day (Period.dayKey), language and holdings the wording was written for. */
+  day: string;
+  lang: string;
+  holdings: string;
+  /** Paid builds on `day`, and their dollars. */
+  builds: number;
+  costUsd: number;
+  model: string | null;
+  at: string;
+  wording: Wording;
+};
+
+/** A stored record, or null when it is not one. Pure. */
+export function recordOf(raw: unknown): SummaryRecord | null {
+  const r = raw && typeof raw === "object" ? (raw as Partial<SummaryRecord>) : null;
+  if (!r || r.v !== 1 || typeof r.day !== "string" || typeof r.holdings !== "string" || !r.wording || typeof r.wording !== "object") return null;
+  return { v: 1, prompt: String(r.prompt ?? ""), day: r.day, lang: String(r.lang ?? ""), holdings: r.holdings, builds: Number(r.builds) || 0, costUsd: Number(r.costUsd) || 0, model: typeof r.model === "string" ? r.model : null, at: String(r.at ?? ""), wording: r.wording as Wording };
+}
+
+/**
+ * Whether to pay for new wording: never without a writer or a stale section;
+ * on a new day, language or prompt, always; for the same holdings, while
+ * fewer than MAX_BUILDS_PER_DAY were made today; after a holdings change,
+ * while fewer than HARD_BUILDS_PER_DAY were. Pure.
+ */
+export function shouldBuild(rec: SummaryRecord | null, ctx: { day: string; lang: string; holdings: string; stale: number; writer: boolean }): boolean {
+  if (!ctx.writer || ctx.stale === 0) return false;
+  if (!rec || rec.day !== ctx.day || rec.lang !== ctx.lang || rec.prompt !== SUMMARY_PROMPT_VERSION) return true;
+  if (rec.holdings === ctx.holdings) return rec.builds < MAX_BUILDS_PER_DAY;
+  return rec.builds < HARD_BUILDS_PER_DAY;
+}

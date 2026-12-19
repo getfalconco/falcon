@@ -6,8 +6,8 @@ import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
 import { dayPart, greetingName } from "@/lib/workspace/greeting";
-import { nextFor, storiesFor, type Brief, type Part } from "@/lib/today/brief";
-import { portfolioLine } from "@/lib/today/brief-portfolio";
+import type { PortfolioSummary, SummaryPart } from "@/lib/today/portfolio-summary";
+import { authHeaders } from "@/lib/workspace/api-auth";
 import { addDays, buildSuggestions, nyDate, type CalendarItem, type NewsStory, type SuggestionIcon } from "@/lib/workspace/today-suggestions";
 import { storyHref, storyTarget, takeStoryParam } from "@/lib/workspace/ticker-link";
 import { NewsProcessCard, type ProcessTarget } from "../database/NewsProcessCard";
@@ -28,8 +28,8 @@ import { useOfficeRun, type OfficeRun } from "./office-run";
  * composer that opens a new Falcon AI chat and sends what was typed (with any
  * images), suggestion chips built from the market calendar, the portfolio
  * and high impact news (lib/workspace/today-suggestions.ts), and the Daily
- * summary: the shared brief (/api/today/brief, lib/today/brief.ts) with the
- * reader's own portfolio line built here (lib/today/brief-portfolio.ts).
+ * summary: the reader's own portfolio (/api/today/summary,
+ * lib/today/portfolio-summary.ts).
  * Above them all, the card stack: "Your portfolio is being processed" while
  * the member's office runs (office-run.tsx), the connect card for a member
  * with no portfolio, then Make Falcon yours.
@@ -128,7 +128,7 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
           <Suggestions data={data} />
         </div>
         <div className="today-in" style={entranceDelay(first + 3)}>
-          <Summary data={data} slotDelay={(first + 3) * ENTRANCE_STEP_MS} />
+          <Summary signedIn={signedIn} slotDelay={(first + 3) * ENTRANCE_STEP_MS} />
         </div>
         {SHOW_TODAY_CARDS ? (
           <div className="today-in" style={entranceDelay(first + 4)}>
@@ -947,36 +947,75 @@ function Suggestions({ data }: { data: TodayData | null }) {
 
 /* -------------------------------------------------------- daily summary */
 
-/** The shared brief, fetched once per visit (the CDN keeps it a minute; the job rewrites it only on a change). */
-/** The last brief read in this tab, by request URL, so a return to Today shows it at once (and refreshes behind it). */
-const briefCache = new Map<string, Brief>();
+/** The last summary read in this tab, by request key, so a return to Today shows it at once (and refreshes behind it). */
+const summaryCache = new Map<string, PortfolioSummary>();
 
-function briefUrl(): string {
-  // A local server can replay a past instant (?briefAt=ISO on the page; the route ignores it in production).
-  const at = process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("briefAt") : null;
-  return at ? `/api/today/brief?at=${encodeURIComponent(at)}` : "/api/today/brief";
-}
+/** How long one request for the summary may take, and the waits before trying again after a failure (the last repeats). */
+const SUMMARY_TIMEOUT_MS = 60_000;
+const SUMMARY_RETRY_MS = [3_000, 10_000, 30_000, 60_000];
 
-/** How long one request for the brief may take, and the waits before trying again after a failure (the last repeats). */
-const BRIEF_TIMEOUT_MS = 30_000;
-const BRIEF_RETRY_MS = [3_000, 10_000, 30_000, 60_000];
+type SummaryRequest = { key: string; run: (signal: AbortSignal) => Promise<Response> };
 
 /**
- * The brief, and whether it came from this tab's cache on mount (then there
- * is no skeleton). Null until it arrives. A failed or timed-out request never
- * clears what is shown (a cached brief, or the skeleton): it is tried again
- * quietly, sooner first, then once a minute while the page is open. A request
- * cancelled because the component went away (or React's development double
- * mount) is not a failure and changes nothing.
+ * The request for the reader's summary: a member's from their stored
+ * portfolio (GET with their token); the preview's from the portfolio held in
+ * this page (POST of tickers, kinds, values and currencies). `next dev` only:
+ * ?summaryUser=<member id> shows that member's summary (read-only) and
+ * ?summaryLang=en|tr overrides the language and ?summaryModel=0 skips the
+ * model (code templates), for checking.
  */
-function useBrief(): { brief: Brief | null; cached: boolean } {
-  const [state] = useState(() => {
-    const hit = typeof window === "undefined" ? undefined : briefCache.get(briefUrl());
-    return { initial: hit ?? null, cached: !!hit };
-  });
-  const [brief, setBrief] = useState<Brief | null>(state.initial);
+function useSummaryRequest(signedIn: boolean): SummaryRequest | null {
+  const { holdings } = useWorkspace();
+  const positions = holdings.data?.positions;
+  const shares = useMemo(
+    () =>
+      (positions ?? [])
+        .filter((p) => p.ticker && p.value !== null && ["stock", "etf", "fund", "adr"].includes(p.kind))
+        .map((p) => ({ ticker: p.ticker!, kind: p.kind, value: Math.abs(p.value!), currency: p.group, name: p.name || null })),
+    [positions],
+  );
+  // Values move with every quote; the request changes only when the names or their rough weights do.
+  const total = shares.reduce((s, h) => s + h.value, 0) || 1;
+  const shape = shares.map((h) => `${h.ticker}:${Math.round((h.value / total) * 20)}`).sort().join(",");
+  const loaded = !!holdings.data;
+  return useMemo(() => {
+    const dev = process.env.NODE_ENV === "development" && typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const devUser = dev?.get("summaryUser");
+    const lang = dev?.get("summaryLang");
+    const q = [lang === "en" || lang === "tr" ? `lang=${lang}` : "", dev?.get("summaryModel") === "0" ? "model=0" : ""].filter(Boolean).join("&");
+    if (devUser) {
+      const url = `/api/today/summary?user=${encodeURIComponent(devUser)}${q ? `&${q}` : ""}`;
+      return { key: url, run: (signal) => fetch(url, { signal, cache: "no-store" }) };
+    }
+    const url = `/api/today/summary${q ? `?${q}` : ""}`;
+    if (signedIn) return { key: `member:${url}:${shape}`, run: async (signal) => fetch(url, { signal, cache: "no-store", headers: await authHeaders() }) };
+    if (!loaded) return null;
+    return {
+      key: `preview:${url}:${shape}`,
+      run: (signal) => fetch(url, { method: "POST", signal, cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ holdings: shares }) }),
+    };
+    // `shares` is read through `shape`: a new quote alone does not ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn, shape, loaded]);
+}
+
+/**
+ * The summary, and whether it came from this tab's cache. Null until it
+ * arrives. A failed or timed-out request never clears what is shown (a cached
+ * summary, or the skeleton): it is tried again quietly, sooner first, then
+ * once a minute while the page is open.
+ */
+function useSummary(signedIn: boolean): { summary: PortfolioSummary | null; cached: boolean } {
+  const req = useSummaryRequest(signedIn);
+  const [state, setState] = useState<{ key: string | null; summary: PortfolioSummary | null; cached: boolean }>({ key: null, summary: null, cached: false });
+  const key = req?.key ?? null;
+  if (key && state.key !== key) {
+    const hit = summaryCache.get(key);
+    // A new request keeps the last summary shown until the new one arrives.
+    setState({ key, summary: hit ?? state.summary, cached: !!hit || state.cached });
+  }
   useEffect(() => {
-    const url = briefUrl();
+    if (!req) return;
     let live = true;
     let ctl: AbortController | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -984,17 +1023,20 @@ function useBrief(): { brief: Brief | null; cached: boolean } {
     const load = () => {
       const c = new AbortController();
       ctl = c;
-      const timer = setTimeout(() => c.abort(), BRIEF_TIMEOUT_MS);
-      getJson<{ brief?: Brief }>(url, c.signal)
-        .then((r) => {
-          if (!r.brief) throw new Error("no brief in the answer");
+      const timer = setTimeout(() => c.abort(), SUMMARY_TIMEOUT_MS);
+      req
+        .run(c.signal)
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`${res.status}`);
+          const j = (await res.json()) as { summary?: PortfolioSummary };
+          if (!j.summary) throw new Error("no summary in the answer");
           if (!live) return;
-          briefCache.set(url, r.brief);
-          setBrief(r.brief);
+          summaryCache.set(req.key, j.summary);
+          setState((s) => (s.key === req.key ? { ...s, summary: j.summary! } : s));
         })
         .catch(() => {
           if (!live) return;
-          retry = setTimeout(load, BRIEF_RETRY_MS[Math.min(attempt++, BRIEF_RETRY_MS.length - 1)]);
+          retry = setTimeout(load, SUMMARY_RETRY_MS[Math.min(attempt++, SUMMARY_RETRY_MS.length - 1)]);
         })
         .finally(() => clearTimeout(timer));
     };
@@ -1004,17 +1046,17 @@ function useBrief(): { brief: Brief | null; cached: boolean } {
       clearTimeout(retry);
       ctl?.abort();
     };
-  }, []);
-  return { brief, cached: state.cached };
+  }, [req]);
+  return { summary: state.summary, cached: state.cached };
 }
 
 /**
- * The analysis card a summary story opens (the member's NewsProcessCard, as
+ * The analysis card a summary line opens (the member's NewsProcessCard, as
  * on the stock page). Its link is relative (`/app?story=news:123`), so a new
  * tab lands on this page on any host; a `?story=` in the address opens the
  * card once on load.
  */
-function useStoryCard(brief: Brief | null): { target: ProcessTarget | null; open: (storyId: string) => void; close: () => void } {
+function useStoryCard(summary: PortfolioSummary | null): { target: ProcessTarget | null; open: (storyId: string) => void; close: () => void } {
   const [storyId, setStoryId] = useState<string | null>(null);
   useEffect(() => {
     const id = takeStoryParam();
@@ -1023,16 +1065,17 @@ function useStoryCard(brief: Brief | null): { target: ProcessTarget | null; open
   const target = useMemo((): ProcessTarget | null => {
     const t = storyTarget(storyId);
     if (!t) return null;
-    const headline = brief?.tickerStories.find((x) => x.storyId === storyId)?.headline ?? "";
+    const headline = summary?.lines.find((x) => x.storyId === storyId)?.headline ?? "";
     return { ...t, headline };
-  }, [storyId, brief]);
+  }, [storyId, summary]);
   return { target, open: setStoryId, close: () => setStoryId(null) };
 }
 
-function renderParts(parts: readonly Part[]) {
+/** A line's parts: figures in medium weight, each with its source and time on hover. */
+function renderParts(parts: readonly SummaryPart[]) {
   return parts.map((p, i) =>
-    p.bold ? (
-      <span key={i} className="font-medium text-fore">
+    p.bold || p.source ? (
+      <span key={i} title={p.source} className={p.bold ? "font-medium text-fore" : undefined}>
         {p.text}
       </span>
     ) : (
@@ -1048,49 +1091,36 @@ const BRIEF_TEXT = "text-fs-14 leading-fs-22 text-fore-4";
 const BRIEF_SUB = "text-fs-13 font-semibold uppercase tracking-[0.04em] text-fore-4";
 
 /**
- * The Daily summary under the chips: the market line, the top stories (the
- * reader's holdings and watchlist first), the next session's calendar, and a
- * line on the reader's own portfolio (code only, built here from their list).
- * A skeleton of the same size holds the place while the brief loads; when it
- * arrives the skeleton fades out and the text comes in piece by piece. A
- * brief already read in this tab skips the skeleton and comes in with the
- * page's entrance. Nothing when the brief cannot be read.
+ * The Daily summary under the chips: the reader's own portfolio
+ * (/api/today/summary, lib/today/portfolio-summary.ts): how it did against
+ * their benchmark, the holdings that moved or had news, what is coming for
+ * them, and the market only when it explains a move. A skeleton of the same
+ * size holds the place while it loads; when it arrives the skeleton fades
+ * out and the text comes in piece by piece. A summary already read in this
+ * tab skips the skeleton and comes in with the page's entrance.
  */
-function Summary({ data, slotDelay }: { data: TodayData | null; slotDelay: number }) {
-  const { brief, cached } = useBrief();
-  const card = useStoryCard(brief);
+function Summary({ signedIn, slotDelay }: { signedIn: boolean; slotDelay: number }) {
+  const { summary, cached } = useSummary(signedIn);
+  const card = useStoryCard(summary);
   const { openTicker } = useWorkspace();
-  const ready = !!brief;
+  const ready = !!summary;
   // The skeleton fades out as the first piece comes in, then goes.
   const [skeleton, setSkeleton] = useState(!cached);
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
-    if (!brief || !skeleton) return;
+    if (!summary || !skeleton) return;
     const raf = requestAnimationFrame(() => setLeaving(true));
     const timer = setTimeout(() => setSkeleton(false), SKELETON_FADE_MS);
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(timer);
     };
-  }, [brief, skeleton]);
-  const { holdings } = useWorkspace();
+  }, [summary, skeleton]);
   const headingId = useId();
-  const mine = useMemo(() => new Set(data?.portfolio ?? []), [data]);
-  const stories = useMemo(() => (brief ? storiesFor(brief.stories, mine) : []), [brief, mine]);
-  const portfolio = useMemo(() => {
-    if (!data || !brief || !data.portfolio.length) return null;
-    return portfolioLine({
-      today: data.today,
-      tickers: data.portfolio,
-      positions: (holdings.data?.positions ?? []).map((p) => ({ ticker: p.ticker, kind: p.kind, value: p.value, currency: p.currency })),
-      events: (data.events ?? []).map((e) => ({ type: e.type, ticker: e.ticker ?? null, date: e.date, details: (e.details ?? {}) as Record<string, unknown> })),
-      tickerStories: brief.tickerStories,
-    });
-  }, [data, brief, holdings.data]);
   return (
     <div className={`${SECTION_GAP} grid [&>*]:[grid-area:1/1]`}>
       {skeleton ? <SummarySkeleton hidden={leaving} /> : null}
-      {ready ? <SummaryBody brief={brief} stories={stories} next={nextFor(brief, mine)} portfolio={portfolio} headingId={headingId} baseDelay={cached ? slotDelay : 0} openStory={card.open} /> : null}
+      {ready ? <SummaryBody summary={summary} headingId={headingId} baseDelay={cached ? slotDelay : 0} openStory={card.open} /> : null}
       <NewsProcessCard member target={card.target} start={false} onClose={card.close} onStatus={() => undefined} openTicker={openTicker} />
     </div>
   );
@@ -1102,8 +1132,8 @@ const FADE = "transition-opacity duration-200 ease-out motion-reduce:transition-
 const PIECE_STEP_MS = 70;
 /**
  * The skeleton's lines, laid out like a typical summary so the section keeps
- * its height when the text comes in: the market line (two lines), three
- * stories of two lines each, the calendar heading and one calendar line.
+ * its height when the text comes in: the portfolio line (two lines), three
+ * holdings of two lines each, the coming heading and one line.
  */
 const SKELETON_MARKET = ["100%", "58%"];
 const SKELETON_STORIES = [
@@ -1140,87 +1170,76 @@ function SummarySkeleton({ hidden }: { hidden: boolean }) {
   );
 }
 
-function SummaryBody({
-  brief,
-  stories,
-  portfolio,
-  headingId,
-  baseDelay,
-  openStory,
-  next,
-}: {
-  brief: Brief;
-  stories: ReturnType<typeof storiesFor>;
-  /** The calendar section with the reader's held lock-ups. */
-  next: Part[][];
-  portfolio: Part[] | null;
-  headingId: string;
-  baseDelay: number;
-  openStory: (storyId: string) => void;
-}) {
+const updatedLabel = (iso: string, lang: "en" | "tr") => {
+  const time = new Intl.DateTimeFormat(lang === "tr" ? "tr-TR" : "en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  return lang === "tr" ? `Güncellendi ${time}` : `Updated ${time}`;
+};
+
+function SummaryBody({ summary, headingId, baseDelay, openStory }: { summary: PortfolioSummary; headingId: string; baseDelay: number; openStory: (storyId: string) => void }) {
   // Each piece fades in and rises (.today-piece in globals.css), one step after the one before.
   let step = 0;
   const piece = () => ({ "--piece-delay": `${baseDelay + PIECE_STEP_MS * step++}ms` }) as CSSProperties;
-  const quiet = brief.quiet || !stories.length;
+  const lines = summary.lines;
+  const top = lines.filter((l) => l.kind === "perf" || l.kind === "quiet");
+  const held = lines.filter((l) => l.kind === "holding");
+  const context = lines.filter((l) => l.kind === "context");
+  const next = lines.filter((l) => l.kind === "next" || l.kind === "next_empty");
   return (
-    <section aria-labelledby={headingId}>
+    <section aria-labelledby={headingId} lang={summary.lang}>
       <div className="today-piece" style={piece()}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 id={headingId} className="text-fs-15 font-semibold leading-fs-22 text-fore">
-            Daily summary
+            {summary.heading}
           </h3>
           <span className="flex flex-wrap items-baseline gap-x-3 text-fs-13 text-quiet">
-            <span>{brief.editionLabel}</span>
-            <time dateTime={brief.generatedAt}>{brief.updatedLabel}</time>
+            {summary.periodLabel ? <span>{summary.periodLabel}</span> : null}
+            <time dateTime={summary.asOf}>{updatedLabel(summary.asOf, summary.lang)}</time>
           </span>
         </div>
       </div>
-      {brief.market ? (
-        <p style={piece()} className={`today-piece mt-2 ${BRIEF_TEXT}`}>
-          {renderParts(brief.market)}
+      {top.map((l) => (
+        <p key={l.key} style={piece()} className={`today-piece mt-2 ${BRIEF_TEXT}`}>
+          {renderParts(l.parts)}
         </p>
-      ) : null}
-      {quiet ? (
-        <p style={piece()} className={`today-piece mt-3 ${BRIEF_TEXT}`}>
-          {brief.quietText}
-        </p>
-      ) : (
+      ))}
+      {held.length ? (
         <ul className="mt-3 space-y-1">
-          {stories.map((s) => (
-            <li key={s.storyId} style={piece()} className={`today-piece ${BRIEF_TEXT}`}>
-              {renderParts(s.parts)}{" "}
-              {storyTarget(s.storyId) ? (
+          {held.map((l) => (
+            <li key={l.key} style={piece()} className={`today-piece ${BRIEF_TEXT}`}>
+              {renderParts(l.parts)}{" "}
+              {storyTarget(l.storyId) ? (
                 <a
-                  href={storyHref(s.storyId)}
+                  href={storyHref(l.storyId!)}
                   onClick={(e) => {
                     // A plain click opens the card here; a modified click opens the link in a new tab.
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                     e.preventDefault();
-                    openStory(s.storyId);
+                    openStory(l.storyId!);
                   }}
                   className={`whitespace-nowrap text-fs-13 font-medium text-fore-3 underline decoration-line/30 underline-offset-2 hover:text-fore ${FOCUS}`}
                 >
-                  Analysis
+                  {summary.lang === "tr" ? "Analiz" : "Analysis"}
                 </a>
               ) : null}
             </li>
           ))}
         </ul>
-      )}
-      <div style={piece()} className="today-piece mt-3">
-        <h4 className={BRIEF_SUB}>{brief.nextHeading}</h4>
-        <div className="mt-1.5 space-y-1">
-          {next.map((line, i) => (
-            <p key={i} className={BRIEF_TEXT}>
-              {renderParts(line)}
-            </p>
-          ))}
-        </div>
-      </div>
-      {portfolio ? (
+      ) : null}
+      {context.map((l) => (
+        <p key={l.key} style={piece()} className={`today-piece mt-3 ${BRIEF_TEXT}`}>
+          {renderParts(l.parts)}
+        </p>
+      ))}
+      {next.length ? (
         <div style={piece()} className="today-piece mt-3">
-          <h4 className={BRIEF_SUB}>Your portfolio</h4>
-          <p className={`mt-1.5 ${BRIEF_TEXT}`}>{renderParts(portfolio)}</p>
+          <h4 className={BRIEF_SUB}>{summary.nextHeading}</h4>
+          <div className="mt-1.5 space-y-1">
+            {next.map((l) => (
+              <p key={l.key} className={BRIEF_TEXT}>
+                {renderParts(l.parts)}
+              </p>
+            ))}
+          </div>
         </div>
       ) : null}
     </section>
