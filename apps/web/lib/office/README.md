@@ -79,18 +79,19 @@ A handler is `{ queue, step(ctx) }` returning `continue` (next step index, card 
 
 | Variable | Default | |
 |---|---|---|
-| `OFFICE_SCHEDULES` | off | scheduled work (morning layer, alerts by schedule); `enqueueJob` refuses `source = schedule` as `disabled` while off |
+| `OFFICE_SCHEDULES` | off | scheduled work (morning notes, the drain, alerts from the news classifier); `enqueueJob` refuses `source = schedule` as `disabled` while off; also a GitHub repo variable for news-classify.yml |
 | `OFFICE_TWIN` | off | Twin rounds (`queue = twin` refused while off) |
 | `OFFICE_REQUESTED_DISABLED` | off | stop member-started jobs |
 | `OFFICE_CAP_COMPANY_USD`, `OFFICE_CAP_USER_USD`, `OFFICE_CAP_REQUESTED_USD` | 10, 10, 20 | daily caps per layer |
 | `OFFICE_LIMIT_EARLY`, `OFFICE_LIMIT_PAID`, `OFFICE_LIMIT_ADMIN` | 3, 20, 50 | member-started jobs a day |
+| `OFFICE_DB_SESSION` | off | website only: keep the session pooler (5432) instead of the transaction pooler (6543) derived from `DATABASE_URL` |
 
 Falcon Fund stays off (`FALCON_FUND_LIVE=0`); its cron in `falcon-fund.yml` and its Ticker row are commented out (run it by hand). Nothing writes `fund_*`.
 
 ## Decisions taken while the owner was away
 
 - Twin: one decision round per member per day, only on an event on their holdings (`roundAllowed`); 3 trades a day, 10 a week (`tradesLeft`, and the database); position cap 25%, sector cap 40% (`TWIN_LIMITS`, enforced by the Twin's code); no shorts, no leverage; fills on paper at a quote-checked live price, immutable; shown everywhere with `PAPER_LABEL`.
-- Twin round (`handlers/twin.ts`, `twin-plan.ts`): the event is a cleared shared `event_note` or `test_report` on the copy's names that day; Sonnet (weights and tickers, no amounts) picks trim, exit, add or hold with a size word (small 2%, medium 5%, large 10% of the copy, sized by code) and a reason without figures; code clips to the limits (a cap only stops buys, it never forces a sale), fills only at a quote under 20 minutes old that passes the fund's checks (so nothing fills while the market is shut; the round still counts), one `twin_trade` document per fill and one feed post a day (`twin_trade:<day>`). Broad index funds count for no sector; sector funds for theirs. Compliance is code-only until B2's Sonnet hook is passed to `twinHandler({ compliance })`.
+- Twin round (`handlers/twin.ts`, `twin-plan.ts`): the event is a cleared shared `event_note` or `test_report` on the copy's names that day; Sonnet (weights and tickers, no amounts) picks trim, exit, add or hold with a size word (small 2%, medium 5%, large 10% of the copy, sized by code) and a reason without figures; code clips to the limits (a cap only stops buys, it never forces a sale), fills only at a quote under 20 minutes old that passes the fund's checks (so nothing fills while the market is shut; the round still counts), one `twin_trade` document per fill and one feed post a day (`twin_trade:<day>`). Broad index funds count for no sector; sector funds for theirs. The trade documents get B2's code + Sonnet review (`officeCompliance`, wired in `handlers/index.ts`). Two queue steps since the integration pass (below): the decision, then the fills.
 - Twin book lifecycle (`twin-book.ts`): made on the member's first save (and when Meet Falcon is written, for earlier members) from their US dollar stocks, ETFs and cash; until its first paper trade every save seeds it again, so it is always exactly their portfolio; after its first trade it is Falcon's own: later real changes never enter it, and it trades only names it started with or holds.
 - Falcon vs Yours: the card asks `/api/portfolio/equity?twin=1`; without a paper trade it shows the exact copy as before; with one, Falcon's own value, weights, day move, return against its seed at cost, its line (the member's history before the copy started, then the copy's, trades as rebalances), and its last trade with the paper label. Preview with a fixture trade: `/app?preview=1&sizes=wio&tickers=1&twin=1`. Admin: `pnpm --filter @falcon/engine run office-twin -- --user <uuid>` (or `--fixture`).
 - Shared documents are visible to every signed-in member, held or not; a member's documents only to them (admins through the server).
@@ -109,9 +110,9 @@ Falcon Fund stays off (`FALCON_FUND_LIVE=0`); its cron in `falcon-fund.yml` and 
 - B4 as built (engine `src/office/handlers/notes.ts`, `thesis.ts`, `morning.ts`, `alert.ts`, registered in `handlers/index.ts`; web `lib/office/notes-server.ts`, `lib/office/feed-view.ts`, `lib/today/feed-items.ts`):
   - Today feed: `GET /api/today/feed` (member's own items, newest first, kinds message, morning_note, alert, twin_trade, job_result, thesis; Meet Falcon's thread; `unread`; `nextShowAt` for a timer) and `POST` read, dismiss, reply, notified. The browser (app/app/_components/today/feed-store.ts) asks again on a Realtime change of the member's rows, on focus, and when a held item is due; it never polls. A browser notification only with the permission already granted and `data.notify` (the push channel), with a generic title. `next dev` only: `/app?preview=1&feedUser=<member id>` reads that member's feed read-only.
   - Thesis talk (spec 7E): `POST /api/today/thesis { step: "propose" | "confirm" | "change" }`. The answer to Meet Falcon's question goes under a `first_message` item (dedupe `first_message`) as a reply; the reason is kept at once (`saveThesis`, no rule); one Haiku call (`proposeThesis`, checked by `proposalProblems`: the condition starts with "if", any figure is from the member's words) gives the sentence "I'll watch this: if ..., I'll tell you. Right?"; Yes saves the thesis with `confirmedAt` and a `thesis_rule` watch rule (`saveConfirmedThesis`). Meet Falcon no longer writes `analyst_theses_v1`; it still reads it as answered. `/api/office/thesis` (B1) stays for Falcon AI.
-  - Thesis watcher (queue `thesis`): call `enqueueThesisChecks(db, doc, config)` after a shared `event_note` or `test_report` clears; one job per member with an active thesis on its tickers, a Haiku read per thesis, a `thesis_check` document (user scope), `recordThesisCheck` and `recordRuleCheck`; a triggered rule queues a member alert (`eventRef rule:<rule>:<doc>`).
-  - Alerts (queue `alert`, spec 7B): `enqueueStoryAlert(db, storyId, config)` for a story the classifier marked high impact (one company job per story, `eventRef` the story), which writes a shared alert document and one member job per holder; each member's Haiku match decides relevance and level against their alert setting and theses; inside quiet hours the alert is kept (`body.held`) and goes into the next morning note; else a feed item `alert:<story>`. Nothing calls `enqueueStoryAlert` on its own yet: the news classify step can, once schedules are on.
-  - Morning note (queue `morning`, spec 7A): `enqueueMorningNote(db, userId, config, { source, deliverNow })`; the portfolio part is the Daily summary pipeline (`setMorningSource(summaryMorningSource(db))`, one Haiku call, money amounts left out), plus theses saved, checks that question a reason, and held alerts; kept to the member's length and topics; posted with `showAt` at their time (`morning_note:<day>`), `data.notify` only with the push channel. Scheduled runs wait for `OFFICE_SCHEDULES`.
+  - Thesis watcher (queue `thesis`): `enqueueThesisChecks(db, doc, config)` runs when a shared `event_note` or `test_report` clears (`triggers.ts afterDocCleared`, called by B2's review phase); one job per member with an active thesis on its tickers, a Haiku read per thesis, a `thesis_check` document (user scope), `recordThesisCheck` and `recordRuleCheck`; a triggered rule queues a member alert (`eventRef rule:<rule>:<doc>`).
+  - Alerts (queue `alert`, spec 7B): `enqueueStoryAlert(db, storyId, config)` for a story the classifier marked high impact (one company job per story, `eventRef` the story), which writes a shared alert document and one member job per holder; each member's Haiku match decides relevance and level against their alert setting and theses; inside quiet hours the alert is kept (`body.held`) and goes into the next morning note; else a feed item `alert:<story>`. The live news classifier queues it for new high impact stories on held tickers while `OFFICE_SCHEDULES` is on (`triggers.ts queueStoryAlerts`).
+  - Morning note (queue `morning`, spec 7A): `enqueueMorningNote(db, userId, config, { source, deliverNow })`; the portfolio part is the Daily summary pipeline (`setMorningSource(summaryMorningSource(db))`, one Haiku call, money amounts left out), plus theses saved, checks that question a reason, and held alerts; kept to the member's length and topics; posted with `showAt` at their time (`morning_note:<day>`), `data.notify` only with the push channel. Scheduled runs wait for `OFFICE_SCHEDULES` (`netlify/functions/office-schedule.mts`).
   - Admin triggers: `POST /api/admin/office/notes { action: "morning", userId, now } | { action: "alert", storyId } | { action: "thesis", docId } | { action: "drain" }`, or `cd apps/web && node_modules/.bin/tsx --env-file=.env.local scripts/office-notes.ts morning --user <id> --now` (also `alert --story`, `thesis --doc`, `drain`). Tests: `cd packages/engine && node --import tsx --test test/office-notes.test.ts ../../apps/web/lib/today/feed.test.ts`.
 
 - B2 as built (engine `src/office/handlers/`: `research.ts`, `quant.ts`, `data.ts`, `macro.ts`, `risk.ts`, with `pipeline.ts` (phases), `compliance.ts` (Sonnet hook), `model.ts` (one logged call), `sources.ts`, `yahoo.ts`, `deps.ts`; web `lib/office/runner.ts`, routes `app/api/office/job/step` and `app/api/office/job/status`):
@@ -123,16 +124,64 @@ Falcon Fund stays off (`FALCON_FUND_LIVE=0`); its cron in `falcon-fund.yml` and 
   - Other runners: `officeCompliance({ db, model, layer, trigger, jobId, userId, question })` returns `{ hook, costUsd }` for `reviewDoc`; B3 can pass `hook` to `twinHandler({ compliance })`. `setOfficeDeps({ model, data, quoteSummary, graphEdges, now })` swaps parts (tests; `mockOfficeModel()` spends nothing).
   - Tests: `cd packages/engine && node --import tsx --test test/office-handlers.test.ts` (no database or model).
 
+## Integration pass (2026-12-19)
+
+### Compliance: one hook per kind of document
+
+- Shared research (data pack, event note, test report, macro view), the member's risk brief and the Twin's trade documents: `officeCompliance` (code first, then Sonnet for wording and claims; `handlers/compliance.ts`). The Twin passes it through `twinHandler({ compliance })` in `handlers/index.ts`.
+- Morning note, member alert lines (story match and triggered rule) and thesis checks: `officeCodeCompliance()`: docs.ts `codeReview` plus the office's advice patterns (`ADVICE_PATTERNS`), no model. Why not Sonnet: each of these is one Haiku call of a few tenths of a cent, written for one member and never shared; a Sonnet review costs about $0.03 a document, roughly ten times the document, and would run per member per day. They still pass the no-advice rule twice: the writer checks the model's text (`notes.ts memberTextProblems`: advice words in English and Turkish, figures only from facts or the member's own words) and falls back to code's template, and the hook blocks any advice phrase left. Their estimates (`budget.ts CODE_REVIEWED_QUEUES`) no longer include a Sonnet review.
+- The shared alert document of a story (`alert.ts storyRoot`) stays on plain code checks: it is the story's headline and summary in quotes, no Falcon wording, and a press release's "we recommend" must not stop the alert.
+
+### Database connections
+
+- Website (Next routes on Netlify and the scheduled function): one pool per function instance, `officePool()` in `server.ts`, at most 2 connections, shared by the office library, the handlers' market data (`pgFundData(pool)`, set by `web-deps.ts installWebDeps`) and the morning note's summary reads (`notes-server.ts`). Before: office 2 + market data 4 + news 2 per instance.
+- It connects to Supabase's transaction pooler: `serverlessDbUrl(DATABASE_URL)` (engine `db.ts`) swaps port 5432 for 6543 on the `*.pooler.supabase.com` host; nothing to set in Netlify. Checked against production (read only, 2026-12-19): parallel parameterized queries (pg sends unnamed statements only), a read-only transaction on a checked-out client (fund data), and `office_job_claim` (advisory locks are `pg_advisory_xact_lock`, `FOR UPDATE SKIP LOCKED` inside one statement; every queue function is one statement). No session state is used anywhere in the office. `OFFICE_DB_SESSION=1` goes back to the session pooler.
+- The rest of the website (news, calendar, admin and others) still opens its own small pools on the session pooler; that is unchanged.
+- Engine worker and CLIs: unchanged, `DATABASE_URL` as given, larger pools (see Worker below).
+
+### Triggers and their switches (`handlers/triggers.ts`)
+
+| What | Sets off | Gate |
+|---|---|---|
+| A shared `event_note` or `test_report` clears (B2's review phase) | `enqueueThesisChecks`: one `thesis` job per member with an active thesis on its tickers (layer `user`, counts against the user cap) | event driven: runs with `OFFICE_SCHEDULES` off, but then only for documents of a member-asked (`requested`) job |
+| A shared `test_report` clears | `enqueueTwinRounds`: one `twin` job per member whose active copy started with or holds its tickers, one a member a day (key without the document) | `OFFICE_TWIN` (the queue refuses twin jobs while it is off), and the same member-asked rule while schedules are off |
+| The live news classifier (`cli/news-classify.ts live`, news-classify.yml) labels a story high impact | `enqueueStoryAlert`, only when a member holds one of its tickers (an alert job for nobody would still reserve its estimate against the company cap) | `OFFICE_SCHEDULES` (repo variable for the workflow) |
+| `netlify/functions/office-schedule.mts`, every 10 minutes | morning notes due in the next 30 minutes (or missed by under 3 hours), then about 22 s of draining `alert`, `thesis`, `morning` (and `twin` with `OFFICE_TWIN`), steps back to back, never a sleep | returns before loading anything while `OFFICE_SCHEDULES` is off |
+
+Who runs the event-driven jobs while schedules are off and no worker exists: the chat card that wrote the document. Once its job and follow-ups are done, the step route (`runner.ts driveOneStep`) drives the thesis checks and Twin rounds its documents set off (`eventJobsOf`, through `event_ref`), one step per request, without showing them on the card (they are other members' jobs); `pending` stays true until they end. If the member closes the tab first, they wait for the scheduled function (once on), the worker or an admin `drain`.
+
+### Twin round in two steps
+
+`handlers/twin.ts`: step 0 `decideTwinRound` (inputs, one Sonnet call, sizing and clipping, the round marked as run) puts the plan (`TwinPlan`, plain JSON) in the job's payload; step 1 `fillTwinRound` (per order a fresh checked quote, the document, Compliance, the paper fill; then the feed post and the run closed). A fill step stops between orders when under 20 s is left and continues as step 1 with its progress; a rerun after a crash skips orders already filled in the round (`twin_trades.round_id`). A round without orders ends in step 0. `runTwinRound` still runs both in one go (admin CLI, tests).
+
+### Sector table on Netlify
+
+The Twin's sector cap reads `data/company-industry.json` from disk, which a bundled function cannot. `web-deps.ts` imports the file statically (as `lib/office-setup` already does), so it ships in the bundle, and hands it to `fund/sectors.ts setSectorTable`; the filing graph stays a lazy import. Without either, every stock's sector is unknown and only funds count toward the sector cap.
+
+### Other fixes
+
+- `lib/office/member.ts` passes `dayChangePct` (the day's move as a percent; the dollar day change stays out) to `office_portfolio`.
+
+## Left for the user
+
+- Nothing to set for the database change (derived in code). Optional: `OFFICE_DB_SESSION=1` in Netlify only if the transaction pooler ever misbehaves.
+- To turn the scheduled office on: `OFFICE_SCHEDULES=1` in Netlify (morning notes, the drain) and the same repo variable `OFFICE_SCHEDULES=1` in GitHub (Settings > Secrets and variables > Actions > Variables) so the news classifier queues alerts. Keep both equal. Caps default to $10 company, $10 user, $20 member-asked a day (`OFFICE_CAP_*`, also readable by the workflow as repo variables).
+- Twin rounds: `OFFICE_TWIN=1` in Netlify when ready (each round is one Sonnet call plus a Sonnet review per trade, on the user cap).
+- Railway worker: not deployed (see Worker). With it, consider giving it the transaction pooler URL (port 6543) so it does not take session pooler slots.
+- Legal: the Twin's "paper, not advice" wording and thesis rules are on the lawyer list; the Databento licence question is open.
+- Push and deploy (GitHub Actions deploy-web.yml), then check the new scheduled function `office-schedule` appears in Netlify (it returns `skipped` while `OFFICE_SCHEDULES` is off).
+
 ## Worker (Railway, not deployed yet)
 
 `pnpm --filter @falcon/engine run office-worker` claims office jobs and runs their steps with the same handlers as the step route (`src/cli/office-worker.ts`). Flags: `--parallel N` (steps at a time, default 2), `--queues research,quant`, `--job <uuid>` (drive one job and its follow-ups to the end, then exit), `--once`, `--dry-run` (mocked model), `--step-ms`. The first SIGINT or SIGTERM finishes the steps in flight and takes no new ones; a second exits at once (the lease runs out and the next claim retries the step). Logs carry queue, job id, state, step and cost only.
 
-Railway service: start command `pnpm --filter @falcon/engine run office-worker -- --parallel 4`, root the repo (pnpm install at the root). Env: `DATABASE_URL` (Supabase pooler; the worker opens about `--parallel` + 2 connections for the queue plus a small pool for market data, and the session pooler allows 15 clients in all), `ANTHROPIC_API_KEY`, and the office switches above (`OFFICE_SCHEDULES`, `OFFICE_TWIN`, caps and limits). Several copies can share the queue. While it runs, the step route keeps working: whoever claims a step first runs it.
+Railway service: start command `pnpm --filter @falcon/engine run office-worker -- --parallel 4`, root the repo (pnpm install at the root). Env: `DATABASE_URL` (Supabase pooler; the worker opens about `--parallel` + 2 connections for the queue plus its own pool of 4 for market data, on whatever port the URL names; the session pooler (5432) allows 15 clients in all, so with `--parallel 4` the worker takes 10 of them, or give it the transaction pooler URL (port 6543), which works for every office query), `ANTHROPIC_API_KEY`, and the office switches above (`OFFICE_SCHEDULES`, `OFFICE_TWIN`, caps and limits). Several copies can share the queue. While it runs, the step route keeps working: whoever claims a step first runs it.
 
 ## Checks
 
 ```bash
-cd packages/engine && node --import tsx --test test/office.test.ts test/office-handlers.test.ts   # pure, no database or model
+cd packages/engine && node --import tsx --test test/office.test.ts test/office-handlers.test.ts test/office-notes.test.ts test/office-twin.test.ts test/office-triggers.test.ts   # pure, no database or model
+cd apps/web && node --import ../../packages/engine/node_modules/tsx/dist/loader.mjs --test lib/office/runner.test.ts lib/desk/tools/office.test.ts lib/today/feed.test.ts
 cd packages/engine && npx tsc --noEmit -p .
 cd apps/web && node_modules/.bin/tsc --noEmit -p .
 ```
