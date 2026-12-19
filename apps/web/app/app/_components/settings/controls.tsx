@@ -8,7 +8,7 @@ import { Dropdown, type Icon } from "../shell/ui";
 /**
  * Settings controls, sized after the Claude desktop app's Settings dialog:
  * a row (title, optional description, control at the right), the icon
- * segmented pill, the plain "Value ⌄" select, the boxed select, the filled
+ * segmented pill, the plain "Value ⌄" select, the filled
  * text input, the pill switch, the text segmented control and the filled button.
  */
 
@@ -126,27 +126,6 @@ export function TextSelect<T extends string>({ label, value, options, onChange }
         >
           {current.label}
           <ChevronDown width={14} height={14} strokeWidth={1.5} className="text-fore-3" aria-hidden />
-        </button>
-      )}
-    />
-  );
-}
-
-/** A filled, full-width select ("Claude Light ⌄" over a preview). */
-export function BoxSelect<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Option<T>[]; onChange: (v: T) => void }) {
-  const current = options.find((o) => o.value === value) ?? options[0]!;
-  return (
-    <Dropdown
-      label={label}
-      kind="select"
-      width={240}
-      className="w-full"
-      groups={[{ items: options.map((o) => ({ id: o.value, label: o.label, selected: o.value === value })) }]}
-      onSelect={(id) => onChange(id as T)}
-      button={({ props }) => (
-        <button {...props} className={`flex h-[26px] w-full items-center justify-between rounded-[7px] bg-line/[0.06] pl-2 pr-3 text-left text-fs-14 text-fore transition-colors hover:bg-line/[0.08] ${FOCUS}`}>
-          <span className="truncate">{current.label}</span>
-          <ChevronDown width={14} height={14} strokeWidth={1.5} className="shrink-0 text-fore-3" aria-hidden />
         </button>
       )}
     />

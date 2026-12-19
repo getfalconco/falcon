@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownRight, ArrowUpRight, Bell, Briefcase, CreditCard, Gauge, LayoutGrid, MessageSquareText, Monitor, Moon, Palette, Search, ShieldCheck, Sun, User, X } from "lucide-react";
+import { Bell, Briefcase, CreditCard, Gauge, LayoutGrid, MessageSquareText, Monitor, Moon, Palette, Search, ShieldCheck, Sun, User, X } from "lucide-react";
 import { useAppearance, type Appearance } from "@/lib/workspace/appearance";
 import { clearHoldingsAdded, writeDemoTickers } from "@/lib/workspace/own-card";
 import { KIND_LABEL, contractLabel } from "@/lib/portfolio-holdings";
@@ -11,9 +11,9 @@ import { MISSING, accountLabel, money, pctText, priceText, qtyText, signedMoney,
 import { useWorkspace } from "../context";
 import { PositionLogo } from "../tabs/PositionLogo";
 import { CAP_DEFAULT, CAP_OPTIONS, readCap, subscribeCap, writeCap } from "@/lib/workspace/position-cap";
-import { GEIST, MONO, SERIF } from "../parts";
+import { GEIST } from "../parts";
 import type { Icon } from "../shell/ui";
-import { BoxSelect, SectionHeading, Segmented, SettingRow, TextSelect, type Option } from "./controls";
+import { SectionHeading, Segmented, SettingRow, TextSelect, type Option } from "./controls";
 import { AccountSettings } from "./AccountSettings";
 
 /**
@@ -67,8 +67,6 @@ const MOTION: Option<Appearance["motion"]>[] = [
   { value: "reduced", label: "Reduced" },
   { value: "full", label: "Full" },
 ];
-const LIGHT_THEMES: Option<"falcon-light">[] = [{ value: "falcon-light", label: "Falcon Light" }];
-const DARK_THEMES: Option<"falcon-dark">[] = [{ value: "falcon-dark", label: "Falcon Dark" }];
 
 type Row = { id: string; title: string; render: (labelId: string) => ReactNode };
 
@@ -108,8 +106,7 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
   const query = q.trim().toLowerCase();
   const hit = (s: string) => !query || s.toLowerCase().includes(query);
   const rows = general.filter((r) => hit(r.title));
-  const showCards = hit("Cards") || hit("Falcon Light") || hit("Falcon Dark");
-  const appearanceHits = rows.length > 0 || showCards;
+  const appearanceHits = rows.length > 0;
   const portfolioHits = hit("Clear portfolio") || hit("Holdings") || hit("Accounts") || hit("Positions") || hit("Paper") || hit("Position cap");
   const accountHits =
     hit("Profile") || hit("Profile photo") || hit("Full name") || hit("What should Falcon call you?") || hit("What best describes your work?") || hit("Account ID") || hit("Where you're logged in") || hit("Log out of all devices");
@@ -233,21 +230,6 @@ function SettingsPanel({ onClose, initialSection }: { onClose: () => void; initi
                           {r.render(`${baseId}-${r.id}`)}
                         </SettingRow>
                       ))}
-                    </div>
-                  </section>
-                ) : null}
-                {showCards ? (
-                  <section aria-labelledby={`${baseId}-cards`} className={rows.length ? "mt-[35px]" : ""}>
-                    <SectionHeading id={`${baseId}-cards`}>Cards</SectionHeading>
-                    <div className="mt-6 grid grid-cols-2 gap-4">
-                      <div className="flex min-w-0 flex-col gap-3">
-                        <BoxSelect label="Light card theme" value="falcon-light" options={LIGHT_THEMES} onChange={() => undefined} />
-                        <CardPreview theme="light" />
-                      </div>
-                      <div className="flex min-w-0 flex-col gap-3">
-                        <BoxSelect label="Dark card theme" value="falcon-dark" options={DARK_THEMES} onChange={() => undefined} />
-                        <CardPreview theme="dark" />
-                      </div>
                     </div>
                   </section>
                 ) : null}
@@ -469,42 +451,4 @@ const SOURCE_LABEL: Record<string, string> = { broker: "Broker import", screensh
 function formatDay(iso: string): string {
   const d = new Date(iso);
   return Number.isFinite(d.getTime()) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
-}
-
-/** A Sighting card drawn in one theme, the size of the reference's code previews. */
-function CardPreview({ theme }: { theme: "light" | "dark" }) {
-  return (
-    <div
-      className={`f-${theme} pointer-events-none h-[88px] overflow-hidden rounded-[8px] border border-line/10 bg-surface px-3 py-[9px] text-fore`}
-      style={{ colorScheme: theme }}
-      aria-hidden
-    >
-      <div className="flex items-center gap-2.5 text-fs-10.5 text-fore/50" style={{ fontFamily: MONO }}>
-        <span className="truncate uppercase tracking-[0.12em]">Supplier news</span>
-        <span className="text-fore">TSM</span>
-        <span className="whitespace-nowrap">2h ago</span>
-      </div>
-      <div className="mt-1 truncate text-fs-14 leading-fs-20 text-fore" style={{ fontFamily: SERIF }}>
-        A chip maker raised its outlook
-      </div>
-      <div className="mt-[7px] flex items-center gap-1.5">
-        <span className="text-fs-11 text-faint">Affects</span>
-        {(
-          [
-            ["NVDA", "up"],
-            ["AMD", "up"],
-            ["INTC", "down"],
-          ] as const
-        ).map(([t, d]) => {
-          const I = d === "up" ? ArrowUpRight : ArrowDownRight;
-          return (
-            <span key={t} className="inline-flex h-[20px] items-center gap-0.5 rounded-md border border-line/10 px-1 text-fs-10.5 leading-none text-fore">
-              <span style={{ fontFamily: MONO }}>{t}</span>
-              <I width={11} height={11} strokeWidth={2} className={d === "up" ? "text-up" : "text-down"} />
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
 }
