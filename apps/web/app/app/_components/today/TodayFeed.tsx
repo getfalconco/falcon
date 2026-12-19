@@ -30,9 +30,9 @@ import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPosi
  * "Meet Falcon" (its text: lib/today/meet.ts): Falcon greets the member by
  * first name, says what it will do and that it keeps a paper version of the
  * portfolio, then up to two things it found in the member's own holdings and
- * one question (the biggest loss from cost, else the largest position) with
- * a reply box; the answer is kept as the member's thesis for that ticker and
- * the box shrinks to one line. Beside Falcon's name, its return (the same
+ * one question (the biggest loss from cost, else the largest position),
+ * which the member answers in Today's composer (Falcon AI keeps the answer as
+ * their thesis for that ticker). Beside Falcon's name, its return (the same
  * figure as Total Return on the Falcon vs Yours card at its default range);
  * under the text, the portfolio's allocation.
  *
@@ -49,11 +49,11 @@ import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPosi
  *
  * After Meet Falcon come the Analyst Office's posts (feed_items: morning
  * notes, alerts, the Twin's paper trades, job results; ./FeedPosts.tsx,
- * fetched and kept fresh by ./feed-store.ts), in one list by time. The
- * answer to Meet Falcon's question starts the thesis talk under it (POST
- * /api/today/thesis): Falcon keeps the reason in user_theses and asks, in one
- * sentence, whether to watch the condition it heard; an answer kept before
- * (user_metadata.analyst_theses_v1) still shows as answered.
+ * fetched and kept fresh by ./feed-store.ts), in one list by time. Once
+ * Falcon AI saves the answer to Meet Falcon's question (thesis_save), the
+ * answer and Falcon's saved line show under it (the thesis talk's thread); an
+ * answer kept before (user_metadata.analyst_theses_v1) still shows as
+ * answered.
  *
  * A post is a plain row on the page (no card around it); the allocation
  * inside it is a Today card (the same surface as the others).
@@ -103,7 +103,7 @@ function PortfolioFeed({ model, surface, signedIn }: { model: TodayPositionsMode
             <MeetText member={member} record={meet.record} />
             <AllocationCard alloc={alloc} twin={twin} currency={model.currency} hidden={hidden} surface={surface} />
             {question && (!signedIn || store.loaded) ? (
-              <ThesisTalk key={meet.record?.key} question={question} thread={store.payload.meet} onThread={(t) => onThread(store, t, meet.markAnswered)} signedIn={signedIn} legacyAnswered={meet.answered} legacyLine={answeredLine(question.ticker)} />
+              <ThesisTalk key={meet.record?.key} thread={store.payload.meet} onThread={(t) => onThread(store, t, meet.markAnswered)} legacyAnswered={meet.answered} legacyLine={answeredLine(question.ticker)} />
             ) : null}
           </article>
         ),

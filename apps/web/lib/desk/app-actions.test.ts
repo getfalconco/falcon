@@ -9,6 +9,7 @@ import {
   appContextText,
   cleanAppContext,
   parseAppAction,
+  meetQuestionText,
   portfolioWeightsText,
 } from "./app-actions";
 import { deskToolCommand } from "./tools/command";
@@ -76,4 +77,14 @@ test("the sizes block gives whole percents only, never amounts, and names the pa
   assert.match(text, /paper portfolio/);
   assert.doesNotMatch(text, /\$/, "no dollar sign anywhere");
   assert.equal(portfolioWeightsText([], false), "");
+});
+
+test("Meet Falcon's open question: the ticker and question, thesis_save with source meet; nothing without one", () => {
+  const text = meetQuestionText({ ticker: "aapl", text: 'AAPL is down 12% from what you paid. Why did you "buy" it?' });
+  assert.match(text, /not answered yet: "AAPL is down 12% from what you paid\. Why did you 'buy' it\?" \(about AAPL\)/);
+  assert.match(text, /thesis_save with source "meet"/);
+  assert.match(text, /Otherwise do not bring the question up/);
+  assert.equal(meetQuestionText(null), "");
+  assert.equal(meetQuestionText({ ticker: "not a ticker!", text: "Why?" }), "");
+  assert.equal(meetQuestionText({ ticker: "AAPL", text: "  " }), "");
 });

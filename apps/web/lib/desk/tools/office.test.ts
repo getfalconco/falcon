@@ -358,3 +358,44 @@ test("the next turn learns the job and documents the reply used", async () => {
   );
   assert.equal(wire[2]!.context?.[0]?.kind, "office");
 });
+
+/** A fake database for thesis_save: user_theses and watch_rules inserts, the member's metadata, feed_items posts. */
+function thesisDb(meta: Record<string, unknown>) {
+  const at = "2026-12-19T15:00:00Z";
+  return fakeDb((sql, v) => {
+    if (sql.includes("from public.user_theses t where user_id")) return [];
+    if (sql.includes("insert into public.user_theses")) return [{ r: { id: "th1", user_id: v[0], ticker: v[1], thesis: v[2], sell_rule: v[3], source: v[4], source_ref: v[5], confirmed_at: v[6], status: "active", created_at: at, updated_at: at } }];
+    if (sql.includes("from public.watch_rules w where user_id")) return [];
+    if (sql.includes("insert into public.watch_rules")) return [{ r: { id: "wr1", user_id: v[0], thesis_id: v[1], ticker: v[2], kind: v[3], rule_text: v[4], spec: {}, alert_level: v[6], active: true, state: "ok", created_at: at, updated_at: at } }];
+    if (sql.includes("raw_user_meta_data")) return [{ meta }];
+    if (sql.includes("insert into public.feed_items (user_id, kind, title")) return [{ r: { id: "meet1", user_id: v[0], kind: v[1], title: v[2], body: v[3], data: {}, show_at: at, created_at: at } }];
+    if (sql.includes("insert into public.feed_items (user_id, kind, author")) return [{ r: { id: `rp${v[2]}`, user_id: v[0], kind: "reply", author: v[2], body: v[3], data: JSON.parse(String(v[4])), reply_to: v[1], show_at: at, created_at: at } }];
+    return [];
+  });
+}
+
+const MEET = { version: 1, key: "k", at: "2026-12-19T14:00:00Z", middle: ["I went through your positions."], question: { ticker: "AAPL", text: "Why did you buy AAPL?" }, story: "none", model: null, costUsd: 0, answered: false };
+
+test("thesis_save on Meet Falcon's ticker: a watch rule, and the answer and saved line under the question", async () => {
+  const f = thesisDb({ analyst_meet_v1: MEET });
+  const r = await runOfficeTool("thesis_save", { ticker: "aapl", thesis: "Services keep growing", sell_rule: "If services revenue falls two quarters in a row", member_confirmed: true, source: "meet" }, ctx({ db: f.db }));
+  assert.equal(r.ok, true, r.content);
+  const sqls = f.seen.map((s) => s.sql);
+  assert.ok(sqls.some((s) => s.includes("insert into public.watch_rules")), "the confirmed rule is watched");
+  const posts = f.seen.filter((s) => s.sql.includes("insert into public.feed_items"));
+  assert.equal(posts.length, 3, "the question, the member's reason, Falcon's saved line");
+  assert.equal(posts[0]!.values[1], "first_message");
+  assert.equal(posts[0]!.values[3], "Why did you buy AAPL?");
+  assert.deepEqual([posts[1]!.values[2], posts[1]!.values[3]], ["member", "Services keep growing"]);
+  assert.equal(posts[2]!.values[2], "falcon");
+  assert.equal(posts[2]!.values[3], "Saved. I'm watching this for AAPL from now on.");
+  assert.deepEqual(JSON.parse(String(posts[2]!.values[4])).thesisSaved, { ticker: "AAPL", thesisId: "th1", ruleId: "wr1" });
+});
+
+test("thesis_save on another ticker leaves Meet Falcon alone; a thesis without a rule adds no watch rule", async () => {
+  const f = thesisDb({ analyst_meet_v1: MEET });
+  const r = await runOfficeTool("thesis_save", { ticker: "MP", thesis: "Magnets for defense" }, ctx({ db: f.db }));
+  assert.equal(r.ok, true, r.content);
+  assert.ok(!f.seen.some((s) => s.sql.includes("watch_rules")));
+  assert.ok(!f.seen.some((s) => s.sql.includes("insert into public.feed_items")));
+});

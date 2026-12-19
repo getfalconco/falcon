@@ -179,3 +179,21 @@ export function portfolioWeightsText(weights: readonly PortfolioWeight[], paper:
   if (paper) lines.push("The member has a paper portfolio: a paper account they created with a cash balance and no positions yet. It is not real money; call it their paper portfolio.");
   return lines.join("\n");
 }
+
+/** Meet Falcon's question on the Today page, still unanswered (lib/office/member.ts openMeetQuestion). */
+export type MeetQuestionContext = { ticker: string; text: string };
+
+/**
+ * The block on Meet Falcon's open question, read on the server by user id: the
+ * member answers it in Today's composer, which opens this chat, so their
+ * message may be that answer. Empty when there is none.
+ */
+export function meetQuestionText(q: MeetQuestionContext | null): string {
+  const ticker = q ? tick(q.ticker) : "";
+  const asked = q ? text(q.text, 400).replace(/"/g, "'") : "";
+  if (!ticker || !asked) return "";
+  return [
+    `Falcon's open question to the member on their Today page (the Meet Falcon post), not answered yet: "${asked}" (about ${ticker}).`,
+    `If the member's message answers it (why they bought or hold ${ticker}), treat it as their answer: take their reason as the thesis, say one plain rule back in one sentence and ask if it is right, then call thesis_save with source "meet" once they agree (a thesis without a rule can be saved right away). Saving it shows the answer under the question on Today. Otherwise do not bring the question up.`,
+  ].join("\n");
+}

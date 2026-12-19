@@ -8,7 +8,9 @@
 
 import { readPortfolio, quotesFor, StoreError } from "../portfolio-store";
 import { PAPER_ACCOUNT_ID, valuePortfolio } from "../portfolio-holdings";
+import type { MeetQuestionContext } from "../desk/app-actions";
 import type { OfficeHoldings, OfficePosition, OfficeToolContext } from "../desk/tools/office";
+import { meetRecordOf } from "../today/meet";
 import { officeDb, officeSettings, planOf } from "./server";
 
 /** The member's email, read from auth.users by id (for the plan; never logged). */
@@ -63,6 +65,32 @@ export async function memberHoldings(userId: string): Promise<OfficeHoldings | n
 function cashOf(accounts: readonly { cash: number | null }[]): number | null {
   const known = accounts.filter((a) => a.cash !== null);
   return known.length ? known.reduce((s, a) => s + (a.cash ?? 0), 0) : null;
+}
+
+/**
+ * Meet Falcon's question (user_metadata.analyst_meet_v1), while it is open:
+ * not marked answered and no active thesis on its ticker yet. Null otherwise,
+ * without the office database, or on any failure. Never throws.
+ */
+export async function openMeetQuestion(userId: string | null): Promise<MeetQuestionContext | null> {
+  const db = userId ? officeDb() : null;
+  if (!db || !userId) return null;
+  try {
+    const r = await db.query<{ meet: unknown; has_thesis: boolean }>(
+      `select u.raw_user_meta_data->'analyst_meet_v1' as meet,
+         exists (select 1 from public.user_theses t where t.user_id = u.id and t.status = 'active'
+                 and t.ticker = upper(u.raw_user_meta_data->'analyst_meet_v1'->'question'->>'ticker')) as has_thesis
+       from auth.users u where u.id = $1`,
+      [userId],
+    );
+    const row = r.rows[0];
+    const record = row ? meetRecordOf(row.meet) : null;
+    if (!record?.question || record.answered || row?.has_thesis) return null;
+    return { ticker: record.question.ticker, text: record.question.text };
+  } catch (error) {
+    console.error("[office/member] meet question failed", error instanceof Error ? error.name : "unknown");
+    return null;
+  }
 }
 
 /** Last prices for tickers (live, else the stored close), keyed by ticker. */

@@ -14,7 +14,8 @@
  * (The UI shows those itself, on the Falcon vs Yours card.)
  *   office_run        start research, a quant test, a risk check or a macro view (paid, daily limit, same-day repeat free)
  *   office_job        a job's state and, once done, its document
- *   thesis_save       keep the member's thesis and sell rule, once they confirmed the rule
+ *   thesis_save       keep the member's thesis and sell rule, once they confirmed the rule (one on
+ *                     Meet Falcon's ticker shows as the answer under that question on Today)
  *
  * Every member read takes the member id the route verified (ctx.userId),
  * never one from the model. runOfficeTool never throws: failures come back
@@ -29,6 +30,9 @@ import { readDoc, renderDoc, searchDocs, visibleTo, type DocWithChain } from "..
 import { enqueueJob, getJob, jobView, memberUsage, type MemberUsage } from "../../../../../packages/engine/src/office/queue.ts";
 import { MEMBER_JOB_MINUTES, MEMBER_QUEUES, memberJobSteps, type MemberQueue } from "../../../../../packages/engine/src/office/steps.ts";
 import { listTheses, listWatchRules, saveThesis, MAX_RULE_CHARS, MAX_THESIS_CHARS } from "../../../../../packages/engine/src/office/theses.ts";
+import { postFeedItem, replyToFeedItem } from "../../../../../packages/engine/src/office/feed.ts";
+import { saveConfirmedThesis, savedLine } from "../../../../../packages/engine/src/office/handlers/thesis.ts";
+import { memberMeta, noteSettingsOf } from "../../../../../packages/engine/src/office/handlers/notes.ts";
 import { getBook, listTwinTrades } from "../../../../../packages/engine/src/office/twin.ts";
 import { nyDay } from "../../../../../packages/engine/src/office/keys.ts";
 import type { MemberPlan, OfficeConfig } from "../../../../../packages/engine/src/office/budget.ts";
@@ -36,6 +40,7 @@ import type { Db } from "../../../../../packages/engine/src/office/db.ts";
 import { DOC_KINDS, PAPER_LABEL, type DocKind, type DocSummary, type Job, type OfficeDoc, type Thesis, type TwinBook, type TwinTrade, type Viewer, type WatchRule } from "../../../../../packages/engine/src/office/types.ts";
 import type { OfficeDocRef, OfficeJobRef } from "../../office/job-card";
 import type { DeskToolOutcome } from "./index";
+import { meetRecordOf } from "../../today/meet";
 import { ToolError, fitResult } from "./util";
 
 /* ------------------------------------------------------------------ the member's data (supplied by the route) */
@@ -694,15 +699,15 @@ async function dispatch(name: string, i: Input, ctx: OfficeToolContext): Promise
     case "thesis_save": {
       const userId = needMember(ctx);
       const p = parseThesisInput(i);
-      const { thesis, changed } = await saveThesis(db, {
-        userId,
-        ticker: p.ticker,
-        thesis: p.thesis,
-        sellRule: p.sellRule,
-        source: p.source,
-        sourceRef: null,
-        confirmedAt: p.confirmed && p.sellRule ? new Date(nowMs).toISOString() : null,
-      });
+      // A confirmed rule also becomes a watch rule (as the thesis talk saves it), so the thesis watcher checks it.
+      const { thesis, rule, changed } = p.sellRule
+        ? await saveConfirmedThesis(db, userId, { ticker: p.ticker, thesis: p.thesis, condition: p.sellRule, from: "member" }, p.source, null)
+        : { ...(await saveThesis(db, { userId, ticker: p.ticker, thesis: p.thesis, sellRule: null, source: p.source, sourceRef: null, confirmedAt: null })), rule: null };
+      if (changed) {
+        await answerMeetQuestion(db, userId, thesis, rule?.id ?? null).catch((err) =>
+          console.error("[desk/office]", JSON.stringify({ tool: name, step: "meet_thread", error: err instanceof Error ? err.name : "unknown" })),
+        );
+      }
       return {
         result: {
           saved: true,
@@ -720,6 +725,24 @@ async function dispatch(name: string, i: Input, ctx: OfficeToolContext): Promise
     default:
       throw new ToolError(`Unknown office tool "${name}".`);
   }
+}
+
+/**
+ * A saved thesis on the ticker of Meet Falcon's question answers it on Today:
+ * the reason (as the member's reply) and Falcon's saved line go under the
+ * question, in the thread the feed shows (GET /api/today/feed meet), as the
+ * old reply box's talk did. Nothing when the question is about another ticker
+ * or there is none.
+ */
+async function answerMeetQuestion(db: Db, userId: string, thesis: Thesis, ruleId: string | null): Promise<boolean> {
+  const meta = await memberMeta(db, userId);
+  const question = meetRecordOf(meta?.analyst_meet_v1)?.question;
+  if (!question || question.ticker.trim().toUpperCase() !== thesis.ticker) return false;
+  const lang = noteSettingsOf(meta).language;
+  const { item } = await postFeedItem(db, { userId, kind: "first_message", title: "Meet Falcon", body: question.text, data: { ticker: thesis.ticker }, dedupeKey: "first_message" });
+  await replyToFeedItem(db, userId, item.id, "member", thesis.thesis, { ticker: thesis.ticker, from: "chat" });
+  await replyToFeedItem(db, userId, item.id, "falcon", savedLine({ ticker: thesis.ticker, condition: thesis.sellRule }, lang), { thesisSaved: { ticker: thesis.ticker, thesisId: thesis.id, ruleId } });
+  return true;
 }
 
 /** Runs one office tool call. Never throws. */

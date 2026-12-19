@@ -38,10 +38,10 @@ import { LOAD_GRAPH_TOOL, loadGraphLabel, runLoadGraph } from "@/lib/desk/tools/
 import { SCOREBOARD_TOOL, runScoreboardTool, scoreboardLabel } from "@/lib/desk/tools/scoreboard";
 import { NEWS_TOOLS, isNewsTool, newsLabel, runNewsTool } from "@/lib/desk/tools/news";
 import { OFFICE_TOOLS, isOfficeTool, officeToolLabel, runOfficeTool } from "@/lib/desk/tools/office";
-import { officeToolContext } from "@/lib/office/member";
+import { officeToolContext, openMeetQuestion } from "@/lib/office/member";
 import { IV_TOOL_NAME } from "@/lib/desk/tools/iv";
 import type { ToolProgress } from "@/lib/desk/tools/util";
-import { appContextText, cleanAppContext, portfolioWeightsText } from "@/lib/desk/app-actions";
+import { appContextText, cleanAppContext, meetQuestionText, portfolioWeightsText } from "@/lib/desk/app-actions";
 import { portfolioForAi } from "@/lib/portfolio-store";
 import { canResume, cutMessages, cutTurn, isServerResult, joinResumed, toolsStarved, type Cut } from "@/lib/desk/resume";
 import { assignSourceIds, buildRegistry, checkReply, cleanSourceBase, replyText, withSourceId, type Turn } from "@/lib/desk/citations";
@@ -306,12 +306,14 @@ export async function POST(request: Request) {
   const appBlock = appContextText(app);
   // The member's position sizes, read here by user id and never taken from the request: whole percents only (lib/portfolio-store.ts).
   // Recent US IPOs (lib/desk/ipos.ts): fetched once a day per instance, waited on alongside the portfolio; left out on failure.
-  const [own, ipoBlock] = await Promise.all([
+  // Meet Falcon's question while it is open (the member answers it in Today's composer, which opens this chat), by user id too.
+  const [own, ipoBlock, meetQuestion] = await Promise.all([
     Promise.race([
       portfolioForAi(g.userId),
       new Promise<{ weights: []; paper: false }>((resolve) => setTimeout(() => resolve({ weights: [], paper: false }), 2_500)),
     ]),
     recentIposBlock(Date.now(), 2_500),
+    Promise.race([openMeetQuestion(g.userId), new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_500))]),
   ]);
   const dateLine = deskDateLine();
   if (process.env.NODE_ENV !== "production") {
@@ -319,6 +321,7 @@ export async function POST(request: Request) {
     console.info("[api/desk/chat] system", JSON.stringify({ dateLine, ipoLines: ipoBlock ? ipoBlock.split("\n").length - 1 : 0, ipoChars: ipoBlock?.length ?? 0 }));
   }
   const weightsBlock = portfolioWeightsText(own.weights, own.paper);
+  const meetBlock = meetQuestionText(meetQuestion);
   /** The Analyst Office tools' context (lib/office/member.ts), made on their first call in this request. */
   let office: ReturnType<typeof officeToolContext> | null = null;
   const weights = new Map(own.weights.map((w) => [w.ticker, w]));
@@ -379,6 +382,7 @@ export async function POST(request: Request) {
           ...(memoryBlock(memory) ? [{ type: "text" as const, text: memoryBlock(memory)! }] : []),
           ...(appBlock ? [{ type: "text" as const, text: appBlock }] : []),
           ...(weightsBlock ? [{ type: "text" as const, text: weightsBlock }] : []),
+          ...(meetBlock ? [{ type: "text" as const, text: meetBlock }] : []),
         ],
         messages: [...messages, ...tail],
         ...(state.container ? { container: state.container } : {}),
