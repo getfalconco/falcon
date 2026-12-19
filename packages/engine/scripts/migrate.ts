@@ -1,5 +1,5 @@
 /**
- * Applies the Sightings migrations (cards, judge-once store, forward ledger, options store and spend ledger, daily prices and splits, scoreboard matchups, the track-record guards, reused-ticker listing starts, locked earnings forecasts, the prices quarantine, the earnings calendar, the market calendar events, the Attention page's Wikipedia pageviews, FINRA short interest, the chokepoint AIS nowcast, EIA demand and TSA travel numbers, news classification, news processing, the News table's label filter index, the System Health error log, news claim scores, link history and candidate links, the Today brief's immutable store, the admin audit log, dropping the retired admin_invites table, the News Process Message Batches queue, and the Falcon Fund's tables), in order, to the Supabase database
+ * Applies the Sightings migrations (cards, judge-once store, forward ledger, options store and spend ledger, daily prices and splits, scoreboard matchups, the track-record guards, reused-ticker listing starts, locked earnings forecasts, the prices quarantine, the earnings calendar, the market calendar events, the Attention page's Wikipedia pageviews, FINRA short interest, the chokepoint AIS nowcast, EIA demand and TSA travel numbers, news classification, news processing, the News table's label filter index, the System Health error log, news claim scores, link history and candidate links, the Today brief's immutable store, the admin audit log, dropping the retired admin_invites table, the News Process Message Batches queue, the Falcon Fund's tables, and the portfolio cost basis columns), in order, to the Supabase database
  * in DATABASE_URL (from the environment or apps/web/.env.local). The SQL is
  * idempotent (create/add ... if not exists), so the daily workflow runs it
  * before every run.
@@ -49,6 +49,7 @@ const FILES = [
   "20261221_news_process_batches.sql",
   "20261222_falcon_fund.sql",
   "20261223_news_process_reprocess.sql",
+  "20261224_portfolio_cost_basis.sql",
 ];
 
 async function main() {
