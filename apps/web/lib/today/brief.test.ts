@@ -28,7 +28,7 @@ import {
   type MacroRelease,
   type ProcessedStory,
 } from "./brief.ts";
-import { epsPair, moveReason, statedVerdict } from "./brief-events.ts";
+import { epsPair, moveReason, periodOf, revenuePair, statedVerdict } from "./brief-events.ts";
 import { isMarketWrap, marketDriver } from "./brief.ts";
 import { storyHref, storyTarget } from "../workspace/ticker-link.ts";
 import { portfolioLine, weekWindow } from "./brief-portfolio.ts";
@@ -728,6 +728,26 @@ test("EPS: actual and estimate on one basis, revenue when the data has it, round
   // "$0.06 ($0.79 excluding ...)": the adjusted figure is the one Yahoo matched.
   const len = epsPair({ facts: F(["Q4 diluted EPS (adjusted in parentheses)", "$0.06 ($0.79 excluding mark-to-market losses)"]), consensus: { epsActual: 0.79, epsEstimate: 1.434 } })!;
   assert.equal(len.actual.basis, "adjusted");
+});
+
+test("EPS: Micron FQ1 2027, an analyst's hope for next quarter's revenue is no estimate of this quarter's", () => {
+  // The stored facts of 2026-12-18: the release's figures and a wire story's "some analysts had hoped for ... beyond $70 billion" (FQ2).
+  const release = F(["FQ1 2027 revenue", "$63.61 billion"], ["FQ1 non-GAAP diluted EPS", "$39.93"], ["FQ1 GAAP diluted EPS", "$41.19"], ["FQ2 revenue outlook", "$68.0 billion ± $1.5 billion"]);
+  const mu = [
+    story({ storyId: "news:1", primary: "MU", primaryName: "Micron Technology, Inc.", verdict: "above", moves: { MU: -0.065 }, consensus: { epsActual: 39.93, epsEstimate: 38.444 }, facts: release }),
+    story({ storyId: "news:2", primary: "MU", primaryName: "Micron Technology, Inc.", verdict: "mixed", eventAtMs: at("2026-12-10T12:00:00Z"), consensus: { epsActual: 39.93, epsEstimate: 38.444 }, facts: [...release, ...F(["Analyst hopes for FQ2 revenue", "$70 billion"])] }),
+  ];
+  const f = buildFacts(inputs(mu, { sharedUniverse: new Set(["MU"]) }));
+  assert.equal(partsText(fill("{a_event}", f.values)), "Micron Technology (MU) reported Q1 adjusted EPS of $39.93, above the $38.44 consensus");
+  // FQ1 and FQ2 are different quarters; an unlabelled hope pairs with nothing either.
+  assert.equal(periodOf("FQ1 2027 revenue"), "Q1");
+  assert.equal(periodOf("Analyst hopes for FQ2 revenue"), "Q2");
+  assert.equal(periodOf("2Q26 revenue estimate"), "Q2");
+  assert.equal(periodOf("fiscal second-quarter revenue"), "Q2");
+  assert.equal(periodOf("FY2027 revenue"), "FY27");
+  assert.equal(revenuePair({ facts: F(["FQ1 2027 revenue", "$63.61 billion"], ["FQ2 revenue estimate", "$70 billion"]) }), null);
+  assert.equal(revenuePair({ facts: F(["Revenue", "$63.61 billion"], ["Revenue analysts had hoped for", "$70 billion"]) }), null);
+  assert.equal(revenuePair({ facts: F(["FQ1 revenue", "$63.61 billion"], ["FQ1 revenue consensus", "$62.9 billion"]) })?.estimate.value, "$62.9 billion");
 });
 
 test("related: only companies that moved at least 1% more than their sector, with their moves", () => {

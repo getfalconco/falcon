@@ -324,6 +324,8 @@ const EPS_LABEL = /\b(?:EPS|earnings per share)\b/i;
 const REV_LABEL = /\b(?:revenues?|net sales|sales)\b/i;
 const EST_LABEL = /\b(?:estimates?|consensus|expected|expectations?|analysts?'?|street|forecast by)\b/i;
 const ACTUAL_NOT = /outlook|guidance|forecast|prior|previous|year[- ]ago|last year|growth|change|versus|\bvs\b|impact|range|per (?:active|client|member)|organic|comparable|segment|backlog/i;
+/** What some hoped for, not an estimate nor a result ("Analyst hopes for FQ2 revenue", "whisper number"): never compared. */
+const HOPE_LABEL = /\b(?:hope[sd]?|hoping|whisper|wish(?:ed|es)?|bogey|wanted)\b/i;
 const ADJ_RE = /\b(?:adjusted|adj\.?|non-GAAP|core|excluding|ex-items|normalized|operating)\b/i;
 
 export type Basis = "adjusted" | "gaap" | null;
@@ -334,11 +336,14 @@ export function basisOf(label: string): Basis {
   if (/\bGAAP\b/.test(l)) return "gaap";
   return null;
 }
-/** "Q2", "FY2027", "FY": the period a label names, or null. Pure. */
+const QUARTER_WORDS = ["first", "second", "third", "fourth"];
+/** "Q2" (also from "FQ2", "2Q26", "second quarter"), "FY2027", "FY": the period a label names, or null. Pure. */
 export function periodOf(label: string): string | null {
-  const m = /\b(Q[1-4]|FY\s?'?\d{2,4}|fiscal (?:year )?\d{4}|full[- ]year)\b/i.exec(label);
+  const m = /\b(?:F?Q([1-4])|([1-4])Q(?:\d{2}|\d{4})?|(first|second|third|fourth)[- ]quarter|(FY\s?'?\d{2,4}|fiscal (?:year )?\d{4}|full[- ]year))\b/i.exec(label);
   if (!m) return null;
-  const p = m[1]!.toUpperCase().replace(/\s|'/g, "");
+  const q = m[1] ?? m[2] ?? (m[3] ? String(QUARTER_WORDS.indexOf(m[3].toLowerCase()) + 1) : null);
+  if (q) return `Q${q}`;
+  const p = m[4]!.toUpperCase().replace(/\s|'/g, "");
   if (/^FISCAL/.test(p)) return `FY${p.replace(/\D/g, "")}`;
   if (/^FULL/.test(p)) return "FY";
   return p.replace(/^FY20(\d{2})$/, "FY$1");
@@ -353,7 +358,7 @@ const decimalsOf = (v: string) => /\d[\d,]*\.(\d+)/.exec(v)?.[1]!.length ?? 0;
 function figures(c: Pick<EventInput, "facts">, label: RegExp, not: RegExp | null, wantEstimate: boolean): Figure[] {
   const out: Figure[] = [];
   for (const f of c.facts) {
-    if (!label.test(f.label) || (not && not.test(f.label))) continue;
+    if (!label.test(f.label) || (not && not.test(f.label)) || HOPE_LABEL.test(f.label)) continue;
     if (EST_LABEL.test(f.label.replace(/\([^)]*\)/g, " ")) !== wantEstimate) continue;
     const raw = cleanValue(f.value);
     const two = /^([$€£]?\s?-?\d[\d,]*(?:\.\d+)?)\s*\(([$€£]?\s?-?\d[\d,]*(?:\.\d+)?)\s+(?:excluding|adjusted|before|ex-)[^)]*\)$/i.exec(raw);
@@ -496,7 +501,7 @@ function numbers(c: Pick<EventInput, "facts">): Num[] {
   const out: Num[] = [];
   for (const f of c.facts) {
     const key = metricKey(f.label);
-    if (!key) continue;
+    if (!key || HOPE_LABEL.test(f.label)) continue;
     const v = cleanValue(f.value).replace(/\s*\(.*\)$/, "");
     if (!(isAmount(v) || isPercent(v))) continue;
     const parts = v.split(/ to /);
