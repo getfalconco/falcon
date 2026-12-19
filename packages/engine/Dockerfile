@@ -8,4 +8,4 @@ RUN pnpm install --frozen-lockfile --filter "@falcon/engine..."
 WORKDIR /app/packages/engine
 ENV NODE_ENV=production
 # node is PID 1 so SIGTERM reaches the worker's own handler (finish steps in flight, then exit).
-CMD ["node", "--import", "tsx", "src/cli/office-worker.ts", "--parallel", "2"]
+CMD ["node", "--import", "tsx", "src/cli/office-worker.ts", "--parallel", "2", "--step-ms", "180000"]
