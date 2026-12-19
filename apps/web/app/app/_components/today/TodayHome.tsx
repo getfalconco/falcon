@@ -1,10 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
-import { ArrowRight, ArrowUp, Briefcase, CalendarClock, CalendarDays, ChartLine, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
-import { OrbBloop } from "@/components/ui/orb-bloop";
-import { hexToRgb, type BloopPalette } from "@/components/ui/orb-bloop-utils/palettes";
-import { BloopState } from "@/components/ui/orb-bloop-utils/types";
+import { ArrowRight, ArrowUp, Bell, Briefcase, CalendarClock, CalendarDays, ChartLine, Check, Ellipsis, FlaskConical, History, Landmark, MoonStar, Newspaper, Paperclip, X } from "lucide-react";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
 import { calendarUrl, type CalendarResponse } from "@/lib/calendar/client";
@@ -24,6 +21,7 @@ import HedgeFundBanner, { useHedgeFundCard } from "../HedgeFundBanner";
 import { TodayGlobe } from "./TodayGlobe";
 import { AnalystSetup } from "./AnalystSetup";
 import { ProcessingCard } from "./ProcessingCard";
+import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
 import { useOfficeRun, type OfficeRun } from "./office-run";
 
 /**
@@ -305,8 +303,8 @@ function TopSlot({ cards, onDismiss, onAnalystStart }: { cards: TopCard[]; onDis
  * the back card slightly narrower, 8px lower and paler. Closing the top card
  * fades it up and away over the next card, which comes forward from the back
  * card's place; the edge below folds away when nothing is left behind. The
- * closed card keeps its place in the tree while it leaves (so the orb's
- * canvas is not remade). Instant under reduced motion.
+ * closed card keeps its place in the tree while it leaves (so the cards are
+ * not remade). Instant under reduced motion.
  */
 function TopCardStack({ cards, onDismiss, calm, onAnalystStart }: { cards: TopCard[]; onDismiss: (card: TopCard) => void; calm: boolean; onAnalystStart: () => void }) {
   const [leaving, setLeaving] = useState<TopCard | null>(null);
@@ -398,60 +396,120 @@ function DismissButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** A top card's Get started button. */
-const START_BTN = `mt-4 inline-flex h-8 items-center rounded-md border border-line/[0.12] bg-white px-3 text-fs-13 font-medium text-fore shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#F7F7F6] dark:bg-raised dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-surface-hover ${FOCUS}`;
+/** A top card's Get started button: dark gray with white text; in dark, a light gray with dark text. */
+const START_BTN = `mt-4 inline-flex h-8 items-center rounded-md border border-transparent bg-[#2B2B2D] px-3 text-fs-13 font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-colors hover:bg-[#3A3A3D] dark:bg-[#E4E4E7] dark:text-[#1C1C1E] dark:shadow-[0_1px_2px_rgba(0,0,0,0.3)] dark:hover:bg-[#F0F0F2] ${FOCUS}`;
+
+/** Make Falcon yours' plain tiles: white like the broker card's, glass in dark so their UI reads as the app's own. */
+const SETUP_TILE = "dark:bg-white/[0.08]";
+/** The wizard's chips (AnalystSetup Chips), chosen, at the tile's scale. */
+const SETUP_CHIP = "inline-flex h-[18px] items-center gap-[3px] rounded-full bg-fore px-[7px] text-[9.5px] font-medium leading-none text-surface";
 
 /**
- * The Falcon AI orb's colors for the original OrbBloop (components/ui/orb-bloop.tsx, WebGPU), in Falcon's orange
- * (#e8692c, the Falcon Fund's accent) on the same light, airy ramp as the bloop's own palettes: a pale tint, the
- * orange, a lighter orange and a near-white.
+ * Make Falcon yours' tiles on the broker card's plane: small pieces of the
+ * setup wizard's own UI (AnalystSetup.tsx), so the member sees what they are
+ * about to set. The morning note time, a topic toggle, the instrument chips,
+ * the alert level, the returns currency and the benchmark, around the Falcon
+ * mark. No tile is coloured.
  */
-const ANALYST_ORB: BloopPalette = {
-  main: hexToRgb("#FFDCC2"),
-  low: hexToRgb("#E8692C"),
-  mid: hexToRgb("#FFC691"),
-  high: hexToRgb("#FFFDF8"),
-};
-/** The canvas's size; the bloop circle fills about 80% of it. */
-const ORB_SIZE = 150;
-const ORB_DELAY_MS = STACK_GLIDE_MS + 150;
+const SETUP_TILES: TiltedTile[] = [
+  {
+    key: "time",
+    row: 3,
+    col: 3,
+    className: SETUP_TILE,
+    children: <span className="text-fs-14 font-semibold tabular-nums text-fore">16:30</span>,
+  },
+  {
+    key: "currency",
+    row: 2,
+    col: 2,
+    className: SETUP_TILE,
+    children: <span className="text-fs-14 font-semibold text-fore">₺ / $</span>,
+  },
+  {
+    key: "benchmark",
+    row: 4,
+    col: 3,
+    className: SETUP_TILE,
+    children: <span className={SETUP_CHIP}>S&amp;P 500</span>,
+  },
+  {
+    key: "falcon",
+    row: 3,
+    col: 2,
+    className: SETUP_TILE,
+    // The Falcon mark in the text colour, as the site's header draws it (Navbar).
+    children: (
+      <span
+        className="block h-8 w-8 bg-fore"
+        style={{
+          WebkitMaskImage: "url(/brand/falcon-icon-on-light.png)",
+          maskImage: "url(/brand/falcon-icon-on-light.png)",
+          WebkitMaskSize: "contain",
+          maskSize: "contain",
+          WebkitMaskRepeat: "no-repeat",
+          maskRepeat: "no-repeat",
+          WebkitMaskPosition: "center",
+          maskPosition: "center",
+        }}
+      />
+    ),
+  },
+  {
+    key: "toggle",
+    row: 2,
+    col: 1,
+    className: SETUP_TILE,
+    // The settings Toggle, on.
+    children: (
+      <span className="relative inline-flex h-[18px] w-[33px] items-center rounded-full bg-[#2f7cf6]">
+        <span className="absolute left-[2px] h-[14px] w-[14px] translate-x-[15px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)]" />
+      </span>
+    ),
+  },
+  {
+    key: "chips",
+    row: 4,
+    col: 2,
+    className: `${SETUP_TILE} flex-col gap-[3px]`,
+    children: ["Stocks", "ETFs"].map((label) => (
+      <span key={label} className={SETUP_CHIP}>
+        <Check width={8} height={8} strokeWidth={3} aria-hidden />
+        {label}
+      </span>
+    )),
+  },
+  {
+    key: "alerts",
+    row: 3,
+    col: 1,
+    className: `${SETUP_TILE} flex-col gap-[3px]`,
+    children: (
+      <>
+        <Bell width={18} height={18} strokeWidth={ICON_STROKE} className="text-fore" aria-hidden />
+        <span className="text-[9.5px] font-medium leading-none text-fore-3">Important</span>
+      </>
+    ),
+  },
+  // Plain tiles in the rest of the lattice, under the fade, so it reads as whole like the broker card's.
+  ...([[2, 3], [2, 4], [3, 4], [4, 1], [4, 4]] as const).map(([row, col]) => ({ key: `blank-${row}-${col}`, row, col, className: SETUP_TILE })),
+];
 
 /**
  * Make Falcon yours: under the connect card in the stack (or the only top
  * card once a portfolio is connected). Get started opens the analyst setup
  * (AnalystSetup.tsx) in the Today page's place; Start Falcon there closes
- * this card the way its X does and shows a short line. On wide screens the
- * Falcon AI orb sits on its right.
+ * this card the way its X does and shows a short line. On wide cards the
+ * wizard's tiles sit on its right, on the broker card's plane.
  */
 function AnalystCard({ onDismiss, onStart }: { onDismiss: () => void; onStart: () => void }) {
-  // The orb starts a moment after the card: its WebGPU setup holds the main thread briefly, which would stutter the
-  // stack's glide when this card comes forward.
-  const [orb, setOrb] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setOrb(true), ORB_DELAY_MS);
-    return () => clearTimeout(t);
-  }, []);
   return (
     <section aria-labelledby="today-analyst-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5 [container-type:inline-size]`}>
       <DismissButton onClick={onDismiss} />
-      {/* By the card's own width (it can sit in a narrow split pane), so the orb never runs under the text. */}
-      <div aria-hidden className="pointer-events-none absolute right-10 top-1/2 hidden -translate-y-1/2 [@container(min-width:600px)]:block">
-        {orb ? (
-          <OrbBloop
-            size={ORB_SIZE}
-            state={BloopState.listen}
-            audioMode="ambient"
-            bloopColorMain={ANALYST_ORB.main}
-            bloopColorLow={ANALYST_ORB.low}
-            bloopColorMid={ANALYST_ORB.mid}
-            bloopColorHigh={ANALYST_ORB.high}
-            watercolorStrength={0.5}
-            watercolorAnimated={false}
-            steadySize
-          />
-        ) : null}
-      </div>
-      <div className="relative max-w-[500px] pr-8">
+      {/* By the card's own width (it can sit in a narrow split pane), so the tiles never run under the text. */}
+      <TiltedTiles tiles={SETUP_TILES} show="[@container(min-width:700px)]:block" />
+      {/* Narrower beside the tiles, so the body's lines end before them (as the broker card's text does). */}
+      <div className="relative max-w-[500px] pr-8 [@container(min-width:700px)]:max-w-[480px]">
         <h2 id="today-analyst-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
           Make Falcon yours
         </h2>
@@ -498,28 +556,24 @@ const BROKER_ROWS: (BrokerTile | null)[][] = [
   [icon("SoFi", "sofi.jpg"), icon("Interactive Brokers", "ibkr.jpg"), icon("Robinhood", "robinhood.png"), icon("Public", "public.jpg")],
   [icon("moomoo", "moomoo.jpg"), icon("Fidelity", "fidelity.jpg"), icon("Charles Schwab", "schwab.jpg"), icon("eToro", "etoro.jpg")],
 ];
-const BROKER_CELLS = BROKER_ROWS.flatMap((row, r) => row.flatMap((t, c) => (t ? [{ t, row: r + 1, col: c + 1 }] : [])));
-
-/** Fades the cluster out on all four sides, screen-aligned (on the flat container, not the tilted plane): only the
- * middle icons are fully visible. */
-const CLUSTER_FADE =
-  "linear-gradient(to right, transparent, #000 55%, #000 62%, transparent), linear-gradient(to bottom, transparent, rgba(0,0,0,0.3) 25%, #000 55%, #000 60%, transparent)";
-/** Lets a little more through at the two bottom corner tiles (added on top of the fade, in the 300x176 cluster), so
- * their top edges show faintly; the middle tiles are outside both and keep their opacity. */
-const CLUSTER_CORNERS = "radial-gradient(38px 30px at 106px 172px, rgba(0,0,0,0.28), transparent), radial-gradient(40px 40px at 276px 146px, rgba(0,0,0,0.3), transparent)";
-const CLUSTER_MASK: CSSProperties = {
-  maskImage: `${CLUSTER_CORNERS}, ${CLUSTER_FADE}`,
-  maskComposite: "add, add, intersect",
-  WebkitMaskImage: `${CLUSTER_CORNERS}, ${CLUSTER_FADE}`,
-  WebkitMaskComposite: "source-over, source-over, source-in",
-  perspective: 1000,
-};
-/** One plane for every tile, laid back and turned so every tile shares the same angle. */
-const CLUSTER_PLANE: CSSProperties = {
-  transform: "translate(-50%, -50%) rotateX(35deg) rotateZ(-40deg)",
-  transformStyle: "flat",
-  backfaceVisibility: "hidden",
-};
+const BROKER_TILES: TiltedTile[] = BROKER_ROWS.flatMap((cells, r) =>
+  cells.flatMap((t, c) => {
+    if (!t) return [];
+    const src = t.icon ?? (t.ticker ? `/api/logo/${t.ticker}?style=color` : null);
+    return [
+      {
+        key: t.name,
+        row: r + 1,
+        col: c + 1,
+        style: t.bg ? { background: t.bg } : undefined,
+        children: src ? (
+          // eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here.
+          <img src={src} alt="" width={58} height={58} decoding="async" className={t.icon && !t.inset ? "h-full w-full object-cover" : "h-9 w-9 object-contain"} style={t.zoom ? { transform: `scale(${t.zoom})` } : undefined} />
+        ) : null,
+      },
+    ];
+  }),
+);
 
 /** The connect card's surface: the composer's (white, raised in dark, hairline border) with a soft shadow below only. */
 const CONNECT_SURFACE =
@@ -538,28 +592,7 @@ function ConnectBrokerageCard({ onDismiss }: { onDismiss: () => void }) {
   return (
     <section aria-labelledby="today-connect-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5`}>
       <DismissButton onClick={onDismiss} />
-      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden w-[300px] xl:block" style={CLUSTER_MASK}>
-        <div className="absolute left-[43%] top-[31%] grid h-[277px] grid-cols-[repeat(4,58px)] auto-rows-[58px] gap-[15px]" style={CLUSTER_PLANE}>
-          {BROKER_CELLS.map(({ t, row, col }) => {
-            const src = t.icon ?? (t.ticker ? `/api/logo/${t.ticker}?style=color` : null);
-            return (
-              // Flat app icons: no shadow, only a faint edge so white icons (Public, Webull) keep their shape.
-              // Every cell placed by row and column: empty cells stay empty, and the plane keeps its four-row size (so its
-              // angle and place stay put) with the fifth row past it.
-              <div
-                key={t.name}
-                className="flex h-[58px] w-[58px] items-center justify-center overflow-hidden rounded-[22%] border border-black/[0.06] bg-white dark:border-white/[0.06]"
-                style={{ gridRow: row, gridColumn: col, ...(t.bg ? { background: t.bg } : null) }}
-              >
-                {src ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- a small same-origin icon; next/image adds nothing here.
-                  <img src={src} alt="" width={58} height={58} decoding="async" className={t.icon && !t.inset ? "h-full w-full object-cover" : "h-9 w-9 object-contain"} style={t.zoom ? { transform: `scale(${t.zoom})` } : undefined} />
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <TiltedTiles tiles={BROKER_TILES} show="xl:block" />
       <div className="relative max-w-[520px] xl:max-w-[460px]">
         <h2 id="today-connect-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
           Connect your brokerage
