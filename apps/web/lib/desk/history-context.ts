@@ -20,7 +20,7 @@ import { describeChart, type ChartSpec } from "./chart-spec";
 import { describeMap, type MapSpec } from "./map-spec";
 
 export const CONTEXT_TAG = "falcon_context";
-export const CONTEXT_KINDS = ["chart", "map", "ask", "strategy_test", "images"] as const;
+export const CONTEXT_KINDS = ["chart", "map", "ask", "strategy_test", "images", "office"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 /** One item of context about the reply just before a member message. */
 export type HistoryContext = { kind: ContextKind; text: string };
@@ -44,6 +44,17 @@ export function askContext(ask: DeskAsk): HistoryContext {
 /** `text`: lab/run.ts runForHistory. */
 export function runContext(text: string): HistoryContext {
   return { kind: "strategy_test", text };
+}
+
+/** Office jobs a reply started and documents it read (lib/desk/tools/office.ts): their ids, so a follow-up checks them with office_job or office_doc. */
+export function officeContext(tools: readonly { job?: { id: string; queue: string; tickers: string[]; state: string }; doc?: { id: string; title: string } }[]): HistoryContext | null {
+  const lines: string[] = [];
+  for (const t of tools) {
+    if (t.job) lines.push(`Started office job ${t.job.id} (${t.job.queue}${t.job.tickers.length ? ` on ${t.job.tickers.join(", ")}` : ""}), ${t.job.state} when the reply ended. Check it with office_job.`);
+    if (t.doc) lines.push(`Read office document ${t.doc.id}: "${t.doc.title.slice(0, 120)}".`);
+  }
+  const unique = lines.filter((l, i) => lines.indexOf(l) === i).slice(0, 8);
+  return unique.length ? { kind: "office", text: `Your previous reply used the Analyst Office.\n${unique.join("\n")}` } : null;
 }
 
 export function imagesContext(missing: number): HistoryContext {
@@ -80,7 +91,13 @@ export function isContextText(text: string): boolean {
 /** A message as the request carries it (POST /api/desk/chat `messages`). `context`: about the reply just before it. */
 export type WireMessage = { role: "user" | "assistant"; text: string; images?: { mediaType: string; data: string }[]; context?: HistoryContext[] };
 /** The parts of a chat message (lab/sessions.ts LabMessage) the history reads. */
-export type HistoryMessage = { role: "user" | "assistant"; text: string; tools?: { chart?: ChartSpec; map?: MapSpec }[]; ask?: DeskAsk; images?: { id: string }[] };
+export type HistoryMessage = {
+  role: "user" | "assistant";
+  text: string;
+  tools?: { chart?: ChartSpec; map?: MapSpec; job?: { id: string; queue: string; tickers: string[]; state: string }; doc?: { id: string; title: string } }[];
+  ask?: DeskAsk;
+  images?: { id: string }[];
+};
 export type WireOptions<M> = {
   /** Messages sent (the route keeps as many). */
   limit: number;
@@ -118,6 +135,9 @@ export function wireHistory<M extends HistoryMessage>(messages: M[], o: WireOpti
       for (const t of m.tools ?? []) if (t.chart) context.push(chartContext(t.chart));
       // Maps shown in the reply (show_map): the area and the snapshot, so "the map above" has a referent.
       for (const t of m.tools ?? []) if (t.map) context.push(mapContext(t.map));
+      // Office jobs it started and documents it read: the ids, so "is it done?" reaches office_job instead of a guess.
+      const office = officeContext(m.tools ?? []);
+      if (office) context.push(office);
       // A question card (ask_user): the picked answer is the member's next turn. A reply that was only the card says its questions.
       if (m.ask) {
         context.push(askContext(m.ask));

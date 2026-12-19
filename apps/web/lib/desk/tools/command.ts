@@ -178,6 +178,23 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
       return { cmd: "/open sighting" };
     case "open_dashboard":
       return { cmd: `/open ${i.view === "sightings" ? "sightings" : "dashboard"}` };
+    // The Analyst Office (lib/desk/tools/office.ts): "/docs MP", "/doc od_...", "/portfolio", "/twin", "/research MP", "/job", "/thesis MP".
+    case "office_docs": {
+      const list = Array.isArray(i.tickers) ? i.tickers.filter((t): t is string => typeof t === "string").slice(0, 3).map((t) => clip(t.toUpperCase(), 10)) : [];
+      return { cmd: ["/docs", ...list, i.my_tickers === true ? "--mine" : "", i.today === true ? "--today" : ""].filter(Boolean).join(" ") };
+    }
+    case "office_doc":
+      return { cmd: `/doc ${str(i.id) ? clip(str(i.id)!, 32) : "?"}` };
+    case "office_portfolio":
+      return { cmd: "/portfolio" };
+    case "office_twin":
+      return { cmd: "/twin" };
+    case "office_run":
+      return { cmd: [`/${str(i.queue) && /^(research|quant|risk|macro)$/.test(str(i.queue)!) ? str(i.queue) : "research"}`, str(i.ticker) ? ticker(i) : ""].filter(Boolean).join(" ") };
+    case "office_job":
+      return { cmd: "/job" };
+    case "thesis_save":
+      return { cmd: `/thesis ${ticker(i)}` };
     default:
       return { cmd: generic(name, i) };
   }

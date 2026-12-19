@@ -37,6 +37,8 @@ import { LOAD_EVENTS_TOOL, loadEventsLabel, runLoadEvents, withEventTickers } fr
 import { LOAD_GRAPH_TOOL, loadGraphLabel, runLoadGraph } from "@/lib/desk/tools/load-graph";
 import { SCOREBOARD_TOOL, runScoreboardTool, scoreboardLabel } from "@/lib/desk/tools/scoreboard";
 import { NEWS_TOOLS, isNewsTool, newsLabel, runNewsTool } from "@/lib/desk/tools/news";
+import { OFFICE_TOOLS, isOfficeTool, officeToolLabel, runOfficeTool } from "@/lib/desk/tools/office";
+import { officeToolContext } from "@/lib/office/member";
 import { IV_TOOL_NAME } from "@/lib/desk/tools/iv";
 import type { ToolProgress } from "@/lib/desk/tools/util";
 import { appContextText, cleanAppContext, portfolioWeightsText } from "@/lib/desk/app-actions";
@@ -317,6 +319,8 @@ export async function POST(request: Request) {
     console.info("[api/desk/chat] system", JSON.stringify({ dateLine, ipoLines: ipoBlock ? ipoBlock.split("\n").length - 1 : 0, ipoChars: ipoBlock?.length ?? 0 }));
   }
   const weightsBlock = portfolioWeightsText(own.weights, own.paper);
+  /** The Analyst Office tools' context (lib/office/member.ts), made on their first call in this request. */
+  let office: ReturnType<typeof officeToolContext> | null = null;
   const weights = new Map(own.weights.map((w) => [w.ticker, w]));
   let resumed: ResumeState | null = null;
   if (g.body.resume !== undefined) {
@@ -363,7 +367,7 @@ export async function POST(request: Request) {
         // Caches the conversation up to its last block, so a follow-up (or the next round) re-reads earlier turns cheaply.
         cache_control: { type: "ephemeral" },
         // Fixed list and order: tools render before the system prompt, inside its cached prefix.
-        tools: [...DESK_TOOLS, LOAD_PRICES_TOOL, LOAD_EVENTS_TOOL, LOAD_GRAPH_TOOL, EVENT_BACKTEST_TOOL, AUDIT_TOOL, CHART_TOOL, MAP_TOOL, ASK_USER_TOOL, REMEMBER_TOOL, FORGET_TOOL, ...FALCON_TOOLS, EVENTS_TOOL, SCOREBOARD_TOOL, ...NEWS_TOOLS, CODE_EXECUTION_TOOL],
+        tools: [...DESK_TOOLS, LOAD_PRICES_TOOL, LOAD_EVENTS_TOOL, LOAD_GRAPH_TOOL, EVENT_BACKTEST_TOOL, AUDIT_TOOL, CHART_TOOL, MAP_TOOL, ASK_USER_TOOL, REMEMBER_TOOL, FORGET_TOOL, ...FALCON_TOOLS, EVENTS_TOOL, SCOREBOARD_TOOL, ...NEWS_TOOLS, ...OFFICE_TOOLS, CODE_EXECUTION_TOOL],
         // Never removed (that would break the cache); "none" makes the model answer with what it has.
         tool_choice: answerNow ? { type: "none" } : { type: "auto" },
         system: [
@@ -1066,6 +1070,16 @@ export async function POST(request: Request) {
                 if (!map) mapsShown--;
                 mark({ id: b.id, state: "done", label: r.label, ok: r.ok, ms: r.ms, result: r.content, ...(map ? { map } : {}) });
                 console.info("[api/desk/chat] tool", JSON.stringify({ name: b.name, ok: r.ok, ms: r.ms }));
+                return r satisfies DeskToolOutcome;
+              }
+              if (isOfficeTool(b.name)) {
+                // The Analyst Office (lib/desk/tools/office.ts), read and run for this member only: a job card (`job`)
+                // or a "How I found this" link (`doc`) rides on the done line.
+                mark({ id: b.id, state: "running", label: officeToolLabel(b.name, b.input, "running"), ...deskToolCommand(b.name, b.input) });
+                const { job, doc, ...r } = await runOfficeTool(b.name, b.input, (office ??= officeToolContext(g.userId)));
+                mark({ id: b.id, state: "done", label: r.label, ok: r.ok, ms: r.ms, result: r.content, ...(job ? { job } : {}), ...(doc ? { doc } : {}) });
+                // Tool name, outcome and time only: never the member's data.
+                console.info("[api/desk/chat] tool", JSON.stringify({ name: b.name, ok: r.ok, ms: r.ms, ...(job ? { job: job.state } : {}) }));
                 return r satisfies DeskToolOutcome;
               }
               if (isFalconTool(b.name)) {
