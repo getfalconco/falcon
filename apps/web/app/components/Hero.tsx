@@ -5,8 +5,13 @@ import HeroDemoCard from "./HeroDemoCard";
 const HEADING_FONT = "var(--font-libre-baskerville), Georgia, serif";
 
 export default function Hero({
-  heading = "When one stock moves, know which one moves next",
-  subline = "See how one company's news moves the stocks around it, before consensus does.",
+  heading = (
+    <>
+      <span className="block [text-wrap:balance]">Wall Street has analysts.</span>
+      <span className="block [text-wrap:balance]">Now you do too.</span>
+    </>
+  ),
+  subline = "Connect your portfolio. Falcon reads the filings, news and earnings behind every stock you own and tells you what matters before the market opens.",
   showDemo = true,
   preview,
   topPaddingClass = "pt-[9rem]",
@@ -30,7 +35,7 @@ export default function Hero({
         {/* Top row: heading on the left, CTA block on the right */}
         <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
           <h1
-            className="max-w-xl"
+            className="max-w-2xl"
             style={{
               fontFamily: HEADING_FONT,
               fontWeight: 400,
