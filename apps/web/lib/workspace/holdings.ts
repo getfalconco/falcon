@@ -59,7 +59,7 @@ export const TEST_PORTFOLIO_ON = process.env.NODE_ENV === "development";
 const POLL_MS = 60_000;
 
 /** Development preview only: which dev fixture `&sizes=` asks for ("1": the sample portfolio, "wio": a Wio-like screenshot import); null for none. */
-function fixtureVariant(): true | "wio" | null {
+export function fixtureVariant(): true | "wio" | null {
   if (process.env.NODE_ENV !== "development" || typeof window === "undefined") return null;
   const sizes = new URLSearchParams(window.location.search).get("sizes");
   return sizes === "1" ? true : sizes === "wio" ? "wio" : null;

@@ -303,12 +303,13 @@ export type EquityAnswer = { points: { t: number; v: number; spy: number | null 
  * holdings history, computed on Falcon's server (quantities stay there).
  * `fixture`: development only, as for fetchHoldings. Null on failure.
  */
-export async function fetchEquity(headers: HeadersInit, { range, currency, fixture = false, signal }: { range: string; currency: string; fixture?: boolean | number; signal?: AbortSignal }): Promise<EquityAnswer | null> {
+export async function fetchEquity(headers: HeadersInit, { range, currency, fixture = false, signal }: { range: string; currency: string; fixture?: boolean | number | "wio"; signal?: AbortSignal }): Promise<EquityAnswer | null> {
   const q = new URLSearchParams({ range, currency });
   if (typeof fixture === "number") {
     q.set("fixture", "random");
     q.set("seed", String(fixture));
-  } else if (fixture) q.set("fixture", "1");
+  } else if (fixture === "wio") q.set("fixture", "wio");
+  else if (fixture) q.set("fixture", "1");
   try {
     const res = await fetch(`/api/portfolio/equity?${q}`, { headers, cache: "no-store", signal });
     if (!res.ok) return null;

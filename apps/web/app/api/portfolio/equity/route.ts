@@ -32,13 +32,15 @@ const BENCH = "SPY";
  * A member with holdings but no snapshot yet (stored before the history
  * existed) gets one now ("initial"): their history starts at this request.
  * Under `next dev` without a token: `fixture=1` (the dev fixture, connected 2
- * days ago) or `fixture=random&seed=N` (the ⌘P portfolio, 30 days of
- * snapshots), both in memory. 401 not signed in, 400 bad range, 429.
+ * days ago), `fixture=wio` (the Wio-like screenshot import, connected 2 days
+ * ago) or `fixture=random&seed=N` (the ⌘P portfolio, 30 days of snapshots),
+ * all in memory. 401 not signed in, 400 bad range, 429.
  * Never logs quantities.
  */
 
 const testCreated = new Map<number, number>();
 let fixtureCreated: number | null = null;
+let wioCreated: number | null = null;
 
 async function devSnapshots(url: URL): Promise<HoldingsSnapshot[]> {
   const { fixtureHistory, testHistory } = await import("@/lib/workspace/test-history");
@@ -50,6 +52,11 @@ async function devSnapshots(url: URL): Promise<HoldingsSnapshot[]> {
     // The history's times hold still for a seed, as a stored one would.
     if (!testCreated.has(seed)) testCreated.set(seed, Date.now());
     return testHistory(seed, test.accounts, test.positions, testCreated.get(seed)!);
+  }
+  if (url.searchParams.get("fixture") === "wio") {
+    const { FIXTURE_WIO } = await import("@/lib/workspace/fixture-positions");
+    wioCreated ??= Date.now();
+    return fixtureHistory(FIXTURE_WIO.accounts, FIXTURE_WIO.positions, wioCreated);
   }
   if (url.searchParams.get("fixture") === "1") {
     const { FIXTURE_ACCOUNTS, FIXTURE_POSITIONS } = await import("@/lib/workspace/fixture-positions");

@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
-import { ArrowDownRight, ArrowUpRight, ChevronDown, Eye, EyeOff } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Info } from "lucide-react";
 import { PAPER_ACCOUNT_ID, type PortfolioImport, type PortfolioPosition } from "@/lib/portfolio-holdings";
 import type { HoldingsData } from "@/lib/portfolio-client";
 import { marketStatus } from "@/lib/workspace/market-status";
@@ -20,35 +20,43 @@ import {
   tone,
   weightText,
   type AllTime,
-  type CashRow,
-  type LinePart,
   type MissingCost,
   type OverviewModel,
-  type OverviewRow,
 } from "@/lib/workspace/positions-view";
+import { DEFAULT_TWIN_RANGE, TWIN_RANGES, falconTwin, twinCurves, twinRangesOn, twinReturns, twinRows, type TwinHolding, type TwinRange, type TwinRow, type TwinSide } from "@/lib/workspace/twin";
 import { useWorkspace } from "../context";
 import { ICON_STROKE } from "../Sidebar";
 import { PositionLogo } from "../tabs/PositionLogo";
+import { FALCON_COLOR, TwinChart, YOURS_COLOR, useTwinHistory } from "./TwinChart";
 
 /**
- * The Today page's positions card, beside the main column on wide panes
- * (under it on narrow ones; placed by TodayHome). The same stored holdings,
- * live prices and logos as the rest of the app (useWorkspace().holdings,
- * lib/workspace/holdings.ts), shaped by lib/workspace/positions-view.ts: the
- * total (positions plus cash) with the day's move and the all-time result
- * beside it, the one line built from the numbers (never by a model), then
- * the holdings grouped by kind (collapsible, with each group's value and
- * weight) and the cash: Value, the day's change and Weight per row. Under the
- * table: the positions without a cost basis (with a small form to add what
- * was paid, on screenshot and CSV accounts) and which prices the values use.
- * Every figure stays in this browser's memory; the eye hides the money
- * amounts (percentages stay), remembered in this browser.
+ * The Today page's portfolio card, "Falcon vs Yours", beside the main column
+ * on wide panes (under it on narrow ones; placed by TodayHome). Two
+ * portfolios side by side: the member's, and Falcon's, which starts as an
+ * exact copy (lib/workspace/twin.ts falconTwin: same holdings, weights and
+ * value, so today the two match and "vs. You" is 0.00%). Nothing here trades
+ * or advises; Falcon Fund stays off.
+ *
+ * Top to bottom: both values; the chart (TwinChart.tsx: the member's real
+ * history from their saved holdings x market prices, both lines ending at
+ * the live totals) with its ranges (a range longer than the history is
+ * disabled; All starts the day the portfolio was first saved); Portfolio
+ * Value with the day's move, both returns (since what was paid when every
+ * position has a cost basis, else over the range, tagged with it) and their
+ * difference; the holdings with each portfolio's weight. Under it: the
+ * positions without a cost basis (with a small form to add what was paid, on
+ * screenshot and CSV accounts), which prices the values use, and where the
+ * chart starts. The same stored holdings, live prices and logos as the rest
+ * of the app (useWorkspace().holdings, lib/workspace/positions-view.ts);
+ * every figure comes from code, never a model, and stays in this browser and
+ * Falcon's server. The eye hides the money amounts (percentages stay),
+ * remembered in this browser.
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 const TONE_CLASS = { up: "text-up", down: "text-down", flat: "text-quiet" } as const;
-/** Name, Value, Day, Weight: fixed number columns so every group lines up. */
-const COLS = "grid grid-cols-[minmax(0,1fr)_76px_54px_42px] items-center gap-x-2.5";
+/** Holding, Falcon, You: fixed number columns so the rows line up. */
+const COLS = "grid grid-cols-[minmax(0,1fr)_72px_48px] items-center gap-x-2";
 
 /* ------------------------------------------------------------ hide values */
 
@@ -133,31 +141,83 @@ export function useTodayPositions(): { model: TodayPositionsModel | null; pendin
 
 /* ------------------------------------------------------------------- card */
 
+/** The member's side of the comparison, from the overview: value, the day's move, the return since bought, and every holding's weight. */
+function yourSide(model: TodayPositionsModel): TwinSide {
+  const day = model.indicator?.today ?? null;
+  const holdings: TwinHolding[] = [
+    ...model.groups
+      .flatMap((g) => g.rows)
+      .filter((r) => r.value !== null)
+      .map((r) => ({ key: r.key, kind: r.kind, symbol: r.symbol, ticker: r.ticker, label: r.label, weight: r.weight })),
+    ...model.cash.map((c) => ({ key: `cash:${c.currency}`, kind: "cash", symbol: c.currency, ticker: null, label: c.currency, weight: c.weight ?? null })),
+  ];
+  return {
+    value: model.total ?? 0,
+    day: day ? { amount: day.amount, pct: day.pct } : null,
+    costReturn: model.allTime?.source === "live" ? model.allTime.pct : null,
+    allTime: model.allTime,
+    holdings,
+  };
+}
+
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Dec 17", "Dec 17, 2025" in another year. */
+function dateText(t: number): string {
+  const d = new Date(t);
+  return d.getFullYear() === new Date().getFullYear() ? `${MONTH_SHORT[d.getMonth()]} ${d.getDate()}` : `${MONTH_SHORT[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
+const RANGE_WORDS: Record<TwinRange, string> = { "1D": "the day", "7D": "the past 7 days", "1M": "the past month", "3M": "the past 3 months", "1Y": "the past year", All: "all of your history" };
+
 /**
- * `column`: beside the main column, where the card is held to the window's height and its table scrolls under a
- * sticky header; else full width under the main column, the company names shown beside the tickers.
+ * `column`: beside the main column, where the card is held to the window's height and scrolls as one (a single
+ * scrollbar), the table's header sticking to its top; else full width under the main column, the company names shown
+ * beside the tickers.
  */
 export function TodayPositions({ model, surface, column }: { model: TodayPositionsModel; surface: string; column: boolean }) {
   const { openTicker, holdings, saveImport } = useWorkspace();
   const hidden = useSyncExternalStore(subscribeHidden, readHidden, () => false);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  const toggle = (id: string) =>
-    setCollapsed((s) => {
-      const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   const cur = model.currency;
-  const total = model.total ?? 0;
-  const day = model.indicator?.today ?? null;
-  const dayLabel = day?.when === "last session" ? "Last session" : "Today";
+  const twin = useMemo(() => falconTwin(yourSide(model)), [model]);
+  const rows = useMemo(() => twinRows(twin.falcon.holdings, twin.yours.holdings), [twin]);
+  const names = useMemo(() => new Map(model.groups.flatMap((g) => g.rows).map((r) => [r.key, r.name])), [model.groups]);
+
+  // The account's first day, kept while another range loads, for the range buttons.
+  const [firstAt, setFirstAt] = useState<number | null>(null);
+  const [picked, setPicked] = useState<TwinRange>(DEFAULT_TWIN_RANGE);
+  const on = twinRangesOn(firstAt, Date.now());
+  const range: TwinRange = on[picked] ? picked : "All";
+  const { answer, loading } = useTwinHistory(range, cur, true);
+  useEffect(() => {
+    if (answer) setFirstAt(answer.firstAt);
+  }, [answer]);
+  const curves = useMemo(() => (answer ? twinCurves(answer.points, twin, Math.max(answer.at, Date.now()), answer.firstAt) : null), [answer, twin]);
+  const drawn = curves !== null && curves.points.length > 1;
+  const returns = twinReturns(twin, drawn ? curves : null);
+
   const editable = model.missing.filter((m) => m.editable);
+  const day = model.indicator?.today ?? null;
+  const big = (v: number) => (hidden ? HIDDEN : money(v, cur, { digits: Math.abs(v) >= 100_000 ? 0 : 2 }));
+  const rangeTag = returns.basis === "range" ? range : null;
+  const rangeTitle = `The change over ${RANGE_WORDS[range]}${range === "All" && firstAt ? `, since ${dateText(firstAt)}` : ""}. With what you paid for every holding, this shows the return since you bought.`;
+  const allTime = twin.yours.allTime;
+  const allTimeTitle = allTime
+    ? allTime.source === "live"
+      ? "Since what you paid, at the prices below"
+      : `As your screenshot showed it${allTime.asOf ? ` on ${dateText(Date.parse(allTime.asOf))}` : ""}`
+    : undefined;
+  const historyNote = range === "All" && drawn && firstAt !== null ? `Chart since ${dateText(firstAt)}, when your portfolio was first saved.` : null;
+
   return (
-    <section aria-label="Positions" className={`flex min-h-0 flex-col rounded-xl ${surface}`}>
-      <div className="px-4 pt-3.5">
+    <section aria-label="Falcon vs Yours" className={`flex min-h-0 flex-col rounded-xl ${surface} ${column ? "overflow-y-auto" : ""}`}>
+      <div className="shrink-0 px-4 pt-3.5">
         <div className="flex items-center justify-between">
-          <h2 className="text-fs-12 font-semibold uppercase tracking-[0.06em] text-quiet">Positions</h2>
+          {/* The tooltip is placed from this row's left edge, so it stays inside the card (which clips what overflows it). */}
+          <div className="relative flex items-center gap-1">
+            <h2 className="text-fs-12 font-semibold uppercase tracking-[0.06em] text-quiet">Falcon vs Yours</h2>
+            <InfoTip text="Falcon's analysts will run a copy of your portfolio and improve it over time, so you can compare the two. For now it is the same as yours." />
+          </div>
           <button
             type="button"
             onClick={() => writeHidden(!hidden)}
@@ -169,109 +229,232 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
             {hidden ? <EyeOff width={15} height={15} strokeWidth={ICON_STROKE} aria-hidden /> : <Eye width={15} height={15} strokeWidth={ICON_STROKE} aria-hidden />}
           </button>
         </div>
-        <div className="mt-1 text-fs-24 font-semibold leading-fs-32 text-fore tabular-nums">{hidden ? HIDDEN : money(total, cur)}</div>
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <DayChange model={model} hidden={hidden} />
-          <AllTimeChange allTime={model.allTime} currency={cur} hidden={hidden} />
+        <div className="mt-1 grid grid-cols-2 gap-3">
+          <BigValue value={big(twin.falcon.value)} label="Falcon" color={FALCON_COLOR} />
+          <BigValue value={big(twin.yours.value)} label="Yours" color={YOURS_COLOR} />
         </div>
-        {model.line && !hidden ? (
-          <p className="mt-1 text-fs-13 leading-fs-20 text-quiet">
-            <Line parts={model.line} />
-          </p>
-        ) : null}
       </div>
 
-      <div role="table" aria-label="Holdings" className={`mt-3 px-4 pb-3 text-fs-13 leading-fs-20 tabular-nums ${column ? "min-h-0 flex-1 overflow-y-auto" : ""}`}>
+      <div className="mt-2.5 shrink-0 px-4">
+        {drawn ? (
+          <TwinChart curves={curves} range={range} currency={cur} hidden={hidden} height={column ? 124 : 180} />
+        ) : (
+          <div className="flex items-center justify-center px-4 text-center text-fs-12 leading-fs-18 text-quiet" style={{ height: column ? 124 : 180 }}>
+            {loading || !answer ? "Loading" : "Your chart starts when your portfolio is saved."}
+          </div>
+        )}
+      </div>
+
+      <div role="radiogroup" aria-label="Range" className="mt-2 flex shrink-0 gap-1 px-4">
+        {TWIN_RANGES.map((r) => {
+          const off = !on[r];
+          const title = off
+            ? `Your history starts ${firstAt !== null ? dateText(firstAt) : "later"}, so ${r} isn't full yet. All shows everything since then.`
+            : r === "All" && firstAt !== null
+              ? `Since ${dateText(firstAt)}, when your portfolio was first saved`
+              : undefined;
+          return (
+            <button
+              key={r}
+              type="button"
+              role="radio"
+              aria-checked={r === range}
+              disabled={off}
+              onClick={() => setPicked(r)}
+              title={title}
+              className={`h-7 flex-1 rounded-full text-fs-12 font-medium tabular-nums transition-colors ${
+                r === range ? "bg-fore text-surface" : off ? "cursor-default text-faint opacity-60" : "text-quiet hover:bg-line/[0.06] hover:text-fore"
+              } ${FOCUS}`}
+            >
+              {r}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mx-4 mt-2.5 grid shrink-0 grid-cols-2 border-t border-line/[0.08]">
+        <Stat label="Portfolio Value" title="Falcon's portfolio, cash included" className="border-b border-r pr-3">
+          <span className="text-fore">{big(twin.falcon.value)}</span>
+          {twin.falcon.day ? (
+            <Sub title={day?.when === "last session" ? "The last session's change" : "Today's change"}>
+              <span className={TONE_CLASS[flat(twin.falcon.day.amount)]}>
+                {hidden ? pctText(twin.falcon.day.pct, 2) : `${signedMoney(twin.falcon.day.amount, cur)} ${pctText(twin.falcon.day.pct, 2)}`}
+              </span>{" "}
+              1D
+            </Sub>
+          ) : null}
+        </Stat>
+        <Stat label="Total Return" tag={rangeTag} title={returns.basis === "cost" ? "Falcon's return since what was paid, at the prices below" : rangeTitle} className="border-b pl-3">
+          <Ret pct={returns.falcon} />
+        </Stat>
+        <Stat label="Your Return" tag={rangeTag} title={returns.basis === "cost" ? "Your return since what you paid, at the prices below" : rangeTitle} className="border-r pr-3">
+          <Ret pct={returns.yours} />
+          {allTime && !hidden ? (
+            <Sub title={allTimeTitle}>
+              <span className={TONE_CLASS[flat(allTime.amount)]}>{signedMoney(allTime.amount, cur)}</span> all time
+            </Sub>
+          ) : null}
+        </Stat>
+        <Stat label="vs. You" title="Falcon's return minus yours, in percentage points" className="pl-3">
+          <Ret pct={returns.vs} />
+        </Stat>
+      </div>
+
+      <h3 className="mt-2.5 shrink-0 px-4 text-fs-13 font-semibold text-fore">Portfolio</h3>
+      <div role="table" aria-label="Portfolio" className={`mt-1 px-4 pb-3 text-fs-13 leading-fs-20 tabular-nums ${column ? "flex-1" : ""}`}>
         <div role="row" className={`${COLS} pb-1 text-fs-12 text-quiet ${column ? "sticky top-0 z-[1] bg-surface dark:bg-raised" : ""}`}>
-          <span role="columnheader">Name</span>
+          <span role="columnheader">Holding</span>
           <span role="columnheader" className="text-right">
-            Value
-          </span>
-          <span role="columnheader" className="text-right" title={`${dayLabel}'s change`}>
-            {day?.when === "last session" ? "Day" : "Today"}
+            Falcon
           </span>
           <span role="columnheader" className="text-right">
-            Weight
+            You
           </span>
         </div>
-        {model.groups.map((g) => (
-          <Group key={g.id} label={g.label} count={g.rows.length} value={sum(g.rows, cur)} weight={sumWeight(g.rows)} currency={cur} hidden={hidden} open={!collapsed.has(g.id)} onToggle={() => toggle(g.id)}>
-            {g.rows.map((r) => (
-              <Row key={r.key} r={r} hidden={hidden} withName={!column} openTicker={openTicker} />
-            ))}
-          </Group>
+        {rows.map((r) => (
+          <HoldingRow key={r.holding.key} row={r} name={column ? null : names.get(r.holding.key) ?? null} openTicker={openTicker} />
         ))}
-        {model.cash.length ? (
-          <Group
-            label="Cash"
-            count={model.cash.length}
-            value={model.cash.length === 1 && model.cash[0]!.currency === cur ? model.cash[0]!.amount : null}
-            weight={model.cash.reduce<number | null>((s, c) => (c.weight == null ? s : (s ?? 0) + c.weight), null)}
-            currency={cur}
-            hidden={hidden}
-            open={!collapsed.has("cash")}
-            onToggle={() => toggle("cash")}
-          >
-            {model.cash.map((c) => (
-              <CashLine key={c.currency} row={c} hidden={hidden} />
-            ))}
-          </Group>
-        ) : null}
       </div>
 
-      {model.missing.length || model.prices ? (
-        <div className="border-t border-line/[0.06] px-4 py-2.5 text-fs-12 leading-fs-18 text-quiet">
+      {model.missing.length || model.prices || historyNote ? (
+        <div className="shrink-0 border-t border-line/[0.06] px-4 py-2.5 text-fs-12 leading-fs-18 text-quiet">
           {model.missing.length ? <MissingCostNote missing={model.missing} editable={editable} data={holdings.data} saveImport={saveImport} /> : null}
           {model.prices ? (
             <p className={model.missing.length ? "mt-1" : undefined} title="Values use these prices, so they can differ a little from your broker's app.">
               {model.prices}
             </p>
           ) : null}
+          {historyNote ? <p className={model.missing.length || model.prices ? "mt-1" : undefined}>{historyNote}</p> : null}
         </div>
       ) : null}
     </section>
   );
 }
 
-/** The group's value in the main currency (rows in another currency left out); null when none has one. */
-function sum(rows: readonly OverviewRow[], currency: string): number | null {
-  const own = rows.filter((r) => r.value !== null && r.currency === currency);
-  return own.length ? own.reduce((s, r) => s + r.value!, 0) : null;
+const flat = (n: number): "up" | "down" | "flat" => (Math.abs(n) < 0.005 ? "flat" : tone(n));
+
+function BigValue({ value, label, color }: { value: string; label: string; color: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="truncate text-fs-20 font-semibold leading-fs-28 text-fore tabular-nums">{value}</div>
+      <div className="flex items-center gap-1.5 text-fs-12 text-quiet">
+        <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: color }} />
+        {label}
+      </div>
+    </div>
+  );
 }
 
-function sumWeight(rows: readonly OverviewRow[]): number | null {
-  const w = rows.filter((r) => r.weight !== null);
-  return w.length ? w.reduce((s, r) => s + r.weight!, 0) : null;
+/** The one info icon: what the comparison is, on hover or focus; its tooltip placed by the nearest positioned parent. */
+function InfoTip({ text }: { text: string }) {
+  return (
+    <span className="group inline-flex">
+      <button type="button" aria-label={text} className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-faint transition-colors hover:text-fore ${FOCUS}`}>
+        <Info width={13} height={13} strokeWidth={1.75} aria-hidden />
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-0 top-full z-20 mt-1 hidden w-[248px] rounded-md bg-solid px-2.5 py-2 text-fs-12 leading-fs-17 text-solid-ink shadow-md group-focus-within:block group-hover:block"
+      >
+        {text}
+      </span>
+    </span>
+  );
 }
 
-/** "+$55.12 ↗ +0.41%" and a quiet "last session" or "today"; the amount hidden with the values. */
-function DayChange({ model, hidden }: { model: TodayPositionsModel; hidden: boolean }) {
-  const move = model.indicator?.today ?? null;
-  if (!move) return null;
-  const word = move.when === "last session" ? "last session" : "today";
-  return <Move amount={move.amount} pct={move.pct} t={move.tone} currency={model.currency} hidden={hidden} word={word} title={move.when === "last session" ? "Last session" : "Today"} />;
+function Stat({ label, tag = null, title, className, children }: { label: string; tag?: string | null; title: string; className: string; children: ReactNode }) {
+  return (
+    <div className={`min-w-0 border-line/[0.08] py-2 ${className}`}>
+      <div className="flex items-center gap-1 text-fs-12 text-quiet" title={title}>
+        {label}
+        {tag ? <span className="rounded bg-line/[0.06] px-1 text-fs-10.5 font-medium leading-fs-15 text-fore-4">{tag}</span> : null}
+      </div>
+      <div className="mt-0.5 text-fs-15 font-semibold leading-fs-22 tabular-nums">{children}</div>
+    </div>
+  );
 }
 
-/** "-$125.67 ↘ -2.30%" and a quiet "all time": since what was paid at the current prices, or the total the screenshot showed. */
-function AllTimeChange({ allTime, currency, hidden }: { allTime: AllTime | null; currency: string; hidden: boolean }) {
-  if (!allTime) return null;
-  const t = tone(Math.abs(allTime.amount) < 0.005 ? 0 : allTime.amount);
-  const shownOn = allTime.asOf ? new Date(allTime.asOf).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
-  const title = allTime.source === "live" ? "All time: since what you paid, at the prices below" : `All time: as your screenshot showed it${shownOn ? ` on ${shownOn}` : ""}`;
-  return <Move amount={allTime.amount} pct={allTime.pct} t={t} currency={currency} hidden={hidden} word="all time" title={title} />;
+function Sub({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="truncate text-fs-11.5 font-normal leading-fs-17 text-quiet" title={title}>
+      {children}
+    </div>
+  );
 }
 
-function Move({ amount, pct, t, currency, hidden, word, title }: { amount: number; pct: number | null; t: "up" | "down" | "flat"; currency: string; hidden: boolean; word: string; title: string }) {
+/** "↗ +14.60%" in the move's colour; "0.00%" flat; "-" when not known. */
+function Ret({ pct }: { pct: number | null }) {
+  if (pct === null) return <span className="text-quiet">-</span>;
+  const t = Math.abs(pct) < 0.005 ? "flat" : tone(pct);
   const Arrow = t === "down" ? ArrowDownRight : ArrowUpRight;
   return (
-    <span className="inline-flex items-center gap-1 text-fs-13 tabular-nums" title={title}>
-      <span className={`inline-flex items-center gap-1 font-medium ${TONE_CLASS[t]}`}>
-        {hidden ? (pct === null ? HIDDEN : null) : signedMoney(t === "flat" ? 0 : amount, currency)}
-        {t === "flat" ? null : <Arrow width={13} height={13} strokeWidth={2.25} aria-hidden />}
-        {pct === null ? null : pctText(t === "flat" ? 0 : pct, 2)}
-      </span>
-      <span className="text-quiet">{word}</span>
+    <span className={`inline-flex items-center gap-1 ${TONE_CLASS[t]}`}>
+      {t === "flat" ? null : <Arrow width={14} height={14} strokeWidth={2.25} aria-hidden />}
+      {pctText(t === "flat" ? 0 : pct, 2)}
     </span>
+  );
+}
+
+/** A small pie of a weight, in Falcon's orange. */
+function WeightPie({ weight }: { weight: number }) {
+  const f = Math.min(1, Math.max(0, weight / 100));
+  const r = 5;
+  const a = f * 2 * Math.PI;
+  const x = 6 + r * Math.sin(a);
+  const y = 6 - r * Math.cos(a);
+  return (
+    <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden className="shrink-0">
+      <circle cx={6} cy={6} r={r} fill="rgb(var(--f-line) / 0.1)" />
+      {f >= 0.999 ? <circle cx={6} cy={6} r={r} fill={FALCON_COLOR} /> : f > 0 ? <path d={`M6,6 L6,1 A${r},${r} 0 ${f > 0.5 ? 1 : 0} 1 ${x.toFixed(2)},${y.toFixed(2)} Z`} fill={FALCON_COLOR} /> : null}
+    </svg>
+  );
+}
+
+function HoldingRow({ row, name, openTicker }: { row: TwinRow; name: string | null; openTicker: (t: string) => void }) {
+  const h = row.holding;
+  const onOpen = h.ticker ? () => openTicker(h.ticker!) : null;
+  const sym = currencySymbol(h.symbol) ?? h.symbol.slice(0, 1);
+  return (
+    <div role="row" onClick={onOpen ?? undefined} className={`${COLS} -mx-2 min-h-[34px] rounded-lg px-2 ${onOpen ? "cursor-pointer hover:bg-line/[0.035]" : ""}`}>
+      <span role="cell" className="flex min-w-0 items-center gap-2">
+        {h.kind === "cash" ? (
+          <span aria-hidden className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-line/[0.07] text-[9.5px] font-semibold leading-none text-fore-4">
+            {sym.slice(-1)}
+          </span>
+        ) : (
+          <PositionLogo row={h} size={16} />
+        )}
+        {onOpen ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
+            className={`min-w-0 truncate rounded font-semibold text-fore ${name ? "shrink-0" : ""} ${FOCUS}`}
+            title={name ? `${h.label}, ${name}` : h.label}
+          >
+            {h.label}
+          </button>
+        ) : (
+          <span className={`min-w-0 truncate font-semibold text-fore ${name ? "shrink-0" : ""}`}>{h.kind === "cash" ? `Cash ${h.label}` : h.label}</span>
+        )}
+        {name ? <span className="min-w-0 truncate text-quiet">{name}</span> : null}
+      </span>
+      <span role="cell" className="flex items-center justify-end gap-1.5 text-fore">
+        {row.falcon === null ? (
+          <span className="text-quiet">-</span>
+        ) : (
+          <>
+            <WeightPie weight={row.falcon} />
+            {weightText(row.falcon)}
+          </>
+        )}
+      </span>
+      <span role="cell" className={`text-right ${row.yours === null ? "text-quiet" : "text-fore-4"}`}>
+        {row.yours === null ? "-" : weightText(row.yours)}
+      </span>
+    </div>
   );
 }
 
@@ -399,127 +582,6 @@ function MissingCostNote({
           </div>
         </form>
       ) : null}
-    </div>
-  );
-}
-
-function Line({ parts }: { parts: readonly LinePart[] }) {
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.em ? (
-          <span key={i} className={`font-medium ${p.tone ? TONE_CLASS[p.tone] : "text-fore-4"}`}>
-            {p.text}
-          </span>
-        ) : (
-          <span key={i}>{p.text}</span>
-        ),
-      )}
-    </>
-  );
-}
-
-function Group({
-  label,
-  count,
-  value,
-  weight,
-  currency,
-  hidden,
-  open,
-  onToggle,
-  children,
-}: {
-  label: string;
-  count: number;
-  value: number | null;
-  weight: number | null;
-  currency: string;
-  hidden: boolean;
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <div role="rowgroup">
-      <div role="row" className={`${COLS} mt-1.5 min-h-[28px] text-fs-12`}>
-        <span role="cell" className="min-w-0">
-          <button type="button" onClick={onToggle} aria-expanded={open} className={`-mx-1 inline-flex items-center gap-1.5 rounded px-1 py-0.5 font-medium text-fore-4 transition-colors hover:text-fore ${FOCUS}`}>
-            <ChevronDown width={13} height={13} strokeWidth={2.25} aria-hidden className={`transition-transform ${open ? "" : "-rotate-90"}`} />
-            {label}
-            <span className="font-normal text-quiet">{count}</span>
-          </button>
-        </span>
-        <span role="cell" className="text-right text-quiet">
-          {value === null ? "" : hidden ? HIDDEN : money(value, currency, { digits: 0 })}
-        </span>
-        <span role="cell" aria-hidden />
-        <span role="cell" className="text-right text-quiet">
-          {weight === null ? "" : weightText(weight)}
-        </span>
-      </div>
-      {open ? children : null}
-    </div>
-  );
-}
-
-function Row({ r, hidden, withName, openTicker }: { r: OverviewRow; hidden: boolean; withName: boolean; openTicker: (t: string) => void }) {
-  const onOpen = r.ticker ? () => openTicker(r.ticker!) : null;
-  const pctTone = r.changePct === null ? "text-quiet" : TONE_CLASS[tone(r.changePct)];
-  return (
-    <div role="row" onClick={onOpen ?? undefined} className={`${COLS} -mx-2 min-h-[34px] rounded-lg px-2 ${onOpen ? "cursor-pointer hover:bg-line/[0.035]" : ""}`}>
-      <span role="cell" className="flex min-w-0 items-center gap-2">
-        <PositionLogo row={r} size={16} />
-        {onOpen ? (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpen();
-            }}
-            className={`min-w-0 truncate rounded font-semibold text-fore ${withName ? "shrink-0" : ""} ${FOCUS}`}
-            title={r.name ? `${r.label}, ${r.name}` : r.label}
-          >
-            {r.label}
-          </button>
-        ) : (
-          <span className={`min-w-0 truncate font-semibold text-fore ${withName ? "shrink-0" : ""}`} title={r.name || undefined}>
-            {r.label}
-          </span>
-        )}
-        {withName && r.name ? <span className="min-w-0 truncate text-quiet">{r.name}</span> : null}
-      </span>
-      <span role="cell" className={`text-right ${r.value === null ? "text-quiet" : "text-fore"}`}>
-        {r.value === null ? "" : hidden ? HIDDEN : money(r.value, r.currency, { digits: 0 })}
-      </span>
-      <span role="cell" className={`text-right ${pctTone}`}>
-        {r.changePct === null ? "" : pctText(r.changePct, 1)}
-      </span>
-      <span role="cell" className={`text-right ${r.weight === null ? "text-quiet" : "text-fore-4"}`}>
-        {r.weight === null ? "" : weightText(r.weight)}
-      </span>
-    </div>
-  );
-}
-
-/** Cash in one currency: its symbol in a small tile and its code, the amount and its share of the account. */
-function CashLine({ row, hidden }: { row: CashRow; hidden: boolean }) {
-  const sym = currencySymbol(row.currency) ?? row.currency.slice(0, 1);
-  return (
-    <div role="row" className={`${COLS} -mx-2 min-h-[34px] rounded-lg px-2`}>
-      <span role="cell" className="flex min-w-0 items-center gap-2">
-        <span aria-hidden className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-line/[0.07] text-[9.5px] font-semibold leading-none text-fore-4">
-          {sym.slice(-1)}
-        </span>
-        <span className="min-w-0 truncate font-semibold text-fore">{row.currency}</span>
-      </span>
-      <span role="cell" className="text-right text-fore">
-        {hidden ? HIDDEN : money(row.amount, row.currency, { digits: 0 })}
-      </span>
-      <span role="cell" aria-hidden />
-      <span role="cell" className="text-right text-fore-4">
-        {row.weight == null ? "" : weightText(row.weight)}
-      </span>
     </div>
   );
 }
