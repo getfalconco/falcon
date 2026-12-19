@@ -4,9 +4,11 @@
  * position at most 25% and one sector at most 40% of the copy after a buy,
  * at most 3 trades a day and 10 a week, no shorts, no leverage), sized by
  * code (the model picks a size word, never a figure), and filled only at a
- * quote that passes the quote check. The copy trades only names it started
- * with or holds (its seed and positions); a member's later real holdings
- * never enter it (book lifecycle: twin-book.ts). Pure.
+ * quote that passes the quote check. The book trades the names it holds and
+ * the round's candidates (code's list of US stocks and funds with data); a
+ * member's real holdings never enter it (book lifecycle: twin-book.ts).
+ * Reasons carry no digits of their own: a figure is a fact token ({F3}) from
+ * the round's facts, which code computed. Pure.
  */
 
 import { cleanCopy } from "../fund/copy.ts";
@@ -21,7 +23,7 @@ export type TwinAction = (typeof TWIN_ACTIONS)[number];
 export const TWIN_SIZES = ["small", "medium", "large"] as const;
 export type TwinSize = (typeof TWIN_SIZES)[number];
 
-/** One change the model proposes for the copy: a ticker, an action, a size word and a plain reason without figures. */
+/** One change the model proposes for the book: a ticker, an action, a size word and a plain reason (figures only as fact tokens). */
 export type TwinDecision = { ticker: string; action: TwinAction; size: TwinSize; reason: string };
 
 /** Share of the copy's value each size word moves (code's sizing; the model never writes a figure). */
@@ -46,19 +48,33 @@ export function parseDecisions(json: unknown): TwinDecision[] {
   });
 }
 
+/** Longest reason kept: two or three plain sentences. */
+export const REASON_MAX_CHARS = 420;
+
 /**
- * A reason as it may appear after "because": copy rules fixed (dashes,
- * dots, emojis), braces dropped, a leading "because" dropped, the first letter lower case
- * unless the word is an acronym, no closing stop. Null when empty, over 300
- * characters, or carrying any digit (the model never writes figures). Pure.
+ * A reason as the post shows it: one to three plain sentences in the first
+ * person, copy rules fixed (dashes, dots, emojis), a leading "because"
+ * dropped, the first letter upper case, a closing stop. Figures only as fact
+ * tokens ({F3}) that are in `facts` (the round's facts); any other digit, an
+ * unknown token or a brace, or over REASON_MAX_CHARS: null. Without `facts`
+ * no token is allowed. Pure.
  */
-export function cleanReason(text: string): string | null {
-  // Braces would read as fact tokens ({F1}) once rendered: never in a reason.
-  let s = cleanCopy(text ?? "").replace(/[{}]/g, "").replace(/\s+/g, " ").trim();
-  s = s.replace(/^because\s+/i, "").replace(/[.!,;:\s]+$/, "");
-  if (!s || s.length > 300 || /\d/.test(s)) return null;
-  if (/^[A-Z][a-z]/.test(s)) s = s[0]!.toLowerCase() + s.slice(1);
+export function cleanReason(text: string, facts: ReadonlySet<string> = new Set()): string | null {
+  let s = cleanCopy(text ?? "").replace(/\s+/g, " ").trim();
+  s = s.replace(/^because\s+/i, "").replace(/[,;:\s]+$/, "");
+  if (!s || s.length > REASON_MAX_CHARS) return null;
+  const tokens = [...s.matchAll(/\{(F\d+)\}/g)].map((m) => m[1]!);
+  if (tokens.some((t) => !facts.has(t))) return null;
+  const bare = s.replace(/\{F\d+\}/g, "");
+  if (/\d/.test(bare) || /[{}]/.test(bare)) return null;
+  if (/^[a-z]/.test(s)) s = s[0]!.toUpperCase() + s.slice(1);
+  if (!/[.!?]$/.test(s)) s += ".";
   return s;
+}
+
+/** The fact tokens a reason cites, in order, once each. Pure. */
+export function reasonFacts(reason: string): string[] {
+  return [...new Set([...reason.matchAll(/\{(F\d+)\}/g)].map((m) => m[1]!))];
 }
 
 /* ------------------------------------------------------------------ sectors */
@@ -145,9 +161,11 @@ export type ClipInput = {
   decisions: readonly TwinDecision[];
   /** Trades the copy may still make today (tradesLeft). */
   left: number;
-  /** Names the copy may trade: its seed and its positions. */
+  /** Names the book may trade: what it holds and the round's candidates. */
   universe: ReadonlySet<string>;
   sectorOf: (ticker: string) => string | null;
+  /** Fact ids a reason may cite (the round's facts). */
+  facts?: ReadonlySet<string>;
 };
 
 const floor4 = (x: number) => Math.floor(x * 1e4 + 1e-9) / 1e4;
@@ -194,7 +212,7 @@ export function clipDecisions(x: ClipInput): { orders: TwinOrder[]; dropped: Twi
       continue;
     }
     if (!x.universe.has(d.ticker)) {
-      drop("not a name the copy started with or holds");
+      drop("not a name the book holds or a candidate");
       continue;
     }
     const price = x.prices.get(d.ticker);
@@ -202,9 +220,9 @@ export function clipDecisions(x: ClipInput): { orders: TwinOrder[]; dropped: Twi
       drop("no price");
       continue;
     }
-    const reason = cleanReason(d.reason);
+    const reason = cleanReason(d.reason, x.facts);
     if (!reason) {
-      drop("the reason is empty, too long or carries figures");
+      drop("the reason is empty, too long or carries figures that are not facts");
       continue;
     }
     const held = shares.get(d.ticker) ?? 0;

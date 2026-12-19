@@ -192,6 +192,8 @@ export function bookFromRow(r: Row): TwinBook {
     cash: num(r.cash),
     positions: positions(r.positions),
     lastRoundDay: r.last_round_day ? day(r.last_round_day) : null,
+    builtAt: r.built_at ? isoReq(r.built_at) : null,
+    lastBuildDay: r.last_build_day ? day(r.last_build_day) : null,
     createdAt: isoReq(r.created_at),
     updatedAt: isoReq(r.updated_at),
   };
@@ -218,6 +220,7 @@ export function tradeFromRow(r: Row): TwinTrade {
     roundId: strOrNull(r.round_id),
     docId: strOrNull(r.doc_id),
     knownAt: isoReq(r.known_at),
+    build: r.build === true,
   };
 }
 

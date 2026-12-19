@@ -65,3 +65,11 @@ export function etfOfSector(sector: string | null): string {
 }
 
 export const SECTOR_ETFS: Readonly<Record<string, string>> = SECTOR_ETF;
+
+/** Tickers with a known market value, largest first (the Twin's candidate pool). */
+export function largestCompanies(limit: number): { ticker: string; capBn: number }[] {
+  return Object.entries(companies())
+    .flatMap(([ticker, row]) => (typeof row?.[1] === "number" && row[1] > 0 ? [{ ticker, capBn: row[1] }] : []))
+    .sort((a, b) => b.capBn - a.capBn)
+    .slice(0, Math.max(0, limit));
+}

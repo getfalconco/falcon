@@ -123,3 +123,70 @@ export function earningsOfSummary(raw: Record<string, unknown> | null): Earnings
   const rows = ((raw as { earnings?: { earningsChart?: { quarterly?: { date?: unknown; actual?: unknown; estimate?: unknown }[] } } } | null)?.earnings?.earningsChart?.quarterly ?? []);
   return rows.flatMap((q) => (typeof q.date === "string" ? [{ quarter: q.date, epsActual: rawNum(q.actual), epsEstimate: rawNum(q.estimate) }] : []));
 }
+
+/** Valuation and listing fields of Yahoo's v7 quote for one symbol (the Twin's candidates). */
+export type YahooQuoteFields = {
+  symbol: string;
+  name: string | null;
+  /** EQUITY, ETF, MUTUALFUND, ... */
+  quoteType: string | null;
+  currency: string | null;
+  price: number | null;
+  marketCapBn: number | null;
+  trailingPe: number | null;
+  forwardPe: number | null;
+  /** Fraction (0.012 is 1.2%). */
+  dividendYield: number | null;
+  /** Fraction over 52 weeks (Yahoo's fiftyTwoWeekChangePercent is in percent). */
+  change52w: number | null;
+  at: string | null;
+};
+
+/** One v7 quote row as fields. Pure. */
+export function quoteFieldsOf(row: Record<string, unknown>): YahooQuoteFields | null {
+  const symbol = typeof row.symbol === "string" ? row.symbol.toUpperCase() : "";
+  if (!symbol) return null;
+  const n = (v: unknown) => rawNum(v);
+  const cap = n(row.marketCap);
+  const yieldRaw = n(row.trailingAnnualDividendYield) ?? (n(row.dividendYield) !== null ? n(row.dividendYield)! / 100 : null);
+  const ch = n(row.fiftyTwoWeekChangePercent);
+  const t = n(row.regularMarketTime);
+  const pe = (v: number | null) => (v !== null && v > 0 && v < 2000 ? v : null);
+  return {
+    symbol,
+    name: typeof row.shortName === "string" ? row.shortName.trim().slice(0, 60) : typeof row.longName === "string" ? row.longName.trim().slice(0, 60) : null,
+    quoteType: typeof row.quoteType === "string" ? row.quoteType : null,
+    currency: typeof row.currency === "string" ? row.currency : null,
+    price: n(row.regularMarketPrice),
+    marketCapBn: cap !== null && cap > 0 ? cap / 1e9 : null,
+    trailingPe: pe(n(row.trailingPE)),
+    forwardPe: pe(n(row.forwardPE)),
+    dividendYield: yieldRaw !== null && yieldRaw >= 0 && yieldRaw < 0.5 ? yieldRaw : null,
+    change52w: ch !== null ? ch / 100 : null,
+    at: t !== null ? new Date(t * 1000).toISOString() : null,
+  };
+}
+
+/** Yahoo v7 quote fields for many symbols, 50 a request; symbols Yahoo does not answer are absent. Never throws. */
+export async function yahooQuoteFields(symbols: readonly string[], signal: AbortSignal = AbortSignal.timeout(15_000)): Promise<Map<string, YahooQuoteFields>> {
+  const out = new Map<string, YahooQuoteFields>();
+  const want = [...new Set(symbols.map(yahooSymbolOf))];
+  try {
+    for (let i = 0; i < want.length; i += 50) {
+      const chunk = want.slice(i, i + 50);
+      const { cookie, crumb } = await yahooSession(signal);
+      const url = `https://query2.finance.yahoo.com/v7/finance/quote?symbols=${chunk.map(encodeURIComponent).join(",")}&crumb=${encodeURIComponent(crumb)}`;
+      const res = await fetch(url, { headers: { "User-Agent": UA, Cookie: cookie }, signal });
+      if (res.status === 401 || res.status === 403) session = null;
+      if (!res.ok) continue;
+      const json = (await res.json()) as { quoteResponse?: { result?: Record<string, unknown>[] } };
+      for (const row of json.quoteResponse?.result ?? []) {
+        const f = quoteFieldsOf(row);
+        if (f) out.set(f.symbol, f);
+      }
+    }
+  } catch {
+    session = null;
+  }
+  return out;
+}

@@ -1,10 +1,13 @@
 /**
  * The Twin's book (twin_books) and its paper fills (twin_trades, insert
- * only, like fund_trades). The rules are fixed in code, as the fund's
- * Investment Committee limits were: at most one decision round per member
- * per day and only when their holdings had an event; at most 3 trades a day
- * and 10 a week; no position over 25% and no sector over 40% of the copy;
- * no shorts and no leverage. The database holds the trade counts and the
+ * only, like fund_trades): Falcon's own paper portfolio, started with the
+ * same money as a member's. The rules are fixed in code, as the fund's
+ * Investment Committee limits were: one build round (Falcon picks its whole
+ * portfolio at once, exempt from the trade counts, at most one a day), then
+ * at most one decision round per member per day (an event on a name it
+ * holds, or the weekly review); at most 3 trades a day and 10 a week; no
+ * position over 25% and no sector over 40% of the book; no shorts and no
+ * leverage. The database holds the trade counts, the build day and the
  * no-short rule too. Every trade is shown with the paper label (PAPER_LABEL).
  */
 
@@ -19,6 +22,9 @@ export const TWIN_LIMITS = {
   tradesPerWeek: 10,
   maxPositionPct: 0.25,
   maxSectorPct: 0.4,
+  /** The build round's portfolio: this many names at least and at most (plus cash). */
+  buildMinNames: 5,
+  buildMaxNames: 20,
   shorts: false,
   leverage: false,
 } as const;
@@ -34,7 +40,17 @@ export function tradesLeft(tradeDays: readonly string[], day: string): number {
   return Math.max(0, Math.min(TWIN_LIMITS.tradesPerDay - today, TWIN_LIMITS.tradesPerWeek - week));
 }
 
-/** Whether a decision round may run: the copy is active, none ran today, and the member's holdings had an event. Pure. */
+/** Whether the book still needs its build round (Falcon has not built its own portfolio yet). Pure. */
+export function needsBuild(book: Pick<TwinBook, "builtAt">): boolean {
+  return book.builtAt === null;
+}
+
+/** Whether a build round may run on `day`: the book is active and none ran today (and no decision round either). Pure. */
+export function buildAllowed(book: Pick<TwinBook, "status" | "lastBuildDay" | "lastRoundDay">, day: string): boolean {
+  return book.status === "active" && book.lastBuildDay !== day && book.lastRoundDay !== day;
+}
+
+/** Whether a decision round may run: the book is active, none ran today, and it had an event (or it is the weekly review). Pure. */
 export function roundAllowed(book: Pick<TwinBook, "status" | "lastRoundDay">, day: string, holdingsHadEvent: boolean): boolean {
   return book.status === "active" && book.lastRoundDay !== day && holdingsHadEvent;
 }
@@ -71,7 +87,7 @@ export async function getBook(db: Db, userId: string): Promise<TwinBook | null> 
   return r.rows[0] ? bookFromRow(r.rows[0].r) : null;
 }
 
-export type FillInput = Omit<TwinTrade, "id" | "at" | "day" | "notional" | "knownAt" | "userId" | "bookId"> & { at?: string };
+export type FillInput = Omit<TwinTrade, "id" | "at" | "day" | "notional" | "knownAt" | "userId" | "bookId" | "build"> & { at?: string; build?: boolean };
 
 /**
  * Records one paper fill and updates the book's cached cash and positions,
@@ -86,8 +102,8 @@ export async function recordTwinTrade(db: Db, book: TwinBook, f: FillInput): Pro
   if (cash < -1e-6) throw new Error("the copy has no leverage: not enough cash for this buy");
   const r = await db.query<{ t: Row; b: Row }>(
     `with t as (
-       insert into public.twin_trades (id, book_id, user_id, day, at, ticker, side, shares, quote_price, quote_at, quote_source, bid, ask, fill_price, notional, slippage_bps, round_id, doc_id, known_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $10)
+       insert into public.twin_trades (id, book_id, user_id, day, at, ticker, side, shares, quote_price, quote_at, quote_source, bid, ask, fill_price, notional, slippage_bps, round_id, doc_id, known_at, build)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $10, $21)
        returning *
      ), b as (
        update public.twin_books set cash = $19, positions = $20::jsonb, updated_at = now()
@@ -115,9 +131,43 @@ export async function recordTwinTrade(db: Db, book: TwinBook, f: FillInput): Pro
       f.docId,
       cash,
       JSON.stringify(positions),
+      f.build === true,
     ],
   );
   return { trade: tradeFromRow(r.rows[0]!.t), book: bookFromRow(r.rows[0]!.b) };
+}
+
+/**
+ * Claims the book's build round for `day` (one a day): sets the build day and
+ * the round day, only when neither is `day` yet. False when another build or
+ * round already ran today.
+ */
+export async function claimBuild(db: Db, bookId: string, day: string): Promise<boolean> {
+  const r = await db.query(
+    "update public.twin_books set last_build_day = $2, last_round_day = $2, updated_at = now() where id = $1 and status = 'active' and last_build_day is distinct from $2::date and last_round_day is distinct from $2::date returning id",
+    [bookId, day],
+  );
+  return r.rows.length > 0;
+}
+
+/** Marks the book as built (its build round filled). */
+export async function markBuilt(db: Db, bookId: string): Promise<void> {
+  await db.query("update public.twin_books set built_at = coalesce(built_at, now()), updated_at = now() where id = $1", [bookId]);
+}
+
+/**
+ * A book made before Falcon built its own portfolios started as a copy of
+ * the member's holdings. If it never traded, it becomes cash equal to its
+ * start value before its build round (started now). Null when it has a trade.
+ */
+export async function resetBookToCash(db: Db, bookId: string): Promise<TwinBook | null> {
+  const r = await db.query<{ r: Row }>(
+    `update public.twin_books b set seed = '[]'::jsonb, positions = '[]'::jsonb, cash = b.start_value, seeded_at = now(), updated_at = now()
+     where b.id = $1 and b.built_at is null and not exists (select 1 from public.twin_trades t where t.book_id = b.id)
+     returning to_jsonb(b) as r`,
+    [bookId],
+  );
+  return r.rows[0] ? bookFromRow(r.rows[0].r) : null;
 }
 
 /** Marks today's decision round as run (one a day). */

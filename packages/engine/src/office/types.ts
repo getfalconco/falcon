@@ -285,6 +285,10 @@ export type TwinBook = {
   /** Cached from the seed and the trades. */
   positions: TwinPosition[];
   lastRoundDay: string | null;
+  /** When the build round filled (Falcon's own portfolio); null until then. */
+  builtAt: string | null;
+  /** The day of the last build round (one a day). */
+  lastBuildDay: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -310,6 +314,8 @@ export type TwinTrade = {
   /** The twin_trade document with the reasoning. */
   docId: string | null;
   knownAt: string;
+  /** A fill of a build round (exempt from the daily and weekly counts). */
+  build: boolean;
 };
 
 /* ------------------------------------------------------------------ the feed */

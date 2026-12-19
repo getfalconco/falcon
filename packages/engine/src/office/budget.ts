@@ -137,6 +137,15 @@ export function estimateJobUsd(queue: Queue, o: EstimateOptions = {}): number {
   return Math.round(usd * ESTIMATE_MARGIN * 1e6) / 1e6;
 }
 
+/** The Twin's build round: one Opus call over the candidates (about 180 stocks and 30 funds with their figures) and up to 20 trade documents, each with a Sonnet review. */
+export const TWIN_BUILD_TOKENS = { input: 30_000, output: 12_000, documents: 20 } as const;
+
+/** The build round's estimate, with margin. Pure. */
+export function estimateTwinBuildUsd(): number {
+  const call = costOf(MODEL_OPUS, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: TWIN_BUILD_TOKENS.input, outputTokens: TWIN_BUILD_TOKENS.output, thinkingTokens: 0 });
+  return Math.round((call + TWIN_BUILD_TOKENS.documents * queueCallUsd("compliance")) * ESTIMATE_MARGIN * 1e6) / 1e6;
+}
+
 /* ------------------------------------------------------------------ retries */
 
 /** Seconds before retry n (1 or 2): 30 s, then 2 min. Pure. */
