@@ -117,7 +117,8 @@ test("enqueue params: member limit only on a member-started job, cap per layer, 
   const follow = enqueueParams({ queue: "quant", source: "user", layer: "requested", userId: "u", parentJobId: "p" }, { config, plan: "early" });
   assert.equal(follow.member_limit, undefined, "an automatic follow-up is not charged to the member");
   assert.throws(() => enqueueParams({ queue: "risk", source: "schedule", layer: "user" }, { config }));
-  const never: Db = { query: async () => assert.fail("no query while schedules are off") };
+  // Falcon Duo's settings may be read (no row: the defaults, master on OFFICE_TWIN); nothing else.
+  const never: Db = { query: async (text: string) => (text.includes("public.office_config") ? { rows: [] } : assert.fail("no query while schedules are off")) as never };
   const off = await enqueueJob(never, { queue: "macro", source: "schedule", layer: "company" }, { config });
   assert.deepEqual(off, { outcome: "refused", reason: "disabled", job: null, used: null, spentUsd: null });
   const twinOff = await enqueueJob(never, { queue: "twin", source: "user", layer: "user", userId: "u" }, { config });

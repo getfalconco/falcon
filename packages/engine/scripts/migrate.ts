@@ -54,6 +54,7 @@ const FILES = [
   "20261227_feed_items_realtime.sql",
   "20261228_twin_own_portfolio.sql",
   "20261229_twin_opt_in.sql",
+  "20261230_office_config.sql",
 ];
 
 async function main() {

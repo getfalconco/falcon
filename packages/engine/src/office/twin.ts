@@ -20,6 +20,7 @@ import { newId, nyDay } from "./keys.ts";
 import { bookFromRow, tradeFromRow, type Row } from "./rows.ts";
 import type { TwinBook, TwinPosition, TwinTrade } from "./types.ts";
 
+/** The default limits (DEFAULT_DUO_CONFIG.limits; the stored settings may change them, see duo-config.ts). */
 export const TWIN_LIMITS = {
   roundsPerDay: 1,
   tradesPerDay: 3,
@@ -33,15 +34,15 @@ export const TWIN_LIMITS = {
   leverage: false,
 } as const;
 
-/** Trades a book may still make on `day` given its trade days (one entry per trade). Pure. */
-export function tradesLeft(tradeDays: readonly string[], day: string): number {
+/** Trades a book may still make on `day` given its trade days (one entry per trade), under `limits` (the settings' limits; TWIN_LIMITS by default). Pure. */
+export function tradesLeft(tradeDays: readonly string[], day: string, limits: { tradesPerDay: number; tradesPerWeek: number } = TWIN_LIMITS): number {
   const dayMs = Date.parse(`${day}T00:00:00Z`);
   const today = tradeDays.filter((d) => d === day).length;
   const week = tradeDays.filter((d) => {
     const t = Date.parse(`${d}T00:00:00Z`);
     return t <= dayMs && t > dayMs - 7 * 86_400_000;
   }).length;
-  return Math.max(0, Math.min(TWIN_LIMITS.tradesPerDay - today, TWIN_LIMITS.tradesPerWeek - week));
+  return Math.max(0, Math.min(limits.tradesPerDay - today, limits.tradesPerWeek - week));
 }
 
 /** Whether the book still needs its build round (Falcon has not built its own portfolio yet). Pure. */

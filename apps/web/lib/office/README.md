@@ -80,7 +80,7 @@ A handler is `{ queue, step(ctx) }` returning `continue` (next step index, card 
 | Variable | Default | |
 |---|---|---|
 | `OFFICE_SCHEDULES` | off | scheduled work (morning notes, the drain, alerts from the news classifier); `enqueueJob` refuses `source = schedule` as `disabled` while off; also a GitHub repo variable for news-classify.yml |
-| `OFFICE_TWIN` | off | Twin rounds (`queue = twin` refused while off) |
+| `OFFICE_TWIN` | off | Twin rounds (`queue = twin` refused while off), unless Falcon Duo's settings set the master switch to on or off (see "Editable settings") |
 | `OFFICE_REQUESTED_DISABLED` | off | stop member-started jobs |
 | `OFFICE_CAP_COMPANY_USD`, `OFFICE_CAP_USER_USD`, `OFFICE_CAP_REQUESTED_USD` | 10, 10, 20 | daily caps per layer |
 | `OFFICE_LIMIT_EARLY`, `OFFICE_LIMIT_PAID`, `OFFICE_LIMIT_ADMIN` | 3, 20, 50 | member-started jobs a day |
@@ -148,8 +148,8 @@ Falcon Fund stays off (`FALCON_FUND_LIVE=0`); its cron in `falcon-fund.yml` and 
 | What | Sets off | Gate |
 |---|---|---|
 | A shared `event_note` or `test_report` clears (B2's review phase) | `enqueueThesisChecks`: one `thesis` job per member with an active thesis on its tickers (layer `user`, counts against the user cap) | event driven: runs with `OFFICE_SCHEDULES` off, but then only for documents of a member-asked (`requested`) job |
-| A shared `test_report` clears | `enqueueTwinRounds`: one `twin` job per member with Duo on whose book holds its tickers, one a member a day (key without the document) | `OFFICE_TWIN` (the queue refuses twin jobs while it is off), and the same member-asked rule while schedules are off |
-| `office-schedule.mts`, on NYSE session days (`enqueueTwinSchedule`, `twinScheduleDue`) | from 10:00 New York to 30 minutes before the close, a build job (`eventRef twin:build`, Opus estimate) for every book with Duo on (`enabled_at` set, `status = 'active'`) not built; on Wednesday (Thursday when Wednesday is a holiday) from 11:00, a weekly review job (`twin:weekly`, `mode: "review"`) for every built one; never for a book that already had its round that day | `OFFICE_SCHEDULES` and `OFFICE_TWIN` both on |
+| A shared `test_report` clears | `enqueueTwinRounds`: one `twin` job per member with Duo on whose book holds its tickers, one a member a day (key without the document) | Duo on (`OFFICE_TWIN` or the settings' master switch; the queue refuses twin jobs while it is off) and event rounds switched on, and the same member-asked rule while schedules are off. The kinds that set rounds off are the settings' `schedule.eventTriggerKinds` (`test_report` by default) |
+| `office-schedule.mts`, on NYSE session days (`enqueueTwinSchedule`, `twinScheduleDue`) | from 10:00 New York to 30 minutes before the close, a build job (`eventRef twin:build`, Opus estimate) for every book with Duo on (`enabled_at` set, `status = 'active'`) not built; on Wednesday (Thursday when Wednesday is a holiday) from 11:00, a weekly review job (`twin:weekly`, `mode: "review"`) for every built one; never for a book that already had its round that day | `OFFICE_SCHEDULES` and Duo both on; builds and reviews each wait for their switch; times from the settings' `schedule` |
 | The live news classifier (`cli/news-classify.ts live`, news-classify.yml) labels a story high impact | `enqueueStoryAlert`, only when a member holds one of its tickers (an alert job for nobody would still reserve its estimate against the company cap) | `OFFICE_SCHEDULES` (repo variable for the workflow) |
 | `netlify/functions/office-schedule.mts`, every 10 minutes | morning notes due in the next 30 minutes (or missed by under 3 hours), then about 22 s of draining `alert`, `thesis`, `morning` (and `twin` with `OFFICE_TWIN`), steps back to back, never a sleep | returns before loading anything while `OFFICE_SCHEDULES` is off |
 
@@ -166,6 +166,23 @@ The Twin's sector cap reads `data/company-industry.json` from disk, which a bund
 ### Other fixes
 
 - `lib/office/member.ts` passes `dayChangePct` (the day's move as a percent; the dollar day change stays out) to `office_portfolio`.
+
+## Editable settings (office_config)
+
+Falcon Duo reads its whole working mechanism from one settings object (`packages/engine/src/office/duo-config.ts`, type `DuoConfig`), stored as the row `duo` of `public.office_config` (migration `20261230_office_config.sql`; every save also goes to `office_config_history`) and edited from the admin's Falcon Duo page. Every field defaults to what the code did before, so no row (or no table) changes nothing. `loadDuoConfig(db)` merges the row over the defaults and checks it (`normalizeDuoConfig`: unknown keys dropped, numbers clamped, bad values back to their default), caches it 30 seconds per process and never throws; `saveDuoConfig` refuses values out of bounds and a save over a newer version.
+
+What is editable and where it takes effect:
+
+- `switches`: `master` ("env" follows `OFFICE_TWIN`, "on" or "off" override it; `duoMasterOn`) gates the queue (`enqueueJob` refuses twin jobs), the triggers, the schedule, the scheduled function's twin drain, and the handler (a step that finds Duo off ends done, spending nothing). `builds`, `eventRounds` and `weeklyReview` gate their scheduling and enqueueing and stop `decideTwinRound` with status `switched_off`. `newBuys` off offers only held names in decision rounds. `styleBlend` off skips the build's blend back toward the copy (the caps still hold). `riskBandInRounds` off drops the risk band from `clipDecisions`. `keepThesisNames` off keeps no names. `compliance` "code" reviews trade documents with `officeCodeCompliance` alone (no model call); "model" uses `officeCompliance` with the `agents.compliance` overrides (only for the Twin; the rest of the office keeps its own Compliance agent and role). `feedPosts` off writes no trade or build posts.
+- `agents.build`, `agents.decision`, `agents.compliance`: model, effort and output ceiling of each call; `system` is a template (`{{duo}}`, `{{style_rule}}`, `{{reason_rule}}`, `{{max_position_pct}}`, `{{trades_left}}` and the others in `DUO_PLACEHOLDERS`, rendered by `renderDuoTemplate`); `extraInstructions` goes under the material as "ADDITIONAL INSTRUCTIONS". `prompts.reasonRule` and `prompts.styleRule` fill `{{reason_rule}}` and `{{style_rule}}`.
+- `schedule`: the build window start, the minutes before the close both windows end, the review weekdays and start, whether a review weekday without a session moves to the next session day (`twinScheduleDue`, `isTwinReviewDay`), the kinds of cleared shared documents that queue event rounds (`afterDocCleared`) and the kinds a decision round reads.
+- `inputs`: how many days and documents the review and the build read, the risk brief's age, characters and facts per document, and which sections the materials show (`twinMaterial`, `buildMaterial`; a section switched off is left out).
+- `limits`: trades a day and a week (`tradesLeft`, the memory store, and the database trigger on `twin_trades`, which reads the stored row), the position and sector caps (the build aims half a point under them), the build's fewest and most names and its daily fills, the smallest trade.
+- `sizing`, `style`, `candidates`, `execution`: the size words' shares, the build's units and cash shares, the risk band and sector move, how many stocks each round offers and the core funds, the quote age at a fill, the build's step time and the time a fill step needs.
+- `copy`: the name members read, the build post's title and closing line.
+- The estimates (`estimateTwinBuildUsd`, `estimateTwinRoundUsd` with `twinPricing`) price the configured models.
+
+Each twin run's notes say which version it ran on ("config v3"; version 0 is the defaults).
 
 ## Left for the user
 
@@ -185,7 +202,7 @@ Railway service: start command `pnpm --filter @falcon/engine run office-worker -
 ## Checks
 
 ```bash
-cd packages/engine && node --import tsx --test test/office.test.ts test/office-handlers.test.ts test/office-notes.test.ts test/office-twin.test.ts test/office-triggers.test.ts   # pure, no database or model
+cd packages/engine && node --import tsx --test test/office.test.ts test/office-handlers.test.ts test/office-notes.test.ts test/office-twin.test.ts test/office-triggers.test.ts test/office-duo-config.test.ts   # pure, no database or model
 cd apps/web && node --import ../../packages/engine/node_modules/tsx/dist/loader.mjs --test lib/office/runner.test.ts lib/desk/tools/office.test.ts lib/today/feed.test.ts
 cd packages/engine && npx tsc --noEmit -p .
 cd apps/web && node_modules/.bin/tsc --noEmit -p .

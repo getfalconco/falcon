@@ -125,11 +125,18 @@ export type ComplianceRunContext = {
   /** The stories and filings the writer was given (to check claims against). */
   sources?: readonly string[];
   signal?: AbortSignal;
+  /** Overrides for one caller (Falcon Duo's settings, agents.compliance): the model, effort and output ceiling, the role text, and instructions appended to the material. The rest of the office keeps COMPLIANCE_AGENT and ROLE. */
+  agent?: Partial<Pick<OfficeAgent, "model" | "effort" | "maxTokens">>;
+  role?: string;
+  extraInstructions?: string;
 };
 
 /** The Sonnet compliance hook for one document, and what its call cost. */
 export function officeCompliance(c: ComplianceRunContext): { hook: ComplianceHook; costUsd: () => number } {
   let cost = 0;
+  const agent: OfficeAgent = c.agent ? { ...COMPLIANCE_AGENT, ...c.agent } : COMPLIANCE_AGENT;
+  const role = c.role ?? ROLE;
+  const extra = c.extraInstructions?.trim() ? `\n\nADDITIONAL INSTRUCTIONS:\n${c.extraInstructions.trim()}` : "";
   const hook: ComplianceHook = async (doc, codeIssues) => {
     const mine = officeCodeIssues(doc, c.question);
     const issues = [...codeIssues, ...mine];
@@ -143,9 +150,9 @@ export function officeCompliance(c: ComplianceRunContext): { hook: ComplianceHoo
       `SOURCES THE WRITER WAS GIVEN (stories and filings):\n${(c.sources ?? []).join("\n\n").slice(0, 10_000) || "(none)"}`,
       `INPUT DOCUMENTS: ${doc.inputs.join(", ") || "none"}`,
       `CODE FINDINGS:\n${issues.map((i) => `- ${i.severity} ${i.rule}: ${i.detail}`).join("\n") || "- none"}`,
-    ].join("\n\n");
+    ].join("\n\n") + extra;
     const out = await askOffice(c.db, c.model, {
-      agent: COMPLIANCE_AGENT,
+      agent,
       layer: c.layer,
       trigger: c.trigger,
       triggerRef: doc.id,
@@ -154,7 +161,7 @@ export function officeCompliance(c: ComplianceRunContext): { hook: ComplianceHoo
       tickers: doc.tickers,
       inputs: [{ kind: "doc", id: doc.id, label: doc.title.slice(0, 120), asOf: doc.createdAt }],
       startedAt: new Date().toISOString(),
-      system: officeSystem(COMPLIANCE_AGENT, ROLE, doc.scope === "shared" ? "shared" : "member"),
+      system: officeSystem(agent, role, doc.scope === "shared" ? "shared" : "member"),
       user: material,
       schema: COMPLIANCE_SCHEMA as unknown as Record<string, unknown>,
       facts: doc.facts,

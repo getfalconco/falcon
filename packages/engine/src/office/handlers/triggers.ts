@@ -9,15 +9,19 @@
  *     they count against the user cap like any other.
  *   - a test_report clears (the end of research, then quant): a Twin round
  *     for each member whose paper portfolio holds its tickers, once a member
- *     a day, only while OFFICE_TWIN is on (and, with schedules off, again only
- *     for member-asked documents).
+ *     a day, only while Falcon Duo is on (OFFICE_TWIN, or its settings'
+ *     master switch) and event rounds are switched on (and, with schedules
+ *     off, again only for member-asked documents). The kinds that do this
+ *     are Duo's settings (schedule.eventTriggerKinds, test_report by
+ *     default).
  *   - the Twin's schedule (enqueueTwinSchedule, from the scheduled function,
- *     OFFICE_SCHEDULES and OFFICE_TWIN both on): a build round for every
- *     book not built yet, on a session day from 10:00 New York until half an
- *     hour before the close; the weekly review of every built book on the
- *     week's Wednesday session (Thursday when Wednesday is a holiday) from
- *     11:00 until half an hour before the close. Quotes are live then, so
- *     the fills pass the 20-minute check.
+ *     OFFICE_SCHEDULES on and Duo on): a build round for every book not
+ *     built yet, on a session day from 10:00 New York until half an hour
+ *     before the close; the weekly review of every built book on the week's
+ *     Wednesday session (Thursday when Wednesday is a holiday) from 11:00
+ *     until half an hour before the close. Those times are the defaults of
+ *     Duo's settings (duo-config.ts schedule). Quotes are live then, so the
+ *     fills pass the 20-minute check.
  *   - the news classifier marks a story high impact (cli/news-classify.ts
  *     live): an alert job, only while OFFICE_SCHEDULES is on (with no
  *     runner draining the queue the jobs would only pile up) and only when
@@ -32,8 +36,9 @@
 
 import { closeMinutes, nyClock } from "../../fund/schedule.ts";
 import { addDays, isNyseSession } from "../../study/abnormal.ts";
-import { estimateTwinBuildUsd, type OfficeConfig } from "../budget.ts";
+import { estimateTwinBuildUsd, estimateTwinRoundUsd, twinPricing, type OfficeConfig } from "../budget.ts";
 import type { Db } from "../db.ts";
+import { DEFAULT_DUO_CONFIG, DUO_DOC_KINDS, duoMasterOn, loadDuoConfig, type DuoConfig } from "../duo-config.ts";
 import { cleanTickers, jobDedupeKey, nyDay } from "../keys.ts";
 import { enqueueJob } from "../queue.ts";
 import type { Job, OfficeDoc } from "../types.ts";
@@ -65,14 +70,28 @@ export async function twinHoldersOf(db: Db, tickers: readonly string[]): Promise
   return r.rows.map((x) => x.user_id);
 }
 
-/** What the Twin's schedule queues at an instant: builds (any session day, 10:00 New York to half an hour before the close) and the weekly review (Wednesday's session, or Thursday's after a Wednesday holiday, from 11:00). Pure. */
-export function twinScheduleDue(nowMs: number): { build: boolean; review: boolean } {
-  const { ymd, minutes, weekday } = nyClock(nowMs);
+const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const weekdayOf = (ymd: string) => new Date(`${ymd}T12:00:00Z`).getUTCDay();
+
+/**
+ * Whether `ymd` (a session day) is a weekly review day: one of the review
+ * weekdays, or, with `nextDayOnHoliday`, the first session day after a
+ * review weekday that had no session (a holiday or a weekend). Pure.
+ */
+export function isTwinReviewDay(ymd: string, s: Pick<DuoConfig["schedule"], "reviewWeekdays" | "reviewNextDayOnHoliday">): boolean {
+  if (s.reviewWeekdays.includes(weekdayOf(ymd))) return true;
+  if (!s.reviewNextDayOnHoliday) return false;
+  for (let i = 1, d = addDays(ymd, -1); i <= 7 && !isNyseSession(d); i++, d = addDays(d, -1)) if (s.reviewWeekdays.includes(weekdayOf(d))) return true;
+  return false;
+}
+
+/** What the Twin's schedule queues at an instant, by Duo's settings (`schedule`; the defaults: builds on any session day from 10:00 New York to half an hour before the close, the weekly review on Wednesday's session, or Thursday's after a Wednesday holiday, from 11:00). Pure. */
+export function twinScheduleDue(nowMs: number, schedule: DuoConfig["schedule"] = DEFAULT_DUO_CONFIG.schedule): { build: boolean; review: boolean } {
+  const { ymd, minutes } = nyClock(nowMs);
   if (!isNyseSession(ymd)) return { build: false, review: false };
-  const until = closeMinutes(ymd) - 30;
-  const build = minutes >= 10 * 60 && minutes < until;
-  const reviewDay = weekday === 3 || (weekday === 4 && !isNyseSession(addDays(ymd, -1)));
-  return { build, review: reviewDay && minutes >= 11 * 60 && minutes < until };
+  const until = closeMinutes(ymd) - schedule.endBeforeCloseMin;
+  const build = minutes >= hm(schedule.buildStart) && minutes < until;
+  return { build, review: isTwinReviewDay(ymd, schedule) && minutes >= hm(schedule.reviewStart) && minutes < until };
 }
 
 /**
@@ -80,14 +99,20 @@ export function twinScheduleDue(nowMs: number): { build: boolean; review: boolea
  * a build job for every book with Duo on (started by its member, not
  * paused) not built yet and a weekly review job for every built one, when due (twinScheduleDue). One job a member a day
  * each (the key carries the day); a book that already had a round today
- * ends its job without a model call. Nothing while OFFICE_SCHEDULES or
- * OFFICE_TWIN is off. Never throws.
+ * ends its job without a model call. Nothing while OFFICE_SCHEDULES is off
+ * or Duo is off (duoMasterOn over OFFICE_TWIN); builds and reviews each
+ * wait for their switch in Duo's settings (`duo`, loaded when absent).
+ * Never throws.
  */
-export async function enqueueTwinSchedule(db: Db, config: OfficeConfig, nowMs = Date.now()): Promise<Counts & { builds: number; reviews: number }> {
+export async function enqueueTwinSchedule(db: Db, config: OfficeConfig, nowMs = Date.now(), duoIn?: DuoConfig): Promise<Counts & { builds: number; reviews: number }> {
   const out = { ...zero(), builds: 0, reviews: 0 };
-  if (!config.schedulesOn || !config.twinOn) return out;
-  const due = twinScheduleDue(nowMs);
+  if (!config.schedulesOn) return out;
+  const duo = duoIn ?? (await loadDuoConfig(db)).config;
+  if (!duoMasterOn(duo, config.twinOn)) return out;
+  const when = twinScheduleDue(nowMs, duo.schedule);
+  const due = { build: when.build && duo.switches.builds, review: when.review && duo.switches.weeklyReview };
   if (!due.build && !due.review) return out;
+  const pricing = twinPricing(duo);
   const day = nyDay(nowMs);
   try {
     const r = await db.query<{ user_id: string; built: boolean }>(
@@ -104,7 +129,7 @@ export async function enqueueTwinSchedule(db: Db, config: OfficeConfig, nowMs = 
         const e = await enqueueJob(
           db,
           { queue: "twin", source: "schedule", layer: "user", userId: b.user_id, tickers: [], eventRef, day, payload: { mode: build ? "build" : "review" } },
-          { config, nowMs, ...(build ? { estimateUsd: estimateTwinBuildUsd() } : {}) },
+          { config, nowMs, duo, estimateUsd: build ? estimateTwinBuildUsd(pricing) : estimateTwinRoundUsd(pricing) },
         );
         out[e.outcome]++;
         if (e.outcome === "queued") build ? out.builds++ : out.reviews++;
@@ -118,14 +143,16 @@ export async function enqueueTwinSchedule(db: Db, config: OfficeConfig, nowMs = 
   return out;
 }
 
-/** Queues one Twin round per holder (one a member a day: the key leaves the document out). */
-export async function enqueueTwinRounds(db: Db, doc: Pick<OfficeDoc, "id" | "tickers">, config: OfficeConfig, nowMs = Date.now()): Promise<Counts> {
+/** Queues one Twin round per holder (one a member a day: the key leaves the document out); nothing while Duo or its event rounds are off (`duo`, loaded when absent). */
+export async function enqueueTwinRounds(db: Db, doc: Pick<OfficeDoc, "id" | "tickers">, config: OfficeConfig, nowMs = Date.now(), duoIn?: DuoConfig): Promise<Counts> {
   const out = zero();
-  if (!config.twinOn) return out;
+  const duo = duoIn ?? (await loadDuoConfig(db)).config;
+  if (!duoMasterOn(duo, config.twinOn) || !duo.switches.eventRounds) return out;
+  const estimateUsd = estimateTwinRoundUsd(twinPricing(duo));
   const day = nyDay(nowMs);
   for (const userId of await twinHoldersOf(db, doc.tickers)) {
     const dedupeKey = jobDedupeKey({ queue: "twin", layer: "user", userId, tickers: [], eventRef: null, day, question: null });
-    const e = await enqueueJob(db, { queue: "twin", source: "alert", layer: "user", userId, tickers: cleanTickers(doc.tickers), eventRef: doc.id, day, dedupeKey }, { config, nowMs });
+    const e = await enqueueJob(db, { queue: "twin", source: "alert", layer: "user", userId, tickers: cleanTickers(doc.tickers), eventRef: doc.id, day, dedupeKey }, { config, nowMs, duo, estimateUsd });
     out[e.outcome]++;
   }
   return out;
@@ -133,24 +160,28 @@ export async function enqueueTwinRounds(db: Db, doc: Pick<OfficeDoc, "id" | "tic
 
 /**
  * After a shared document cleared: thesis checks (event_note, test_report)
- * and Twin rounds (test_report). `job` is the job that wrote it. Safe to call
- * again (the queue dedupes). Never throws.
+ * and Twin rounds (the kinds in Duo's schedule.eventTriggerKinds, test_report
+ * by default). `job` is the job that wrote it. Safe to call again (the queue
+ * dedupes). Never throws.
  */
-export async function afterDocCleared(db: Db, doc: Pick<OfficeDoc, "id" | "kind" | "scope" | "status" | "tickers">, job: Pick<Job, "layer"> | null, config: OfficeConfig): Promise<{ thesis: Counts; twin: Counts }> {
+export async function afterDocCleared(db: Db, doc: Pick<OfficeDoc, "id" | "kind" | "scope" | "status" | "tickers">, job: Pick<Job, "layer"> | null, config: OfficeConfig, duoIn?: DuoConfig): Promise<{ thesis: Counts; twin: Counts }> {
   const out = { thesis: zero(), twin: zero() };
-  if (doc.scope !== "shared" || doc.status !== "cleared" || !(WATCHED_KINDS as readonly string[]).includes(doc.kind)) return out;
+  if (doc.scope !== "shared" || doc.status !== "cleared") return out;
+  const thesisKind = (WATCHED_KINDS as readonly string[]).includes(doc.kind);
+  if (!thesisKind && !(DUO_DOC_KINDS as readonly string[]).includes(doc.kind)) return out;
   if (!followUpsAllowed(job, config)) return out;
-  try {
-    out.thesis = await enqueueThesisChecks(db, doc, config);
-  } catch (err) {
-    log("thesis checks", err);
-  }
-  if (doc.kind === "test_report" && config.twinOn) {
+  if (thesisKind) {
     try {
-      out.twin = await enqueueTwinRounds(db, doc, config);
+      out.thesis = await enqueueThesisChecks(db, doc, config);
     } catch (err) {
-      log("twin rounds", err);
+      log("thesis checks", err);
     }
+  }
+  try {
+    const duo = duoIn ?? (await loadDuoConfig(db)).config;
+    if (duo.schedule.eventTriggerKinds.includes(doc.kind) && duoMasterOn(duo, config.twinOn)) out.twin = await enqueueTwinRounds(db, doc, config, Date.now(), duo);
+  } catch (err) {
+    log("twin rounds", err);
   }
   return out;
 }

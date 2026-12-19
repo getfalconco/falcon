@@ -17,12 +17,13 @@ import type { OfficeDoc } from "../src/office/types.ts";
 
 const cfg = (env: Record<string, string>): OfficeConfig => officeConfig(env);
 
-/** A database that records every statement and answers with no rows (enqueue answers "queued"). */
+/** A database that records every statement and answers with no rows (enqueue answers "queued"). Reads of Falcon Duo's settings (office_config: no row, the defaults) are answered but not recorded. */
 function recorder(): Db & { sql: string[] } {
   const sql: string[] = [];
   return {
     sql,
     async query<R>(text: string, values?: unknown[]) {
+      if (text.includes("public.office_config")) return { rows: [] as R[] };
       sql.push(text);
       if (text.includes("office_job_enqueue")) {
         const p = JSON.parse(String(values?.[0])) as Record<string, unknown>;

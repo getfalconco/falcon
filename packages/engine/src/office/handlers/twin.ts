@@ -44,8 +44,14 @@
  * the database (dbTwinStore) and in memory (memoryTwinStore: tests and the
  * admin CLI's fixture). Runs: packages/engine/src/cli/office-twin.ts (admin,
  * runTwinRound: both in one go) and the queue (`twin`, refused while
- * OFFICE_TWIN is off; queued by triggers.ts when a test report clears, for
+ * Falcon Duo is off; queued by triggers.ts when a test report clears, for
  * a book's first round, and for the weekly review, only for books that are on).
+ *
+ * Settings: everything above that is a number, a switch, a model or a prompt
+ * comes from Falcon Duo's editable settings (duo-config.ts DuoConfig, stored
+ * in office_config and edited from the admin's Falcon Duo page), passed as
+ * `TwinDeps.config`; the defaults are what this file did before the settings
+ * existed, so no stored row changes nothing.
  */
 
 import { cleanCopy } from "../../fund/copy.ts";
@@ -53,7 +59,9 @@ import { FactBook, renderFacts } from "../../fund/facts.ts";
 import type { ModelClient } from "../../fund/llm.ts";
 import type { Quote } from "../../fund/paper.ts";
 import { MODEL_OPUS, MODEL_SONNET, type AgentSpec } from "../../fund/roster.ts";
+import { DEFAULT_DUO_CONFIG, duoMasterOn, loadDuoConfig, pctWord, renderDuoTemplate, type DuoAgentConfig, type DuoConfig } from "../duo-config.ts";
 import { ZERO_USAGE, type Fact, type Usage } from "../../fund/types.ts";
+import { officeCodeCompliance } from "./compliance.ts";
 import { codeOnlyCompliance, codeReview, docQuerySql, draftProblems, finalVerdict, reviewDoc, setDocStatus, writeDraft, type ComplianceHook, type ComplianceVerdict } from "../docs.ts";
 import type { Db } from "../db.ts";
 import { feedPostProblems, postFeedItem, type FeedPost } from "../feed.ts";
@@ -61,15 +69,16 @@ import { newId, nyDay } from "../keys.ts";
 import type { JobHandler } from "../queue.ts";
 import { docFromRow, type Row } from "../rows.ts";
 import { finishRun, startRun, type RunFinish, type RunStart } from "../runs.ts";
-import { applyFill, buildAllowed, claimBuild, duoOn, getBook, markBuilt, markRound, needsBuild, recordTwinTrade, roundAllowed, tradesLeft, TWIN_LIMITS, type FillInput } from "../twin.ts";
-import { buildOrders, buildTargets, candidateLines, citedFromReasons, inStyle, parseBuild, portfolioRisk, remapReason, styleClasses, styledTargets, STYLE_RISK_BAND, tradableSet, volLookup, type AssetClass, type TwinCandidate } from "../twin-build.ts";
-import { clipDecisions, orderVerb, parseDecisions, twinFill, twinQuoteProblem, twinSectorOf, valueTwin, TWIN_SIZE_PCT, type TwinDecision, type TwinDropped, type TwinOrder } from "../twin-plan.ts";
+import { officeConfig } from "../budget.ts";
+import { applyFill, buildAllowed, claimBuild, duoOn, getBook, markBuilt, markRound, needsBuild, recordTwinTrade, roundAllowed, tradesLeft, type FillInput } from "../twin.ts";
+import { buildOrders, buildTargets, candidateLines, citedFromReasons, inStyle, parseBuild, portfolioRisk, remapReason, styleClasses, styledTargets, tradableSet, volLookup, type AssetClass, type TwinCandidate } from "../twin-build.ts";
+import { clipDecisions, parseDecisions, twinFill, twinQuoteProblem, twinSectorOf, valueTwin, type TwinDecision, type TwinDropped, type TwinOrder } from "../twin-plan.ts";
 import { PAPER_LABEL, type DocDraft, type DocKind, type InputRef, type OfficeDoc, type RunTrigger, type TwinBook, type TwinTrade } from "../types.ts";
 
 /* ------------------------------------------------------------------ the agents */
 
-/** The Twin's name wherever a member reads it. */
-export const DUO = "Falcon Duo";
+/** The Twin's name wherever a member reads it (the default; the settings' copy.displayName). */
+export const DUO = DEFAULT_DUO_CONFIG.copy.displayName;
 
 export const TWIN_AGENT: AgentSpec = {
   id: "twin",
@@ -91,8 +100,10 @@ export const TWIN_BUILD_AGENT: AgentSpec = {
   bio: "Improves the paper copy of a member's portfolio once, in their style, from the candidates and recent research. On paper, not advice.",
 };
 
-const REASON_RULE =
-  "Reason: two or three short plain sentences in the first person, read right after code's opening line (\"I put money into KKR.\" or \"I sold part of MP.\"). Name what in the data or research drove it. A figure only as a fact id in braces copied from the lists, like {F12}; never write a digit yourself. No advice to anyone, no promises, no dashes, no emojis, at most 60 words.";
+/** An agent with the settings' model, effort and output ceiling. Pure. */
+export function twinAgentSpec(base: AgentSpec, a: Pick<DuoAgentConfig, "model" | "effort" | "maxTokens">): AgentSpec {
+  return { ...base, model: a.model, effort: a.effort, maxTokens: a.maxTokens };
+}
 
 export const TWIN_SCHEMA = {
   type: "object",
@@ -140,41 +151,43 @@ export const TWIN_BUILD_SCHEMA = {
   },
 } as const;
 
-const STYLE_LINES = (classes: readonly AssetClass[]) => [
-  `- Keep the member's style. Stay in the kinds of assets their portfolio holds (${classes.length ? classes.map((c) => CLASS_WORDS[c]).join(", ") : "any"}); every candidate offered is one of them. Keep a similar level of risk: code measures the portfolio's volatility and holds it within a fifth of the copy's, and keeps the sector mix from swinging far. New names are fine when they fit that style.`,
-];
-
 const CLASS_WORDS: Record<AssetClass, string> = { stock: "single stocks", stock_fund: "stock funds", bond_fund: "bond funds", commodity_fund: "gold and commodity funds" };
 
-export function twinSystemPrompt(left: number, classes: readonly AssetClass[] = []): string {
-  return [
-    `You are the Twin, one of Falcon's analysts. ${DUO} is a paper copy of a member's portfolio that Falcon improves in the member's own style: the same kinds of assets, a similar level of risk. You manage it: once a day at most, when new research touched a name it holds, or in the weekly review, you decide whether to change it. Call it ${DUO} or my portfolio.`,
-    "The portfolio is on paper only. No real money moves, and nothing you write is advice for the member or anyone. Never tell anyone to buy or sell.",
-    "",
-    "Rules:",
-    "- Work only from the figures and documents given. Change the portfolio only for a clear, specific reason. Holding everything is a good answer and the usual one.",
-    "- Actions: trim (sell part of a held name), exit (sell all of it), add (buy more of a held name, or buy a name from the candidates), hold. No shorts, no borrowing, no names outside the holdings and the candidates.",
-    ...STYLE_LINES(classes),
-    `- Size is a word: small, medium or large. Code turns it into an amount and clips it to the limits: one name at most ${Math.round(TWIN_LIMITS.maxPositionPct * 100)}% of the portfolio, one sector at most ${Math.round(TWIN_LIMITS.maxSectorPct * 100)}%, and ${left} trade${left === 1 ? "" : "s"} left today. Do not compute amounts.`,
-    `- ${REASON_RULE}`,
-    "- view: one or two plain sentences about the round as a whole, no figures.",
-    "- Only list names you want to change; leave the rest out (or mark them hold).",
-  ].join("\n");
+/** The member's kinds of assets in words ("single stocks, stock funds"), or "any". Pure. */
+export const assetKindsWords = (classes: readonly AssetClass[]) => (classes.length ? classes.map((c) => CLASS_WORDS[c]).join(", ") : "any");
+
+/** The placeholders every Twin prompt may use (duo-config.ts DUO_PLACEHOLDERS), from the settings and the round. Pure. */
+export function twinPromptVars(cfg: DuoConfig, classes: readonly AssetClass[], extra: Record<string, string | number> = {}): Record<string, string | number> {
+  const duo = cfg.copy.displayName;
+  const asset_kinds = assetKindsWords(classes);
+  const base = { duo, asset_kinds, risk_band_pct: pctWord(cfg.style.riskBand) };
+  return {
+    ...base,
+    style_rule: renderDuoTemplate(cfg.prompts.styleRule, base),
+    reason_rule: renderDuoTemplate(cfg.prompts.reasonRule, { duo }),
+    max_position_pct: pctWord(cfg.limits.maxPositionPct),
+    max_sector_pct: pctWord(cfg.limits.maxSectorPct),
+    trades_per_day: cfg.limits.tradesPerDay,
+    trades_per_week: cfg.limits.tradesPerWeek,
+    build_min_names: cfg.limits.buildMinNames,
+    build_max_names: cfg.limits.buildMaxNames,
+    ...extra,
+  };
 }
 
-export function twinBuildSystemPrompt(classes: readonly AssetClass[] = []): string {
-  return [
-    `You are the Twin, one of Falcon's analysts. ${DUO} starts as a paper copy of a member's portfolio, and you now improve it in the member's own style, to hold and manage for months, not days. Call it ${DUO} or my portfolio.`,
-    "The portfolio is on paper only. No real money moves, and nothing you write is advice for the member or anyone. Never tell anyone to buy or sell.",
-    "",
-    "Rules:",
-    `- Answer with the whole improved portfolio: ${TWIN_LIMITS.buildMinNames} to ${TWIN_LIMITS.buildMaxNames} names from the copy's holdings and the candidates only. Keep a name of the copy by picking it; anything you do not pick is sold. No shorts, no borrowing, no options, no crypto.`,
-    ...STYLE_LINES(classes),
-    "- Improve it where the data or research gives a clear reason: a weak or crowded name, a gap in its spread, a better name of the same kind. A copy that is already sound needs few changes.",
-    `- weight is a word: small, standard or core (core about three times a small name). cash is a word: low, medium or high; stay near the copy's cash. Code turns the words into amounts and caps one name at ${Math.round(TWIN_LIMITS.maxPositionPct * 100)}% and one sector at ${Math.round(TWIN_LIMITS.maxSectorPct * 100)}% of the portfolio. Do not compute amounts.`,
-    `- ${REASON_RULE}`,
-    "- view: two or three plain sentences on the portfolio as a whole, no figures.",
-  ].join("\n");
+/** The decision round's system prompt: the settings' agents.decision.system rendered for the round (the defaults give the prompt as it was before the settings). Pure. */
+export function twinSystemPrompt(left: number, classes: readonly AssetClass[] = [], cfg: DuoConfig = DEFAULT_DUO_CONFIG, mode: TwinRoundMode = "event"): string {
+  return renderDuoTemplate(cfg.agents.decision.system, twinPromptVars(cfg, classes, { trades_left: `${left} trade${left === 1 ? "" : "s"}`, mode }));
+}
+
+/** The build round's system prompt: the settings' agents.build.system rendered. Pure. */
+export function twinBuildSystemPrompt(classes: readonly AssetClass[] = [], cfg: DuoConfig = DEFAULT_DUO_CONFIG): string {
+  return renderDuoTemplate(cfg.agents.build.system, twinPromptVars(cfg, classes));
+}
+
+/** The settings' extra instructions under the material (nothing when empty). Pure. */
+export function withExtraInstructions(material: string, extra: string): string {
+  return extra.trim() ? `${material}\n\nADDITIONAL INSTRUCTIONS:\n${extra.trim()}` : material;
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}...` : s);
@@ -185,12 +198,12 @@ const pct = (w: number | null) => (w === null ? "unknown" : `${(w * 100).toFixed
  * its facts under round ids (added to `facts`) so a reason can cite them.
  * Pure apart from the fact book.
  */
-export function docLines(docs: readonly OfficeDoc[], facts: FactBook, chars = 1800): string[] {
+export function docLines(docs: readonly OfficeDoc[], facts: FactBook, chars = 1800, factsPerDoc = 12): string[] {
   return docs.map((d) => {
     const text = clip(renderFacts(`${d.summary}\n${typeof d.body.text === "string" ? d.body.text : ""}`, d.facts).text.trim(), chars);
     const own = d.facts
       .filter((f) => typeof f.value === "number" || f.unit === "text" || f.unit === "date")
-      .slice(0, 12)
+      .slice(0, factsPerDoc)
       .map((f) => {
         const id = facts.add(f.label, f.value, f.unit, f.source, f.asOf);
         return `  ${id}  ${f.label}: ${renderFacts(`{${f.id}}`, d.facts).text}`;
@@ -211,8 +224,12 @@ export function twinMaterial(x: {
   risk: OfficeDoc | null;
   review?: boolean;
   facts?: FactBook;
+  /** The settings' inputs (characters, facts per document, which sections show); the defaults by default. */
+  inputs?: Pick<DuoConfig["inputs"], "decisionDocChars" | "factsPerDoc" | "decisionMacro" | "decisionRiskBrief" | "decisionResearch">;
 }): string {
   const facts = x.facts ?? new FactBook();
+  const ip = x.inputs ?? DEFAULT_DUO_CONFIG.inputs;
+  const lines = (docs: readonly OfficeDoc[]) => docLines(docs, facts, ip.decisionDocChars, ip.factsPerDoc);
   return [
     `DAY: ${x.day}${x.review ? " (the weekly review)" : ""}`,
     "",
@@ -223,18 +240,25 @@ export function twinMaterial(x: {
     "",
     "HELD NAMES AND CANDIDATES (figures with fact ids):",
     ...(x.candidates?.length ? candidateLines(x.candidates, facts) : ["- none"]),
-    "",
-    x.review ? "THIS WEEK'S RESEARCH ON ITS NAMES:" : "TODAY'S RESEARCH ON ITS NAMES:",
-    ...(x.events.length ? docLines(x.events, facts) : ["- none"]),
-    "",
-    x.macro ? `MACRO VIEW:\n${docLines([x.macro], facts).join("\n")}` : "MACRO VIEW: none today.",
-    "",
-    x.risk ? `THE MEMBER'S RISK BRIEF (their real portfolio, for context):\n${docLines([x.risk], facts).join("\n")}` : "THE MEMBER'S RISK BRIEF: none yet.",
+    ...(ip.decisionResearch ? ["", x.review ? "THIS WEEK'S RESEARCH ON ITS NAMES:" : "TODAY'S RESEARCH ON ITS NAMES:", ...(x.events.length ? lines(x.events) : ["- none"])] : []),
+    ...(ip.decisionMacro ? ["", x.macro ? `MACRO VIEW:\n${lines([x.macro]).join("\n")}` : "MACRO VIEW: none today."] : []),
+    ...(ip.decisionRiskBrief ? ["", x.risk ? `THE MEMBER'S RISK BRIEF (their real portfolio, for context):\n${lines([x.risk]).join("\n")}` : "THE MEMBER'S RISK BRIEF: none yet."] : []),
   ].join("\n");
 }
 
 /** The first round's material: the copy (weights and sectors only), the candidates and recent research. Pure apart from the fact book. */
-export function buildMaterial(x: { day: string; rows: { ticker: string; weight: number | null; sector?: string | null }[]; cashWeight: number; candidates: readonly TwinCandidate[]; docs: readonly OfficeDoc[]; macro: OfficeDoc | null; facts: FactBook }): string {
+export function buildMaterial(x: {
+  day: string;
+  rows: { ticker: string; weight: number | null; sector?: string | null }[];
+  cashWeight: number;
+  candidates: readonly TwinCandidate[];
+  docs: readonly OfficeDoc[];
+  macro: OfficeDoc | null;
+  facts: FactBook;
+  /** The settings' inputs; the defaults by default. */
+  inputs?: Pick<DuoConfig["inputs"], "buildDocChars" | "buildMacroChars" | "factsPerDoc" | "buildMacro" | "buildResearch">;
+}): string {
+  const ip = x.inputs ?? DEFAULT_DUO_CONFIG.inputs;
   return [
     `DAY: ${x.day}`,
     "",
@@ -245,11 +269,8 @@ export function buildMaterial(x: { day: string; rows: { ticker: string; weight: 
     "",
     "CANDIDATES (figures with fact ids; returns are price returns):",
     ...candidateLines(x.candidates, x.facts),
-    "",
-    "RECENT RESEARCH BY FALCON'S ANALYSTS (cleared):",
-    ...(x.docs.length ? docLines(x.docs, x.facts, 700) : ["- none"]),
-    "",
-    x.macro ? `MACRO VIEW:\n${docLines([x.macro], x.facts, 1200).join("\n")}` : "MACRO VIEW: none recently.",
+    ...(ip.buildResearch ? ["", "RECENT RESEARCH BY FALCON'S ANALYSTS (cleared):", ...(x.docs.length ? docLines(x.docs, x.facts, ip.buildDocChars, ip.factsPerDoc) : ["- none"])] : []),
+    ...(ip.buildMacro ? ["", x.macro ? `MACRO VIEW:\n${docLines([x.macro], x.facts, ip.buildMacroChars, ip.factsPerDoc).join("\n")}` : "MACRO VIEW: none recently."] : []),
   ].join("\n");
 }
 
@@ -357,12 +378,12 @@ export type MemoryTwinState = {
 
 /**
  * The store in memory: tests and the admin CLI's fixture. It holds the
- * database's Twin rules too (3 trades a day, 10 in 7 days, build fills only
- * on the build day and outside those counts, no sell beyond what the book
- * holds, no buy beyond its cash) and reviews documents with the same code
- * checks.
+ * database's Twin rules too (3 trades a day, 10 in 7 days by default, the
+ * settings' limits when `limits` is given; build fills only on the build day
+ * and outside those counts, no sell beyond what the book holds, no buy
+ * beyond its cash) and reviews documents with the same code checks.
  */
-export function memoryTwinStore(state: MemoryTwinState, nowMs: () => number = Date.now): TwinStore {
+export function memoryTwinStore(state: MemoryTwinState, nowMs: () => number = Date.now, limits: Pick<DuoConfig["limits"], "tradesPerDay" | "tradesPerWeek"> = DEFAULT_DUO_CONFIG.limits): TwinStore {
   const iso = () => new Date(nowMs()).toISOString();
   const setBook = (id: string, patch: Partial<TwinBook>) => {
     state.books = state.books.map((b) => (b.id === id ? { ...b, ...patch } : b));
@@ -447,8 +468,8 @@ export function memoryTwinStore(state: MemoryTwinState, nowMs: () => number = Da
       if (f.build) {
         if (current.lastBuildDay !== day) throw new Error(`twin_trades: no build round ran for this book on ${day}`);
       } else {
-        if (mine.filter((t) => t.day === day && !t.build).length >= TWIN_LIMITS.tradesPerDay) throw new Error(`twin_trades: the copy already made 3 trades on ${day}`);
-        if (tradesLeft(mine.filter((t) => !t.build).map((t) => t.day), day) <= 0) throw new Error(`twin_trades: the copy already made 10 trades in the 7 days to ${day}`);
+        if (mine.filter((t) => t.day === day && !t.build).length >= limits.tradesPerDay) throw new Error(`twin_trades: the copy already made ${limits.tradesPerDay} trades on ${day}`);
+        if (tradesLeft(mine.filter((t) => !t.build).map((t) => t.day), day, limits) <= 0) throw new Error(`twin_trades: the copy already made ${limits.tradesPerWeek} trades in the 7 days to ${day}`);
       }
       const positions = applyFill(book.positions, f);
       const notional = f.shares * f.fillPrice;
@@ -499,17 +520,21 @@ export type TwinDeps = {
   quotes: (symbols: string[], fresh: boolean) => Promise<Map<string, Quote>>;
   /** A stock's sector from the SIC table (null when unknown); funds are mapped in twin-plan.ts. */
   sectorLookup: (ticker: string) => string | null;
-  /** The candidate universe (held names included); absent: only held names (no new buys, no build). Never throws. */
-  candidates?: (q: { held: string[]; stocks: number; asOf: string }) => Promise<TwinCandidate[]>;
+  /** The candidate universe (held names included); absent: only held names (no new buys, no build). `coreFunds`: the settings' funds always offered. Never throws. */
+  candidates?: (q: { held: string[]; stocks: number; asOf: string; coreFunds?: readonly string[] }) => Promise<TwinCandidate[]>;
   now?: () => number;
-  /** Quote age allowed at the fill (default 20 minutes; the CLI fixture may allow the last close). */
+  /** Quote age allowed at the fill (default: the settings' execution.maxQuoteAgeMin, 20 minutes; the CLI fixture may allow the last close). */
   maxQuoteAgeMs?: number;
   log?: (line: string) => void;
+  /** Falcon Duo's settings (duo-config.ts); DEFAULT_DUO_CONFIG when absent. */
+  config?: DuoConfig;
+  /** The stored settings' version (loadDuoConfig), written in the round's run notes ("config v3"). */
+  configVersion?: number;
 };
 
-/** How many stocks each kind of round offers the model (funds and held names come on top). */
-export const BUILD_STOCKS = 180;
-export const ROUND_STOCKS = 40;
+/** How many stocks each kind of round offers the model by default (funds and held names come on top; the settings' candidates.buildStocks and roundStocks). */
+export const BUILD_STOCKS = DEFAULT_DUO_CONFIG.candidates.buildStocks;
+export const ROUND_STOCKS = DEFAULT_DUO_CONFIG.candidates.roundStocks;
 
 export type TwinRoundMode = "event" | "review";
 export type TwinRoundInput = {
@@ -523,10 +548,11 @@ export type TwinRoundInput = {
   deadlineMs?: number | null;
 };
 
-/** Time a build's decision step needs (the Opus call over the candidates); a shorter step leaves the build for a runner with longer steps, before any spend. */
-export const TWIN_BUILD_STEP_MS = 150_000;
+/** Time a build's decision step needs by default (the Opus call over the candidates; the settings' execution.buildStepMs); a shorter step leaves the build for a runner with longer steps, before any spend. */
+export const TWIN_BUILD_STEP_MS = DEFAULT_DUO_CONFIG.execution.buildStepMs;
 
-export type TwinRoundStatus = "no_book" | "off" | "paused" | "already_ran" | "no_event" | "no_trades_left" | "no_prices" | "no_model" | "no_candidates" | "too_few_names" | "needs_long_step" | "decided" | "failed";
+/** `switched_off`: the settings switch this kind of round off (or Duo as a whole); nothing spent. */
+export type TwinRoundStatus = "no_book" | "off" | "paused" | "switched_off" | "already_ran" | "no_event" | "no_trades_left" | "no_prices" | "no_model" | "no_candidates" | "too_few_names" | "needs_long_step" | "decided" | "failed";
 
 export type TwinRoundResult = {
   status: TwinRoundStatus;
@@ -571,15 +597,15 @@ export function tradeTitle(o: Pick<TwinOrder, "action" | "ticker" | "heldBefore"
  * The trade document's text, figures as fact tokens: code's opening line
  * ("I put {F6} into KKR, now {F2} of Falcon Duo.") and the reason. Pure.
  */
-export function tradeSentence(o: Pick<TwinOrder, "action" | "ticker" | "heldBefore">, ids: { before: string; after: string; amount: string }, reason: string): string {
+export function tradeSentence(o: Pick<TwinOrder, "action" | "ticker" | "heldBefore">, ids: { before: string; after: string; amount: string }, reason: string, duo = DUO): string {
   const lead =
     o.action === "exit"
-      ? `I sold all of ${o.ticker}, which was {${ids.before}} of ${DUO}.`
+      ? `I sold all of ${o.ticker}, which was {${ids.before}} of ${duo}.`
       : o.action === "trim"
-        ? `I sold {${ids.amount}} of ${o.ticker}, from {${ids.before}} to {${ids.after}} of ${DUO}.`
+        ? `I sold {${ids.amount}} of ${o.ticker}, from {${ids.before}} to {${ids.after}} of ${duo}.`
         : o.heldBefore
-          ? `I added {${ids.amount}} to ${o.ticker}, from {${ids.before}} to {${ids.after}} of ${DUO}.`
-          : `I put {${ids.amount}} into ${o.ticker}, now {${ids.after}} of ${DUO}.`;
+          ? `I added {${ids.amount}} to ${o.ticker}, from {${ids.before}} to {${ids.after}} of ${duo}.`
+          : `I put {${ids.amount}} into ${o.ticker}, now {${ids.after}} of ${duo}.`;
   return `${lead} ${reason}`.trim();
 }
 
@@ -615,6 +641,8 @@ export type TwinPlan = {
   names: Record<string, string>;
   /** The member's style in this round (the run's notes). */
   style?: TwinStyleNote;
+  /** The settings' version the round decided on (the run's notes). */
+  configVersion?: number;
   model: string | null;
   usage: Usage;
 };
@@ -685,10 +713,22 @@ export async function decideTwinRound(deps: TwinDeps, input: TwinRoundInput): Pr
     if (why) log(`${status}: ${why}`);
     return { result: { ...result, status }, plan: null };
   };
+  const cfg = deps.config ?? DEFAULT_DUO_CONFIG;
   const book = await deps.store.getBook(input.userId);
   if (!book) return stop("no_book");
   if (!duoOn(book)) return stop(book.enabledAt === null ? "off" : "paused");
-  if (needsBuild(book)) return decideBuildRound(deps, input, book, t0, day);
+  if (needsBuild(book)) {
+    if (!cfg.switches.builds) {
+      log("switched_off: first rounds are switched off in the settings");
+      return { result: { ...result, kind: "build", status: "switched_off" }, plan: null };
+    }
+    return decideBuildRound(deps, input, book, t0, day);
+  }
+  const mode: TwinRoundMode = input.mode ?? "event";
+  if (mode === "review" ? !cfg.switches.weeklyReview : !cfg.switches.eventRounds) {
+    log(`switched_off: ${mode === "review" ? "weekly reviews" : "event rounds"} are switched off in the settings`);
+    return { result: { ...result, kind: mode, status: "switched_off" }, plan: null };
+  }
   return decideManageRound(deps, input, book, t0, day);
 }
 
@@ -702,25 +742,27 @@ async function decideManageRound(deps: TwinDeps, input: TwinRoundInput, book: Tw
     return { result: { ...result, status }, plan: null };
   };
   const { store } = deps;
+  const cfg = deps.config ?? DEFAULT_DUO_CONFIG;
+  const ip = cfg.inputs;
   if (book.lastRoundDay === day) return stop("already_ran", `a round already ran on ${day}`);
   const held = book.positions.filter((p) => p.shares > 0).map((p) => p.ticker).sort();
   if (!held.length && mode === "event") return stop("no_event", "the book holds nothing");
 
   // Research on the held names, known before this round started (no look-ahead): today's, or the week's in the review.
   const known = (d: OfficeDoc) => Date.parse(d.knownAt) <= t0 + 60_000;
-  const kinds: DocKind[] = ["event_note", "test_report"];
-  const events = held.length ? (await store.sharedDocs(mode === "review" ? { tickers: held, kinds, sinceDay: addDays(day, -7), limit: 12 } : { tickers: held, kinds, day })).filter(known) : [];
+  const kinds = cfg.schedule.researchKinds as DocKind[];
+  const events = held.length && kinds.length ? (await store.sharedDocs(mode === "review" ? { tickers: held, kinds, sinceDay: addDays(day, -ip.reviewLookbackDays), limit: ip.reviewDocLimit } : { tickers: held, kinds, day })).filter(known) : [];
   result.events = events.map((d) => d.id);
-  if (!roundAllowed(book, day, mode === "review" || events.length > 0)) return stop("no_event", `no cleared event_note or test_report on ${held.join(", ")} on ${day}`);
-  const left = tradesLeft(await store.tradeDays(input.userId), day);
-  if (left <= 0) return stop("no_trades_left", "3 trades today or 10 this week already");
-  const macro = (await store.sharedDocs({ tickers: [], kinds: ["macro_view"], day })).filter(known)[0] ?? null;
-  const risk = await store.riskBrief(input.userId, addDays(day, -7));
+  if (!roundAllowed(book, day, mode === "review" || events.length > 0)) return stop("no_event", `no cleared ${kinds.join(" or ") || "research"} on ${held.join(", ")} on ${day}`);
+  const left = tradesLeft(await store.tradeDays(input.userId), day, cfg.limits);
+  if (left <= 0) return stop("no_trades_left", `${cfg.limits.tradesPerDay} trades today or ${cfg.limits.tradesPerWeek} this week already`);
+  const macro = ip.decisionMacro ? ((await store.sharedDocs({ tickers: [], kinds: ["macro_view"], day })).filter(known)[0] ?? null) : null;
+  const risk = ip.decisionRiskBrief ? await store.riskBrief(input.userId, addDays(day, -ip.riskBriefDays)) : null;
 
   // The copy's names come along for the style's figures (kinds of assets, volatility); only held names read "held".
   const seedNames = book.seed.filter((p) => p.shares > 0).map((p) => p.ticker);
   const heldSet = new Set(held);
-  const raw = deps.candidates ? await deps.candidates({ held: [...new Set([...held, ...seedNames])], stocks: ROUND_STOCKS, asOf: startedAt }) : [];
+  const raw = deps.candidates ? await deps.candidates({ held: [...new Set([...held, ...seedNames])], stocks: cfg.candidates.roundStocks, asOf: startedAt, coreFunds: cfg.candidates.coreFunds }) : [];
   const candidates = raw.map((c) => ({ ...c, held: heldSet.has(c.ticker) }));
   const quotes = await deps.quotes([...new Set([...held, ...candidates.map((c) => c.ticker)])], false);
   const prices = new Map([...quotes].map(([t, q]) => [t, q.price]));
@@ -729,9 +771,10 @@ async function decideManageRound(deps: TwinDeps, input: TwinRoundInput, book: Tw
   if (!deps.model) return stop("no_model", "no ANTHROPIC_API_KEY");
   const sectorOf = (t: string) => twinSectorOf(t, deps.sectorLookup);
   const style = styleOfBook(book, candidates, prices);
-  const offered = candidates.filter((c) => prices.has(c.ticker) && (c.held || inStyle(c, style.classes)));
+  // New buys off: only held names are offered (and tradable).
+  const offered = candidates.filter((c) => prices.has(c.ticker) && (c.held || (cfg.switches.newBuys && inStyle(c, style.classes))));
   const universe = tradableSet(offered, held, prices);
-  const kept = await store.keptNames(input.userId);
+  const kept = cfg.switches.keepThesisNames ? await store.keptNames(input.userId) : [];
 
   const inputs: InputRef[] = [
     ...events.map(docInput),
@@ -762,11 +805,13 @@ async function decideManageRound(deps: TwinDeps, input: TwinRoundInput, book: Tw
     risk,
     review: mode === "review",
     facts,
+    inputs: ip,
   });
+  const agent = twinAgentSpec(TWIN_AGENT, cfg.agents.decision);
   let usage: Usage = { ...ZERO_USAGE };
   let json: unknown;
   try {
-    const answer = await deps.model.call({ agent: TWIN_AGENT, system: twinSystemPrompt(left, style.classes), user: material, schema: TWIN_SCHEMA as unknown as Record<string, unknown>, mock: () => ({ view: "Nothing in the research calls for a change.", decisions: [] }) });
+    const answer = await deps.model.call({ agent, system: twinSystemPrompt(left, style.classes, cfg, mode), user: withExtraInstructions(material, cfg.agents.decision.extraInstructions), schema: TWIN_SCHEMA as unknown as Record<string, unknown>, mock: () => ({ view: "Nothing in the research calls for a change.", decisions: [] }) });
     usage = answer.usage;
     json = answer.json;
     result.model = answer.model;
@@ -774,7 +819,7 @@ async function decideManageRound(deps: TwinDeps, input: TwinRoundInput, book: Tw
     log(`model ${answer.model}: ${usage.inputTokens} in, ${usage.outputTokens} out, $${usage.costUsd.toFixed(4)}`);
   } catch (err) {
     const error = err instanceof Error ? err.message.slice(0, 300) : "model call failed";
-    await store.finishRun(run.id, { status: /credit|billing/i.test(error) ? "no_credit" : "failed", model: TWIN_AGENT.model, error }).catch(() => undefined);
+    await store.finishRun(run.id, { status: /credit|billing/i.test(error) ? "no_credit" : "failed", model: agent.model, error, notes: configNotes(deps) }).catch(() => undefined);
     return { result: { ...result, status: "failed", error }, plan: null };
   }
   result.view = typeof (json as { view?: unknown } | null)?.view === "string" ? (json as { view: string }).view.slice(0, 600) : null;
@@ -790,7 +835,9 @@ async function decideManageRound(deps: TwinDeps, input: TwinRoundInput, book: Tw
     sectorOf,
     facts: ids,
     keep: new Set(kept),
-    risk: style.anchor ? { volOf: style.volOf, anchor: style.anchor, band: STYLE_RISK_BAND } : undefined,
+    risk: style.anchor && cfg.switches.riskBandInRounds ? { volOf: style.volOf, anchor: style.anchor, band: cfg.style.riskBand } : undefined,
+    limits: cfg.limits,
+    sizePct: cfg.sizing.decision,
   });
   result.orders = orders;
   result.dropped = dropped;
@@ -815,6 +862,7 @@ async function decideManageRound(deps: TwinDeps, input: TwinRoundInput, book: Tw
     facts: citedFromReasons(orders.map((o) => o.reason), facts.facts),
     names: Object.fromEntries(offered.filter((c) => c.name && orders.some((o) => o.ticker === c.ticker)).map((c) => [c.ticker, c.name!])),
     style: { classes: style.classes, k: null, riskCopy: style.anchor, riskPlan: null, riskAfter: null, shiftPlan: null, kept },
+    ...(deps.configVersion !== undefined ? { configVersion: deps.configVersion } : {}),
     model: result.model,
     usage,
   };
@@ -837,12 +885,15 @@ async function decideBuildRound(deps: TwinDeps, input: TwinRoundInput, bookIn: T
     return { result: { ...result, status }, plan: null };
   };
   const { store } = deps;
+  const cfg = deps.config ?? DEFAULT_DUO_CONFIG;
+  const ip = cfg.inputs;
+  const stepMs = cfg.execution.buildStepMs;
   if (!buildAllowed(bookIn, day)) return stop("already_ran", `a build or round already ran on ${day}`);
-  if (input.deadlineMs != null && input.deadlineMs - t0 < TWIN_BUILD_STEP_MS) return stop("needs_long_step", `a build needs a step of ${TWIN_BUILD_STEP_MS / 1000} s`);
+  if (input.deadlineMs != null && input.deadlineMs - t0 < stepMs) return stop("needs_long_step", `a build needs a step of ${stepMs / 1000} s`);
   const book = bookIn;
   const held = book.positions.filter((p) => p.shares > 0).map((p) => p.ticker).sort();
-  const candidates = deps.candidates ? await deps.candidates({ held, stocks: BUILD_STOCKS, asOf: startedAt }) : [];
-  if (candidates.filter((c) => !c.held).length < TWIN_LIMITS.buildMinNames) return stop("no_candidates", "no candidate data");
+  const candidates = deps.candidates ? await deps.candidates({ held, stocks: cfg.candidates.buildStocks, asOf: startedAt, coreFunds: cfg.candidates.coreFunds }) : [];
+  if (candidates.filter((c) => !c.held).length < cfg.limits.buildMinNames) return stop("no_candidates", "no candidate data");
   const quotes = await deps.quotes([...new Set([...held, ...candidates.map((c) => c.ticker)])], false);
   const prices = new Map([...quotes].filter(([, q]) => !q.currency || q.currency === "USD").map(([t, q]) => [t, q.price]));
   const val = valueTwin(book.positions, book.cash, prices);
@@ -856,10 +907,10 @@ async function decideBuildRound(deps: TwinDeps, input: TwinRoundInput, bookIn: T
   const universe = tradableSet(offered, held, prices);
   const copy = new Map(val.rows.filter((r) => r.weight !== null).map((r) => [r.ticker, r.weight!] as const));
   const volOf = volLookup(candidates, [...copy.keys()]);
-  const kept = await store.keptNames(input.userId);
+  const kept = cfg.switches.keepThesisNames ? await store.keptNames(input.userId) : [];
   const known = (d: OfficeDoc) => Date.parse(d.knownAt) <= t0 + 60_000;
-  const docs = (await store.sharedDocs({ tickers: [], kinds: ["event_note", "test_report"], sinceDay: addDays(day, -14), limit: 20 })).filter(known);
-  const macro = (await store.sharedDocs({ tickers: [], kinds: ["macro_view"], sinceDay: addDays(day, -7), limit: 1 })).filter(known)[0] ?? null;
+  const docs = ip.buildResearch ? (await store.sharedDocs({ tickers: [], kinds: ["event_note", "test_report"], sinceDay: addDays(day, -ip.buildResearchDays), limit: ip.buildDocLimit })).filter(known) : [];
+  const macro = ip.buildMacro ? ((await store.sharedDocs({ tickers: [], kinds: ["macro_view"], sinceDay: addDays(day, -ip.buildMacroDays), limit: 1 })).filter(known)[0] ?? null) : null;
   result.events = docs.map((d) => d.id);
 
   const inputs: InputRef[] = [
@@ -878,19 +929,20 @@ async function decideBuildRound(deps: TwinDeps, input: TwinRoundInput, bookIn: T
   const roundId = newId("rd", t0);
   result.roundId = roundId;
   const facts = new FactBook();
-  const material = buildMaterial({ day, rows: val.rows.map((r) => ({ ticker: r.ticker, weight: r.weight, sector: sectorOf(r.ticker) })), cashWeight: val.cash / val.value, candidates: offered, docs, macro, facts });
+  const material = buildMaterial({ day, rows: val.rows.map((r) => ({ ticker: r.ticker, weight: r.weight, sector: sectorOf(r.ticker) })), cashWeight: val.cash / val.value, candidates: offered, docs, macro, facts, inputs: ip });
+  const agent = twinAgentSpec(TWIN_BUILD_AGENT, cfg.agents.build);
   let usage: Usage = { ...ZERO_USAGE };
   let json: unknown;
   try {
     const answer = await deps.model.call({
-      agent: TWIN_BUILD_AGENT,
-      system: twinBuildSystemPrompt(classes),
-      user: material,
+      agent,
+      system: twinBuildSystemPrompt(classes, cfg),
+      user: withExtraInstructions(material, cfg.agents.build.extraInstructions),
       schema: TWIN_BUILD_SCHEMA as unknown as Record<string, unknown>,
       mock: () => ({
         view: "The same kinds of names as yours, spread a little wider.",
         cash: "low",
-        picks: [...offered.filter((c) => c.held), ...offered.filter((c) => !c.held).slice(0, Math.max(3, TWIN_LIMITS.buildMinNames - held.length))].map((c) => ({
+        picks: [...offered.filter((c) => c.held), ...offered.filter((c) => !c.held).slice(0, Math.max(3, cfg.limits.buildMinNames - held.length))].map((c) => ({
           ticker: c.ticker,
           weight: c.kind === "fund" ? "core" : "standard",
           reason: c.held ? "It is one of yours and still fits the portfolio." : "It adds a large, liquid name of the same kind as yours.",
@@ -904,26 +956,26 @@ async function decideBuildRound(deps: TwinDeps, input: TwinRoundInput, bookIn: T
     log(`model ${answer.model}: ${usage.inputTokens} in, ${usage.outputTokens} out, $${usage.costUsd.toFixed(4)}`);
   } catch (err) {
     const error = err instanceof Error ? err.message.slice(0, 300) : "model call failed";
-    await store.finishRun(run.id, { status: /credit|billing/i.test(error) ? "no_credit" : "failed", model: TWIN_BUILD_AGENT.model, error }).catch(() => undefined);
+    await store.finishRun(run.id, { status: /credit|billing/i.test(error) ? "no_credit" : "failed", model: agent.model, error, notes: configNotes(deps) }).catch(() => undefined);
     return { result: { ...result, status: "failed", error }, plan: null };
   }
   const answer = parseBuild(json);
   result.view = answer.view;
   const ids = new Set(facts.facts.map((f) => f.id));
-  const t = buildTargets(answer, { allowed: universe, sectorOf, facts: ids });
+  const t = buildTargets(answer, { allowed: universe, sectorOf, facts: ids, limits: cfg.limits, units: cfg.sizing.buildUnits, cashShare: cfg.sizing.cash });
   result.decisions = t.targets.map((x) => ({ ticker: x.ticker, action: "add", size: x.word === "core" ? "large" : x.word === "standard" ? "medium" : "small", reason: x.reason }));
-  if (t.targets.length < TWIN_LIMITS.buildMinNames) {
-    const error = `the build picked ${t.targets.length} usable names (at least ${TWIN_LIMITS.buildMinNames})`;
-    await store.finishRun(run.id, { status: "failed", model: result.model, usage, error, notes: t.dropped.map((d) => `dropped ${d.ticker}: ${d.why}`) }).catch(() => undefined);
+  if (t.targets.length < cfg.limits.buildMinNames) {
+    const error = `the build picked ${t.targets.length} usable names (at least ${cfg.limits.buildMinNames})`;
+    await store.finishRun(run.id, { status: "failed", model: result.model, usage, error, notes: [...configNotes(deps), ...t.dropped.map((d) => `dropped ${d.ticker}: ${d.why}`)] }).catch(() => undefined);
     return { result: { ...result, status: "too_few_names", dropped: t.dropped, error }, plan: null };
   }
-  const styled = styledTargets({ plan: t.targets, copy, kept: new Set(kept), volOf, sectorOf });
+  const styled = styledTargets({ plan: t.targets, copy, kept: new Set(kept), volOf, sectorOf, band: cfg.style.riskBand, shift: cfg.style.sectorShift, blend: cfg.switches.styleBlend, caps: cfg.limits });
   log(`style: ${classes.join(", ") || "any"}; risk ${styled.blend.riskCopy.toFixed(3)} to ${styled.blend.riskPlan.toFixed(3)}, kept ${(styled.blend.k * 100).toFixed(0)}% of the move`);
-  const o = buildOrders({ positions: book.positions, cash: book.cash, prices, targets: styled.targets });
+  const o = buildOrders({ positions: book.positions, cash: book.cash, prices, targets: styled.targets, minTrade: cfg.limits });
   result.orders = o.orders;
   result.dropped = [...t.dropped, ...o.dropped];
   if (!(await store.claimBuild(book.id, day))) {
-    await store.finishRun(run.id, { status: "failed", model: result.model, usage, error: `a build or round already ran on ${day}` }).catch(() => undefined);
+    await store.finishRun(run.id, { status: "failed", model: result.model, usage, error: `a build or round already ran on ${day}`, notes: configNotes(deps) }).catch(() => undefined);
     return { result: { ...result, status: "already_ran" }, plan: null };
   }
   const plan: TwinPlan = {
@@ -945,14 +997,20 @@ async function decideBuildRound(deps: TwinDeps, input: TwinRoundInput, bookIn: T
     facts: citedFromReasons(o.orders.map((x) => x.reason), facts.facts),
     names: Object.fromEntries(offered.filter((c) => c.name && o.orders.some((x) => x.ticker === c.ticker)).map((c) => [c.ticker, c.name!])),
     style: { classes, k: styled.blend.k, riskCopy: styled.blend.riskCopy, riskPlan: styled.blend.riskPlan, riskAfter: styled.blend.riskAfter, shiftPlan: styled.blend.shiftPlan, kept },
+    ...(deps.configVersion !== undefined ? { configVersion: deps.configVersion } : {}),
     model: result.model,
     usage,
   };
   return { result: { ...result, status: "decided" }, plan };
 }
 
-/** A fill step needs this much time left to start another order (a document, a Compliance review, the fill). */
-export const TWIN_FILL_MIN_MS = 20_000;
+/** A fill step needs this much time left to start another order (a document, a Compliance review, the fill); the default, the settings' execution.fillMinMs. */
+export const TWIN_FILL_MIN_MS = DEFAULT_DUO_CONFIG.execution.fillMinMs;
+
+/** The run note naming the settings' version a round ran on (none without a version). Pure. */
+function configNotes(deps: Pick<TwinDeps, "configVersion">, version = deps.configVersion): string[] {
+  return version !== undefined ? [`config v${version}`] : [];
+}
 
 /**
  * The fill step: per order, a fresh checked quote, a twin_trade document
@@ -973,6 +1031,9 @@ export async function fillTwinRound(
   const now = deps.now ?? Date.now;
   const log = deps.log ?? (() => undefined);
   const { store } = deps;
+  const cfg = deps.config ?? DEFAULT_DUO_CONFIG;
+  const duo = cfg.copy.displayName;
+  const fillMinMs = cfg.execution.fillMinMs;
   // Plans written before the build existed carry none of the newer fields.
   const plan: TwinPlan = { ...planIn, kind: planIn.kind ?? "event", facts: planIn.facts ?? [], names: planIn.names ?? {}, startValue: planIn.startValue ?? planIn.value };
   const build = plan.kind === "build";
@@ -1000,7 +1061,7 @@ export async function fillTwinRound(
   for (const [t, q] of fresh) prices.set(t, q.price);
 
   for (let i = p.next; i < plan.orders.length; i++) {
-    if (deadlineMs !== null && i > p.next && deadlineMs - now() < TWIN_FILL_MIN_MS) {
+    if (deadlineMs !== null && i > p.next && deadlineMs - now() < fillMinMs) {
       p.next = i;
       return view(false);
     }
@@ -1011,7 +1072,7 @@ export async function fillTwinRound(
     }
     const q = fresh.get(o.ticker) ?? null;
     const at = now();
-    const problem = twinQuoteProblem(q, at, deps.maxQuoteAgeMs);
+    const problem = twinQuoteProblem(q, at, deps.maxQuoteAgeMs ?? cfg.execution.maxQuoteAgeMin * 60_000);
     if (problem || !q) {
       p.skipped.push({ ticker: o.ticker, why: `quote check: ${problem ?? "no quote"}` });
       continue;
@@ -1035,7 +1096,7 @@ export async function fillTwinRound(
     facts.add(`${o.ticker} paper fill price`, fill.fillPrice, "usd", "fill model (code)", q.at);
     facts.add(`${o.ticker} shares traded on paper`, shares, "text", "Falcon's paper portfolio (code)", q.at);
     const reason = remapReason(o.reason, plan.facts, facts);
-    const text = tradeSentence(o, { before: fBefore, after: fAfter, amount: fAmount }, reason);
+    const text = tradeSentence(o, { before: fBefore, after: fAfter, amount: fAmount }, reason, duo);
     const title = tradeTitle(o, `{${fAmount}}`);
     const reviewAt = new Date(now()).toISOString();
     const onName = plan.events.filter((e) => e.tickers.includes(o.ticker)).map((e) => e.id);
@@ -1057,7 +1118,7 @@ export async function fillTwinRound(
           side: o.side,
           action: o.action,
           size: o.size,
-          ...(build ? { build: true, targetWeight: o.weightAfter } : { sizeShare: TWIN_SIZE_PCT[o.size] }),
+          ...(build ? { build: true, targetWeight: o.weightAfter } : { sizeShare: cfg.sizing.decision[o.size] }),
           clippedBy: o.clippedBy,
           roundId: plan.roundId,
           paperNotAdvice: true,
@@ -1104,7 +1165,7 @@ export async function fillTwinRound(
         bookReturn: valueAfter !== null && plan.startValue > 0 ? valueAfter / plan.startValue - 1 : null,
       };
       p.sentences.push(sentence);
-      if (!build) {
+      if (!build && cfg.switches.feedPosts) {
         const id = await postTrade(store, input, plan, sentence, log);
         if (id) p.feedItemIds.push(id);
       }
@@ -1118,14 +1179,17 @@ export async function fillTwinRound(
 
   if (build && p.sentences.length) {
     await store.markBuilt(book.id).catch((err: unknown) => log(`mark built failed: ${err instanceof Error ? err.message : "unknown"}`));
-    const id = await postBuild(store, input, plan, book, p.sentences, prices, log);
-    if (id) p.feedItemIds.push(id);
+    if (cfg.switches.feedPosts) {
+      const id = await postBuild(store, input, plan, book, p.sentences, prices, log, cfg);
+      if (id) p.feedItemIds.push(id);
+    }
   }
 
   const st = plan.style;
   const r3 = (x: number | null) => (x === null ? "none" : x.toFixed(3));
   const notes = [
     `kind: ${plan.kind}`,
+    ...configNotes(deps, plan.configVersion ?? deps.configVersion),
     ...(st ? [`style: ${st.classes.join(", ") || "any"}; risk copy ${r3(st.riskCopy)}, plan ${r3(st.riskPlan)}, after ${r3(st.riskAfter)}; sector move ${r3(st.shiftPlan)}; share of the move kept ${r3(st.k)}; kept names ${st.kept.length}`] : []),
     plan.view ? `view: ${plan.view}` : "view: none",
     `decisions: ${plan.decisions.map((d) => `${d.action} ${d.ticker} (${d.size})`).join(", ") || "none"}`,
@@ -1166,7 +1230,8 @@ async function postTrade(store: TwinStore, input: TwinRoundInput, plan: TwinPlan
 }
 
 /** The first round's one post: what Falcon changed in the copy, its largest names, every fill in data. */
-async function postBuild(store: TwinStore, input: TwinRoundInput, plan: TwinPlan, book: TwinBook, ss: readonly TwinSentence[], prices: ReadonlyMap<string, number>, log: (l: string) => void): Promise<string | null> {
+async function postBuild(store: TwinStore, input: TwinRoundInput, plan: TwinPlan, book: TwinBook, ss: readonly TwinSentence[], prices: ReadonlyMap<string, number>, log: (l: string) => void, cfg: DuoConfig = DEFAULT_DUO_CONFIG): Promise<string | null> {
+  const duo = cfg.copy.displayName;
   const val = valueTwin(book.positions, book.cash, prices);
   const rows = [...val.rows].filter((r) => r.weight !== null).sort((a, b) => b.weight! - a.weight!);
   const cashPct = val.value ? val.cash / val.value : null;
@@ -1174,10 +1239,10 @@ async function postBuild(store: TwinStore, input: TwinRoundInput, plan: TwinPlan
   const top = rows.slice(0, 3).map((r) => `${r.ticker} ${w(r.weight!)}`);
   const list = top.length > 1 ? `${top.slice(0, -1).join(", ")} and ${top[top.length - 1]}` : top[0] ?? "";
   const body = [
-    `I made ${DUO} from a paper copy of your portfolio and improved it in your style: ${rows.length} name${rows.length === 1 ? "" : "s"}${cashPct !== null && cashPct >= 0.005 ? ` and ${w(cashPct)} in cash` : ""}.${list ? ` The largest are ${list}.` : ""}`,
+    `I made ${duo} from a paper copy of your portfolio and improved it in your style: ${rows.length} name${rows.length === 1 ? "" : "s"}${cashPct !== null && cashPct >= 0.005 ? ` and ${w(cashPct)} in cash` : ""}.${list ? ` The largest are ${list}.` : ""}`,
     // The model's view of the whole, only when it carries no figure (it never may).
     plan.view && !/\d/.test(plan.view) ? cleanCopy(plan.view) : "",
-    "I will manage it from here and tell you when I change it.",
+    cfg.copy.buildPostOutro.trim(),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -1185,7 +1250,7 @@ async function postBuild(store: TwinStore, input: TwinRoundInput, plan: TwinPlan
     const posted = await store.post({
       userId: input.userId,
       kind: "twin_trade",
-      title: `Starting ${DUO}`,
+      title: renderDuoTemplate(cfg.copy.buildPostTitle, { duo }),
       body,
       docId: ss[0]?.docId ?? null,
       jobId: input.jobId ?? null,
@@ -1209,7 +1274,7 @@ export async function runTwinRound(deps: TwinDeps, input: TwinRoundInput): Promi
 /* ------------------------------------------------------------------ wiring */
 
 /** The production dependencies: the database store, the model when ANTHROPIC_API_KEY is set, Yahoo quotes, the SIC sector table, the candidates from stored prices and Yahoo. */
-export async function defaultTwinDeps(db: Db, o: { compliance?: ComplianceHook; log?: (line: string) => void } = {}): Promise<TwinDeps> {
+export async function defaultTwinDeps(db: Db, o: { compliance?: ComplianceHook; log?: (line: string) => void; config?: DuoConfig; configVersion?: number } = {}): Promise<TwinDeps> {
   const [{ yahooQuotes }, { sectorOfTicker }, { anthropicModel }, { env }, { officeDeps }, { loadTwinCandidates }, { yahooQuoteFields }] = await Promise.all([
     import("../../fund/market.ts"),
     import("../../fund/sectors.ts"),
@@ -1234,13 +1299,26 @@ export async function defaultTwinDeps(db: Db, o: { compliance?: ComplianceHook; 
     sectorLookup: sectorOfTicker,
     candidates: (q) => loadTwinCandidates({ data: officeDeps().data(), quoteFields: (s) => yahooQuoteFields(s), sectorOf: (t) => twinSectorOf(t, sectorOfTicker) }, q),
     log: o.log,
+    config: o.config,
+    configVersion: o.configVersion,
   };
 }
 
 const TRIGGER: Record<string, RunTrigger> = { user: "user", alert: "alert", schedule: "schedule" };
 
-/** Builds the Compliance hook for one round (the Sonnet hook needs the round's database, member and job) and reports what it spent. */
-export type TwinComplianceFactory = (c: { db: Db; userId: string; jobId: string | null; trigger: RunTrigger; signal: AbortSignal }) => { hook: ComplianceHook; costUsd: () => number };
+/** Builds the Compliance hook for one round (the Sonnet hook needs the round's database, member and job, and the settings' compliance agent) and reports what it spent. */
+export type TwinComplianceFactory = (c: { db: Db; userId: string; jobId: string | null; trigger: RunTrigger; signal: AbortSignal; config: DuoConfig }) => { hook: ComplianceHook; costUsd: () => number };
+
+/**
+ * The trade documents' Compliance hook for one round, by the settings'
+ * switches.compliance: "code" is officeCodeCompliance (no model call, the
+ * factory is not asked); "model" is the factory's hook (the registry's
+ * officeCompliance with agents.compliance), or null without one.
+ */
+export function twinCompliance(config: DuoConfig, c: Omit<Parameters<TwinComplianceFactory>[0], "config">, factory?: TwinComplianceFactory): { hook: ComplianceHook; costUsd: () => number } | null {
+  if (config.switches.compliance === "code") return { hook: officeCodeCompliance(), costUsd: () => 0 };
+  return factory?.({ ...c, config }) ?? null;
+}
 
 /**
  * The `twin` queue's handler, two steps: 0 decides (the build while the book
@@ -1249,8 +1327,11 @@ export type TwinComplianceFactory = (c: { db: Db; userId: string; jobId: string 
  * fills (a fresh quote, the document, Compliance, the paper fill and post
  * per order), and runs again while orders are left when its time ran short.
  * A round without orders ends in step 0. The queue refuses twin jobs while
- * OFFICE_TWIN is off. `compliance`: the hook for the trade documents (the
- * registry passes B2's Sonnet officeCompliance; code checks alone without).
+ * Falcon Duo is off, and a step that finds it off (the settings' master
+ * switch over OFFICE_TWIN) ends the job done without spending. Each step
+ * reads the settings (loadDuoConfig, cached 30 s). `compliance`: the hook
+ * for the trade documents (the registry passes B2's Sonnet officeCompliance;
+ * code checks alone without, or when the settings say "code").
  */
 export function twinHandler(o: { compliance?: TwinComplianceFactory } = {}): JobHandler {
   return {
@@ -1259,8 +1340,16 @@ export function twinHandler(o: { compliance?: TwinComplianceFactory } = {}): Job
       const userId = ctx.job.userId;
       if (!userId) return { kind: "fail", error: "a twin job needs its member", retryable: false };
       const trigger = TRIGGER[ctx.job.source] ?? "system";
-      const comp = o.compliance?.({ db: ctx.db, userId, jobId: ctx.job.id, trigger, signal: ctx.signal }) ?? null;
-      const deps = await defaultTwinDeps(ctx.db, { compliance: comp?.hook });
+      const stored = await loadDuoConfig(ctx.db);
+      if (!duoMasterOn(stored.config, officeConfig().twinOn)) {
+        if (ctx.job.payload.twinPlan) {
+          const plan = ctx.job.payload.twinPlan as TwinPlan;
+          await dbTwinStore(ctx.db).finishRun(plan.runId, { status: "failed", model: plan.model, usage: plan.usage, error: "Falcon Duo was switched off in the settings" }).catch(() => undefined);
+        }
+        return { kind: "done", resultDocId: null, docIds: [], costUsd: 0 };
+      }
+      const comp = twinCompliance(stored.config, { db: ctx.db, userId, jobId: ctx.job.id, trigger, signal: ctx.signal }, o.compliance);
+      const deps = await defaultTwinDeps(ctx.db, { compliance: comp?.hook, config: stored.config, configVersion: stored.version });
       const mode: TwinRoundMode = ctx.job.payload.mode === "review" ? "review" : "event";
       const input: TwinRoundInput = { userId, trigger, triggerRef: ctx.job.eventRef, jobId: ctx.job.id, day: ctx.job.day, mode, deadlineMs: ctx.deadlineMs };
       const reviewUsd = () => comp?.costUsd() ?? 0;
@@ -1271,7 +1360,7 @@ export function twinHandler(o: { compliance?: TwinComplianceFactory } = {}): Job
           const noCredit = /credit|billing/i.test(d.result.error ?? "");
           if (d.result.status === "failed") return { kind: "fail", error: d.result.error ?? "twin round failed", retryable: !noCredit, noCredit, costUsd: d.result.costUsd };
           // Nothing spent: the build waits for a runner whose steps are long enough (the worker with --step-ms 180000, or the admin CLI).
-          if (d.result.status === "needs_long_step") return { kind: "fail", error: `the build needs a step of at least ${TWIN_BUILD_STEP_MS / 1000} s (worker --step-ms 180000 or the admin CLI)`, retryable: false };
+          if (d.result.status === "needs_long_step") return { kind: "fail", error: `the build needs a step of at least ${stored.config.execution.buildStepMs / 1000} s (worker --step-ms 180000 or the admin CLI)`, retryable: false };
           return { kind: "done", resultDocId: null, docIds: [], costUsd: d.result.costUsd };
         }
         if (!d.plan.orders.length) {

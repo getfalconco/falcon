@@ -1,7 +1,8 @@
 /**
  * The Twin's candidate universe, read from stored data (README "Build
  * round"): the largest US companies by market value
- * (data/company-industry.json), the core funds (twin-build.ts CORE_FUNDS) and
+ * (data/company-industry.json), the core funds (the settings' candidates.coreFunds,
+ * twin-build.ts CORE_FUNDS by default) and
  * whatever the book holds; each with its daily bars from prices_daily (the
  * fund's read-only FundData, every read bounded by asOf) and Yahoo's quote
  * fields (name, listing currency, market value, P/E, dividend yield). A
@@ -17,7 +18,13 @@ import { barMetrics, CORE_FUNDS, SKIP_CLASSES, type TwinCandidate } from "../twi
 import { BROAD_FUNDS, FUND_SECTORS } from "../twin-plan.ts";
 import type { YahooQuoteFields } from "./yahoo.ts";
 
-export type CandidateQuery = { held: readonly string[]; stocks: number; asOf: string };
+export type CandidateQuery = {
+  held: readonly string[];
+  stocks: number;
+  asOf: string;
+  /** Funds always offered when they have data (the settings' candidates.coreFunds; CORE_FUNDS by default). */
+  coreFunds?: readonly string[];
+};
 
 export type CandidateSources = {
   data: FundData;
@@ -25,15 +32,16 @@ export type CandidateSources = {
   sectorOf: (ticker: string) => string | null;
 };
 
-const isFund = (t: string, f: YahooQuoteFields | undefined) => CORE_FUNDS.includes(t) || BROAD_FUNDS.has(t) || t in FUND_SECTORS || f?.quoteType === "ETF";
+const isFund = (t: string, f: YahooQuoteFields | undefined, core: readonly string[]) => core.includes(t) || BROAD_FUNDS.has(t) || t in FUND_SECTORS || f?.quoteType === "ETF";
 
 /** The candidates for a round: held names first, then the funds, then stocks largest first (at most `stocks`). */
 export async function loadTwinCandidates(src: CandidateSources, q: CandidateQuery): Promise<TwinCandidate[]> {
   try {
     const held = [...new Set(q.held.map((t) => t.toUpperCase()))];
+    const core = q.coreFunds ?? CORE_FUNDS;
     const caps = largestCompanies(Math.ceil(q.stocks * 1.5) + 20).filter((c) => !SKIP_CLASSES.has(c.ticker));
     const capOf = new Map(caps.map((c) => [c.ticker, c.capBn]));
-    const pool = [...new Set([...held, ...CORE_FUNDS, ...caps.map((c) => c.ticker)])];
+    const pool = [...new Set([...held, ...core, ...caps.map((c) => c.ticker)])];
     const to = lastReadableBarDate(q.asOf);
     const [bars, fields] = await Promise.all([src.data.bars(pool, addDays(to, -380), to, q.asOf), src.quoteFields(pool).catch(() => new Map<string, YahooQuoteFields>())]);
     const out: TwinCandidate[] = [];
@@ -42,7 +50,7 @@ export async function loadTwinCandidates(src: CandidateSources, q: CandidateQuer
       const f = fields.get(t);
       const b = bars.get(t) ?? [];
       const m = barMetrics(b);
-      const fund = isFund(t, f);
+      const fund = isFund(t, f, core);
       const own = held.includes(t);
       if (!own) {
         if (f && f.currency && f.currency !== "USD") continue;

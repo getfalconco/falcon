@@ -30,12 +30,12 @@ import { FactBook } from "../fund/facts.ts";
 import type { Bar } from "../fund/data.ts";
 import type { Fact } from "../fund/types.ts";
 import { TWIN_LIMITS } from "./twin.ts";
-import { BROAD_FUNDS, cleanReason, minTradeNotional, valueTwin, type TwinDropped, type TwinOrder, type TwinSize } from "./twin-plan.ts";
+import { BROAD_FUNDS, cleanReason, DEFAULT_MIN_TRADE, minTradeNotional, valueTwin, type MinTrade, type TwinDropped, type TwinOrder, type TwinSize } from "./twin-plan.ts";
 import type { TwinPosition } from "./types.ts";
 
 /* ------------------------------------------------------------------ candidates */
 
-/** Funds every candidate list offers (when they have data): broad markets, bonds, gold, the SPDR sectors and a few themes. */
+/** Funds every candidate list offers (when they have data): broad markets, bonds, gold, the SPDR sectors and a few themes. The default; the settings' candidates.coreFunds may change it. */
 export const CORE_FUNDS: readonly string[] = [
   "SPY", "QQQ", "IWM", "VTI", "RSP", "VXUS", "EFA", "EEM",
   "TLT", "IEF", "SHY", "BND", "SGOV", "GLD",
@@ -171,9 +171,12 @@ export function parseBuild(json: unknown): BuildAnswer {
 
 export type BuildTarget = { ticker: string; weight: number; word: BuildWeight; reason: string };
 
-/** The caps the build aims under, a little below the limits so a fill's slippage never crosses them. */
-const POSITION_AIM = TWIN_LIMITS.maxPositionPct - 0.005;
-const SECTOR_AIM = TWIN_LIMITS.maxSectorPct - 0.005;
+/** The caps the build works under (the settings' limits; TWIN_LIMITS by default). */
+export type BuildCaps = { maxPositionPct: number; maxSectorPct: number };
+const DEFAULT_CAPS: BuildCaps = { maxPositionPct: TWIN_LIMITS.maxPositionPct, maxSectorPct: TWIN_LIMITS.maxSectorPct };
+/** The caps the build aims under, a little below the limits so a fill's slippage never crosses them. Pure. */
+const aims = (c: BuildCaps) => ({ position: c.maxPositionPct - 0.005, sector: c.maxSectorPct - 0.005 });
+const POSITION_AIM = aims(DEFAULT_CAPS).position;
 
 /**
  * Target weights from the picks: units by word, scaled to the invested share
@@ -182,22 +185,37 @@ const SECTOR_AIM = TWIN_LIMITS.maxSectorPct - 0.005;
  * under both caps, and what none can take left in cash. Picks outside
  * `allowed`, with a bad reason, or past the 20th are dropped. Pure.
  */
-export function buildTargets(a: BuildAnswer, o: { allowed: ReadonlySet<string>; sectorOf: (t: string) => string | null; facts?: ReadonlySet<string> }): { targets: BuildTarget[]; cash: number; dropped: TwinDropped[] } {
+export function buildTargets(
+  a: BuildAnswer,
+  o: {
+    allowed: ReadonlySet<string>;
+    sectorOf: (t: string) => string | null;
+    facts?: ReadonlySet<string>;
+    /** The caps and the most names (TWIN_LIMITS by default). */
+    limits?: BuildCaps & { buildMaxNames: number };
+    /** Units per weight word (BUILD_UNITS) and cash share per cash word (CASH_SHARE) by default. */
+    units?: Record<BuildWeight, number>;
+    cashShare?: Record<CashWord, number>;
+  },
+): { targets: BuildTarget[]; cash: number; dropped: TwinDropped[] } {
+  const limits = o.limits ?? { ...DEFAULT_CAPS, buildMaxNames: TWIN_LIMITS.buildMaxNames };
+  const unitsOf = o.units ?? BUILD_UNITS;
+  const { position: POSITION_AIM, sector: SECTOR_AIM } = aims(limits);
   const dropped: TwinDropped[] = [];
   const kept: (BuildPick & { reason: string })[] = [];
   for (const p of a.picks) {
     const drop = (why: string) => dropped.push({ ticker: p.ticker, action: "build", why });
     if (!o.allowed.has(p.ticker)) drop("not a candidate");
-    else if (kept.length >= TWIN_LIMITS.buildMaxNames) drop(`more than ${TWIN_LIMITS.buildMaxNames} names`);
+    else if (kept.length >= limits.buildMaxNames) drop(`more than ${limits.buildMaxNames} names`);
     else {
       const reason = cleanReason(p.reason, o.facts);
       if (!reason) drop("the reason is empty, too long or carries figures that are not facts");
       else kept.push({ ...p, reason });
     }
   }
-  const invested = 1 - CASH_SHARE[a.cash];
-  const units = kept.reduce((s, p) => s + BUILD_UNITS[p.weight], 0);
-  const w = new Map(kept.map((p) => [p.ticker, units > 0 ? (BUILD_UNITS[p.weight] / units) * invested : 0]));
+  const invested = 1 - (o.cashShare ?? CASH_SHARE)[a.cash];
+  const units = kept.reduce((s, p) => s + unitsOf[p.weight], 0);
+  const w = new Map(kept.map((p) => [p.ticker, units > 0 ? (unitsOf[p.weight] / units) * invested : 0]));
   for (let pass = 0; pass < 50; pass++) {
     let excess = 0;
     const capped = new Set<string>();
@@ -247,12 +265,12 @@ const floor4 = (x: number) => Math.floor(x * 1e4 + 1e-9) / 1e4;
  * under the smallest trade are left out. Not limited by the daily or weekly
  * trade counts (the build is exempt). Pure.
  */
-export function buildOrders(x: { positions: readonly TwinPosition[]; cash: number; prices: ReadonlyMap<string, number>; targets: readonly BuildTarget[] }): { orders: TwinOrder[]; dropped: TwinDropped[] } {
+export function buildOrders(x: { positions: readonly TwinPosition[]; cash: number; prices: ReadonlyMap<string, number>; targets: readonly BuildTarget[]; minTrade?: MinTrade }): { orders: TwinOrder[]; dropped: TwinDropped[] } {
   const dropped: TwinDropped[] = [];
   const val = valueTwin(x.positions, x.cash, x.prices);
   if (val.value === null || !(val.value > 0)) return { orders: [], dropped: [{ ticker: "-", action: "build", why: val.value === null ? `no price for ${val.missing.join(", ")}` : "the book is empty" }] };
   const value = val.value;
-  const min = minTradeNotional(value);
+  const min = minTradeNotional(value, x.minTrade ?? DEFAULT_MIN_TRADE);
   const held = new Map(x.positions.filter((p) => p.shares > 0).map((p) => [p.ticker, p.shares]));
   const target = new Map(x.targets.map((t) => [t.ticker, t]));
   const order = (ticker: string, side: "buy" | "sell", action: TwinOrder["action"], size: TwinSize, n: number, reason: string): TwinOrder => {
@@ -338,9 +356,9 @@ export function inStyle(c: Pick<TwinCandidate, "ticker" | "kind">, classes: read
   return !classes.length || classes.includes(assetClassOf(c.ticker, c.kind));
 }
 
-/** The furthest a plan may move the portfolio's risk from the copy's: a fifth either way. */
+/** The furthest a plan may move the portfolio's risk from the copy's: a fifth either way (the default; the settings' style.riskBand). */
 export const STYLE_RISK_BAND = 0.2;
-/** The most of the book a plan may move between sector groups (half the summed changes of their weights). */
+/** The most of the book a plan may move between sector groups (half the summed changes of their weights; the default, the settings' style.sectorShift). */
 export const STYLE_SECTOR_SHIFT = 0.3;
 
 /**
@@ -412,7 +430,8 @@ export function styleBlend(x: { copy: ReadonlyMap<string, number>; plan: Readonl
  * cut to the higher of the two; a sector above both 40% and its weight in
  * the copy is scaled down to the higher. What is cut stays cash. Pure.
  */
-export function capBlend(weights: ReadonlyMap<string, number>, copy: ReadonlyMap<string, number>, sectorOf: (t: string) => string | null): Map<string, number> {
+export function capBlend(weights: ReadonlyMap<string, number>, copy: ReadonlyMap<string, number>, sectorOf: (t: string) => string | null, caps: BuildCaps = DEFAULT_CAPS): Map<string, number> {
+  const { position: POSITION_AIM, sector: SECTOR_AIM } = aims(caps);
   const w = new Map(weights);
   for (const [t, x] of w) {
     const limit = Math.max(POSITION_AIM, copy.get(t) ?? 0);
@@ -443,10 +462,10 @@ export const THESIS_KEEP_REASON = "You told me why you own it and your sell rule
  * in the copy (at most the position cap) and the plan's other names make
  * room, keeping the plan's cash. Pure.
  */
-export function keepNames(plan: readonly BuildTarget[], copy: ReadonlyMap<string, number>, kept: ReadonlySet<string>): BuildTarget[] {
+export function keepNames(plan: readonly BuildTarget[], copy: ReadonlyMap<string, number>, kept: ReadonlySet<string>, positionAim = POSITION_AIM): BuildTarget[] {
   const missing = [...kept].filter((t) => (copy.get(t) ?? 0) > 0 && !plan.some((p) => p.ticker === t)).sort();
   if (!missing.length) return [...plan];
-  const add = missing.map((t) => ({ ticker: t, weight: Math.min(copy.get(t)!, POSITION_AIM), word: "standard" as BuildWeight, reason: THESIS_KEEP_REASON }));
+  const add = missing.map((t) => ({ ticker: t, weight: Math.min(copy.get(t)!, positionAim), word: "standard" as BuildWeight, reason: THESIS_KEEP_REASON }));
   const total = plan.reduce((s, p) => s + p.weight, 0);
   const room = add.reduce((s, a) => s + a.weight, 0);
   const k = total > 0 ? Math.max(0, total - room) / total : 0;
@@ -456,7 +475,8 @@ export function keepNames(plan: readonly BuildTarget[], copy: ReadonlyMap<string
 /**
  * The first round's targets in the member's style: the plan with the kept
  * names (keepNames), scaled back toward the copy (styleBlend) and capped
- * (capBlend). A name only the copy has keeps STYLE_KEEP_REASON. Pure.
+ * (capBlend). A name only the copy has keeps STYLE_KEEP_REASON. With
+ * `blend` false the plan is not scaled back (k is 1), only capped. Pure.
  */
 export function styledTargets(x: {
   plan: readonly BuildTarget[];
@@ -464,11 +484,19 @@ export function styledTargets(x: {
   kept: ReadonlySet<string>;
   volOf: (t: string) => number;
   sectorOf: (t: string) => string | null;
+  /** The risk band and the sector move (STYLE_RISK_BAND, STYLE_SECTOR_SHIFT by default). */
+  band?: number;
+  shift?: number;
+  /** Scale the plan back toward the copy (default true). */
+  blend?: boolean;
+  caps?: BuildCaps;
 }): { targets: BuildTarget[]; blend: StyleBlend } {
-  const withKept = keepNames(x.plan, x.copy, x.kept);
+  const caps = x.caps ?? DEFAULT_CAPS;
+  const withKept = keepNames(x.plan, x.copy, x.kept, aims(caps).position);
   const plan = new Map(withKept.map((t) => [t.ticker, t.weight]));
-  const blend = styleBlend({ copy: x.copy, plan, volOf: x.volOf, groupOf: (t) => sectorGroupOf(t, x.sectorOf) });
-  const capped = capBlend(blend.weights, x.copy, x.sectorOf);
+  const on = x.blend !== false;
+  const blend = styleBlend({ copy: x.copy, plan, volOf: x.volOf, groupOf: (t) => sectorGroupOf(t, x.sectorOf), band: on ? x.band : Infinity, shift: on ? x.shift : Infinity });
+  const capped = capBlend(blend.weights, x.copy, x.sectorOf, caps);
   const by = new Map(withKept.map((t) => [t.ticker, t]));
   const targets = [...capped]
     .filter(([, w]) => w > 1e-6)

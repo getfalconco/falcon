@@ -28,12 +28,16 @@ export type TwinSize = (typeof TWIN_SIZES)[number];
 /** One change the model proposes for the book: a ticker, an action, a size word and a plain reason (figures only as fact tokens). */
 export type TwinDecision = { ticker: string; action: TwinAction; size: TwinSize; reason: string };
 
-/** Share of the copy's value each size word moves (code's sizing; the model never writes a figure). */
+/** Share of the copy's value each size word moves (code's sizing; the model never writes a figure). The default; the settings' sizing.decision may change it. */
 export const TWIN_SIZE_PCT: Record<TwinSize, number> = { small: 0.02, medium: 0.05, large: 0.1 };
 
-/** Smallest trade worth making: 0.5% of the copy, at least $10 (an exit sells whatever is left). */
-export function minTradeNotional(bookValue: number): number {
-  return Math.max(10, bookValue * 0.005);
+/** The smallest trade's rule: a share of the copy, at least an amount (the settings' limits.minTradePct and minTradeUsd). */
+export type MinTrade = { minTradePct: number; minTradeUsd: number };
+export const DEFAULT_MIN_TRADE: MinTrade = { minTradePct: 0.005, minTradeUsd: 10 };
+
+/** Smallest trade worth making: 0.5% of the copy, at least $10 by default (an exit sells whatever is left). */
+export function minTradeNotional(bookValue: number, m: MinTrade = DEFAULT_MIN_TRADE): number {
+  return Math.max(m.minTradeUsd, bookValue * m.minTradePct);
 }
 
 /** The model's answer as decisions: unknown actions and sizes dropped, tickers upper case. Pure. */
@@ -172,6 +176,10 @@ export type ClipInput = {
   keep?: ReadonlySet<string>;
   /** The style's risk band: an order that takes the portfolio's risk (weighted volatility) outside `anchor` +- `band` (a fraction of it), further than it was, is dropped. */
   risk?: { volOf: (ticker: string) => number; anchor: number; band: number };
+  /** The caps and the smallest trade (the settings' limits; TWIN_LIMITS and DEFAULT_MIN_TRADE by default). */
+  limits?: { maxPositionPct: number; maxSectorPct: number } & MinTrade;
+  /** Share of the copy each size word moves (TWIN_SIZE_PCT by default). */
+  sizePct?: Record<TwinSize, number>;
 };
 
 const floor4 = (x: number) => Math.floor(x * 1e4 + 1e-9) / 1e4;
@@ -196,7 +204,9 @@ export function clipDecisions(x: ClipInput): { orders: TwinOrder[]; dropped: Twi
   const val = valueTwin(x.positions, x.cash, x.prices);
   const value = val.value;
   if (value === null || !(value > 0)) return { orders: [], dropped: x.decisions.map((d) => ({ ticker: d.ticker, action: d.action, why: value === null ? `no price for ${val.missing.join(", ")}` : "the copy is empty" })) };
-  const min = minTradeNotional(value);
+  const limits = x.limits ?? { maxPositionPct: TWIN_LIMITS.maxPositionPct, maxSectorPct: TWIN_LIMITS.maxSectorPct, ...DEFAULT_MIN_TRADE };
+  const sizePct = x.sizePct ?? TWIN_SIZE_PCT;
+  const min = minTradeNotional(value, limits);
   const seen = new Set<string>();
   const unique = x.decisions.filter((d) => {
     if (d.action === "hold") return false;
@@ -246,7 +256,7 @@ export function clipDecisions(x: ClipInput): { orders: TwinOrder[]; dropped: Twi
       }
       if (d.action === "exit") n = held;
       else {
-        const want = floor4((TWIN_SIZE_PCT[d.size] * value) / price);
+        const want = floor4((sizePct[d.size] * value) / price);
         n = Math.min(held, want);
         if (want > held) clippedBy.push("held");
         if (n * price < min && n < held) {
@@ -256,10 +266,10 @@ export function clipDecisions(x: ClipInput): { orders: TwinOrder[]; dropped: Twi
       }
     } else {
       side = "buy";
-      const want = TWIN_SIZE_PCT[d.size] * value;
-      const byPosition = TWIN_LIMITS.maxPositionPct * value - held * price;
+      const want = sizePct[d.size] * value;
+      const byPosition = limits.maxPositionPct * value - held * price;
       const sector = x.sectorOf(d.ticker);
-      const bySector = sector ? TWIN_LIMITS.maxSectorPct * value - sectorValue(sector) : Infinity;
+      const bySector = sector ? limits.maxSectorPct * value - sectorValue(sector) : Infinity;
       const byCash = cash * 0.995;
       let amount = want;
       if (byPosition < amount) (amount = byPosition), clippedBy.push("position");
@@ -321,7 +331,7 @@ function riskAt(shares: ReadonlyMap<string, number>, prices: ReadonlyMap<string,
 
 /* ------------------------------------------------------------------ quotes and fills */
 
-/** Quotes older than this at the fill are not traded on (the fund's rule). */
+/** Quotes older than this at the fill are not traded on (the fund's rule; the settings' execution.maxQuoteAgeMin may change it). */
 export const TWIN_MAX_QUOTE_AGE_MS = 20 * 60_000;
 
 /**
