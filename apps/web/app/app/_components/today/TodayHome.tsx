@@ -150,7 +150,7 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
           <StoryCard />
           {positions ? (
             <div className="today-in" style={entranceDelay(first + 3)}>
-              <TodayFeed model={positions} />
+              <TodayFeed model={positions} surface={CONNECT_SURFACE} />
             </div>
           ) : null}
           {positions && !side ? (
