@@ -3,9 +3,9 @@ import type { AllTime } from "./positions-view";
 
 /**
  * Pure: the Today page's "Falcon vs Yours" card (today/TodayPositions.tsx).
- * Two portfolios side by side: the member's, and Falcon Duo, Falcon's own
- * paper portfolio started with the same money (the Analyst Office's Twin:
- * twin_books and twin_trades). Until Falcon has built it (no paper trade
+ * Two portfolios side by side: the member's, and Falcon Duo, a
+ * paper copy of the member's portfolio that Falcon improves in their style
+ * (the Analyst Office's Twin: twin_books and twin_trades). Until Falcon has made its first changes (no paper trade
  * yet) both sides show the member's portfolio (same holdings, weights, value
  * and cost), so both lines, both values and both weight columns match and
  * "vs. You" is 0.00%. Once it has traded, `falconTwin` shows Falcon Duo's own

@@ -1,14 +1,18 @@
 /**
  * The Twin's book (twin_books) and its paper fills (twin_trades, insert
- * only, like fund_trades): Falcon's own paper portfolio, started with the
- * same money as a member's. The rules are fixed in code, as the fund's
- * Investment Committee limits were: one build round (Falcon picks its whole
- * portfolio at once, exempt from the trade counts, at most one a day), then
+ * only, like fund_trades): Falcon Duo, a paper copy of a member's portfolio
+ * that Falcon improves in the member's own style (the same kinds of assets,
+ * a similar level of risk, their reasons for each stock). Off until the
+ * member starts it (`enabled_at`); pause stops its rounds; reset archives the
+ * book and starts a new copy. The rules are fixed in code, as the fund's
+ * Investment Committee limits were: one first round (Falcon improves the
+ * whole copy at once, exempt from the trade counts, at most one a day), then
  * at most one decision round per member per day (an event on a name it
  * holds, or the weekly review); at most 3 trades a day and 10 a week; no
  * position over 25% and no sector over 40% of the book; no shorts and no
- * leverage. The database holds the trade counts, the build day and the
- * no-short rule too. Every trade is shown with the paper label (PAPER_LABEL).
+ * leverage. The database holds the trade counts, the build day, the no-short
+ * rule and no fills while off too. Every trade is shown with the paper label
+ * (PAPER_LABEL).
  */
 
 import type { Db } from "./db.ts";
@@ -45,14 +49,29 @@ export function needsBuild(book: Pick<TwinBook, "builtAt">): boolean {
   return book.builtAt === null;
 }
 
-/** Whether a build round may run on `day`: the book is active and none ran today (and no decision round either). Pure. */
-export function buildAllowed(book: Pick<TwinBook, "status" | "lastBuildDay" | "lastRoundDay">, day: string): boolean {
-  return book.status === "active" && book.lastBuildDay !== day && book.lastRoundDay !== day;
+/**
+ * Whether Falcon Duo runs for this book: the member started it (enabledAt)
+ * and it is neither paused nor archived. Off by default: a book made on a
+ * save or by Meet Falcon waits for the member's Start Duo. Pure.
+ */
+export function duoOn(book: Pick<TwinBook, "status" | "enabledAt">): boolean {
+  return book.status === "active" && book.enabledAt !== null;
 }
 
-/** Whether a decision round may run: the book is active, none ran today, and it had an event (or it is the weekly review). Pure. */
-export function roundAllowed(book: Pick<TwinBook, "status" | "lastRoundDay">, day: string, holdingsHadEvent: boolean): boolean {
-  return book.status === "active" && book.lastRoundDay !== day && holdingsHadEvent;
+/** What the member sees: off (never started, or no book), on, paused. Pure. */
+export function duoState(book: Pick<TwinBook, "status" | "enabledAt"> | null): "off" | "on" | "paused" {
+  if (!book || book.status === "archived" || book.enabledAt === null) return "off";
+  return book.status === "paused" ? "paused" : "on";
+}
+
+/** Whether a build round may run on `day`: Duo is on and none ran today (and no decision round either). Pure. */
+export function buildAllowed(book: Pick<TwinBook, "status" | "enabledAt" | "lastBuildDay" | "lastRoundDay">, day: string): boolean {
+  return duoOn(book) && book.lastBuildDay !== day && book.lastRoundDay !== day;
+}
+
+/** Whether a decision round may run: Duo is on, none ran today, and it had an event (or it is the weekly review). Pure. */
+export function roundAllowed(book: Pick<TwinBook, "status" | "enabledAt" | "lastRoundDay">, day: string, holdingsHadEvent: boolean): boolean {
+  return duoOn(book) && book.lastRoundDay !== day && holdingsHadEvent;
 }
 
 /** Positions after a fill (shares never below zero; cost is the average paid). Pure. */
@@ -69,21 +88,26 @@ export function applyFill(positions: readonly TwinPosition[], t: Pick<TwinTrade,
   return out.filter((p) => p.shares > 0);
 }
 
-/** The member's book, created from their holdings the first time (the copy starts identical). */
+/** Seed positions as stored: positive shares, tickers upper case. Pure. */
+export function cleanSeed(positions: readonly TwinPosition[]): TwinPosition[] {
+  return positions.filter((p) => p.shares > 0).map((p) => ({ ticker: p.ticker.trim().toUpperCase(), shares: p.shares, cost: p.cost }));
+}
+
+/** The member's live book, created from their holdings the first time (the copy starts identical), off until they start Duo. */
 export async function ensureBook(db: Db, userId: string, seed: { positions: TwinPosition[]; cash: number; value: number; currency?: string }): Promise<TwinBook> {
-  const clean = seed.positions.filter((p) => p.shares > 0).map((p) => ({ ticker: p.ticker.trim().toUpperCase(), shares: p.shares, cost: p.cost }));
   const r = await db.query<{ r: Row }>(
-    `insert into public.twin_books (user_id, currency, start_value, seed, cash, positions)
-     values ($1, $2, $3, $4::jsonb, $5, $4::jsonb)
-     on conflict (user_id) do update set updated_at = public.twin_books.updated_at
+    `insert into public.twin_books (user_id, currency, start_value, seed, seed_cash, cash, positions)
+     values ($1, $2, $3, $4::jsonb, $5, $5, $4::jsonb)
+     on conflict (user_id) where status <> 'archived' do update set updated_at = public.twin_books.updated_at
      returning to_jsonb(twin_books) as r`,
-    [userId, seed.currency ?? "USD", Math.max(0, seed.value), JSON.stringify(clean), seed.cash],
+    [userId, seed.currency ?? "USD", Math.max(0, seed.value), JSON.stringify(cleanSeed(seed.positions)), seed.cash],
   );
   return bookFromRow(r.rows[0]!.r);
 }
 
+/** The member's live book (not archived), or null. */
 export async function getBook(db: Db, userId: string): Promise<TwinBook | null> {
-  const r = await db.query<{ r: Row }>("select to_jsonb(b) as r from public.twin_books b where user_id = $1", [userId]);
+  const r = await db.query<{ r: Row }>("select to_jsonb(b) as r from public.twin_books b where user_id = $1 and status <> 'archived'", [userId]);
   return r.rows[0] ? bookFromRow(r.rows[0].r) : null;
 }
 
@@ -144,7 +168,7 @@ export async function recordTwinTrade(db: Db, book: TwinBook, f: FillInput): Pro
  */
 export async function claimBuild(db: Db, bookId: string, day: string): Promise<boolean> {
   const r = await db.query(
-    "update public.twin_books set last_build_day = $2, last_round_day = $2, updated_at = now() where id = $1 and status = 'active' and last_build_day is distinct from $2::date and last_round_day is distinct from $2::date returning id",
+    "update public.twin_books set last_build_day = $2, last_round_day = $2, updated_at = now() where id = $1 and status = 'active' and enabled_at is not null and last_build_day is distinct from $2::date and last_round_day is distinct from $2::date returning id",
     [bookId, day],
   );
   return r.rows.length > 0;
@@ -155,27 +179,15 @@ export async function markBuilt(db: Db, bookId: string): Promise<void> {
   await db.query("update public.twin_books set built_at = coalesce(built_at, now()), updated_at = now() where id = $1", [bookId]);
 }
 
-/**
- * A book made before Falcon built its own portfolios started as a copy of
- * the member's holdings. If it never traded, it becomes cash equal to its
- * start value before its build round (started now). Null when it has a trade.
- */
-export async function resetBookToCash(db: Db, bookId: string): Promise<TwinBook | null> {
-  const r = await db.query<{ r: Row }>(
-    `update public.twin_books b set seed = '[]'::jsonb, positions = '[]'::jsonb, cash = b.start_value, seeded_at = now(), updated_at = now()
-     where b.id = $1 and b.built_at is null and not exists (select 1 from public.twin_trades t where t.book_id = b.id)
-     returning to_jsonb(b) as r`,
-    [bookId],
-  );
-  return r.rows[0] ? bookFromRow(r.rows[0].r) : null;
-}
-
 /** Marks today's decision round as run (one a day). */
 export async function markRound(db: Db, bookId: string, day: string): Promise<void> {
   await db.query("update public.twin_books set last_round_day = $2, updated_at = now() where id = $1", [bookId, day]);
 }
 
-export async function listTwinTrades(db: Db, userId: string, limit = 50): Promise<TwinTrade[]> {
-  const r = await db.query<{ r: Row }>("select to_jsonb(t) as r from public.twin_trades t where user_id = $1 order by at desc limit $2", [userId, Math.max(1, Math.min(500, limit))]);
+/** The member's paper trades, newest first; with `bookId`, that book's only (a Reset leaves the old book's trades on record). */
+export async function listTwinTrades(db: Db, userId: string, limit = 50, bookId: string | null = null): Promise<TwinTrade[]> {
+  const r = bookId
+    ? await db.query<{ r: Row }>("select to_jsonb(t) as r from public.twin_trades t where user_id = $1 and book_id = $3 order by at desc limit $2", [userId, Math.max(1, Math.min(500, limit)), bookId])
+    : await db.query<{ r: Row }>("select to_jsonb(t) as r from public.twin_trades t where user_id = $1 order by at desc limit $2", [userId, Math.max(1, Math.min(500, limit))]);
   return r.rows.map((x) => tradeFromRow(x.r));
 }

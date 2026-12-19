@@ -6,7 +6,7 @@
  *   office_docs       search the office's documents (summaries and ids); free, the first place Falcon looks
  *   office_doc        one document whole: rendered text, its figures with sources, its input chain
  *   office_portfolio  the member's own positions as weights and returns, latest risk brief, theses and watch rules
- *   office_twin       Falcon Duo (Falcon's own paper portfolio, started with the member's money) as weights, its trades and reasons, against the real one
+ *   office_twin       Falcon Duo (a paper copy of the member's portfolio Falcon improves in their style; off until started) as weights, its trades and reasons, against the real one
  *
  * The member's own money never reaches the model: office_portfolio and
  * office_twin return weights, percent returns, tickers, theses and rules, never
@@ -148,7 +148,7 @@ export const OFFICE_TOOLS = [
   {
     name: "office_twin",
     description:
-      "Falcon Duo, Falcon's own paper portfolio, started with the same money as the member's portfolio and built and managed by the office: what it holds now as weights, every paper trade (what it did, its size as a % of Falcon Duo, Falcon's reason), and how it compares with the member's real portfolio (weights side by side, Falcon Duo's change since it started, %). It never gives dollar amounts or share counts. Every trade is on paper and labelled \"On paper, not advice\". Until Falcon has built it, it holds no positions of its own yet.",
+      "Falcon Duo, a paper copy of the member's portfolio that Falcon improves in the member's own style (the same kinds of assets, a similar level of risk, their reasons for each stock) and manages: whether it is off, on or paused, what it holds now as weights, every paper trade (what it did, its size as a % of Falcon Duo, Falcon's reason), and how it compares with the member's real portfolio (weights side by side, Falcon Duo's change since it started, %). It never gives dollar amounts or share counts. Every trade is on paper and labelled \"On paper, not advice\". It is off until the member starts it on Today; until Falcon's first changes it is the plain copy.",
     input_schema: {
       type: "object",
       properties: { trades: { type: "integer", minimum: 0, maximum: 30, description: "Recent paper trades to include (default 10)." } },
@@ -379,7 +379,7 @@ export function twinTradeFacts(d: Pick<OfficeDoc, "facts" | "body">): { action: 
 
 /** office_twin's result: the copy (the book, or the member's holdings when no book exists yet) as weights, trades and the comparison; never a dollar amount or share count. Pure. */
 export function twinResult(
-  book: Pick<TwinBook, "status" | "seededAt" | "startValue" | "cash" | "positions" | "currency"> | null,
+  book: Pick<TwinBook, "status" | "enabledAt" | "seededAt" | "startValue" | "cash" | "positions" | "currency"> | null,
   trades: TwinTradeIn[],
   h: OfficeHoldings | null,
   prices: Record<string, number>,
@@ -416,15 +416,17 @@ export function twinResult(
   const tickers = [...new Set([...copy.map((c) => c.ticker), ...yours.keys()])].sort();
   return {
     label: PAPER_LABEL,
-    status: book ? book.status : "copy",
+    status: !book ? "copy" : book.enabledAt === null ? "off" : book.status,
     ...(book
       ? {
           startedAt: book.seededAt,
           ...(twinValue !== null ? { cashPct: pctOf(book.cash, twinValue) } : {}),
           ...(twinValue !== null && book.startValue > 0 ? { twinChangePct: round(((twinValue - book.startValue) / book.startValue) * 100, 2) } : {}),
         }
-      : { note: "Falcon Duo does not exist yet: Falcon builds it from the member's starting money. The weights shown are the member's own." }),
-    ...(book && !trades.length ? { note: "Falcon has not built Falcon Duo yet: it is still the member's starting money." } : {}),
+      : { note: "Falcon Duo is off: the member has not started it. Once started it is a paper copy of their portfolio that Falcon improves in their style. The weights shown are the member's own." }),
+    ...(book && !trades.length
+      ? { note: book.enabledAt === null ? "Falcon Duo is off: the member has not started it (the Activate card on Today, or Start Duo on the Falcon vs Yours card)." : "Falcon has not made its first changes yet: Falcon Duo is still the paper copy of the member's portfolio." }
+      : {}),
     holdings: tickers.slice(0, 60).map((t) => ({ ticker: t, twinWeightPct: twinWeight(t), yourWeightPct: yours.has(t) ? round(yours.get(t)!.weight, 1) : 0 })),
     trades: trades.map((t) => ({
       day: t.day,
@@ -597,7 +599,9 @@ async function dispatch(name: string, i: Input, ctx: OfficeToolContext): Promise
     case "office_twin": {
       const userId = needMember(ctx);
       const n = Math.max(0, Math.min(30, int(i.trades) ?? 10));
-      const [book, trades, h] = await Promise.all([getBook(db, userId), n ? listTwinTrades(db, userId, n) : Promise.resolve([]), ctx.holdings()]);
+      const [book, h] = await Promise.all([getBook(db, userId), ctx.holdings()]);
+      // The live book's trades only: a Reset leaves the old book's on record.
+      const trades = book && n ? await listTwinTrades(db, userId, n, book.id) : [];
       // The reasons: each trade's twin_trade document (the member's own), rendered.
       const ids = trades.map((t) => t.docId).filter((d): d is string => !!d);
       const reasons = new Map<string, { reason: string } & ReturnType<typeof twinTradeFacts>>();

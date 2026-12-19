@@ -52,13 +52,13 @@ export function followUpsAllowed(job: Pick<Job, "layer"> | null, config: Pick<Of
   return config.schedulesOn || job?.layer === "requested";
 }
 
-/** Members whose active paper portfolio holds any of the tickers. */
+/** Members with Falcon Duo on (started, not paused) whose paper portfolio holds any of the tickers. */
 export async function twinHoldersOf(db: Db, tickers: readonly string[]): Promise<string[]> {
   const list = cleanTickers(tickers);
   if (!list.length) return [];
   const r = await db.query<{ user_id: string }>(
     `select b.user_id::text as user_id from public.twin_books b
-      where b.status = 'active'
+      where b.status = 'active' and b.enabled_at is not null
         and exists (select 1 from jsonb_array_elements(b.positions) e where upper(e->>'ticker') = any($1::text[]) and (e->>'shares')::numeric > 0)`,
     [list],
   );
@@ -77,8 +77,8 @@ export function twinScheduleDue(nowMs: number): { build: boolean; review: boolea
 
 /**
  * The Twin's scheduled rounds (the scheduled function, every 10 minutes):
- * a build job for every active book not built yet and a weekly review job
- * for every built one, when due (twinScheduleDue). One job a member a day
+ * a build job for every book with Duo on (started by its member, not
+ * paused) not built yet and a weekly review job for every built one, when due (twinScheduleDue). One job a member a day
  * each (the key carries the day); a book that already had a round today
  * ends its job without a model call. Nothing while OFFICE_SCHEDULES or
  * OFFICE_TWIN is off. Never throws.
@@ -92,7 +92,7 @@ export async function enqueueTwinSchedule(db: Db, config: OfficeConfig, nowMs = 
   try {
     const r = await db.query<{ user_id: string; built: boolean }>(
       `select b.user_id::text as user_id, b.built_at is not null as built from public.twin_books b
-        where b.status = 'active' and b.last_round_day is distinct from $1::date
+        where b.status = 'active' and b.enabled_at is not null and b.last_round_day is distinct from $1::date
         order by b.created_at limit 500`,
       [day],
     );

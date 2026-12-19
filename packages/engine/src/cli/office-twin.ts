@@ -8,9 +8,9 @@
  * Prints what the round decided and its cost; never prints dollar amounts
  * or quantities of the member's real portfolio.
  *
- *   pnpm --filter @falcon/engine run office-twin -- --user <uuid>                 # a real round (makes the book from their portfolio's value first)
+ *   pnpm --filter @falcon/engine run office-twin -- --user <uuid>                 # a real round (only when the member has started Duo; makes the book as a copy of their portfolio first)
  *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --review        # the weekly review instead of an event round
- *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --dry-run       # mock model, real data, nothing written (the book copied into memory)
+ *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --dry-run       # mock model, real data, nothing written (the book copied into memory, as if Duo were on)
  *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --dry-run --last-close   # same, filling in memory at the last close
  *   pnpm --filter @falcon/engine run office-twin -- --fixture                     # in memory: a fixture book and fixture research, real quotes and the model
  *   pnpm --filter @falcon/engine run office-twin -- --fixture --last-close        # the fixture may fill at the last close (market shut)
@@ -27,7 +27,7 @@ import { openOfficeDb } from "../office/db.ts";
 import { codeOnlyCompliance } from "../office/docs.ts";
 import { dbTwinStore, defaultTwinDeps, memoryTwinStore, runTwinRound, type MemoryTwinState, type TwinRoundResult } from "../office/handlers/twin.ts";
 import { nyDay } from "../office/keys.ts";
-import { syncTwinBook } from "../office/twin-book.ts";
+import { seedFromPortfolio, syncTwinBook } from "../office/twin-book.ts";
 import type { OfficeDoc, TwinBook } from "../office/types.ts";
 
 const args = process.argv.slice(2);
@@ -74,10 +74,16 @@ async function real(userId: string) {
     let state: MemoryTwinState | null = null;
     if (dry) {
       // Nothing written: the book is copied into memory; research, trade days and the risk brief are read from the database.
-      const book = await deps.store.getBook(userId);
+      // As if the member had pressed Start Duo: switched on, and an unbuilt book that never traded copies the portfolio as it is now.
+      const stored = await deps.store.getBook(userId);
+      let book = stored ? { ...stored, status: "active" as const, enabledAt: stored.enabledAt ?? new Date().toISOString() } : null;
+      if (book && !book.builtAt && !(await deps.store.tradeDays(userId)).length) {
+        const seed = await seedFromPortfolio(db, userId);
+        if (seed.value > 0) book = { ...book, seed: seed.positions, positions: seed.positions, cash: seed.cash, seedCash: seed.cash, startValue: seed.value };
+      }
       state = { books: book ? [book] : [], trades: [], docs: [], runs: [], feed: [] };
       const live = dbTwinStore(db);
-      deps.store = { ...memoryTwinStore(state), sharedDocs: live.sharedDocs, riskBrief: live.riskBrief, tradeDays: live.tradeDays };
+      deps.store = { ...memoryTwinStore(state), sharedDocs: live.sharedDocs, riskBrief: live.riskBrief, tradeDays: live.tradeDays, keptNames: live.keptNames };
       deps.model = mockModel();
       if (flag("last-close")) deps.maxQuoteAgeMs = 4 * 86_400_000;
       console.log(`[office-twin] dry run: ${book ? `book ${book.builtAt ? "built" : "not built yet"}, ${book.positions.length} positions` : "no book"}`);
@@ -113,7 +119,7 @@ function fixtureBook(): TwinBook {
     { ticker: "XAR", shares: 3, cost: 180 },
     { ticker: "VOOG", shares: 1, cost: 380 },
   ];
-  return { id: "fixture-book", userId: FIXTURE_USER, status: "active", currency: "USD", seededAt: "2026-12-12T15:00:00Z", startValue: 2000, seed: positions, cash: 40, positions, lastRoundDay: null, builtAt: "2026-12-12T15:00:00Z", lastBuildDay: "2026-12-12", createdAt: "2026-12-12T15:00:00Z", updatedAt: "2026-12-12T15:00:00Z" };
+  return { id: "fixture-book", userId: FIXTURE_USER, status: "active", enabledAt: "2026-12-12T15:00:00Z", archivedAt: null, promptHiddenAt: null, currency: "USD", seededAt: "2026-12-12T15:00:00Z", startValue: 2000, seed: positions, seedCash: 40, cash: 40, positions, lastRoundDay: null, builtAt: "2026-12-12T15:00:00Z", lastBuildDay: "2026-12-12", createdAt: "2026-12-12T15:00:00Z", updatedAt: "2026-12-12T15:00:00Z" };
 }
 
 /** Fixture research on the book's names, clearly marked; it never leaves this process. */

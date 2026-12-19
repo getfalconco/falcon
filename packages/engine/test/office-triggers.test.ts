@@ -141,3 +141,28 @@ test("the Twin's schedule queues a build for a book not built and nothing while 
   const enq = on.sql.filter((x) => x.includes("office_job_enqueue"));
   assert.equal(enq.length, 1);
 });
+
+test("the Twin's schedule and event rounds pick only books whose member started Duo and did not pause it", async () => {
+  const wed = Date.parse("2026-12-16T16:30:00Z"); // Wednesday 11:30 New York
+  const books = [
+    { user_id: "00000000-0000-4000-8000-0000000000b1", status: "active", enabled_at: null, built: false },
+    { user_id: "00000000-0000-4000-8000-0000000000b2", status: "paused", enabled_at: "2026-12-10T00:00:00Z", built: false },
+    { user_id: "00000000-0000-4000-8000-0000000000b3", status: "active", enabled_at: "2026-12-10T00:00:00Z", built: false },
+    { user_id: "00000000-0000-4000-8000-0000000000b4", status: "archived", enabled_at: "2026-12-01T00:00:00Z", built: true },
+  ];
+  // Answers the book queries the way Postgres would, from the statement's own conditions.
+  const db = recorder();
+  const base = db.query.bind(db);
+  db.query = async <R extends Record<string, unknown>>(text: string, values?: unknown[]) => {
+    if (!text.includes("from public.twin_books")) return base<R>(text, values);
+    db.sql.push(text);
+    const on = books.filter((b) => (!text.includes("b.status = 'active'") || b.status === "active") && (!text.includes("b.enabled_at is not null") || b.enabled_at !== null));
+    return { rows: on.map((b) => ({ user_id: b.user_id, built: b.built })) as unknown as R[] };
+  };
+  const r = await enqueueTwinSchedule(db, cfg({ OFFICE_SCHEDULES: "1", OFFICE_TWIN: "1" }), wed);
+  assert.equal(r.builds, 1, "only the book that is on gets its first round");
+  const enq = db.sql.filter((x) => x.includes("office_job_enqueue"));
+  assert.equal(enq.length, 1);
+  const ev = await afterDocCleared(db, note("test_report"), { layer: "requested" }, cfg({ OFFICE_TWIN: "1" }));
+  assert.equal(ev.twin.queued, 1, "an event round only for the book that is on");
+});

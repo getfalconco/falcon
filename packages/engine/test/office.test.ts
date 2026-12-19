@@ -327,9 +327,9 @@ test("the Twin: 3 trades a day, 10 in 7 days, one round a day on an event, fills
   const week = ["2026-12-13", "2026-12-14", "2026-12-14", "2026-12-15", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-17", "2026-12-18"];
   assert.equal(tradesLeft(week, "2026-12-19"), 1);
   assert.equal(tradesLeft([...week, "2026-12-12", "2026-12-12"], "2026-12-19"), 1, "older than 7 days does not count");
-  assert.ok(roundAllowed({ status: "active", lastRoundDay: "2026-12-18" }, "2026-12-19", true));
-  assert.ok(!roundAllowed({ status: "active", lastRoundDay: "2026-12-19" }, "2026-12-19", true));
-  assert.ok(!roundAllowed({ status: "active", lastRoundDay: null }, "2026-12-19", false));
+  assert.ok(roundAllowed({ status: "active", enabledAt: "2026-12-01T00:00:00Z", lastRoundDay: "2026-12-18" }, "2026-12-19", true));
+  assert.ok(!roundAllowed({ status: "active", enabledAt: "2026-12-01T00:00:00Z", lastRoundDay: "2026-12-19" }, "2026-12-19", true));
+  assert.ok(!roundAllowed({ status: "active", enabledAt: "2026-12-01T00:00:00Z", lastRoundDay: null }, "2026-12-19", false));
   const pos = [{ ticker: "MP", shares: 10, cost: 50 }];
   assert.deepEqual(applyFill(pos, { ticker: "MP", side: "buy", shares: 10, fillPrice: 40 }), [{ ticker: "MP", shares: 20, cost: 45 }]);
   assert.deepEqual(applyFill(pos, { ticker: "MP", side: "sell", shares: 10, fillPrice: 40 }), []);

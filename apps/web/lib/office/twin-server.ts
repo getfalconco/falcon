@@ -1,8 +1,10 @@
 /**
  * The Twin (Falcon Duo) on the website (server only): keeping a member's
  * book in step with its lifecycle (packages/engine/src/office/twin-book.ts:
- * cash equal to their portfolio until Falcon builds it), and Falcon Duo's
- * side of the Falcon vs Yours card once it has traded
+ * a paper copy of their portfolio, off until they start it), its state and
+ * the member's Start, Pause, Resume, Reset and Not now (duoView, duoAction,
+ * /api/today/duo), and Falcon Duo's side of the Falcon vs Yours card once
+ * it has traded
  * (lib/workspace/twin.ts FalconAnswer), served with the member's history by
  * /api/portfolio/equity?twin=1. Every figure from code at live prices; the
  * browser gets values and weights, never the copy's quantities. Reads the
@@ -10,7 +12,8 @@
  */
 
 import { getBook, listTwinTrades, officeDb, type TwinBook, type TwinTrade } from "./server";
-import { syncTwinBook } from "../../../../packages/engine/src/office/twin-book.ts";
+import { duoPromptDue, hideDuoPrompt, pauseDuo, resetDuo, resumeDuo, seedFromPortfolio, startDuo, syncTwinBook } from "../../../../packages/engine/src/office/twin-book.ts";
+import { duoState } from "../../../../packages/engine/src/office/twin.ts";
 import { quoteSymbol } from "../portfolio-holdings";
 import { liveQuotes } from "../portfolio-prices";
 import { downsample, seriesSymbol, snapshotPoints, type HoldingsSnapshot, type PriceSeries } from "../workspace/equity";
@@ -30,6 +33,42 @@ export async function syncMemberTwin(userId: string, reseed: boolean): Promise<v
   } catch (err) {
     console.error("[office twin] sync failed", (err as { code?: string }).code ?? "exception");
   }
+}
+
+/** What Today needs about Falcon Duo: off, on or paused (`none`: nothing in US dollars to copy), whether the Activate popup may show, and whether Falcon has made its first changes. */
+export type DuoView = { state: "none" | "off" | "on" | "paused"; prompt: boolean; built: boolean };
+
+/** The member's Falcon Duo as Today shows it. Null on a server without the office's database. */
+export async function duoView(userId: string, nowMs = Date.now()): Promise<DuoView | null> {
+  const db = officeDb();
+  if (!db) return null;
+  const book = await getBook(db, userId);
+  if (!book) {
+    const seed = await seedFromPortfolio(db, userId);
+    return seed.value > 0 ? { state: "off", prompt: duoPromptDue(null, nowMs), built: false } : { state: "none", prompt: false, built: false };
+  }
+  return { state: duoState(book), prompt: duoPromptDue(book, nowMs), built: book.builtAt !== null };
+}
+
+export type DuoAction = "start" | "pause" | "resume" | "reset" | "later";
+
+/** The member's choice, then their Falcon Duo as Today shows it. `nothing_to_copy` when there is nothing in US dollars to start from. */
+export async function duoAction(userId: string, action: DuoAction, nowMs = Date.now()): Promise<{ view: DuoView; ok: boolean; why?: string } | null> {
+  const db = officeDb();
+  if (!db) return null;
+  let ok = true;
+  let why: string | undefined;
+  if (action === "later") {
+    // Not now on a member with no book yet: the copy is made (off) so the choice has a place to live.
+    if (!(await getBook(db, userId))) await syncTwinBook(db, userId, { reseed: false });
+    await hideDuoPrompt(db, userId);
+  } else {
+    const r = action === "start" ? await startDuo(db, userId) : action === "pause" ? await pauseDuo(db, userId) : action === "resume" ? await resumeDuo(db, userId) : await resetDuo(db, userId);
+    ok = r.ok;
+    why = r.why;
+  }
+  const view = await duoView(userId, nowMs);
+  return view ? { view, ok, ...(why ? { why } : {}) } : null;
 }
 
 /** The copy as the card's history reads it, with each seed position's cost. */
@@ -53,7 +92,7 @@ export async function memberTwin(userId: string): Promise<TwinForCard | null> {
   try {
     const book = await getBook(db, userId);
     if (!book) return null;
-    const trades = await listTwinTrades(db, userId, 500);
+    const trades = await listTwinTrades(db, userId, 500, book.id);
     return trades.length ? forCard(book, trades) : null;
   } catch (err) {
     console.error("[office twin] read failed", (err as { code?: string }).code ?? "exception");

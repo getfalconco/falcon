@@ -275,17 +275,25 @@ export type TwinPosition = { ticker: string; shares: number; cost: number | null
 export type TwinBook = {
   id: string;
   userId: string;
-  status: "active" | "paused";
+  /** archived: a book a Reset retired (read only; its trades stay). */
+  status: "active" | "paused" | "archived";
+  /** When the member started Falcon Duo; null while it is off (no build, no rounds). */
+  enabledAt: string | null;
+  archivedAt: string | null;
+  /** When the member chose Not now on the Activate popup. */
+  promptHiddenAt: string | null;
   currency: string;
   seededAt: string;
   startValue: number;
   /** The member's holdings the copy started from. */
   seed: TwinPosition[];
+  /** The US dollar cash the copy started with (null on books made before 2026-12-19). */
+  seedCash: number | null;
   cash: number;
   /** Cached from the seed and the trades. */
   positions: TwinPosition[];
   lastRoundDay: string | null;
-  /** When the build round filled (Falcon's own portfolio); null until then. */
+  /** When the first round filled (the copy improved in the member's style); null until then. */
   builtAt: string | null;
   /** The day of the last build round (one a day). */
   lastBuildDay: string | null;

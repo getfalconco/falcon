@@ -186,7 +186,7 @@ test("office_twin: without a book the weights are the member's own; every trade 
   const tf = twinTradeFacts(doc);
   assert.deepEqual(tf, { action: "trim", sizePct: 20, weightAfterPct: 20 });
   const trade = { day: "2026-12-19", at: "2026-12-19T15:30:00Z", ticker: "MP", side: "sell" as const, docId: "od_x", reason: "Cut MP after the guidance", ...tf };
-  const book = { status: "active" as const, seededAt: "2026-12-18T00:00:00Z", startValue: 1100, cash: 227, currency: "USD", positions: [{ ticker: "MP", shares: 5, cost: 60 }, { ticker: "AAPL", shares: 3, cost: 150 }] };
+  const book = { status: "active" as const, enabledAt: "2026-12-18T00:00:00Z", seededAt: "2026-12-18T00:00:00Z", startValue: 1100, cash: 227, currency: "USD", positions: [{ ticker: "MP", shares: 5, cost: 60 }, { ticker: "AAPL", shares: 3, cost: 150 }] };
   const r = twinResult(book, [trade], HOLDINGS, prices);
   assert.equal(r.trades[0]!.label, PAPER_LABEL);
   assert.equal(r.trades[0]!.action, "trimmed");
@@ -210,7 +210,7 @@ test("office_portfolio and office_twin never carry the member's dollar amounts o
     cash: 808.08,
     asOf: "2026-12-19T15:00:00Z",
   };
-  const book = { status: "active" as const, seededAt: "2026-12-18T00:00:00Z", startValue: 3700.06, cash: 911.19, currency: "USD", positions: [{ ticker: "MP", shares: 12.75, cost: 61.37 }, { ticker: "AAPL", shares: 9.5, cost: 151.11 }] };
+  const book = { status: "active" as const, enabledAt: "2026-12-18T00:00:00Z", seededAt: "2026-12-18T00:00:00Z", startValue: 3700.06, cash: 911.19, currency: "USD", positions: [{ ticker: "MP", shares: 12.75, cost: 61.37 }, { ticker: "AAPL", shares: 9.5, cost: 151.11 }] };
   const trade = { day: "2026-12-19", at: "2026-12-19T15:30:00Z", ticker: "MP", side: "sell" as const, docId: "od_x", reason: "In my copy I trimmed MP from 25.8% to 18.2% of the portfolio, because of the guidance.", action: "trim", sizePct: 7.6, weightAfterPct: 18.2 };
   const outputs = [JSON.stringify(portfolioResult(money, null, [], [])), JSON.stringify(twinResult(book, [trade], money, { MP: 45.53, AAPL: 233.47 })), JSON.stringify(twinResult(null, [], money, { MP: 45.53, AAPL: 233.47 }))];
   const amounts = ["17.25", "61.37", "1043.29", "45.53", "774.01", "269.28", "9.5", "151.11", "1435.55", "233.47", "2217.97", "782.42", "2991.98", "2478.84", "513.14", "808.08", "3700.06", "911.19", "12.75"];

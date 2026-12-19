@@ -5,8 +5,10 @@
  * at most 3 trades a day and 10 a week, no shorts, no leverage), sized by
  * code (the model picks a size word, never a figure), and filled only at a
  * quote that passes the quote check. The book trades the names it holds and
- * the round's candidates (code's list of US stocks and funds with data); a
- * member's real holdings never enter it (book lifecycle: twin-book.ts).
+ * the round's candidates (code's list of US stocks and funds with data, in
+ * the member's kinds of assets); the member's real holdings enter it only as
+ * the copy it started from (book lifecycle: twin-book.ts), and the style's
+ * risk band and the names they gave a reason for hold in every round.
  * Reasons carry no digits of their own: a figure is a fact token ({F3}) from
  * the round's facts, which code computed. Pure.
  */
@@ -166,6 +168,10 @@ export type ClipInput = {
   sectorOf: (ticker: string) => string | null;
   /** Fact ids a reason may cite (the round's facts). */
   facts?: ReadonlySet<string>;
+  /** Names the member gave a reason for whose sell rule has not fired: never sold in full. */
+  keep?: ReadonlySet<string>;
+  /** The style's risk band: an order that takes the portfolio's risk (weighted volatility) outside `anchor` +- `band` (a fraction of it), further than it was, is dropped. */
+  risk?: { volOf: (ticker: string) => number; anchor: number; band: number };
 };
 
 const floor4 = (x: number) => Math.floor(x * 1e4 + 1e-9) / 1e4;
@@ -178,7 +184,10 @@ const floor4 = (x: number) => Math.floor(x * 1e4 + 1e-9) / 1e4;
  * (no leverage, a 0.5% margin for the fill), nor takes the position above
  * 25% or its sector above 40% of the copy. A position already over a cap is
  * never forced down: the caps only stop buys. Orders below the smallest
- * trade are dropped, and at most `left` orders come out. Pure.
+ * trade are dropped, and at most `left` orders come out. The member's style
+ * holds too: a name in `keep` is never sold in full, and an order that moves
+ * the portfolio's risk out of the `risk` band (or further out) is dropped.
+ * Pure.
  */
 export function clipDecisions(x: ClipInput): { orders: TwinOrder[]; dropped: TwinDropped[] } {
   const dropped: TwinDropped[] = [];
@@ -266,6 +275,21 @@ export function clipDecisions(x: ClipInput): { orders: TwinOrder[]; dropped: Twi
       drop("nothing to trade");
       continue;
     }
+    if (side === "sell" && x.keep?.has(d.ticker) && n >= held - 1e-9) {
+      drop("the member gave a reason for it and its sell rule has not fired");
+      continue;
+    }
+    if (x.risk && x.risk.anchor > 0) {
+      const riskNow = riskAt(shares, x.prices, value, x.risk.volOf);
+      const next = new Map(shares);
+      next.set(d.ticker, side === "sell" ? held - n : held + n);
+      const riskNext = riskAt(next, x.prices, value, x.risk.volOf);
+      const off = (r: number) => Math.max(0, Math.abs(r - x.risk!.anchor) - x.risk!.band * x.risk!.anchor);
+      if (off(riskNext) > 1e-9 && off(riskNext) > off(riskNow) + 1e-12) {
+        drop("it would take the portfolio's risk too far from the member's");
+        continue;
+      }
+    }
     const after = side === "sell" ? held - n : held + n;
     if (side === "sell") cash += n * price;
     else cash -= n * price;
@@ -286,6 +310,13 @@ export function clipDecisions(x: ClipInput): { orders: TwinOrder[]; dropped: Twi
     });
   }
   return { orders, dropped };
+}
+
+/** The weighted volatility of shares at prices over a fixed value (cash counts as none). Pure. */
+function riskAt(shares: ReadonlyMap<string, number>, prices: ReadonlyMap<string, number>, value: number, volOf: (t: string) => number): number {
+  let r = 0;
+  for (const [t, n] of shares) if (n > 0) r += ((n * (prices.get(t) ?? 0)) / value) * volOf(t);
+  return r;
 }
 
 /* ------------------------------------------------------------------ quotes and fills */

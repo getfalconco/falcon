@@ -1,25 +1,23 @@
 /**
  * The Twin's book lifecycle (spec sections 4 and 7F; README "Twin book
- * lifecycle"). The book is Falcon's own paper portfolio, started with the
- * same money as the member's:
+ * lifecycle"). Falcon Duo is a paper copy of the member's portfolio that
+ * Falcon improves in the member's own style:
  *
  *   1. The book is made the first time a member's portfolio is saved, and
  *      when the Meet Falcon post is written (members who saved before this
- *      existed), as cash equal to their portfolio's value at that moment: US
- *      dollar stocks, ETFs and funds with a ticker at their stored values, and
- *      US dollar cash. Other currencies, options, crypto and futures do not
- *      count.
- *   2. Until Falcon builds it (its build round, handlers/twin.ts), every
- *      later save sets that money again (start value, cash, started time).
- *   3. The build round picks Falcon's whole portfolio from the candidate
- *      universe and fills it; from then on the book is Falcon's own: the
- *      member's later buys, sells, imports and clears never enter it, and
- *      Falcon manages it (twin-plan.ts). The card compares the two as they are.
- *
- * Books made before 2026-12-19 started as a copy of the member's holdings;
- * one that never traded becomes cash at its start value before its build
- * (twin.ts resetBookToCash), one that traded is rebuilt on top of what it
- * holds.
+ *      existed), as a copy of their US dollar stocks, ETFs and funds with a
+ *      ticker and their US dollar cash. Other currencies, options, crypto and
+ *      futures do not count. It is off (`enabled_at` null): no build, no
+ *      rounds, until the member starts Duo.
+ *   2. Until Falcon has built it, every later save copies the portfolio
+ *      again, and Start Duo copies it once more at that moment and switches
+ *      it on (startDuo).
+ *   3. The first round improves the copy in the member's style (twin-build.ts
+ *      style rules, handlers/twin.ts); from then on the book is Falcon's: the
+ *      member's later buys, sells, imports and clears never enter it.
+ *   4. Pause stops its rounds (pauseDuo, resumeDuo); Reset archives the book,
+ *      its trades kept as they are, and starts a new copy of the portfolio as
+ *      it is now, switched on, for the next build window (resetDuo).
  *
  * Reads the member's holdings straight from public.portfolio_positions and
  * public.portfolio_accounts (the same Postgres), so the website and the
@@ -27,7 +25,8 @@
  */
 
 import type { Db } from "./db.ts";
-import { ensureBook, getBook } from "./twin.ts";
+import { callFn } from "./db.ts";
+import { cleanSeed, ensureBook, getBook } from "./twin.ts";
 import { bookFromRow, type Row } from "./rows.ts";
 import type { TwinBook, TwinPosition } from "./types.ts";
 
@@ -93,20 +92,13 @@ export async function seedFromPortfolio(db: Db, userId: string): Promise<TwinSee
   }
 }
 
-/** The book's starting money from the member's holdings: cash equal to their value, no positions (rule 1). Pure. */
-export function startingCash(seed: TwinSeed): TwinSeed {
-  const value = Math.max(0, seed.value);
-  return { positions: [], cash: value, value, currency: seed.currency };
-}
-
-/** Sets the book's starting money again from `seed`, only while it is not built and has no trade (rule 2). Null otherwise. */
+/** Sets the copy again from `seed`, only while the book is not built and has no trade (rule 2). Null otherwise. */
 export async function reseedBook(db: Db, userId: string, seed: TwinSeed): Promise<TwinBook | null> {
-  const start = startingCash(seed);
   const r = await db.query<{ r: Row }>(
-    `update public.twin_books b set seed = '[]'::jsonb, positions = '[]'::jsonb, cash = $2, start_value = $2, currency = $3, seeded_at = now(), updated_at = now()
-     where b.user_id = $1 and b.built_at is null and not exists (select 1 from public.twin_trades t where t.book_id = b.id)
+    `update public.twin_books b set seed = $2::jsonb, positions = $2::jsonb, cash = $3, seed_cash = $3, start_value = $4, currency = $5, seeded_at = now(), updated_at = now()
+     where b.user_id = $1 and b.status <> 'archived' and b.built_at is null and not exists (select 1 from public.twin_trades t where t.book_id = b.id)
      returning to_jsonb(b) as r`,
-    [userId, start.cash, start.currency],
+    [userId, JSON.stringify(cleanSeed(seed.positions)), seed.cash, Math.max(0, seed.value), seed.currency],
   );
   return r.rows[0] ? bookFromRow(r.rows[0].r) : null;
 }
@@ -114,10 +106,10 @@ export async function reseedBook(db: Db, userId: string, seed: TwinSeed): Promis
 export type TwinSync = { book: TwinBook | null; action: "created" | "reseeded" | "kept" | "skipped" };
 
 /**
- * Keeps the member's book in step with the lifecycle: makes it as cash equal
- * to their portfolio's value when there is none (and it is worth something),
- * sets that money again while it is not built (`reseed`, after a save), and
- * otherwise leaves it alone.
+ * Keeps the member's book in step with the lifecycle: makes it as a copy of
+ * their portfolio when there is none (and it is worth something), off; copies
+ * it again while it is not built (`reseed`, after a save); otherwise leaves
+ * it alone.
  */
 export async function syncTwinBook(db: Db, userId: string, o: { reseed: boolean }): Promise<TwinSync> {
   const existing = await getBook(db, userId);
@@ -125,8 +117,89 @@ export async function syncTwinBook(db: Db, userId: string, o: { reseed: boolean 
   const seed = await seedFromPortfolio(db, userId);
   if (!existing) {
     if (!(seed.value > 0)) return { book: null, action: "skipped" };
-    return { book: await ensureBook(db, userId, startingCash(seed)), action: "created" };
+    return { book: await ensureBook(db, userId, seed), action: "created" };
   }
   const next = await reseedBook(db, userId, seed);
   return next ? { book: next, action: "reseeded" } : { book: existing, action: "kept" };
+}
+
+/* ------------------------------------------------------------------ start, pause, reset */
+
+export type DuoChange = { book: TwinBook | null; ok: boolean; why?: "nothing_to_copy" | "no_book" | "not_paused" | "not_on" };
+
+/**
+ * Start Duo: the copy is taken again from the portfolio as it is now (while
+ * the book is not built and never traded) and switched on. The first round
+ * then runs in the next build window (the scheduler, triggers.ts); nothing
+ * is spent here. A paused book is resumed. `nothing_to_copy` when the
+ * member holds nothing in US dollars.
+ */
+export async function startDuo(db: Db, userId: string): Promise<DuoChange> {
+  const seed = await seedFromPortfolio(db, userId);
+  let book = await getBook(db, userId);
+  if (!book) {
+    if (!(seed.value > 0)) return { book: null, ok: false, why: "nothing_to_copy" };
+    book = await ensureBook(db, userId, seed);
+  } else if (seed.value > 0) {
+    book = (await reseedBook(db, userId, seed)) ?? book;
+  }
+  const r = await db.query<{ r: Row }>(
+    `update public.twin_books b set enabled_at = coalesce(b.enabled_at, now()), status = 'active', updated_at = now()
+     where b.id = $1 and b.status <> 'archived' returning to_jsonb(b) as r`,
+    [book.id],
+  );
+  return r.rows[0] ? { book: bookFromRow(r.rows[0].r), ok: true } : { book, ok: false, why: "no_book" };
+}
+
+/** Pause: no build and no rounds until Resume. Only a book that is on. */
+export async function pauseDuo(db: Db, userId: string): Promise<DuoChange> {
+  const r = await db.query<{ r: Row }>(
+    `update public.twin_books b set status = 'paused', updated_at = now()
+     where b.user_id = $1 and b.status = 'active' and b.enabled_at is not null returning to_jsonb(b) as r`,
+    [userId],
+  );
+  return r.rows[0] ? { book: bookFromRow(r.rows[0].r), ok: true } : { book: await getBook(db, userId), ok: false, why: "not_on" };
+}
+
+/** Resume a paused book. */
+export async function resumeDuo(db: Db, userId: string): Promise<DuoChange> {
+  const r = await db.query<{ r: Row }>(
+    `update public.twin_books b set status = 'active', updated_at = now()
+     where b.user_id = $1 and b.status = 'paused' returning to_jsonb(b) as r`,
+    [userId],
+  );
+  return r.rows[0] ? { book: bookFromRow(r.rows[0].r), ok: true } : { book: await getBook(db, userId), ok: false, why: "not_paused" };
+}
+
+/**
+ * Reset: the live book is archived (its trades stay, never changed) and a
+ * new copy of the portfolio as it is now starts, switched on, for the next
+ * build window. One database function, so both happen or neither.
+ */
+export async function resetDuo(db: Db, userId: string): Promise<DuoChange> {
+  const seed = await seedFromPortfolio(db, userId);
+  if (!(seed.value > 0)) return { book: await getBook(db, userId), ok: false, why: "nothing_to_copy" };
+  const row = await callFn<Row>(db, "office_twin_reset", {
+    user_id: userId,
+    currency: seed.currency,
+    start_value: Math.max(0, seed.value),
+    seed: cleanSeed(seed.positions),
+    seed_cash: seed.cash,
+  });
+  return row ? { book: bookFromRow(row), ok: true } : { book: null, ok: false, why: "no_book" };
+}
+
+/** Not now on the Activate popup: remembered on the book (the popup stays away for DUO_PROMPT_QUIET_DAYS). */
+export async function hideDuoPrompt(db: Db, userId: string): Promise<void> {
+  await db.query("update public.twin_books set prompt_hidden_at = now(), updated_at = now() where user_id = $1 and status <> 'archived'", [userId]);
+}
+
+/** Days the Activate popup stays away after Not now. */
+export const DUO_PROMPT_QUIET_DAYS = 7;
+
+/** Whether the Activate popup may show: Duo is off and Not now was not chosen in the last DUO_PROMPT_QUIET_DAYS. Pure. */
+export function duoPromptDue(book: Pick<TwinBook, "status" | "enabledAt" | "promptHiddenAt"> | null, nowMs: number): boolean {
+  if (book && book.enabledAt !== null && book.status !== "archived") return false;
+  const hidden = book?.promptHiddenAt ? Date.parse(book.promptHiddenAt) : null;
+  return hidden === null || nowMs - hidden >= DUO_PROMPT_QUIET_DAYS * 86_400_000;
 }

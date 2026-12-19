@@ -1,5 +1,5 @@
 /**
- * Falcon's own portfolio: the Twin's candidates and its build round, in code
+ * Falcon Duo's candidates, its first round and the member's style, in code
  * (README "Twin book lifecycle", "Build round"). Pure.
  *
  *   - Candidates: US-listed stocks and funds with stored prices (the largest
@@ -10,19 +10,27 @@
  *     value, P/E, forward P/E and dividend yield (Yahoo's quote). Every figure
  *     is a fact with an id; the model may cite one in a reason as {F12} and
  *     never writes a digit itself.
- *   - The build: the model picks 5 to 20 names, each with a weight word
+ *   - The style: the kinds of assets the member's copy holds (single stocks,
+ *     stock funds, bond funds, gold and other commodity funds); only those
+ *     kinds are offered (inStyle). Its risk is the weighted volatility of its
+ *     names (portfolioRisk); a plan that moves it more than STYLE_RISK_BAND,
+ *     or moves more than STYLE_SECTOR_SHIFT of the book between sector
+ *     groups, is scaled back toward the copy (styleBlend). Names the member
+ *     gave a reason for stay unless their sell rule fired (keepNames).
+ *   - The first round: the model picks 5 to 20 names, each with a weight word
  *     (small, standard, core), and a cash word; code turns the words into
  *     target weights, caps one name at 25% and one sector at 40% of the book
- *     (what a cap cuts goes to the other names, else to cash), and sizes the
- *     orders: sells first (names that do not fit, then trims), then buys,
- *     never more than the cash after the sells (no leverage).
+ *     (what a cap cuts goes to the other names, else to cash), applies the
+ *     style rules, and sizes the orders: sells first (names that do not fit,
+ *     then trims), then buys, never more than the cash after the sells (no
+ *     leverage).
  */
 
 import { FactBook } from "../fund/facts.ts";
 import type { Bar } from "../fund/data.ts";
 import type { Fact } from "../fund/types.ts";
 import { TWIN_LIMITS } from "./twin.ts";
-import { cleanReason, minTradeNotional, valueTwin, type TwinDropped, type TwinOrder, type TwinSize } from "./twin-plan.ts";
+import { BROAD_FUNDS, cleanReason, minTradeNotional, valueTwin, type TwinDropped, type TwinOrder, type TwinSize } from "./twin-plan.ts";
 import type { TwinPosition } from "./types.ts";
 
 /* ------------------------------------------------------------------ candidates */
@@ -226,8 +234,8 @@ export function buildTargets(a: BuildAnswer, o: { allowed: ReadonlySet<string>; 
   return { targets, cash: Math.max(0, 1 - targets.reduce((s, t) => s + t.weight, 0)), dropped };
 }
 
-/** The reason a build gives for selling a name it held that is not in its new portfolio (code's words). */
-export const BUILD_EXIT_REASON = "It does not fit the portfolio I built.";
+/** The reason the first round gives for selling a name of the copy that is not in the improved portfolio (code's words). */
+export const BUILD_EXIT_REASON = "I moved this money into names that fit your style better.";
 
 const floor4 = (x: number) => Math.floor(x * 1e4 + 1e-9) / 1e4;
 
@@ -297,6 +305,179 @@ export function buildOrders(x: { positions: readonly TwinPosition[]; cash: numbe
     buys.push(o);
   }
   return { orders: [...sells, ...buys], dropped };
+}
+
+/* ------------------------------------------------------------------ the member's style */
+
+/** The kinds of assets the style keeps to. */
+export type AssetClass = "stock" | "stock_fund" | "bond_fund" | "commodity_fund";
+
+/** Bond and cash-like funds. */
+export const BOND_FUNDS: ReadonlySet<string> = new Set([
+  "TLT", "IEF", "SHY", "BND", "AGG", "SGOV", "BIL", "BNDX", "VGIT", "VGLT", "VGSH", "TIP", "SCHP", "LQD", "HYG", "JNK", "MUB", "GOVT", "IEI", "VCIT", "VCSH", "EMB", "USFR", "TFLO", "SCHZ", "SPTL", "SPTI",
+]);
+/** Gold, silver and other commodity funds. */
+export const COMMODITY_FUNDS: ReadonlySet<string> = new Set(["GLD", "IAU", "GLDM", "SGOL", "SLV", "PPLT", "DBC", "PDBC", "USO", "UNG", "GSG", "DBA"]);
+
+/** A name's kind for the style: a single stock, a stock fund, a bond fund or a commodity fund. Pure. */
+export function assetClassOf(ticker: string, kind: "stock" | "fund"): AssetClass {
+  const t = ticker.toUpperCase();
+  if (BOND_FUNDS.has(t)) return "bond_fund";
+  if (COMMODITY_FUNDS.has(t)) return "commodity_fund";
+  return kind === "fund" ? "stock_fund" : "stock";
+}
+
+/** The kinds of assets in a set of names (the copy's), in a fixed order. Pure. */
+export function styleClasses(names: readonly Pick<TwinCandidate, "ticker" | "kind">[]): AssetClass[] {
+  const got = new Set(names.map((c) => assetClassOf(c.ticker, c.kind)));
+  return (["stock", "stock_fund", "bond_fund", "commodity_fund"] as const).filter((k) => got.has(k));
+}
+
+/** Whether a candidate is one of the style's kinds of assets (always, when the style has none: an empty copy). Pure. */
+export function inStyle(c: Pick<TwinCandidate, "ticker" | "kind">, classes: readonly AssetClass[]): boolean {
+  return !classes.length || classes.includes(assetClassOf(c.ticker, c.kind));
+}
+
+/** The furthest a plan may move the portfolio's risk from the copy's: a fifth either way. */
+export const STYLE_RISK_BAND = 0.2;
+/** The most of the book a plan may move between sector groups (half the summed changes of their weights). */
+export const STYLE_SECTOR_SHIFT = 0.3;
+
+/**
+ * Each name's volatility for the risk measure: its own (three months,
+ * annualized, from the candidates), else the mean of the known ones among
+ * `names`, else 20%. Pure.
+ */
+export function volLookup(cands: readonly Pick<TwinCandidate, "ticker" | "metrics">[], names: readonly string[]): (ticker: string) => number {
+  const vol = new Map(cands.filter((c) => c.metrics.vol !== null && Number.isFinite(c.metrics.vol)).map((c) => [c.ticker, c.metrics.vol!]));
+  const known = names.map((t) => vol.get(t)).filter((v): v is number => v !== undefined);
+  const all = [...vol.values()];
+  const fallback = known.length ? known.reduce((s, v) => s + v, 0) / known.length : all.length ? all.reduce((s, v) => s + v, 0) / all.length : 0.2;
+  return (t) => vol.get(t) ?? fallback;
+}
+
+/** The portfolio's risk: the weighted volatility of its names (cash counts as none). Linear in the weights. Pure. */
+export function portfolioRisk(weights: ReadonlyMap<string, number>, volOf: (ticker: string) => number): number {
+  let r = 0;
+  for (const [t, w] of weights) r += w * volOf(t);
+  return r;
+}
+
+/** A name's sector group for the style: its sector, else bonds, commodities or broad stock funds, else unknown. Pure. */
+export function sectorGroupOf(ticker: string, sectorOf: (t: string) => string | null): string {
+  const t = ticker.toUpperCase();
+  if (BOND_FUNDS.has(t)) return "bonds";
+  if (COMMODITY_FUNDS.has(t)) return "commodities";
+  return sectorOf(t) ?? (BROAD_FUNDS.has(t) || CORE_FUNDS.includes(t) ? "broad" : "unknown");
+}
+
+/** Half the summed changes of the sector groups' weights between two portfolios (0: the same mix, 1: nothing in common). Pure. */
+export function sectorShift(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>, groupOf: (t: string) => string): number {
+  const g = new Map<string, number>();
+  for (const [t, w] of a) g.set(groupOf(t), (g.get(groupOf(t)) ?? 0) + w);
+  for (const [t, w] of b) g.set(groupOf(t), (g.get(groupOf(t)) ?? 0) - w);
+  return [...g.values()].reduce((s, d) => s + Math.abs(d), 0) / 2;
+}
+
+export type StyleBlend = { k: number; weights: Map<string, number>; riskCopy: number; riskPlan: number; riskAfter: number; shiftPlan: number };
+
+/**
+ * The plan scaled back toward the copy as far as the style needs: the
+ * largest share k (0 to 1) of the move from the copy's weights to the plan's
+ * that keeps the risk within STYLE_RISK_BAND of the copy's and the sector
+ * move within STYLE_SECTOR_SHIFT (both are linear in k). k is 1 when the
+ * plan already fits. Pure.
+ */
+export function styleBlend(x: { copy: ReadonlyMap<string, number>; plan: ReadonlyMap<string, number>; volOf: (t: string) => number; groupOf: (t: string) => string; band?: number; shift?: number }): StyleBlend {
+  const band = x.band ?? STYLE_RISK_BAND;
+  const maxShift = x.shift ?? STYLE_SECTOR_SHIFT;
+  const riskCopy = portfolioRisk(x.copy, x.volOf);
+  const riskPlan = portfolioRisk(x.plan, x.volOf);
+  const shiftPlan = sectorShift(x.copy, x.plan, x.groupOf);
+  const move = Math.abs(riskPlan - riskCopy);
+  const kRisk = riskCopy > 0 && move > band * riskCopy ? (band * riskCopy) / move : 1;
+  const kShift = shiftPlan > maxShift ? maxShift / shiftPlan : 1;
+  const k = Math.max(0, Math.min(1, kRisk, kShift));
+  const weights = new Map<string, number>();
+  for (const t of new Set([...x.copy.keys(), ...x.plan.keys()])) {
+    const w = (x.copy.get(t) ?? 0) + k * ((x.plan.get(t) ?? 0) - (x.copy.get(t) ?? 0));
+    if (w > 1e-6) weights.set(t, w);
+  }
+  return { k, weights, riskCopy, riskPlan, riskAfter: portfolioRisk(weights, x.volOf), shiftPlan };
+}
+
+/**
+ * The caps on a blended portfolio, without forcing the copy down: a name
+ * above both 25% (aimed half a point under) and its weight in the copy is
+ * cut to the higher of the two; a sector above both 40% and its weight in
+ * the copy is scaled down to the higher. What is cut stays cash. Pure.
+ */
+export function capBlend(weights: ReadonlyMap<string, number>, copy: ReadonlyMap<string, number>, sectorOf: (t: string) => string | null): Map<string, number> {
+  const w = new Map(weights);
+  for (const [t, x] of w) {
+    const limit = Math.max(POSITION_AIM, copy.get(t) ?? 0);
+    if (x > limit) w.set(t, limit);
+  }
+  const by = new Map<string, string[]>();
+  for (const t of w.keys()) {
+    const s = sectorOf(t);
+    if (s) by.set(s, [...(by.get(s) ?? []), t]);
+  }
+  for (const [s, names] of by) {
+    const sum = names.reduce((a, t) => a + w.get(t)!, 0);
+    const was = [...copy].filter(([t]) => sectorOf(t) === s).reduce((a, [, x]) => a + x, 0);
+    const limit = Math.max(SECTOR_AIM, was);
+    if (sum > limit + 1e-12) for (const t of names) w.set(t, (w.get(t)! * limit) / sum);
+  }
+  return w;
+}
+
+/** Code's reason for a name the style kept part of (it was in the copy, the plan left it out or smaller). */
+export const STYLE_KEEP_REASON = "I kept part of it so the portfolio stays close to your mix and your level of risk.";
+/** Code's reason for a name kept because the member gave a reason for it and its sell rule has not fired. */
+export const THESIS_KEEP_REASON = "You told me why you own it and your sell rule has not been met, so it stays.";
+
+/**
+ * Names the member gave a reason for (an active thesis whose sell rule has
+ * not fired) stay in the plan: one the plan left out comes back at its weight
+ * in the copy (at most the position cap) and the plan's other names make
+ * room, keeping the plan's cash. Pure.
+ */
+export function keepNames(plan: readonly BuildTarget[], copy: ReadonlyMap<string, number>, kept: ReadonlySet<string>): BuildTarget[] {
+  const missing = [...kept].filter((t) => (copy.get(t) ?? 0) > 0 && !plan.some((p) => p.ticker === t)).sort();
+  if (!missing.length) return [...plan];
+  const add = missing.map((t) => ({ ticker: t, weight: Math.min(copy.get(t)!, POSITION_AIM), word: "standard" as BuildWeight, reason: THESIS_KEEP_REASON }));
+  const total = plan.reduce((s, p) => s + p.weight, 0);
+  const room = add.reduce((s, a) => s + a.weight, 0);
+  const k = total > 0 ? Math.max(0, total - room) / total : 0;
+  return [...plan.map((p) => ({ ...p, weight: p.weight * k })), ...add];
+}
+
+/**
+ * The first round's targets in the member's style: the plan with the kept
+ * names (keepNames), scaled back toward the copy (styleBlend) and capped
+ * (capBlend). A name only the copy has keeps STYLE_KEEP_REASON. Pure.
+ */
+export function styledTargets(x: {
+  plan: readonly BuildTarget[];
+  copy: ReadonlyMap<string, number>;
+  kept: ReadonlySet<string>;
+  volOf: (t: string) => number;
+  sectorOf: (t: string) => string | null;
+}): { targets: BuildTarget[]; blend: StyleBlend } {
+  const withKept = keepNames(x.plan, x.copy, x.kept);
+  const plan = new Map(withKept.map((t) => [t.ticker, t.weight]));
+  const blend = styleBlend({ copy: x.copy, plan, volOf: x.volOf, groupOf: (t) => sectorGroupOf(t, x.sectorOf) });
+  const capped = capBlend(blend.weights, x.copy, x.sectorOf);
+  const by = new Map(withKept.map((t) => [t.ticker, t]));
+  const targets = [...capped]
+    .filter(([, w]) => w > 1e-6)
+    .map(([t, w]): BuildTarget => {
+      const p = by.get(t);
+      return p ? { ...p, weight: w } : { ticker: t, weight: w, word: "small", reason: STYLE_KEEP_REASON };
+    })
+    .sort((a, b) => b.weight - a.weight || a.ticker.localeCompare(b.ticker));
+  return { targets, blend };
 }
 
 /** The candidates allowed in a round: every candidate and every held name, with a price. Pure. */
