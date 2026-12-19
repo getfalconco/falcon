@@ -14,6 +14,8 @@ import { concentration, holdingsOf, lookThrough, sectorWeights, sharedLinks, typ
 import { earningsLine, optionsOfBlock, yearLine } from "../src/office/handlers/sources.ts";
 import { profileOfSummary } from "../src/office/handlers/yahoo.ts";
 import { OFFICE_HANDLERS } from "../src/office/handlers/index.ts";
+import { defaultOfficeModel } from "../src/office/handlers/deps.ts";
+import { parseArgs, startProblem } from "../src/cli/office-worker.ts";
 import type { Job } from "../src/office/types.ts";
 
 test("registry: B2's five queues are registered", () => {
@@ -194,4 +196,21 @@ test("phasedHandler: next, jump, again, done and fail", async () => {
   assert.deepEqual(seen, ["p0:0"]);
   const r3 = await h.step(ctx(job(1)));
   assert.equal(r3.kind, "fail");
+});
+
+test("model: no key gives the mock only outside production", async () => {
+  assert.equal(defaultOfficeModel(null, "development").dryRun, true);
+  assert.equal(defaultOfficeModel(null, undefined).dryRun, true);
+  const prod = defaultOfficeModel(null, "production");
+  assert.equal(prod.dryRun, false);
+  await assert.rejects(prod.call({} as never), /ANTHROPIC_API_KEY is not set/);
+  assert.equal(defaultOfficeModel("k", "production").dryRun, false);
+});
+
+test("office-worker: refuses to start without a key unless the mock is asked for", () => {
+  assert.equal(startProblem(parseArgs([]), { ANTHROPIC_API_KEY: null }), "ANTHROPIC_API_KEY is not set");
+  assert.equal(startProblem(parseArgs([]), { ANTHROPIC_API_KEY: "k" }), null);
+  assert.equal(startProblem(parseArgs(["--dry-run"]), { ANTHROPIC_API_KEY: null }), null);
+  assert.equal(startProblem(parseArgs(["--mock"]), { ANTHROPIC_API_KEY: null }), null);
+  assert.equal(startProblem(parseArgs([]), { ANTHROPIC_API_KEY: null, OFFICE_MOCK_MODEL: "1" }), null);
 });

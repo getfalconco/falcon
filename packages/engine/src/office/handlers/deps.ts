@@ -43,10 +43,25 @@ let current: OfficeDeps | null = null;
 let fundData: FundData | null = null;
 let edges: readonly GraphEdge[] | null = null;
 
-function defaults(): OfficeDeps {
-  const key = env("ANTHROPIC_API_KEY");
+/**
+ * The model the environment gives: Anthropic with a key; without one the mock
+ * only outside production. In production a missing key gives a model whose
+ * every call fails, so no job ever stores a mock document. Pure.
+ */
+export function defaultOfficeModel(key: string | null, nodeEnv: string | undefined): OfficeModel {
+  if (key) return anthropicOfficeModel(key);
+  if (nodeEnv !== "production") return mockOfficeModel();
   return {
-    model: key ? anthropicOfficeModel(key) : mockOfficeModel(),
+    dryRun: false,
+    async call() {
+      throw new Error("ANTHROPIC_API_KEY is not set");
+    },
+  };
+}
+
+function defaults(): OfficeDeps {
+  return {
+    model: defaultOfficeModel(env("ANTHROPIC_API_KEY"), process.env.NODE_ENV),
     data() {
       if (!fundData) {
         const url = env("DATABASE_URL");

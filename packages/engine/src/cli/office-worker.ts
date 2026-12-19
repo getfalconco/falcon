@@ -11,13 +11,15 @@
  *   pnpm --filter @falcon/engine run office-worker -- --job <uuid>      drive one job and its follow-ups to the end, then exit
  *   pnpm --filter @falcon/engine run office-worker -- --once            one step of the most urgent job, then exit
  *   pnpm --filter @falcon/engine run office-worker -- --dry-run         mocked model (no API calls, nothing spent)
+ *                                                                        (--mock or OFFICE_MOCK_MODEL=1 do the same)
  *
  * Stopping: the first SIGINT or SIGTERM lets the steps in flight finish
  * (a step is at most --step-ms, 45 s by default) and takes no new ones; a
  * second signal exits at once (an interrupted step's lease runs out and the
  * next claim retries it).
  *
- * Env: DATABASE_URL (Supabase pooler), ANTHROPIC_API_KEY; the office's
+ * Env: DATABASE_URL (Supabase pooler), ANTHROPIC_API_KEY (required: without
+ * it the worker refuses to start unless the mock is asked for); the office's
  * switches and caps (OFFICE_*, README "Env"). Secrets come from the
  * environment or apps/web/.env.local and are never printed. Job logs carry
  * queue, state and cost only: no member, question or holdings.
@@ -49,10 +51,16 @@ export function parseArgs(argv: readonly string[]): Args {
     queues: queues?.length ? queues : undefined,
     job: val("--job"),
     once: argv.includes("--once"),
-    dryRun: argv.includes("--dry-run"),
+    dryRun: argv.includes("--dry-run") || argv.includes("--mock"),
     stepMs: Math.max(10_000, Number(val("--step-ms") ?? 45_000) || 45_000),
     idleMs: Math.max(500, Number(val("--idle-ms") ?? 2_000) || 2_000),
   };
+}
+
+/** Why the worker must not start (null when it may): no model key and no mock asked for. Pure. */
+export function startProblem(a: Pick<Args, "dryRun">, e: { ANTHROPIC_API_KEY: string | null; OFFICE_MOCK_MODEL?: string | undefined }): string | null {
+  if (a.dryRun || e.OFFICE_MOCK_MODEL === "1") return null;
+  return e.ANTHROPIC_API_KEY ? null : "ANTHROPIC_API_KEY is not set";
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -94,6 +102,9 @@ async function driveJob(db: Db, rootId: string, a: Args, worker: string): Promis
 
 async function main(): Promise<void> {
   const a = parseArgs(process.argv.slice(2));
+  const problem = startProblem(a, { ANTHROPIC_API_KEY: env("ANTHROPIC_API_KEY"), OFFICE_MOCK_MODEL: process.env.OFFICE_MOCK_MODEL });
+  if (problem) throw new Error(problem);
+  if (process.env.OFFICE_MOCK_MODEL === "1") a.dryRun = true;
   const url = env("DATABASE_URL");
   if (!url) throw new Error("DATABASE_URL is not set");
   if (a.dryRun) setOfficeDeps({ model: mockOfficeModel() });
