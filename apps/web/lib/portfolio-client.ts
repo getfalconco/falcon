@@ -185,8 +185,8 @@ export type HoldingsData = {
 export type HoldingsQuery = {
   tickers?: readonly string[];
   sizes?: boolean;
-  /** Development only: true for the `&sizes=1` fixture, a number for the ⌘P test portfolio with that seed. */
-  fixture?: boolean | number;
+  /** Development only: true for the `&sizes=1` fixture, "wio" for `&sizes=wio`, a number for the ⌘P test portfolio with that seed. */
+  fixture?: boolean | number | "wio";
   signal?: AbortSignal;
 };
 
@@ -198,7 +198,8 @@ export async function fetchHoldings(headers: HeadersInit, { tickers = [], sizes 
   if (typeof fixture === "number") {
     q.set("fixture", "random");
     q.set("seed", String(fixture));
-  } else if (fixture) q.set("fixture", "1");
+  } else if (fixture === "wio") q.set("fixture", "wio");
+  else if (fixture) q.set("fixture", "1");
   const res = await fetch(`/api/portfolio/holdings${q.size ? `?${q}` : ""}`, { headers, cache: "no-store", signal });
   const body = (await res.json().catch(() => ({}))) as Partial<HoldingsData> & { error?: string };
   if (!res.ok) throw new Error(body.error ?? "Your portfolio couldn't be loaded.");

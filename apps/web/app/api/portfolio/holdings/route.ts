@@ -24,7 +24,7 @@ const MAX_BODY_CHARS = 512 * 1024;
  *            `sizes=0` skips the stored rows (another workspace's ticker list).
  *            `market`: every quote by quote symbol, with market cap and volume.
  *            Under `next dev` without a token (the preview) only quotes come back,
- *            or the dev fixture with `fixture=1`, or the ⌘P test portfolio with
+ *            or the dev fixture with `fixture=1` (`fixture=wio`: a Wio-like screenshot import), or the ⌘P test portfolio with
  *            `fixture=random&seed=N`.
  *   POST   /api/portfolio/holdings { source, accounts, positions }
  *            -> 200 { available, accounts, positions, tickers } (validated; tickers added to the list)
@@ -96,6 +96,10 @@ export async function GET(request: Request) {
       const { testPortfolio } = await import("@/lib/test-portfolio-server");
       const test = await testPortfolio(seed);
       return NextResponse.json(await valued(test.accounts, test.positions, [], true), { headers: NO_STORE });
+    }
+    if (url.searchParams.get("fixture") === "wio") {
+      const { FIXTURE_WIO } = await import("@/lib/workspace/fixture-positions");
+      return NextResponse.json(await valued(FIXTURE_WIO.accounts, FIXTURE_WIO.positions, tickers, true), { headers: NO_STORE });
     }
     if (url.searchParams.get("fixture") === "1") {
       const { FIXTURE_ACCOUNTS, FIXTURE_POSITIONS } = await import("@/lib/workspace/fixture-positions");

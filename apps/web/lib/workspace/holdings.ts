@@ -58,11 +58,16 @@ export const TEST_PORTFOLIO_ON = process.env.NODE_ENV === "development";
 
 const POLL_MS = 60_000;
 
+/** Development preview only: which dev fixture `&sizes=` asks for ("1": the sample portfolio, "wio": a Wio-like screenshot import); null for none. */
+function fixtureVariant(): true | "wio" | null {
+  if (process.env.NODE_ENV !== "development" || typeof window === "undefined") return null;
+  const sizes = new URLSearchParams(window.location.search).get("sizes");
+  return sizes === "1" ? true : sizes === "wio" ? "wio" : null;
+}
+
 export function holdingsMode({ main, preview, signedIn }: { main: boolean; preview: boolean; signedIn: boolean }): HoldingsMode {
   if (main && signedIn && !preview && !FUNNEL_TEST_MODE) return "sizes";
-  if (main && preview && process.env.NODE_ENV === "development" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("sizes") === "1") {
-    return "fixture";
-  }
+  if (main && preview && fixtureVariant() !== null) return "fixture";
   return "quotes";
 }
 
@@ -105,7 +110,7 @@ export function useHoldings(
       const data = await fetchHoldings(headers, {
         tickers: keyRef.current ? keyRef.current.split(",") : [],
         sizes: mode === "sizes",
-        fixture: mode === "fixture",
+        fixture: mode === "fixture" ? fixtureVariant() ?? true : false,
       });
       setState({ mode, data, status: "ready" });
     } catch {

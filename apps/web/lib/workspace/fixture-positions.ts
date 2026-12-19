@@ -1,4 +1,4 @@
-import type { PortfolioAccount, PortfolioPosition } from "../portfolio-holdings";
+import { screenshotImport, type PortfolioAccount, type PortfolioPosition } from "../portfolio-holdings";
 
 /**
  * Development only: a sample portfolio with sizes for the preview
@@ -87,3 +87,31 @@ export const FIXTURE_POSITIONS: PortfolioPosition[] = [
   { ...base, accountId: "screenshot", kind: "etf", symbol: "QQQ", ticker: "QQQ", name: "Invesco QQQ Trust", quantity: 14, avgCost: 560 },
   { ...base, accountId: "screenshot", kind: "etf", symbol: "SPY", ticker: "SPY", name: "SPDR S&P 500 ETF", quantity: 11, avgCost: 640 },
 ];
+
+/**
+ * Development only: a Wio-like screenshot import (/app?preview=1&sizes=wio),
+ * read through the same screenshotImport as a real upload, so the cost basis
+ * check runs on it. AAPL, MP and TSLA pass (cost = value minus gain); AMD's
+ * percent does not match its gain (flagged, no cost basis); VOO shows no gain
+ * (asked for later). The shown all-time total is -$125.67, the sum of the
+ * shown gains. Share counts are made up (fractional, close to the values at
+ * the December 18, 2026 close); live prices still come from the quote source.
+ */
+export const FIXTURE_WIO = screenshotImport(
+  {
+    is_portfolio: true,
+    account: { name: "Wio", currency: "USD", total_value: null, cash: null, buying_power: null, total_gain: -125.67 },
+    holdings: [
+      wioRow("AAPL", "Apple Inc.", 1.576, 532.32, 32.6, 6.52),
+      wioRow("MP", "MP Materials Corp", 10.7582, 377.72, -120.28, 24.15),
+      wioRow("TSLA", "Tesla Inc", 1.0425, 410.05, -47.99, 10.48),
+      wioRow("AMD", "Advanced Micro Devices", 0.4875, 250, 10, 9),
+      wioRow("VOO", "Vanguard S&P 500 ETF", 0.8952, 600.4, null, null, "etf"),
+    ],
+  },
+  Date.parse("2026-12-18T21:05:00.000Z"),
+);
+
+function wioRow(ticker: string, name: string, shares: number, value: number, gain: number | null, pct: number | null, kind = "stock") {
+  return { ticker, name, kind, shares, value, avg_cost: null, price: null, unrealized_pnl: gain, unrealized_pnl_pct: pct, currency: null, option_type: null, strike: null, expiry: null, multiplier: null, underlying: null };
+}

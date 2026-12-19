@@ -11,6 +11,8 @@ import {
   brokerPosition,
   clampNumber,
   cleanImport,
+  costFromGain,
+  screenshotGains,
   cleanPosition,
   contractLabel,
   holdingsOf,
@@ -113,7 +115,7 @@ test("the screenshot reader's answer maps to the screenshot account; nothing is 
   };
   const imp = screenshotImport(answer, NOW);
   assert.equal(imp.source, "screenshot");
-  assert.deepEqual(imp.accounts[0], { id: "screenshot", source: "screenshot", name: "Roth IRA", institution: null, numberLast4: null, currency: "USD", totalValue: 52000, cash: 1200.5, buyingPower: null, holdingsUnavailable: false, asOf: new Date(NOW).toISOString() });
+  assert.deepEqual(imp.accounts[0], { id: "screenshot", source: "screenshot", name: "Roth IRA", institution: null, numberLast4: null, currency: "USD", totalValue: 52000, cash: 1200.5, buyingPower: null, holdingsUnavailable: false, asOf: new Date(NOW).toISOString(), totalGain: null });
   assert.deepEqual(imp.positions.map((p) => [p.kind, p.symbol, p.ticker]), [
     ["stock", "AAPL", "AAPL"],
     ["option", "NVDA261218C00150000", "NVDA"],
@@ -204,4 +206,54 @@ test("the benchmark window: from the start date, none under a day old, closes th
   assert.equal(benchmarkChange(bars, "2026-11-15"), null, "only the start's own close: nothing to compare yet");
   assert.equal(Math.round(benchmarkChange(bars, "2026-11-15", 121.275)! * 100) / 100, 5, "a live price ends the window");
   assert.equal(benchmarkChange(bars, "2026-12-01", 120), null, "no close from the start on");
+});
+
+/** A reader row with only the figures a Wio screenshot shows: shares, value, the all-time gain and its percent. */
+const wio = (ticker: string, shares: number | null, value: number | null, gain: number | null, pct: number | null, kind = "stock") => ({
+  ticker, name: "", kind, shares, value, avg_cost: null, price: null, unrealized_pnl: gain, unrealized_pnl_pct: pct, currency: null, option_type: null, strike: null, expiry: null, multiplier: null, underlying: null,
+});
+
+test("cost basis from a screenshot: value minus gain, checked against the shown percent within its rounding", () => {
+  const aapl = costFromGain(532.32, 32.6, 6.52);
+  assert.deepEqual(aapl, { ok: true, cost: 499.72 }, "AAPL $532.32, +$32.60 (6.52%): 32.60 / 499.72 = 6.5236%");
+  const mp = costFromGain(377.72, -120.28, 24.15);
+  assert.deepEqual(mp, { ok: true, cost: 498 }, "MP $377.72, -$120.28 (24.15%): a loss of 24.15% of $498.00");
+  assert.deepEqual(costFromGain(377.72, -120.28, -24.15), { ok: true, cost: 498 }, "a percent read with its minus sign goes with a loss");
+  assert.deepEqual(costFromGain(377.72, 120.28, 24.15), { ok: false, reason: "mismatch" }, "a loss read as a gain: 120.28 / 257.44 is 46.7%, caught");
+  assert.deepEqual(costFromGain(532.32, 32.6, -6.52), { ok: false, reason: "mismatch" }, "a minus percent on a gain");
+  assert.deepEqual(costFromGain(250, 10, 9), { ok: false, reason: "mismatch" }, "10 / 240 is 4.17%, not 9%");
+  assert.deepEqual(costFromGain(532.32, 32.6, 6.54), { ok: false, reason: "mismatch" }, "two hundredths off is beyond the rounding of 2-decimal figures");
+  assert.deepEqual(costFromGain(532.32, 32.6, 6.5), { ok: true, cost: 499.72 }, "a percent shown with one decimal gets that rounding");
+  assert.deepEqual(costFromGain(100, 150, 300), { ok: false, reason: "mismatch" }, "no positive cost");
+  assert.deepEqual(costFromGain(532.32, null, 6.52), { ok: false, reason: "missing" });
+  assert.deepEqual(costFromGain(532.32, 32.6, null), { ok: false, reason: "missing" }, "a gain without its percent can't be checked");
+  assert.deepEqual(costFromGain(null, 32.6, 6.52), { ok: false, reason: "missing" });
+  assert.deepEqual(costFromGain(100, 0, 0), { ok: true, cost: 100 });
+});
+
+test("a Wio-like screenshot keeps cost basis on the rows that pass, flags the one that does not, asks for the rest; the account keeps its all-time result", () => {
+  const answer: ScreenshotAnswer = {
+    is_portfolio: true,
+    account: { name: "Wio", currency: "USD", total_value: null, cash: null, buying_power: null, total_gain: -125.67 },
+    holdings: [wio("AAPL", 2, 532.32, 32.6, 6.52), wio("MP", 6, 377.72, -120.28, 24.15), wio("TSLA", 1, 410.05, -47.99, 10.48), wio("AMD", 1, 250, 10, 9), wio("VOO", 1, 600.4, null, null, "etf")],
+  };
+  const imp = screenshotImport(answer, NOW);
+  const by = (s: string) => imp.positions.find((p) => p.symbol === s)!;
+  assert.equal(by("AAPL").avgCost, 249.86, "499.72 over 2 shares");
+  assert.equal(by("AAPL").unrealizedPnl, 32.6);
+  assert.equal(by("MP").avgCost, 83);
+  assert.equal(by("MP").unrealizedPnl, -120.28);
+  assert.deepEqual([by("AMD").avgCost, by("AMD").unrealizedPnl, by("AMD").costFlag], [null, null, "mismatch"], "nothing kept for a row that does not add up, and it is flagged");
+  assert.deepEqual([by("VOO").avgCost, by("VOO").unrealizedPnl, by("VOO").costFlag], [null, null, null], "no gain shown: left empty, not guessed");
+  assert.equal(imp.accounts[0]!.totalGain, -125.67);
+  const v = valuePortfolio(imp.positions, { AAPL: { price: 266.16, change: null, changePct: null, currency: "USD", at: NOW, source: "live" } }).positions.find((p) => p.symbol === "AAPL")!;
+  assert.deepEqual([v.cost, v.unrealized], [499.72, 32.6], "valued at the screenshot's price, the gain is the one shown");
+
+  const noTotal = screenshotGains({ ...answer, account: { ...answer.account, total_gain: null }, holdings: answer.holdings.slice(0, 3) });
+  assert.equal(noTotal.totalGain, -135.67, "no total on screen but every row checked: their sum");
+  assert.equal(screenshotGains({ ...answer, account: { ...answer.account, total_gain: null } }).totalGain, null, "no total and a row unchecked: none");
+  const off = screenshotGains({ ...answer, account: { ...answer.account, total_gain: -100 }, holdings: answer.holdings.slice(0, 3) });
+  assert.deepEqual([off.totalGain, off.totalDisagrees], [-100, true], "a shown total that disagrees with the rows is kept, and flagged");
+  const option = screenshotGains({ ...answer, holdings: [wio("NVDA", 1, 1200, 200, 20, "option")] });
+  assert.deepEqual(option.rows, [null], "options are left alone: their value carries a contract size");
 });

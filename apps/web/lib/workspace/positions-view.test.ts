@@ -25,6 +25,10 @@ import {
   searchRows,
   signedMoney,
   sortRows,
+  shareNearWeight,
+  allTimeResult,
+  missingCosts,
+  pricesNote,
   todayLine,
   weightText,
   type LinePart,
@@ -194,25 +198,41 @@ test("columns: Stock, Value, Weight and Change % always; Market Cap goes first a
   assert.deepEqual(order, ["cap", "volume", "price", "spark", "dollar"], "the drop order");
 });
 
-test("the since-you-bought line, the contributor's share and weight; calm when down; even", () => {
-  assert.equal(text(gainLine([lr("AMD", { unrealized: 600, value: 1 }), lr("NVDA", { unrealized: 400, value: 1 })], 1000, "USD", w10)), "Up $1,000.00 since you bought. 60% of the gains from AMD, 10% of your account.");
-  assert.equal(text(gainLine([lr("AMD", { unrealized: 1500 }), lr("INTC", { unrealized: -500 })], 1000, "USD")), "Up $1,000.00 since you bought. Led by AMD.", "never more than 100% of the gains; no weight when unknown");
-  assert.equal(text(gainLine([lr("AMD", { unrealized: 1000, value: 1 })], 1000, "USD", w10)), "Up $1,000.00 since you bought. All of it from AMD, 10% of your account.");
-  assert.equal(text(gainLine([lr("INTC", { unrealized: -700, value: 1 }), lr("AAPL", { unrealized: -300, value: 1 })], -1000, "USD", w10)), "Down $1,000.00 since you bought. Most of it from INTC, 10% of your account.");
-  assert.equal(text(gainLine([lr("INTC", { unrealized: -400 }), lr("AAPL", { unrealized: -350 }), lr("MSFT", { unrealized: -250 })], -1000, "USD")), "Down $1,000.00 since you bought. 40% of it from INTC.");
+test("the since-you-bought line: the result, then the holding behind it and why it is notable; calm when down; even", () => {
+  assert.equal(text(gainLine([lr("AMD", { unrealized: 600, value: 1 }), lr("NVDA", { unrealized: 400, value: 1 })], 1000, "USD", w10)), "Up $1,000.00 since you bought. AMD made 60% of that, though it's only 10% of your account.");
+  assert.equal(text(gainLine([lr("AMD", { unrealized: 1500 }), lr("INTC", { unrealized: -500 })], 1000, "USD")), "Up $1,000.00 since you bought. AMD made more than all of that.", "no weight when unknown");
+  assert.equal(text(gainLine([lr("AMD", { unrealized: 1000, value: 1 })], 1000, "USD", w10)), "Up $1,000.00 since you bought.", "one holding: the second sentence says nothing");
+  assert.equal(text(gainLine([lr("INTC", { unrealized: -700, value: 1 }), lr("AAPL", { unrealized: -300, value: 1 })], -1000, "USD", w10)), "Down $1,000.00 since you bought. INTC made up 70% of that, though it's only 10% of your account.");
+  assert.equal(text(gainLine([lr("INTC", { unrealized: -400 }), lr("AAPL", { unrealized: -350 }), lr("MSFT", { unrealized: -250 })], -1000, "USD")), "Down $1,000.00 since you bought. INTC made up 40% of that.");
   assert.equal(text(gainLine([lr("A", { unrealized: 0.001 }), lr("B", { unrealized: -0.001 })], 0, "USD")), "Even with what you paid.");
   assert.equal(gainLine([], null, "USD"), null);
   const optionAndStock = gainLine([lr("NVDA", { unrealized: 300, value: 1 }), lr("NVDA 150C", { unrealized: 300, value: 1, kind: "option" }), lr("AAPL", { unrealized: 400, value: 1 })], 1000, "USD", w10);
-  assert.equal(text(optionAndStock), "Up $1,000.00 since you bought. 60% of the gains from NVDA, 20% of your account.", "a stock and its options count together, weights too");
+  assert.equal(text(optionAndStock), "Up $1,000.00 since you bought. NVDA made 60% of that, though it's only 20% of your account.", "a stock and its options count together, weights too");
+  assert.ok(!/[()]/.test(text(optionAndStock)!), "no parentheses");
 });
 
-test("the today line: the largest move in money, with its own % and weight; last session; flat", () => {
+test("the today line: the result first, then the biggest mover and why; dropped when its share is close to its weight; flat", () => {
+  // The member's example: up $55, MP 38% of it on 20% of the account.
+  const weights: Record<string, number> = { MP: 20, AAPL: 50, TSLA: 30 };
+  const session = [lr("MP", { dayChange: 20.9, dayChangePct: 5.8, value: 1 }), lr("AAPL", { dayChange: 17.6, dayChangePct: 0.4, value: 1 }), lr("TSLA", { dayChange: 16.5, dayChangePct: 1, value: 1 })];
+  const byName = (r: { value: number | null; currency: string }) => weights[(r as unknown as { label: string }).label] ?? null;
+  const line = todayLine(session, 55, "USD", "last session", byName);
+  assert.equal(text(line), "Up $55 last session. MP made 38% of that, though it's only 20% of your account.");
+  assert.deepEqual(strong(line), ["$55", "MP", "38%", "20%"]);
+  assert.deepEqual(line.filter((p) => p.tone).map((p) => [p.text, p.tone]), [["$55", "up"]]);
+  // Close to its weight: 22% of the move on 20% of the account says nothing.
+  const near = [lr("MP", { dayChange: 12.1, value: 1 }), lr("AAPL", { dayChange: 11, value: 1 }), lr("TSLA", { dayChange: 11, value: 1 }), lr("NVDA", { dayChange: 10.45, value: 1 }), lr("AMD", { dayChange: 10.45, value: 1 })];
+  assert.equal(text(todayLine(near, 55, "USD", "last session", byName)), "Up $55 last session.");
   const rows = [lr("NVDA", { dayChange: -900, dayChangePct: -1.5, value: 1 }), lr("CRM", { dayChange: -300, dayChangePct: -8.6, value: 1 }), lr("AAPL", { dayChange: -40, dayChangePct: -0.2, value: 1 })];
-  const line = todayLine(rows, -1240, "USD", "today", (r) => (r.value ? 25 : null));
-  assert.equal(text(line), "Today: down $1,240. Most of it from NVDA (-1.5%), 25% of your account.", "a very large position can move the most money on a small %");
-  assert.deepEqual(line.filter((p) => p.tone).map((p) => [p.text, p.tone]), [["$1,240", "down"]]);
-  assert.equal(text(todayLine([lr("CRM", { dayChange: 500, dayChangePct: 3 }), lr("AAPL", { dayChange: 500, dayChangePct: 1 })], 1000, "USD", "last session")), "Last session: up $1,000. 50% of the gains from CRM (+3.0%).");
-  assert.equal(text(todayLine(rows, 0.2, "USD", "today")), "Today: flat.");
+  assert.equal(text(todayLine(rows, -1240, "USD", "today", (r) => (r.value ? 25 : null))), "Down $1,240 today. NVDA made up 73% of that, though it's only 25% of your account.", "a very large position can move the most money on a small %");
+  const spread = [lr("NVDA", { dayChange: -500, value: 1 }), lr("CRM", { dayChange: -400, value: 1 }), lr("AAPL", { dayChange: -340, value: 1 })];
+  assert.equal(text(todayLine(spread, -1240, "USD", "today", () => 70)), "Down $1,240 today. NVDA made up 40% of that, though it's 70% of your account.", "a share well under the weight is said too");
+  assert.equal(text(todayLine(rows, -1240, "USD", "today", () => 80)), "Down $1,240 today.", "73% of the move on 80% of the account says nothing");
+  assert.equal(text(todayLine([lr("CRM", { dayChange: 500, dayChangePct: 3 }), lr("AAPL", { dayChange: 500, dayChangePct: 1 })], 1000, "USD", "last session")), "Up $1,000 last session. CRM made 50% of that.");
+  assert.equal(text(todayLine(rows, 0.2, "USD", "today")), "Flat today.");
+  assert.equal(shareNearWeight(38, 20), false);
+  assert.equal(shareNearWeight(22, 20), true);
+  assert.equal(shareNearWeight(90, 75), true, "a quarter of a large weight");
 });
 
 test("which period the line speaks of: today while the market is open, since you bought otherwise, today without a cost basis", () => {
@@ -224,10 +244,10 @@ test("which period the line speaks of: today while the market is open, since you
   const rows = positionRows(valuePortfolio(ps, qs).positions);
   const open = overviewModel({ rows, cash: null, mainCurrency: "USD", market: qs, marketOpen: true, nowMs: NOW });
   assert.equal(open.linePeriod, "today");
-  assert.equal(text(open.line), "Today: down $385. Most of it from CRM (-8.6%), 14% of your account.");
+  assert.equal(text(open.line), "Down $385 today. CRM made up 61% of that, though it's only 14% of your account.");
   const closed = overviewModel({ rows, cash: null, mainCurrency: "USD", market: qs, marketOpen: false, nowMs: NOW });
   assert.equal(closed.linePeriod, "sinceBought");
-  assert.equal(text(closed.line), "Up $4,500.00 since you bought. Led by NVDA, 86% of your account.");
+  assert.equal(text(closed.line), "Up $4,500.00 since you bought. NVDA made more than all of that, though it's only 86% of your account.");
   const noCost = positionRows(valuePortfolio(make([{ kind: "stock", symbol: "CRM", quantity: 10 }]), qs).positions);
   assert.equal(overviewModel({ rows: noCost, cash: null, mainCurrency: "USD", market: qs, marketOpen: false, nowMs: NOW }).linePeriod, "today", "no cost basis: today's moves");
 });
@@ -349,4 +369,51 @@ test("no test, sample or demo wording in anything the card or the ⌘P portfolio
     const m = overviewModel({ rows: positionRows(valuePortfolio(positions, {}, accounts).positions), cash: 1000, mainCurrency: "USD", nowMs: NOW });
     assert.ok(!words.test(text(m.line) ?? ""));
   }
+});
+
+test("all time: live gains when every position has a cost; the shown total when the ones without sit on its account; else none", () => {
+  const ps = make([
+    { kind: "stock", symbol: "NVDA", quantity: 100, avgCost: 100 },
+    { accountId: "screenshot", kind: "stock", symbol: "MP", quantity: 6, avgCost: 83 },
+  ]);
+  const qs: Record<string, Quote> = { NVDA: q(150), MP: q(60) };
+  const v = valuePortfolio(ps, qs).positions;
+  const live = allTimeResult(v, [], "USD")!;
+  assert.deepEqual([live.amount, live.source, live.pct], [5000 - 138, "live", ((5000 - 138) / (10000 + 498)) * 100]);
+  const noCost = valuePortfolio(make([{ kind: "stock", symbol: "NVDA", quantity: 100, avgCost: 100 }, { accountId: "screenshot", kind: "stock", symbol: "VOO", quantity: 1 }]), { NVDA: q(150), VOO: q(600) }).positions;
+  assert.equal(allTimeResult(noCost, [], "USD"), null, "a partial gain never reads as the whole");
+  const moved = { NVDA: q(150, 1, 1.5), VOO: q(600, 1, 6) };
+  const partialRows = positionRows(valuePortfolio(make([{ kind: "stock", symbol: "NVDA", quantity: 100, avgCost: 100 }, { accountId: "screenshot", kind: "stock", symbol: "VOO", quantity: 1 }]), moved).positions);
+  const partial = overviewModel({ rows: partialRows, cash: null, mainCurrency: "USD", market: moved, marketOpen: false, nowMs: NOW });
+  assert.deepEqual([partial.gain, partial.indicator!.sinceBought, partial.linePeriod], [null, null, "today"], "nor in the line: the day's moves instead");
+  const shown = allTimeResult(noCost, [{ id: "screenshot", currency: "USD", totalGain: -125.67, asOf: "2026-12-18T21:05:00.000Z" }], "USD")!;
+  assert.deepEqual(shown, { amount: 5000 - 125.67, pct: null, source: "shown", asOf: "2026-12-18T21:05:00.000Z" }, "the screenshot's total plus the other accounts' live gains");
+  const brokerGap = valuePortfolio(make([{ kind: "stock", symbol: "NVDA", quantity: 100 }, { accountId: "screenshot", kind: "stock", symbol: "VOO", quantity: 1 }]), { NVDA: q(150), VOO: q(600) }).positions;
+  assert.equal(allTimeResult(brokerGap, [{ id: "screenshot", currency: "USD", totalGain: -125.67, asOf: null }], "USD"), null, "a position without cost outside the shown account: none");
+});
+
+test("the prices note: the session's time while open, else the close it is from; the missing cost list", () => {
+  const rows = [{ group: "stocks" as const, quoteSymbol: "AAPL", tickerOnly: false }, { group: "crypto" as const, quoteSymbol: "BTC-USD", tickerOnly: false }];
+  const fri = Date.parse("2026-12-18T21:00:05Z");
+  const sat = Date.parse("2026-12-19T15:00:00Z");
+  assert.equal(pricesNote(rows, { AAPL: q(270, 0, 0, { at: fri }), "BTC-USD": q(1, 0, 0, { at: sat }) }, sat, false), "Prices: Friday close", "crypto's clock does not count");
+  assert.equal(pricesNote(rows, { AAPL: q(270, 0, 0, { at: fri }) }, Date.parse("2026-12-29T15:00:00Z"), false), "Prices: Dec 18 close");
+  const open = Date.parse("2026-12-18T16:51:00Z");
+  assert.equal(pricesNote(rows, { AAPL: q(270, 0, 0, { at: open }) }, open + 60_000, true, "America/New_York"), "Prices: as of 11:51 AM");
+  assert.equal(pricesNote(rows, { AAPL: q(270, 0, 0, { at: open }) }, open + 60_000, true, "Asia/Dubai"), "Prices: as of 8:51 PM", "in the member's time zone");
+  assert.equal(pricesNote(rows, {}, sat, false), null);
+  const ps = valuePortfolio(
+    make([
+      { kind: "stock", symbol: "NVDA", quantity: 1, avgCost: 100 },
+      { accountId: "screenshot", kind: "stock", symbol: "AMD", quantity: 1, costFlag: "mismatch" },
+      { accountId: "screenshot", kind: "etf", symbol: "VOO", quantity: 1 },
+      { kind: "stock", symbol: "INTC", quantity: 1 },
+    ]),
+    { NVDA: q(150), AMD: q(250), VOO: q(600), INTC: q(20) },
+  ).positions;
+  assert.deepEqual(missingCosts(ps, "USD").map((m) => [m.label, m.flagged, m.editable]), [
+    ["VOO", false, true],
+    ["AMD", true, true],
+    ["INTC", false, false],
+  ]);
 });

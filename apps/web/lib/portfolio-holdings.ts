@@ -59,6 +59,12 @@ export type PortfolioAccount = {
   /** The broker said it could not return this account's holdings. */
   holdingsUnavailable: boolean;
   asOf: string | null;
+  /**
+   * The account's all-time gain or loss as the source showed it (negative for a
+   * loss), at `asOf`; null when it was not shown. A screenshot that shows no
+   * total but a checked gain on every row stores their sum.
+   */
+  totalGain?: number | null;
 };
 
 export type OptionType = "call" | "put";
@@ -87,6 +93,12 @@ export type PortfolioPosition = {
   expiry: string | null;
   multiplier: number | null;
   asOf: string | null;
+  /**
+   * "mismatch": the screenshot showed a gain whose percent did not agree with
+   * value minus gain (costFromGain), so no cost basis or gain was kept and the
+   * member is asked for what they paid. Null otherwise.
+   */
+  costFlag?: "mismatch" | null;
 };
 
 export type PortfolioImport = { source: ImportOrigin; accounts: PortfolioAccount[]; positions: PortfolioPosition[] };
@@ -207,6 +219,7 @@ export function cleanAccount(raw: unknown, now = Date.now()): PortfolioAccount |
     buyingPower: clampNumber(a.buyingPower, LIMIT.value),
     holdingsUnavailable: a.holdingsUnavailable === true,
     asOf: cleanTimestamp(a.asOf, now),
+    totalGain: clampNumber(a.totalGain, LIMIT.value),
   };
 }
 
@@ -260,6 +273,7 @@ export function cleanPosition(raw: unknown, now = Date.now()): PortfolioPosition
     expiry,
     multiplier,
     asOf: cleanTimestamp(p.asOf, now),
+    costFlag: p.costFlag === "mismatch" ? "mismatch" : null,
   };
 }
 
@@ -278,6 +292,7 @@ function combine(a: PortfolioPosition, b: PortfolioPosition): PortfolioPosition 
     avgCost: avgCost !== null && avgCost >= 0 ? avgCost : null,
     marketValue: sum(a.marketValue, b.marketValue),
     unrealizedPnl: sum(a.unrealizedPnl, b.unrealizedPnl),
+    costFlag: a.costFlag ?? b.costFlag ?? null,
   };
 }
 
@@ -358,6 +373,8 @@ export type ScreenshotRow = {
   avg_cost: number | null;
   price: number | null;
   unrealized_pnl: number | null;
+  /** The percent shown with unrealized_pnl, as read (normally without its sign). */
+  unrealized_pnl_pct?: number | null;
   currency: string | null;
   option_type: string | null;
   strike: number | null;
@@ -368,7 +385,7 @@ export type ScreenshotRow = {
 
 export type ScreenshotAnswer = {
   is_portfolio: boolean;
-  account: { name: string | null; currency: string | null; total_value: number | null; cash: number | null; buying_power: number | null };
+  account: { name: string | null; currency: string | null; total_value: number | null; cash: number | null; buying_power: number | null; total_gain?: number | null };
   holdings: ScreenshotRow[];
 };
 
@@ -384,10 +401,101 @@ const SCREENSHOT_KIND: Record<string, PositionKind> = {
   other: "other",
 };
 
-/** Pure: the reader's answer as an import on the "screenshot" account (rows without a readable symbol are dropped). */
+/** Digits after the decimal point of a figure as read (532.32 -> 2, 6.5 -> 1), at most 6. */
+function decimalsOf(n: number): number {
+  const s = String(Math.abs(n));
+  if (s.includes("e")) return 6;
+  const dot = s.indexOf(".");
+  return dot === -1 ? 0 : Math.min(6, s.length - dot - 1);
+}
+
+export type CostCheck = { ok: true; cost: number } | { ok: false; reason: "missing" | "mismatch" };
+
+/**
+ * Pure: a position's cost basis from what a screenshot shows: its value, its
+ * all-time gain in money (negative for a loss) and that gain's percent.
+ * cost = value - gain, and gain / cost must give the shown percent within the
+ * rounding of the three figures as shown: every figure is taken as rounded to
+ * the decimals it was read with (532.32 is anything from 532.315 to 532.325),
+ * the percent is worked out at the corners of that box and the shown percent
+ * must fall in the range, widened by its own half unit. The percent is
+ * compared by size (apps show "-$120.28 (24.15%)"); a percent read with a
+ * minus sign must go with a loss. "missing" when a figure is not shown (or the
+ * value is not positive: a short or nothing held), "mismatch" when the figures
+ * do not agree or leave no positive cost.
+ */
+export function costFromGain(value: number | null, gain: number | null, pct: number | null): CostCheck {
+  if (value === null || gain === null || pct === null || !Number.isFinite(value) || !Number.isFinite(gain) || !Number.isFinite(pct)) return { ok: false, reason: "missing" };
+  if (!(value > 0)) return { ok: false, reason: "missing" };
+  if (pct < 0 && gain > 0) return { ok: false, reason: "mismatch" };
+  const cost = Math.round((value - gain) * 1e8) / 1e8;
+  const hv = 0.5 * 10 ** -decimalsOf(value);
+  const hg = 0.5 * 10 ** -decimalsOf(gain);
+  const hp = 0.5 * 10 ** -decimalsOf(pct);
+  if (!(value - hv - (gain + hg) > 0)) return { ok: false, reason: "mismatch" };
+  const corners = [
+    [gain - hg, value - hv],
+    [gain - hg, value + hv],
+    [gain + hg, value - hv],
+    [gain + hg, value + hv],
+  ].map(([g, v]) => (100 * g!) / (v! - g!));
+  const lo = Math.min(...corners);
+  const hi = Math.max(...corners);
+  const sizeLo = lo <= 0 && hi >= 0 ? 0 : Math.min(Math.abs(lo), Math.abs(hi));
+  const sizeHi = Math.max(Math.abs(lo), Math.abs(hi));
+  const shown = Math.abs(pct);
+  const eps = 1e-9;
+  return shown >= sizeLo - hp - eps && shown <= sizeHi + hp + eps ? { ok: true, cost } : { ok: false, reason: "mismatch" };
+}
+
+/** Kinds whose value is quantity x price (no contract size), so a cost basis can be read from value and gain. */
+const COST_FROM_GAIN: ReadonlySet<string> = new Set(["stock", "etf", "fund", "adr", "crypto"]);
+
+export type ScreenshotGains = {
+  /** Per reader row, in order: the check, or null for a row it does not apply to (an option, a short, no shares). */
+  rows: (CostCheck | null)[];
+  /** The account's all-time result to keep: the one shown, else the sum of the rows' gains when every row passed; null otherwise. */
+  totalGain: number | null;
+  /** A total was shown, every row passed, and their sum is off by more than the rounding: the shown total is kept. */
+  totalDisagrees: boolean;
+};
+
+/**
+ * Pure: the cost basis checks of a screenshot reader's answer (costFromGain
+ * per long row of a kind valued without a contract size) and the account's
+ * all-time result. The reader only copies figures; every number here is
+ * worked out and checked in code.
+ */
+export function screenshotGains(answer: ScreenshotAnswer): ScreenshotGains {
+  const holdings = answer.holdings ?? [];
+  const rows = holdings.map((h) => {
+    const kind = SCREENSHOT_KIND[String(h.kind ?? "").toLowerCase()] ?? "stock";
+    const shares = clampNumber(h.shares, LIMIT.quantity);
+    if (!COST_FROM_GAIN.has(kind) || shares === null || !(shares > 0)) return null;
+    return costFromGain(clampNumber(h.value, LIMIT.value), clampNumber(h.unrealized_pnl, LIMIT.value), clampNumber(h.unrealized_pnl_pct, 1e6));
+  });
+  const shown = clampNumber(answer.account?.total_gain, LIMIT.value);
+  const allPassed = rows.length > 0 && rows.every((r) => r?.ok === true);
+  const sum = allPassed ? Math.round(holdings.reduce((s, h) => s + (clampNumber(h.unrealized_pnl, LIMIT.value) ?? 0), 0) * 100) / 100 : null;
+  // Each gain is rounded to the cent on screen: the sum may be off by half a cent per row.
+  const totalDisagrees = shown !== null && sum !== null && Math.abs(shown - sum) > 0.005 * (rows.length + 1) + 1e-9;
+  return { rows, totalGain: shown ?? sum, totalDisagrees };
+}
+
+/**
+ * Pure: the reader's answer as an import on the "screenshot" account (rows
+ * without a readable symbol are dropped). Where a row shows its value and its
+ * all-time gain with the percent, and they agree (screenshotGains), the cost
+ * basis is kept as value minus gain (average cost = that / shares) with the
+ * gain; where they do not agree, neither is kept and the row is flagged
+ * "mismatch"; where no gain is shown, only what was shown is kept and the
+ * member is asked for what they paid later. The account keeps the all-time
+ * result.
+ */
 export function screenshotImport(answer: ScreenshotAnswer, now = Date.now()): PortfolioImport {
   const asOf = new Date(now).toISOString();
   const a = answer.account ?? ({} as ScreenshotAnswer["account"]);
+  const gains = screenshotGains(answer);
   const account: PortfolioAccount = {
     id: "screenshot",
     source: "screenshot",
@@ -400,10 +508,15 @@ export function screenshotImport(answer: ScreenshotAnswer, now = Date.now()): Po
     buyingPower: clampNumber(a.buying_power, LIMIT.value),
     holdingsUnavailable: false,
     asOf,
+    totalGain: gains.totalGain,
   };
-  const rows = (answer.holdings ?? []).map((h) => {
+  const rows = (answer.holdings ?? []).map((h, i) => {
     const kind = SCREENSHOT_KIND[String(h.kind ?? "").toLowerCase()] ?? "stock";
     if (/money market|cash sweep/i.test(h.name ?? "")) return null;
+    const check = gains.rows[i] ?? null;
+    const shares = clampNumber(h.shares, LIMIT.quantity);
+    const passed = check?.ok === true && shares !== null && shares > 0 ? check.cost / shares : null;
+    const mismatch = check?.ok === false && check.reason === "mismatch";
     return {
       accountId: "screenshot",
       kind,
@@ -411,16 +524,17 @@ export function screenshotImport(answer: ScreenshotAnswer, now = Date.now()): Po
       ticker: kind === "option" ? h.underlying ?? h.ticker : h.ticker,
       name: h.name,
       quantity: h.shares,
-      avgCost: h.avg_cost,
+      avgCost: passed ?? (mismatch ? null : h.avg_cost),
       price: h.price,
       marketValue: h.value,
-      unrealizedPnl: h.unrealized_pnl,
+      unrealizedPnl: mismatch ? null : h.unrealized_pnl,
       currency: h.currency ?? account.currency,
       optionType: typeof h.option_type === "string" ? h.option_type.toLowerCase() : null,
       strike: h.strike,
       expiry: h.expiry,
       multiplier: h.multiplier,
       asOf,
+      costFlag: mismatch ? "mismatch" : null,
     };
   });
   const checked = cleanImport({ source: "screenshot", accounts: [account], positions: rows.filter(Boolean) }, now);

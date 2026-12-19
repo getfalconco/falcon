@@ -374,7 +374,7 @@ export type DayWord = "today" | "last session";
 
 /**
  * Beside the total, every period named:
- *   sinceBought  since what the member paid: the gain over the positions with a cost, in percent of that cost
+ *   sinceBought  since what the member paid: the positions' gain in percent of their cost, when every one has a cost
  *   today    today's move of the positions, in percent of the account's value before it (yesterday's close, cash included)
  * Both null (cash only, nothing known): the card shows $0.00 and 0.00%.
  */
@@ -384,7 +384,7 @@ export type OverviewModel = {
   currency: string;
   /** Live value of the positions plus cash (main currency); null without any size. */
   total: number | null;
-  /** Gain since cost over the positions with a cost; null without a cost basis. */
+  /** Gain since cost over the positions; null unless every one has a cost basis. */
   gain: number | null;
   gainPct: number | null;
   /** Beside the total; null only when there is no total. */
@@ -445,7 +445,7 @@ export function dayWord(rows: readonly Pick<PositionRow, "group" | "quoteSymbol"
  *
  * The line's period: today while the market is open and today's moves are
  * known; otherwise since what the member paid; today's (or the last
- * session's) moves when there is no cost basis. The table lists the sized
+ * session's) moves when a position has no cost basis. The table lists the sized
  * rows, grouped by kind, or the ticker list when nothing is sized, then the cash.
  */
 export function overviewModel({
@@ -478,9 +478,9 @@ export function overviewModel({
   const total = sized ? main.reduce((s, r) => s + r.value!, 0) + (cashAmount ?? 0) : null;
   const weights = accountWeights(rows, cashAmount, currency);
 
-  // Since cost: the gain over the positions with a cost, against that cost.
+  // Since cost: the gain against what was paid, only when every position has a cost (a partial gain would read as the whole).
   const withCost = main.filter((r) => r.unrealized !== null && r.cost !== null && r.cost > 0);
-  const gain = withCost.length ? withCost.reduce((s, r) => s + r.unrealized!, 0) : null;
+  const gain = withCost.length && withCost.length === main.length ? withCost.reduce((s, r) => s + r.unrealized!, 0) : null;
   const costSum = withCost.reduce((s, r) => s + r.cost!, 0);
   const gainPct = gain !== null && costSum > 0 ? (gain / costSum) * 100 : null;
   // Today: the positions' moves, against the account's value before them (yesterday's close, cash included).
@@ -580,25 +580,43 @@ function topContributor<R extends Pick<PositionRow, "label" | "ticker" | "kind" 
   return { top, count: by.size };
 }
 
-/** "N% of the gains from T" / "Most of it from T" / "All of it from T", with the move and the weight after the name. */
-function contributorParts(c: Contributor, count: number, total: number, withPct: boolean): LinePart[] {
-  const up = total > 0;
+/**
+ * Pure: whether a holding's share of the move is close to its weight, so
+ * naming it says nothing: within 5 points, or a quarter of the weight for a
+ * large one (38% of the move on 20% of the account is worth saying; 22% is not).
+ */
+export function shareNearWeight(share: number, weight: number): boolean {
+  return Math.abs(share - weight) < Math.max(5, weight * 0.25);
+}
+
+/** "under 1%", "20%". */
+const weightWords = (w: number) => (w > 0 && w < 0.5 ? "under 1%" : `${Math.round(w)}%`);
+
+/**
+ * The second sentence: the holding that moved the account the most, and why
+ * that is notable. "MP made 38% of that, though it's only 20% of your
+ * account." ("made up" on a loss; "more than all of that" when the others
+ * went the other way). None with one holding, or when its share is close to
+ * its weight. Without a weight, only its share.
+ */
+function contributorParts(c: Contributor, count: number, total: number): LinePart[] {
+  if (count === 1) return [];
   const share = Math.round((c.amount / total) * 100);
-  const T: LinePart = { text: c.name, em: true };
-  const after: LinePart[] = [];
-  if (withPct && c.pct !== null) after.push({ text: ` (${pctText(c.pct, 1)})` });
-  if (c.weight !== null) after.push({ text: ", " }, { text: `${Math.round(c.weight)}%`, em: true }, { text: " of your account" });
-  after.push({ text: "." });
-  if (count === 1) return [{ text: " All of it from " }, T, ...after];
-  if (up) return share >= 100 ? [{ text: " Led by " }, T, ...after] : [{ text: " " }, { text: `${share}%`, em: true }, { text: " of the gains from " }, T, ...after];
-  return share >= 50 ? [{ text: " Most of it from " }, T, ...after] : [{ text: " " }, { text: `${share}%`, em: true }, { text: " of it from " }, T, ...after];
+  const weight = c.weight;
+  if (weight !== null && share <= 100 && shareNearWeight(share, weight)) return [];
+  const verb = total > 0 ? " made " : " made up ";
+  const what: LinePart[] = share > 100 ? [{ text: "more than all" }, { text: " of that" }] : [{ text: `${share}%`, em: true }, { text: " of that" }];
+  const why: LinePart[] =
+    weight === null ? [] : [{ text: share > weight ? ", though it's only " : ", though it's " }, { text: weightWords(weight), em: true }, { text: " of your account" }];
+  return [{ text: " " }, { text: c.name, em: true }, { text: verb }, ...what, ...why, { text: "." }];
 }
 
 /**
- * Since what the member paid: "Up $187,356.10 since you bought. 60% of the
- * gains from AMD, 25% of your account." Down is calm ("Most of it from T" at
- * half or more, else "N% of it from T"); "Even with what you paid." at zero.
- * The amount is green up, red down. Null without a cost basis.
+ * Since what the member paid: "Up $187,356.10 since you bought. AMD made 60%
+ * of that, though it's only 25% of your account." The result first, then the
+ * holding behind it when that says something (contributorParts); "Even with
+ * what you paid." at zero. The amount is green up, red down. Null without a
+ * cost basis.
  */
 export function gainLine(
   rows: readonly Pick<PositionRow, "label" | "ticker" | "kind" | "dayChangePct" | "unrealized" | "value" | "currency">[],
@@ -611,14 +629,15 @@ export function gainLine(
   const up = gain > 0;
   const lead: LinePart[] = [{ text: up ? "Up " : "Down " }, { text: money(Math.abs(gain), currency), em: true, tone: up ? "up" : "down" }, { text: " since you bought." }];
   const top = topContributor(rows, (r) => r.unrealized ?? 0, gain, weightOf);
-  return top ? [...lead, ...contributorParts(top.top, top.count, gain, false)] : lead;
+  return top ? [...lead, ...contributorParts(top.top, top.count, gain)] : lead;
 }
 
 /**
- * Today: "Today: down $1,240. Most of it from CRM (-8.6%), 4% of your
- * account." The holding whose position moved the most in money, with its own
- * move and its weight; "Last session:" when the quotes are from an earlier
- * day; "Today: flat." at zero.
+ * Today: "Up $55 last session. MP made 38% of that, though it's only 20% of
+ * your account." The result first ("today", or "last session" when the
+ * quotes are from an earlier day), then the holding whose position moved the
+ * most in money when that says something (contributorParts); "Flat today."
+ * under 50 cents.
  */
 export function todayLine(
   rows: readonly Pick<PositionRow, "label" | "ticker" | "kind" | "dayChangePct" | "dayChange" | "value" | "currency">[],
@@ -627,12 +646,12 @@ export function todayLine(
   when: DayWord,
   weightOf: (r: Pick<PositionRow, "value" | "currency">) => number | null = () => null,
 ): LinePart[] {
-  const head = when === "today" ? "Today: " : "Last session: ";
-  if (Math.abs(day) < 0.5) return [{ text: `${head}flat.` }];
+  const period = when === "today" ? "today" : "last session";
+  if (Math.abs(day) < 0.5) return [{ text: `Flat ${period}.` }];
   const up = day > 0;
-  const lead: LinePart[] = [{ text: `${head}${up ? "up" : "down"} ` }, { text: money(Math.abs(day), currency, { digits: 0 }), em: true, tone: up ? "up" : "down" }, { text: "." }];
+  const lead: LinePart[] = [{ text: up ? "Up " : "Down " }, { text: money(Math.abs(day), currency, { digits: 0 }), em: true, tone: up ? "up" : "down" }, { text: ` ${period}.` }];
   const top = topContributor(rows, (r) => r.dayChange ?? 0, day, weightOf);
-  return top ? [...lead, ...contributorParts(top.top, top.count, day, true)] : lead;
+  return top ? [...lead, ...contributorParts(top.top, top.count, day)] : lead;
 }
 
 /**
@@ -657,6 +676,102 @@ export function dayLine(rows: readonly Pick<PositionRow, "label" | "group" | "da
   if (ups === n) return n === 2 ? [{ text: `Both of your ${noun} are up ${when}.` }] : [{ text: "All " }, { text: String(n), em: true }, { text: ` of your ${noun} are up ${when}.` }];
   if (ups === 0) return [{ text: "None of your " }, { text: String(n), em: true }, { text: ` ${noun} are up ${when}.` }];
   return [{ text: String(ups), em: true }, { text: " of your " }, { text: String(n), em: true }, { text: ` ${noun} ${ups === 1 ? "is" : "are"} up ${when}.` }];
+}
+
+/* ------------------------------------------------------------------ all time, prices, missing cost (the Today positions card) */
+
+/** The account's result since the member bought, beside the day's change. */
+export type AllTime = {
+  amount: number;
+  /** Percent of what was paid; null when the cost is not known (a shown total). */
+  pct: number | null;
+  /** "live": every position's gain at the current prices; "shown": the total a screenshot showed, at `asOf`. */
+  source: "live" | "shown";
+  asOf: string | null;
+};
+
+/**
+ * Pure: the all-time result of the positions in `currency`. When every one of
+ * them has a cost basis: their gains at the current prices, in percent of the
+ * cost. Otherwise, when the positions without one all sit on accounts that
+ * keep the all-time result the screenshot showed (PortfolioAccount.totalGain):
+ * those totals plus the live gains of the other accounts' positions, with no
+ * percent. Null otherwise (a partial gain would read as the whole).
+ */
+export function allTimeResult(
+  positions: readonly Pick<ValuedPosition, "accountId" | "group" | "value" | "unrealized" | "cost">[],
+  accounts: readonly Pick<PortfolioAccount, "id" | "currency" | "totalGain" | "asOf">[],
+  currency: string,
+): AllTime | null {
+  const main = positions.filter((p) => p.group === currency && p.value !== null);
+  if (!main.length) return null;
+  const hasCost = (p: (typeof main)[number]) => p.unrealized !== null && p.cost !== null && p.cost > 0;
+  if (main.every(hasCost)) {
+    const amount = main.reduce((s, p) => s + p.unrealized!, 0);
+    const cost = main.reduce((s, p) => s + p.cost!, 0);
+    return { amount, pct: (amount / cost) * 100, source: "live", asOf: null };
+  }
+  const shown = accounts.filter((a) => a.totalGain != null && (a.currency ?? currency) === currency && main.some((p) => p.accountId === a.id));
+  const ids = new Set(shown.map((a) => a.id));
+  const others = main.filter((p) => !ids.has(p.accountId));
+  if (!shown.length || !others.every(hasCost)) return null;
+  const amount = shown.reduce((s, a) => s + a.totalGain!, 0) + others.reduce((s, p) => s + p.unrealized!, 0);
+  const asOf = shown.map((a) => a.asOf).filter((d): d is string => !!d).sort()[0] ?? null;
+  return { amount, pct: null, source: "shown", asOf };
+}
+
+const WEEKDAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+/**
+ * Pure: which prices the card's values use, from the stock and ETF quotes
+ * (the newest one): "Prices: as of 11:51 AM" (the member's time zone) during
+ * the session, else the close they are from: "Prices: Friday close", or
+ * "Prices: Dec 12 close" a week or more back. Null without a timed quote.
+ */
+export function pricesNote(
+  rows: readonly Pick<PositionRow, "group" | "quoteSymbol" | "tickerOnly">[],
+  market: Readonly<Record<string, Quote>>,
+  nowMs: number,
+  marketOpen: boolean,
+  timeZone?: string,
+): string | null {
+  const stockish = rows.filter((r) => r.group === "stocks" || r.group === "etfs");
+  const held = stockish.filter((r) => !r.tickerOnly);
+  const times = (held.length ? held : stockish).map((r) => (r.quoteSymbol ? market[r.quoteSymbol]?.at ?? null : null)).filter((t): t is number => t !== null && Number.isFinite(t));
+  if (!times.length) return null;
+  const at = Math.max(...times);
+  if (marketOpen && nyDate(at) === nyDate(nowMs)) {
+    const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone }).format(at);
+    return `Prices: as of ${time}`;
+  }
+  const day = nyDate(at);
+  const d = new Date(`${day}T12:00:00Z`);
+  const daysBack = Math.round((Date.parse(`${nyDate(nowMs)}T12:00:00Z`) - d.getTime()) / 86_400_000);
+  return daysBack < 7 ? `Prices: ${WEEKDAY_LONG[d.getUTCDay()]} close` : `Prices: ${MONTH_SHORT[d.getUTCMonth()]} ${d.getUTCDate()} close`;
+}
+
+/** A held position with no cost basis, for the card's quiet "add what you paid". */
+export type MissingCost = {
+  key: string;
+  label: string;
+  /** The screenshot's gain and percent did not agree (PortfolioPosition.costFlag). */
+  flagged: boolean;
+  /** On a screenshot or CSV account, where the member can add it; broker accounts bring their own. */
+  editable: boolean;
+};
+
+/** Pure: the long positions in `currency` (shares, ETFs, funds, crypto) with a value and shares but no cost basis, largest first. */
+export function missingCosts(positions: readonly ValuedPosition[], currency: string): MissingCost[] {
+  return positions
+    .filter((p) => p.group === currency && p.value !== null && p.quantity !== null && p.quantity > 0 && p.cost === null && p.kind !== "option" && p.kind !== "future")
+    .sort((a, b) => Math.abs(b.value!) - Math.abs(a.value!) || a.symbol.localeCompare(b.symbol))
+    .map((p) => ({
+      key: p.key,
+      label: p.kind === "crypto" ? p.symbol.split("-")[0]! : p.symbol,
+      flagged: p.costFlag === "mismatch",
+      editable: p.accountId === "screenshot" || p.accountId === "csv",
+    }));
 }
 
 /* ------------------------------------------------------------------ the table's columns */

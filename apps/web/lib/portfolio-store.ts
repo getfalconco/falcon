@@ -47,6 +47,10 @@ import { sameHoldings, snapshotOf, type HoldingsSnapshot, type SnapshotCash, typ
  * (supabase/migrations/20261125_portfolio_snapshots_v2.sql) for the Equity
  * chart (recordSnapshot); skipped when nothing changed or that table is missing.
  *
+ * The cost basis columns (supabase/migrations/20261224_portfolio_cost_basis.sql:
+ * portfolio_accounts.total_gain, portfolio_positions.cost_flag) are optional:
+ * until they exist, reads and writes go on without them (withExtras).
+ *
  * While the tables are missing (migration not applied) every call reports
  * `available: false` and saves nothing. Errors are logged by code only, never
  * with rows or amounts.
@@ -96,6 +100,7 @@ type AccountRow = {
   holdings_unavailable: boolean | null;
   as_of: string | null;
   updated_at?: string | null;
+  total_gain?: number | string | null;
 };
 
 type PositionRow = {
@@ -115,11 +120,40 @@ type PositionRow = {
   expiry: string | null;
   multiplier: number | string | null;
   as_of: string | null;
+  cost_flag?: string | null;
 };
 
 const ACCOUNT_COLUMNS = "id, source, name, institution, number_last4, currency, total_value, cash, buying_power, holdings_unavailable, as_of, updated_at";
 const POSITION_COLUMNS =
   "account_id, kind, symbol, ticker, name, quantity, avg_cost, price, market_value, unrealized_pnl, currency, option_type, strike, expiry, multiplier, as_of";
+/** Columns of migration 20261224_portfolio_cost_basis.sql, read and written only while they exist. */
+const ACCOUNT_EXTRA = "total_gain";
+const POSITION_EXTRA = "cost_flag";
+
+/** Until when the cost basis columns are taken as missing (re-checked every few minutes, so applying the migration needs no restart). */
+let extrasMissingUntil = 0;
+const EXTRAS_RECHECK_MS = 5 * 60_000;
+
+/**
+ * Runs `op` with the cost basis columns, then once without them when the
+ * database says a column (or table) is missing; the table-missing answer of
+ * the second try is the caller's to read.
+ */
+async function withExtras<T extends { error: DbError }>(op: (extras: boolean) => PromiseLike<T>): Promise<T> {
+  if (Date.now() >= extrasMissingUntil) {
+    const first = await op(true);
+    if (!isMissingTable(first.error)) return first;
+    extrasMissingUntil = Date.now() + EXTRAS_RECHECK_MS;
+  }
+  return op(false);
+}
+
+function dropExtras<R extends Record<string, unknown>>(row: R, extras: boolean, keys: readonly string[]): Record<string, unknown> {
+  if (extras) return row;
+  const out: Record<string, unknown> = { ...row };
+  for (const k of keys) delete out[k];
+  return out;
+}
 
 function accountRow(userId: string, a: PortfolioAccount, now: string) {
   return {
@@ -135,6 +169,7 @@ function accountRow(userId: string, a: PortfolioAccount, now: string) {
     buying_power: a.buyingPower,
     holdings_unavailable: a.holdingsUnavailable,
     as_of: a.asOf,
+    total_gain: a.totalGain ?? null,
     updated_at: now,
   };
 }
@@ -158,6 +193,7 @@ function positionRow(userId: string, p: PortfolioPosition, now: string) {
     expiry: p.expiry,
     multiplier: p.multiplier,
     as_of: p.asOf,
+    cost_flag: p.costFlag ?? null,
     updated_at: now,
   };
 }
@@ -174,6 +210,7 @@ function fromAccountRow(r: AccountRow): PortfolioAccount | null {
     buyingPower: r.buying_power,
     holdingsUnavailable: r.holdings_unavailable === true,
     asOf: r.as_of ?? r.updated_at ?? null,
+    totalGain: r.total_gain ?? null,
   });
 }
 
@@ -195,6 +232,7 @@ function fromPositionRow(r: PositionRow): PortfolioPosition | null {
     expiry: r.expiry,
     multiplier: r.multiplier,
     asOf: r.as_of,
+    costFlag: r.cost_flag ?? null,
   });
 }
 
@@ -218,8 +256,8 @@ function admin(): SupabaseClient | null {
 export async function readPortfolio(userId: string, db: SupabaseClient | null = admin()): Promise<StoredPortfolio> {
   if (!db) return UNAVAILABLE;
   const [accounts, positions] = await Promise.all([
-    db.from(ACCOUNTS_TABLE).select(ACCOUNT_COLUMNS).eq("user_id", userId).limit(100),
-    db.from(POSITIONS_TABLE).select(POSITION_COLUMNS).eq("user_id", userId).limit(1000),
+    withExtras((x) => db.from(ACCOUNTS_TABLE).select<string, AccountRow>(x ? `${ACCOUNT_COLUMNS}, ${ACCOUNT_EXTRA}` : ACCOUNT_COLUMNS).eq("user_id", userId).limit(100)),
+    withExtras((x) => db.from(POSITIONS_TABLE).select<string, PositionRow>(x ? `${POSITION_COLUMNS}, ${POSITION_EXTRA}` : POSITION_COLUMNS).eq("user_id", userId).limit(1000)),
   ]);
   if (isMissingTable(accounts.error) || isMissingTable(positions.error)) return UNAVAILABLE;
   if (accounts.error) fail(accounts.error);
@@ -312,7 +350,7 @@ export async function saveImport(userId: string, imp: PortfolioImport, db: Supab
       if (imp.source !== "broker") for (const k of Object.keys(row)) if (row[k] === null) delete row[k];
       return row;
     });
-    const { error } = await db.from(ACCOUNTS_TABLE).upsert(rows, { onConflict: "user_id,id" });
+    const { error } = await withExtras((x) => db.from(ACCOUNTS_TABLE).upsert(rows.map((r) => dropExtras(r, x, [ACCOUNT_EXTRA])), { onConflict: "user_id,id" }));
     if (isMissingTable(error)) return { available: false };
     if (error) fail(error);
   }
@@ -330,9 +368,8 @@ export async function saveImport(userId: string, imp: PortfolioImport, db: Supab
     if (error) fail(error);
   }
   if (imp.positions.length) {
-    const { error } = await db
-      .from(POSITIONS_TABLE)
-      .upsert(imp.positions.map((p) => positionRow(userId, p, now)), { onConflict: "user_id,account_id,kind,symbol" });
+    const rows = imp.positions.map((p) => positionRow(userId, p, now));
+    const { error } = await withExtras((x) => db.from(POSITIONS_TABLE).upsert(rows.map((r) => dropExtras(r, x, [POSITION_EXTRA])), { onConflict: "user_id,account_id,kind,symbol" }));
     if (isMissingTable(error)) return { available: false };
     if (error) fail(error);
   }
@@ -379,7 +416,8 @@ export async function prunePositions(userId: string, watchlist: readonly string[
 /** Creates or replaces the member's paper account (lib/paper-account.ts): a cash balance, no positions. */
 export async function savePaperAccount(userId: string, account: PortfolioAccount, db: SupabaseClient | null = admin()): Promise<{ available: boolean }> {
   if (!db || account.id !== PAPER_ACCOUNT_ID || account.source !== "paper") return { available: false };
-  const { error } = await db.from(ACCOUNTS_TABLE).upsert(accountRow(userId, account, new Date().toISOString()), { onConflict: "user_id,id" });
+  const row = accountRow(userId, account, new Date().toISOString());
+  const { error } = await withExtras((x) => db.from(ACCOUNTS_TABLE).upsert(dropExtras(row, x, [ACCOUNT_EXTRA]), { onConflict: "user_id,id" }));
   if (isMissingTable(error)) return { available: false };
   if (error) fail(error);
   await recordSnapshot(userId, "paper", db);
