@@ -141,9 +141,14 @@ function storyOf(r: StoryDb): StoryRow {
 
 const ymd = (d: Date | string) => (typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
 
-export function pgFundData(databaseUrl: string): FundData {
-  const local = /@(localhost|127\.0\.0\.1)(:|\/)/.test(databaseUrl);
-  const pool = new pg.Pool({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false }, max: 4 });
+/**
+ * The stored data on Postgres: a URL opens its own pool of 4 (the fund and
+ * the worker), a pg.Pool is shared and never closed here (a serverless
+ * function keeps one small pool for everything, see apps/web/lib/office).
+ */
+export function pgFundData(source: string | pg.Pool): FundData {
+  const shared = typeof source !== "string";
+  const pool = shared ? source : new pg.Pool({ connectionString: source, ssl: /@(localhost|127\.0\.0\.1)(:|\/)/.test(source) ? false : { rejectUnauthorized: false }, max: 4 });
   // Every read runs in a read-only transaction: the fund never writes to the shared tables from here.
   // (Session settings do not survive the Supabase pooler, so each query opens its own.)
   async function ro<R extends pg.QueryResultRow>(sql: string, params: unknown[]): Promise<pg.QueryResult<R>> {
@@ -292,7 +297,7 @@ export function pgFundData(databaseUrl: string): FundData {
       return out;
     },
     async close() {
-      await pool.end();
+      if (!shared) await pool.end();
     },
   };
 }

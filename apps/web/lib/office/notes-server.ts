@@ -12,21 +12,13 @@
  * logs carry no member id. Server only.
  */
 
-import type pg from "pg";
-import { createNewsPool } from "../news/store";
 import { buildPortfolioSummary, haikuSummaryWriter, storedHoldings } from "../today/portfolio-summary-server";
 import { setupOf } from "../today/portfolio-summary";
 import { setMorningSource, type MorningSource, type PortfolioNote } from "../../../../packages/engine/src/office/handlers/morning.ts";
 import { memberMeta } from "../../../../packages/engine/src/office/handlers/notes.ts";
 import { officeHandlers } from "../../../../packages/engine/src/office/handlers/index.ts";
-import { advanceJob, getJob, isTerminal, listTheses, thesesFromMetadata, workerId, type AdvanceResult, type Db, type Job, type Queue } from "./server";
-
-let pool: pg.Pool | null = null;
-function newsPool(): pg.Pool | null {
-  const url = process.env.DATABASE_URL;
-  if (url) pool ??= createNewsPool(url, 2);
-  return pool;
-}
+import { advanceJob, getJob, isTerminal, listTheses, officePool, thesesFromMetadata, workerId, type AdvanceResult, type Db, type Job, type Queue } from "./server";
+import { installWebDeps } from "./web-deps";
 
 /** The member's theses for the summary's wording: user_theses, then the old user_metadata answers. */
 async function thesesFor(db: Db, userId: string, meta: Record<string, unknown>): Promise<Record<string, string>> {
@@ -54,7 +46,8 @@ export function summaryMorningSource(db: Db): MorningSource {
     const { setup, saved } = setupOf(meta.analyst_setup_v1);
     const key = process.env.ANTHROPIC_API_KEY?.trim();
     const r = await buildPortfolioSummary({
-      pool: newsPool(),
+      // The office's own pool: one function instance keeps two connections for all of it.
+      pool: officePool(),
       holdings,
       setup: { ...setup, language: settings.language, explainTerms: settings.explainTerms },
       setupSaved: saved,
@@ -90,6 +83,7 @@ export type DriveResult = { job: Job | null; steps: number; outcomes: AdvanceRes
  * same way. For the admin triggers; the worker does this in production.
  */
 export async function driveJob(db: Db, jobId: string, budgetMs = 50_000): Promise<DriveResult> {
+  installWebDeps();
   const until = Date.now() + budgetMs;
   const handlers = officeHandlers(["morning", "alert", "thesis"] as Queue[]);
   const worker = workerId("admin");
@@ -122,6 +116,7 @@ export async function driveJob(db: Db, jobId: string, budgetMs = 50_000): Promis
 
 /** Advances queued jobs of the member-facing queues until none is due or the time runs out (admin "drain"). */
 export async function drainQueues(db: Db, queues: readonly Queue[] = ["thesis", "alert", "morning"], budgetMs = 45_000): Promise<{ steps: number; outcomes: AdvanceResult["outcome"][] }> {
+  installWebDeps();
   const until = Date.now() + budgetMs;
   const handlers = officeHandlers(queues);
   const worker = workerId("admin");

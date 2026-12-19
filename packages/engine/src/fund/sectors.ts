@@ -2,7 +2,7 @@
  * A ticker's sector and sector ETF, from the SEC SIC code Falcon stores for
  * every news and graph company (data/company-industry.json, with its market
  * value), mapped by apps/web/scripts/sic-sectors.mjs (the same mapping the
- * news outcomes use). Engine only (reads a file).
+ * news outcomes use). Reads the file; the website passes it in (setSectorTable).
  */
 
 import fs from "node:fs";
@@ -25,6 +25,16 @@ function companies(): Industry["companies"] {
     }
   }
   return table;
+}
+
+/**
+ * Gives the table directly: a bundled serverless function (the website's
+ * office runner) cannot read data/company-industry.json from disk, so it
+ * imports the file and hands it over here. Without it every stock's sector
+ * is unknown there (the Twin's sector cap then counts only funds).
+ */
+export function setSectorTable(companies: Industry["companies"]): void {
+  table = companies;
 }
 
 export const SECTOR_NAMES: readonly string[] = SECTORS as string[];
