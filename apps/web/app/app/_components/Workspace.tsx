@@ -958,7 +958,7 @@ function WorkspaceScoped({
 
         {/* The dark banner on top; under it the app (sidebar and main frame) in a rounded card on the banner's dark backdrop. */}
         <div className={`hidden h-[100dvh] flex-col overflow-hidden lg:flex ${BANNER_BG}`} style={{ fontFamily: GEIST }}>
-          <AppBanner />
+          <AppBanner signedIn={viewer.client !== null} />
           <div className={`flex min-h-0 flex-1 overflow-hidden bg-page text-fore ${APP_FRAME}`}>
             <Sidebar
               items={RAILS.portfolio}

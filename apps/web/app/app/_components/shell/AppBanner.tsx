@@ -3,18 +3,44 @@
 import { TestTube01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ListChecks } from "lucide-react";
+import { useAuthUser } from "@/lib/account/profile-client";
+import { useOfficeRun } from "../today/office-run";
+import { useWorkspace } from "../context";
+
+/** The notice on the banner's left. */
+export const APP_BANNER_NOTICE = "Early Access Mode";
+
+type SetupStep = { step: number; total: number; label: string | null };
+
+const SETUP_TOTAL = 3;
 
 /**
- * What the app's top banner says. Static for now; the setup part is where a
- * real setup flow plugs in (step, total, label), and `setup: null` hides it.
+ * Where the member is in setup, for the banner's right side; null while that
+ * is not known yet (nothing shows rather than a step that then jumps).
+ * 1. Importing portfolio: no portfolio yet, the same test that shows Today's
+ *    "Connect your brokerage" card (TodayHome.tsx, useConnectCard), so the two
+ *    always agree.
+ * 2. Processing portfolio: a portfolio, and the office run (today/office-run.tsx)
+ *    has not finished, or has not been started (Make Falcon yours not done).
+ * 3. No label for now: the run finished on this page, or, signed in, its
+ *    summary (user_metadata.analyst_office_v1) was saved by an earlier run.
+ * The run itself lives in this page's memory, so after a reload step 3 holds
+ * only for a signed-in member whose summary was saved; the preview's sample
+ * run saves nothing, so a reload there goes back to step 2 (or 1, as the
+ * preview's portfolio is in memory too).
  */
-export const APP_BANNER: {
-  notice: string;
-  setup: { step: number; total: number; label: string } | null;
-} = {
-  notice: "Early Access Mode",
-  setup: { step: 1, total: 3, label: "Importing portfolio" },
-};
+function useSetupStep(signedIn: boolean): SetupStep | null {
+  const { portfolio, portfolioLoaded } = useWorkspace();
+  const office = useOfficeRun();
+  const user = useAuthUser(signedIn);
+  if (!portfolioLoaded) return null;
+  if (portfolio.length === 0) return { step: 1, total: SETUP_TOTAL, label: "Importing portfolio" };
+  if (office.status === "running") return { step: 2, total: SETUP_TOTAL, label: "Processing portfolio" };
+  if (office.status === "done") return { step: 3, total: SETUP_TOTAL, label: null };
+  if (user === undefined) return null;
+  if (user?.user_metadata?.analyst_office_v1) return { step: 3, total: SETUP_TOTAL, label: null };
+  return { step: 2, total: SETUP_TOTAL, label: "Processing portfolio" };
+}
 
 /** Dark in both themes; a step lighter in dark so the app frame's rounded top still shows against it. */
 export const BANNER_BG = "bg-[#1f1f21] dark:bg-[#2b2b2e]";
@@ -29,11 +55,12 @@ export const APP_FRAME = "mx-2 mb-2 rounded-xl outline outline-1 outline-offset-
 
 /**
  * The dark strip (40px) across the top of the desktop app: the notice on the
- * left, the setup step with a small progress bar on the right. Its color is
- * also the backdrop the app frame (APP_FRAME) sits on.
+ * left, the setup step (useSetupStep) with a small progress bar on the right.
+ * Its color is also the backdrop the app frame (APP_FRAME) sits on.
  */
-export function AppBanner() {
-  const { notice, setup } = APP_BANNER;
+export function AppBanner({ signedIn }: { signedIn: boolean }) {
+  const notice = APP_BANNER_NOTICE;
+  const setup = useSetupStep(signedIn);
   const share = setup ? Math.min(1, Math.max(0, setup.step / setup.total)) : 0;
   return (
     <div className="flex h-10 shrink-0 items-center justify-between gap-4 px-4 text-fs-13 leading-fs-18 text-white/90">
@@ -57,8 +84,12 @@ export function AppBanner() {
           <span className="font-medium text-white">
             Step {setup.step} of {setup.total}
           </span>
-          <span className="h-3 w-px bg-white/20" aria-hidden />
-          <span className="text-white/80">{setup.label}</span>
+          {setup.label ? (
+            <>
+              <span className="h-3 w-px bg-white/20" aria-hidden />
+              <span className="text-white/80">{setup.label}</span>
+            </>
+          ) : null}
           <span
             role="progressbar"
             aria-label="Setup progress"
@@ -67,7 +98,7 @@ export function AppBanner() {
             aria-valuenow={setup.step}
             className="ml-1 h-1 w-14 overflow-hidden rounded-full bg-white/20"
           >
-            <span className="block h-full rounded-full" style={{ width: `${share * 100}%`, background: "rgb(var(--f-iris))" }} />
+            <span className="block h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none" style={{ width: `${share * 100}%`, background: "rgb(var(--f-iris))" }} />
           </span>
         </div>
       ) : null}
