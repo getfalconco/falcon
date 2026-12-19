@@ -71,12 +71,14 @@ export function AnswerView({ value, depth = 0 }: { value: unknown; depth?: numbe
   );
 }
 
-function Fold({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) {
+/** One fold of a run's lineage. `tone="app"` takes the app's theme colors (Today's first look reuses it). */
+export function Fold({ title, children, open = false, tone = "fund" }: { title: string; children: ReactNode; open?: boolean; tone?: "fund" | "app" }) {
+  const app = tone === "app";
   return (
-    <details className="group border-t border-[#f0f0f0] py-3" open={open}>
-      <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-medium text-[#333] [&::-webkit-details-marker]:hidden">
+    <details className={`group border-t py-3 ${app ? "border-line/[0.08]" : "border-[#f0f0f0]"}`} open={open}>
+      <summary className={`flex cursor-pointer list-none items-center justify-between text-[13px] font-medium [&::-webkit-details-marker]:hidden ${app ? "text-fore" : "text-[#333]"}`}>
         {title}
-        <span className="text-[#9a9a9a] transition-transform group-open:rotate-45" aria-hidden>
+        <span className={`transition-transform group-open:rotate-45 ${app ? "text-fore-4" : "text-[#9a9a9a]"}`} aria-hidden>
           +
         </span>
       </summary>

@@ -1,40 +1,105 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { Broker } from "@/lib/integrations";
 import { useCalmMotion } from "../lab/motion";
 import { useOfficeRun } from "./office-run";
+import { CloseButton, FirstLookBody, MorningLine } from "./FirstLookCard";
 
 /**
  * Today's "Your portfolio is being processed" card (TodayHome.tsx card
  * stack): shown while the member's office reads their portfolio in the
- * background (office-run.tsx). No button and no X: it leaves by itself when
- * the run ends (onFinished, the stack's close). On wide cards the broker of
- * the member's first account sits on its right as a small tilted card in
- * perspective, fading into the surface, with a slow sway (still under
- * reduced motion).
+ * background (office-run.tsx). No button and no X while it runs. When the
+ * run ends with Falcon's first look it expands in place into "Here's what I
+ * found" (FirstLookCard.tsx): the card's height glides to the new content,
+ * which fades in (instant under reduced motion). Once the member answers its
+ * question it shrinks to one line. Without a first look it leaves by itself
+ * (onFinished, the stack's close), as does a closed look. On wide cards the
+ * broker of the member's first account sits on its right as a small tilted
+ * card in perspective, fading into the surface, with a slow sway (still
+ * under reduced motion).
  */
 export function ProcessingCard({ surface, onFinished }: { surface: string; onFinished: () => void }) {
   const office = useOfficeRun();
+  const calm = useCalmMotion();
   const onFinishedRef = useRef(onFinished);
   onFinishedRef.current = onFinished;
   useEffect(() => {
-    if (office.status === "done") onFinishedRef.current();
-  }, [office.status]);
+    if (office.status === "done" && !office.look) onFinishedRef.current();
+  }, [office.status, office.look]);
+  const { present } = office;
+  useEffect(() => present(), [present]);
+  const phase = office.status === "done" && office.look ? (office.answered ? "line" : "look") : "processing";
+
+  // The height glide between phases: the last settled height (kept by a resize observer) to the new one.
+  const ref = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const settled = useRef<number | null>(null);
+  const gliding = useRef(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      if (!gliding.current) settled.current = el.offsetHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const from = settled.current;
+    const to = el.offsetHeight;
+    settled.current = to;
+    if (calm || from === null || from === to) return;
+    gliding.current = true;
+    const a = el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: GLIDE_MS, easing: GLIDE_EASE });
+    const b = body.current?.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: GLIDE_MS, delay: 80, easing: GLIDE_EASE, fill: "backwards" });
+    a.onfinish = () => {
+      gliding.current = false;
+      settled.current = el.offsetHeight;
+    };
+    return () => {
+      a.cancel();
+      b?.cancel();
+      gliding.current = false;
+    };
+  }, [phase, calm]);
+
   return (
-    <section aria-labelledby="today-processing-title" aria-busy={office.status === "running"} className={`${surface} relative flex min-h-[124px] items-center overflow-hidden rounded-xl p-5 [container-type:inline-size]`}>
-      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-6 hidden w-[220px] [@container(min-width:600px)]:block" style={STAGE}>
-        <BrokerCard3D broker={office.broker} />
-      </div>
-      <div className="relative max-w-[500px] pr-8 [@container(min-width:600px)]:pr-0">
-        <h2 id="today-processing-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
-          Your portfolio is being processed
-        </h2>
-        <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">You&apos;ll be able to see your review once the analysis is finished. This may take up to a few minutes.</p>
-      </div>
+    <section
+      ref={ref}
+      aria-labelledby="today-processing-title"
+      aria-busy={office.status === "running"}
+      className={`${surface} relative overflow-hidden rounded-xl p-5 [container-type:inline-size] ${phase === "processing" ? "flex min-h-[124px] items-center" : phase === "line" ? "flex items-center py-4" : ""}`}
+    >
+      {phase === "processing" ? (
+        <>
+          <div aria-hidden className="pointer-events-none absolute inset-y-0 right-6 hidden w-[220px] [@container(min-width:600px)]:block" style={STAGE}>
+            <BrokerCard3D broker={office.broker} />
+          </div>
+          <div className="relative max-w-[500px] pr-8 [@container(min-width:600px)]:pr-0">
+            <h2 id="today-processing-title" className="text-fs-16 font-semibold leading-fs-22 text-fore">
+              Your portfolio is being processed
+            </h2>
+            <p className="mt-1.5 text-fs-13.5 leading-fs-20 text-quiet">You&apos;ll be able to see your review once the analysis is finished. This may take up to a few minutes.</p>
+          </div>
+        </>
+      ) : (
+        <>
+          <CloseButton onClick={office.closeLook} />
+          <div ref={body} className="w-full">
+            {phase === "look" ? <FirstLookBody look={office.look!} onAnswer={office.answer} /> : <MorningLine morningNote={office.look!.morningNote} />}
+          </div>
+        </>
+      )}
     </section>
   );
 }
+
+/** The card's height change between phases. */
+const GLIDE_MS = 420;
+const GLIDE_EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 
 /** The stage: perspective for the cards, and a soft fade at its edges so the shadows melt into the surface. */
 const STAGE: CSSProperties = {
