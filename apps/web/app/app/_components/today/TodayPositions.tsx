@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Info } from "lucide-react";
 import { PAPER_ACCOUNT_ID, type PortfolioImport, type PortfolioPosition } from "@/lib/portfolio-holdings";
 import type { HoldingsData } from "@/lib/portfolio-client";
@@ -57,6 +57,13 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 const TONE_CLASS = { up: "text-up", down: "text-down", flat: "text-quiet" } as const;
 /** Holding, Falcon, You: fixed number columns so the rows line up. */
 const COLS = "grid grid-cols-[minmax(0,1fr)_72px_48px] items-center gap-x-2";
+/** The Portfolio table's heights in px (header h-6, rows min-h-[34px]) and the rows it always shows beside the main column. */
+const TABLE_HEAD_H = 24;
+const ROW_H = 34;
+const TABLE_MIN_ROWS = 3;
+/** The chart's height beside the main column: 124px, down to 64px only once the table is down to its three rows. */
+const CHART_H = 124;
+const CHART_MIN_H = 64;
 
 /* ------------------------------------------------------------ hide values */
 
@@ -176,9 +183,10 @@ function dateText(t: number): string {
 const RANGE_WORDS: Record<TwinRange, string> = { "1D": "the day", "7D": "the past 7 days", "1M": "the past month", "3M": "the past 3 months", "1Y": "the past year", All: "all of your history" };
 
 /**
- * `column`: beside the main column, where the card is held to the window's height and scrolls as one (a single
- * scrollbar), the table's header sticking to its top; else full width under the main column, the company names shown
- * beside the tickers.
+ * `column`: beside the main column, where the card is held to the window's height and only the Portfolio table and
+ * the notes under it scroll, the table's header sticking to their top (the card itself scrolls only on a window too
+ * short for three rows and a 64px chart); else full width under the main column, nothing scrolling inside, the
+ * company names shown beside the tickers.
  */
 export function TodayPositions({ model, surface, column }: { model: TodayPositionsModel; surface: string; column: boolean }) {
   const { openTicker, holdings, saveImport } = useWorkspace();
@@ -213,6 +221,7 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
       : `As your screenshot showed it${allTime.asOf ? ` on ${dateText(Date.parse(allTime.asOf))}` : ""}`
     : undefined;
   const historyNote = range === "All" && drawn && firstAt !== null ? `Chart since ${dateText(firstAt)}, when your portfolio was first saved.` : null;
+  const chartH = useChartHeight(column);
 
   return (
     <section aria-label="Falcon vs Yours" className={`flex min-h-0 flex-col rounded-xl ${surface} ${column ? "overflow-y-auto" : ""}`}>
@@ -240,11 +249,16 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
         </div>
       </div>
 
-      <div className="mt-2.5 shrink-0 px-4">
+      {/* Beside the main column the chart gives way (to 64px) only after the table is down to three rows. */}
+      <div
+        ref={chartH.ref}
+        className={`mt-2.5 px-4 ${column ? "overflow-hidden" : "shrink-0"}`}
+        style={column ? { flex: `0 1 ${CHART_H}px`, minHeight: CHART_MIN_H } : undefined}
+      >
         {drawn ? (
-          <TwinChart curves={curves} range={range} currency={cur} hidden={hidden} height={column ? 124 : 180} />
+          <TwinChart curves={curves} range={range} currency={cur} hidden={hidden} height={column ? chartH.height : 180} />
         ) : (
-          <div className="flex items-center justify-center px-4 text-center text-fs-12 leading-fs-18 text-quiet" style={{ height: column ? 124 : 180 }}>
+          <div className="flex items-center justify-center px-4 text-center text-fs-12 leading-fs-18 text-quiet" style={{ height: column ? chartH.height : 180 }}>
             {loading || !answer ? "Loading" : "Your chart starts when your portfolio is saved."}
           </div>
         )}
@@ -306,37 +320,65 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
       </div>
 
       <h3 className="mt-2.5 shrink-0 px-4 text-fs-13 font-semibold text-fore">Portfolio</h3>
-      <div role="table" aria-label="Portfolio" className={`mt-1 px-4 pb-3 text-fs-13 leading-fs-20 tabular-nums ${column ? "flex-1" : ""}`}>
-        <div role="row" className={`${COLS} pb-1 text-fs-12 text-quiet ${column ? "sticky top-0 z-[1] bg-surface dark:bg-raised" : ""}`}>
-          <span role="columnheader">Holding</span>
-          <span role="columnheader" className="text-right">
-            Falcon
-          </span>
-          <span role="columnheader" className="text-right">
-            You
-          </span>
+      {/* Beside the main column only this part scrolls, and only when it does not fit: the table (its header sticking to
+          the top) and the notes under it. It takes the height the rest of the card leaves, never more than it needs (no
+          empty space) and never less than the header and three rows. Its large shrink factor makes it give way before
+          the chart does. */}
+      <div
+        className={`mt-1 ${column ? "overflow-y-auto overscroll-contain" : ""}`}
+        style={column ? { flex: "0 1000 auto", minHeight: TABLE_HEAD_H + Math.min(rows.length, TABLE_MIN_ROWS) * ROW_H } : undefined}
+      >
+        <div role="table" aria-label="Portfolio" className="px-4 pb-3 text-fs-13 leading-fs-20 tabular-nums">
+          <div role="row" className={`${COLS} h-6 pb-1 text-fs-12 text-quiet ${column ? "sticky top-0 z-[1] -mx-2 bg-surface px-2 dark:bg-raised" : ""}`}>
+            <span role="columnheader">Holding</span>
+            <span role="columnheader" className="text-right">
+              Falcon
+            </span>
+            <span role="columnheader" className="text-right">
+              You
+            </span>
+          </div>
+          {rows.map((r) => (
+            <HoldingRow key={r.holding.key} row={r} name={column ? null : names.get(r.holding.key) ?? null} openTicker={openTicker} />
+          ))}
         </div>
-        {rows.map((r) => (
-          <HoldingRow key={r.holding.key} row={r} name={column ? null : names.get(r.holding.key) ?? null} openTicker={openTicker} />
-        ))}
-      </div>
 
-      {model.missing.length || model.prices || historyNote ? (
-        <div className="shrink-0 border-t border-line/[0.06] px-4 py-2.5 text-fs-12 leading-fs-18 text-quiet">
-          {model.missing.length ? <MissingCostNote missing={model.missing} editable={editable} data={holdings.data} saveImport={saveImport} /> : null}
-          {model.prices ? (
-            <p className={model.missing.length ? "mt-1" : undefined} title="Values use these prices, so they can differ a little from your broker's app.">
-              {model.prices}
-            </p>
-          ) : null}
-          {historyNote ? <p className={model.missing.length || model.prices ? "mt-1" : undefined}>{historyNote}</p> : null}
-        </div>
-      ) : null}
+        {model.missing.length || model.prices || historyNote ? (
+          <div className="border-t border-line/[0.06] px-4 py-2.5 text-fs-12 leading-fs-18 text-quiet">
+            {model.missing.length ? <MissingCostNote missing={model.missing} editable={editable} data={holdings.data} saveImport={saveImport} /> : null}
+            {model.prices ? (
+              <p className={model.missing.length ? "mt-1" : undefined} title="Values use these prices, so they can differ a little from your broker's app.">
+                {model.prices}
+              </p>
+            ) : null}
+            {historyNote ? <p className={model.missing.length || model.prices ? "mt-1" : undefined}>{historyNote}</p> : null}
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }
 
 const flat = (n: number): "up" | "down" | "flat" => (Math.abs(n) < 0.005 ? "flat" : tone(n));
+
+/** The chart box's height beside the main column, measured, as the box shrinks on short windows; 124px elsewhere. */
+function useChartHeight(column: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(CHART_H);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !column) {
+      setHeight(CHART_H);
+      return;
+    }
+    const measure = () => setHeight(Math.max(CHART_MIN_H, Math.min(CHART_H, Math.floor(el.clientHeight))));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [column]);
+  return { ref, height };
+}
 
 function BigValue({ value, label, color }: { value: string; label: string; color: string }) {
   return (
