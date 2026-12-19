@@ -403,10 +403,8 @@ type TopCard = "processing" | "connect" | "analyst";
  * (useSetupDue): a finished setup keeps it away until a new account appears.
  *
  * The office's card leads while its run goes (it has no X). When the run
- * ends with Falcon's first look the card expands into it (ProcessingCard);
- * without one it leaves the way a closed card does (ProcessingCard calls
- * dismiss), and a run that ended while Today was not shown leaves no card
- * behind unless it has a first look.
+ * ends it leaves the way a closed card does (ProcessingCard calls dismiss),
+ * and a run that ended while Today was not shown leaves no card behind.
  */
 function useTopCards(showConnect: boolean, showHoldings: boolean, office: OfficeRun, analystKey: string | null): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
   const [closed, setClosed] = useState<ReadonlySet<TopCard>>(() => new Set());
@@ -422,8 +420,7 @@ function useTopCards(showConnect: boolean, showHoldings: boolean, office: Office
     else setClosed((c) => new Set([...c, card]));
   };
   const cards: TopCard[] = [];
-  // A run with Falcon's first look keeps its card (now "Here's what I found") even when it ended while Today was not shown.
-  const processing = office.status === "running" || (office.status === "done" && (seenRun === office.runId || office.look !== null));
+  const processing = office.status === "running" || (office.status === "done" && seenRun === office.runId);
   if (processing && closedRun !== office.runId) cards.push("processing");
   if (showConnect && !closed.has("connect")) cards.push("connect");
   if ((showConnect || showHoldings) && analystKey !== null && closedAnalyst !== analystKey) cards.push("analyst");
