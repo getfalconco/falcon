@@ -20,6 +20,7 @@ import { ICON_STROKE } from "../Sidebar";
 import HedgeFundBanner, { useHedgeFundCard } from "../HedgeFundBanner";
 import { AnalystSetup } from "./AnalystSetup";
 import { ProcessingCard } from "./ProcessingCard";
+import { TodayPositions, useTodayPositions } from "./TodayPositions";
 import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
 import { useOfficeRun, type OfficeRun } from "./office-run";
 
@@ -32,7 +33,9 @@ import { useOfficeRun, type OfficeRun } from "./office-run";
  * lib/today/portfolio-summary.ts).
  * Above them all, the card stack: "Your portfolio is being processed" while
  * the member's office runs (office-run.tsx), the connect card for a member
- * with no portfolio, then Make Falcon yours.
+ * with no portfolio, then Make Falcon yours. With a portfolio, the
+ * positions card (TodayPositions.tsx) beside the column on wide panes, under
+ * it on narrow ones.
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
@@ -88,6 +91,10 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
   const pageRef = useRef<HTMLDivElement>(null);
   const card = useHedgeFundCard();
   const corner = useCornerCard(pageRef);
+  const { model: positions, pending: positionsPending } = useTodayPositions();
+  // The two columns are laid out while the holdings load too, so the main column does not move when the card comes.
+  // Off while the setup has the page's place, so the page is measured again when it comes back.
+  const side = useSideColumn(pageRef, (!!positions || positionsPending) && !setup.open, card.show && corner ? corner.height + CORNER_EDGE + 16 : 40);
   // While the setup is open it is the Dashboard's page: the rail keeps Dashboard selected, and going elsewhere and
   // back finds it still open. It is left by the header's back arrow (Today) or by Start Falcon.
   if (setup.open) {
@@ -115,24 +122,37 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
       // Room under the last line for the hedge fund card, so the page always scrolls clear of it.
       style={card.show && corner ? { paddingBottom: corner.height + CORNER_EDGE * 2 } : undefined}
     >
-      <div className="relative z-10 ml-[11.5%] max-w-[760px]">
-        <TopSlot cards={top.cards} onDismiss={top.dismiss} onAnalystStart={setup.onOpen} />
-        <div className="today-in" style={entranceDelay(first)}>
-          <Greeting signedIn={signedIn} />
-          <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
+      <div className={side ? "relative z-10 flex items-start gap-8" : "relative z-10 ml-[11.5%] max-w-[760px]"} style={side ? { paddingLeft: side.left } : undefined}>
+        <div className={side ? "min-w-0 max-w-[760px] flex-1" : undefined}>
+          <TopSlot cards={top.cards} onDismiss={top.dismiss} onAnalystStart={setup.onOpen} />
+          <div className="today-in" style={entranceDelay(first)}>
+            <Greeting signedIn={signedIn} />
+            <p className="mt-1.5 text-fs-15 leading-fs-22 text-quiet">Your markets, summarized and ready to explore.</p>
+          </div>
+          <div className="today-in" style={entranceDelay(first + 1)}>
+            <Composer />
+          </div>
+          <div className="today-in" style={entranceDelay(first + 2)}>
+            <Suggestions data={data} />
+          </div>
+          <div className="today-in" style={entranceDelay(first + 3)}>
+            <Summary signedIn={signedIn} slotDelay={(first + 3) * ENTRANCE_STEP_MS} />
+          </div>
+          {positions && !side ? (
+            <div className={`today-in ${SECTION_GAP}`} style={entranceDelay(first + 4)}>
+              <TodayPositions model={positions} surface={CONNECT_SURFACE} column={false} />
+            </div>
+          ) : null}
+          {SHOW_TODAY_CARDS ? (
+            <div className="today-in" style={entranceDelay(first + 4)}>
+              <TodayCards />
+            </div>
+          ) : null}
         </div>
-        <div className="today-in" style={entranceDelay(first + 1)}>
-          <Composer />
-        </div>
-        <div className="today-in" style={entranceDelay(first + 2)}>
-          <Suggestions data={data} />
-        </div>
-        <div className="today-in" style={entranceDelay(first + 3)}>
-          <Summary signedIn={signedIn} slotDelay={(first + 3) * ENTRANCE_STEP_MS} />
-        </div>
-        {SHOW_TODAY_CARDS ? (
-          <div className="today-in" style={entranceDelay(first + 4)}>
-            <TodayCards />
+        {positions && side ? (
+          // Top-aligned with the first card and held in view while the page scrolls, clear of the hedge fund card below it.
+          <div className="today-in sticky top-0 ml-auto flex shrink-0 flex-col" style={{ ...entranceDelay(first), width: side.width, maxHeight: side.maxHeight }}>
+            <TodayPositions model={positions} surface={CONNECT_SURFACE} column />
           </div>
         ) : null}
       </div>
@@ -182,6 +202,65 @@ function useCornerCard(pageRef: RefObject<HTMLDivElement>): CornerPlace | null {
     ro.observe(page);
     return () => ro.disconnect();
   }, [pageRef]);
+  return place;
+}
+
+/* --------------------------------------------------- positions column */
+
+/** The main column's width, the gap to the positions card and the card's width range. */
+const MAIN_W = 760;
+const SIDE_GAP = 32;
+const SIDE_MIN = 300;
+const SIDE_MAX = 360;
+/** The page's right padding (pr-8). */
+const PAGE_PAD_R = 32;
+/** The least room left of the main column when it moves left to make room for the card. */
+const MIN_LEFT = 32;
+/** Room kept for the page's scrollbar, so the choice does not flip as the scrollbar comes and goes. */
+const SCROLLBAR_ROOM = 8;
+
+type SidePlace = { left: number; width: number; maxHeight: number };
+
+/**
+ * Where the positions card goes on a page `w` wide: beside the main column,
+ * flush with the page's right edge, the main column at its usual 11.5% in
+ * from the left, or further left (down to 32px) when the card needs the
+ * room; the card is as wide as the hedge fund card (300 to 360px), down to
+ * 300px once the main column cannot move further. Null when even that does
+ * not fit: the card goes under the main column.
+ */
+function sidePlace(w: number): { left: number; width: number } | null {
+  const free = w - PAGE_PAD_R - MAIN_W - SIDE_GAP;
+  const width = Math.max(SIDE_MIN, Math.min(SIDE_MAX, cornerWidth(w), free - MIN_LEFT));
+  const left = Math.min(Math.round(w * 0.115), free - width);
+  return left >= MIN_LEFT ? { left, width } : null;
+}
+
+/**
+ * The positions card's place beside the main column (sidePlace), measured
+ * from the Today page; its height stops `bottom` px above the page's bottom
+ * (the hedge fund card's room when it shows). Null while there is no card,
+ * before the first measure, or on a page too narrow for two columns.
+ */
+function useSideColumn(pageRef: RefObject<HTMLDivElement>, enabled: boolean, bottom: number): SidePlace | null {
+  const [place, setPlace] = useState<SidePlace | null>(null);
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    if (!page || !enabled) {
+      setPlace(null);
+      return;
+    }
+    const measure = () => {
+      const at = sidePlace(page.offsetWidth - SCROLLBAR_ROOM);
+      const top = Number.parseFloat(getComputedStyle(page).paddingTop) || 0;
+      const next = at ? { ...at, maxHeight: Math.max(240, page.clientHeight - top - bottom) } : null;
+      setPlace((p) => (p && next && p.left === next.left && p.width === next.width && p.maxHeight === next.maxHeight ? p : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(page);
+    return () => ro.disconnect();
+  }, [pageRef, enabled, bottom]);
   return place;
 }
 
