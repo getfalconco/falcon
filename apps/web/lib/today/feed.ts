@@ -1,16 +1,15 @@
-import { money } from "../workspace/positions-view";
 import type { TwinHolding } from "../workspace/twin";
 
 /**
  * Pure: the Today page's feed (today/TodayFeed.tsx), the main column's posts
  * from Falcon, newest first. Each post has a kind and the moment it arrived;
  * later kinds (morning notes, alerts, the twin's trades) join the same list.
- * For now there is one, "Meet Falcon", derived rather than stored: it arrives
- * when Falcon's copy of the portfolio started, the portfolio's first saved
+ * For now there is one, "Meet Falcon" (its text: ./meet.ts): it arrives when
+ * Falcon's copy of the portfolio started, the portfolio's first saved
  * holdings snapshot (the same day the Falcon vs Yours chart starts from).
+ * Without a portfolio it is Falcon's introduction ("intro"), with no time.
  *
- * Every number here comes from the member's own holdings, in code; nothing is
- * written by a model, and nothing leaves the browser.
+ * Every number here comes from the member's own holdings, in code.
  */
 
 /* ------------------------------------------------------------------ allocation */
@@ -65,56 +64,29 @@ export function allocation(holdings: readonly TwinHolding[]): Allocation {
   return { slices, top, topShare: top.reduce((s, h) => s + h.weight!, 0), cash };
 }
 
-/* ------------------------------------------------------------------ the intro */
-
-/** "VOOG", "VOOG and XAR", "VOOG, XAR and AAPL". */
-export function listText(items: readonly string[]): string {
-  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
+/* ------------------------------------------------------------------ figures */
 
 /** A whole percent: "62%", "<1%" for a small non-zero share. */
 export function roundPct(n: number): string {
   return n > 0 && n < 0.5 ? "<1%" : `${Math.round(n)}%`;
 }
 
-/** Cash from this share up is worth a sentence. */
-export const CASH_NOTABLE = 5;
-
-/**
- * Pure: Meet Falcon's paragraph, a template filled with the portfolio's
- * facts: its value (left out when values are hidden), the largest holdings
- * and their share, and the cash when it is a notable share. Plain words, no
- * advice and no forecast.
- */
-export function meetIntro({ total, currency, alloc, hidden }: { total: number; currency: string; alloc: Allocation; hidden: boolean }): string {
-  const value = hidden ? "your portfolio" : `your ${money(total, currency, { digits: 0 })} portfolio`;
-  const out = [`I'm Falcon. I'm running an exact copy of ${value} so we can compare results over time.`];
-  const names = alloc.top.map((h) => h.label);
-  if (names.length === 1) {
-    out.push(alloc.topShare >= 99.5 ? `All of it sits in ${names[0]}.` : `${names[0]} is the only position, at ${roundPct(alloc.topShare)}.`);
-  } else if (names.length > 1) {
-    const share = roundPct(alloc.topShare);
-    out.push(alloc.topShare >= 50 ? `${listText(names)} carry most of the weight, ${share} together.` : `The largest holdings are ${listText(names)}, ${share} together.`);
-  }
-  if (!names.length && alloc.cash > 0) out.push("All of it sits in cash for now.");
-  else if (alloc.cash >= CASH_NOTABLE) out.push(`${roundPct(alloc.cash)} sits in cash.`);
-  out.push("For now my copy matches yours. When it changes, I'll post it here.");
-  return out.join(" ");
-}
-
 /* ------------------------------------------------------------------ the feed */
 
-export type MeetPost = { id: "meet-falcon"; kind: "meet"; createdAt: number | null };
+/** Meet Falcon: "meet" for a portfolio that holds something, "intro" (what Falcon will do) without one. */
+export type MeetPost = { id: "meet-falcon"; kind: "meet" | "intro"; createdAt: number | null };
 export type FeedPost = MeetPost;
 
 /**
  * Pure: the posts, newest first (a post with no known time yet first, as just
- * arrived). Meet Falcon only for a portfolio that holds something; it
- * arrives at `startedAt` (the first holdings snapshot), null while unknown.
+ * arrived). Meet Falcon for a portfolio that holds something, arriving at
+ * `startedAt` (the first holdings snapshot), null while unknown; Falcon's
+ * introduction, with no time, when there is no portfolio (`noPortfolio`).
  */
-export function feedPosts({ hasPortfolio, startedAt }: { hasPortfolio: boolean; startedAt: number | null }): FeedPost[] {
+export function feedPosts({ hasPortfolio, startedAt, noPortfolio = false }: { hasPortfolio: boolean; startedAt: number | null; noPortfolio?: boolean }): FeedPost[] {
   const posts: FeedPost[] = [];
   if (hasPortfolio) posts.push({ id: "meet-falcon", kind: "meet", createdAt: startedAt });
+  else if (noPortfolio) posts.push({ id: "meet-falcon", kind: "intro", createdAt: null });
   return posts.sort((a, b) => (b.createdAt ?? Infinity) - (a.createdAt ?? Infinity));
 }
 

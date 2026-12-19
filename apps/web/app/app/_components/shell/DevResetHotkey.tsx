@@ -14,7 +14,7 @@ import { useWorkspace } from "../context";
  * too), the paper account, and the setup kept in user_metadata: the analyst
  * setup (analyst_setup_v1), the office run summary (analyst_office_v1), the
  * first look and the theses it wrote (analyst_first_look_v1,
- * analyst_theses_v1) and the Daily summary's cached wording
+ * analyst_theses_v1), Meet Falcon's post (analyst_meet_v1) and the Daily summary's cached wording
  * (today_summary_v1). A signed-in member then goes to the account setup
  * (/sign-up?onboarding=restart: the welcome and the location step, then
  * /app, where Today starts at the connect card); the preview just reloads.
@@ -64,6 +64,7 @@ export function DevResetHotkey() {
                     analyst_office_v1: null,
                     analyst_first_look_v1: null,
                     analyst_theses_v1: null,
+                    analyst_meet_v1: null,
                     today_summary_v1: null,
                   },
                 })

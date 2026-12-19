@@ -64,8 +64,8 @@ export const morningLine = (morningNote: string) => `First morning note: tomorro
 /** What a signed-in member's user_metadata keeps of the first look (small: user_metadata rides in the access token). */
 export type FirstLookRecord = { version: 1; at: string; costUsd: number; model: string | null; findings: { kind: FindingKind; title: string; tickers: string[] }[]; answered: boolean };
 
-/** A member's reason for holding a name, kept as user_metadata.analyst_theses_v1[ticker]. */
-export type Thesis = { text: string; at: string; from: "first_look" };
+/** A member's reason for holding a name, kept as user_metadata.analyst_theses_v1[ticker] (asked by the first look or by Meet Falcon, lib/today/meet.ts). */
+export type Thesis = { text: string; at: string; from: "first_look" | "meet" };
 
 export const MAX_THESIS_CHARS = 600;
 

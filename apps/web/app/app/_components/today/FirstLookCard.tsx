@@ -21,7 +21,7 @@ import { ICON_STROKE } from "../Sidebar";
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 
 /** The cards' dark gray button (TodayHome START_BTN), smaller. */
-const SEND_BTN = `inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#2B2B2D] text-white transition-colors hover:bg-[#3A3A3D] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-[#2B2B2D] dark:bg-[#E4E4E7] dark:text-[#1C1C1E] dark:hover:bg-[#F0F0F2] ${FOCUS}`;
+export const SEND_BTN = `inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#2B2B2D] text-white transition-colors hover:bg-[#3A3A3D] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-[#2B2B2D] dark:bg-[#E4E4E7] dark:text-[#1C1C1E] dark:hover:bg-[#F0F0F2] ${FOCUS}`;
 
 /** "Dec 18, 2026, 4:00 PM" in the member's time zone; a bare date stays a date. */
 function when(iso: string): string {
