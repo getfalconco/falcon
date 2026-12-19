@@ -1,18 +1,22 @@
 /**
- * Runs one Twin decision round for one member on demand (admin; the
- * schedules are off while OFFICE_TWIN is off). Same round as the queue's
- * handler (src/office/handlers/twin.ts), on the production database in
- * DATABASE_URL (apps/web/.env.local), with Sonnet when ANTHROPIC_API_KEY is
- * set. Prints what the round decided and its cost; never prints dollar
- * amounts or quantities of the member's real portfolio.
+ * Runs one Twin round for one member on demand (admin; the schedules are off
+ * while OFFICE_TWIN is off): the build round while the member's book is not
+ * built (Opus), else a decision round (Sonnet; `--review` for the weekly
+ * review, an event round otherwise). Same round as the queue's handler
+ * (src/office/handlers/twin.ts), on the production database in DATABASE_URL
+ * (apps/web/.env.local), with the model when ANTHROPIC_API_KEY is set.
+ * Prints what the round decided and its cost; never prints dollar amounts
+ * or quantities of the member's real portfolio.
  *
- *   pnpm --filter @falcon/engine run office-twin -- --user <uuid>            # a real round (makes the book from their holdings first)
- *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --dry-run  # no model call (scripted "hold")
- *   pnpm --filter @falcon/engine run office-twin -- --fixture                # in memory: a fixture book and fixture research, real quotes and Sonnet
- *   pnpm --filter @falcon/engine run office-twin -- --fixture --last-close   # the fixture may fill at the last close (market shut)
+ *   pnpm --filter @falcon/engine run office-twin -- --user <uuid>                 # a real round (makes the book from their portfolio's value first)
+ *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --review        # the weekly review instead of an event round
+ *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --dry-run       # mock model, real data, nothing written (the book copied into memory)
+ *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --dry-run --last-close   # same, filling in memory at the last close
+ *   pnpm --filter @falcon/engine run office-twin -- --fixture                     # in memory: a fixture book and fixture research, real quotes and the model
+ *   pnpm --filter @falcon/engine run office-twin -- --fixture --last-close        # the fixture may fill at the last close (market shut)
  *
- * The fixture writes nothing anywhere: its book, research, documents, trades
- * and feed post live in memory and are printed.
+ * The fixture and --dry-run write nothing anywhere: books, documents, trades
+ * and feed posts live in memory and are printed.
  */
 
 import { env } from "../env.ts";
@@ -21,7 +25,7 @@ import { yahooQuotes } from "../fund/market.ts";
 import { sectorOfTicker } from "../fund/sectors.ts";
 import { openOfficeDb } from "../office/db.ts";
 import { codeOnlyCompliance } from "../office/docs.ts";
-import { defaultTwinDeps, memoryTwinStore, runTwinRound, type MemoryTwinState, type TwinRoundResult } from "../office/handlers/twin.ts";
+import { dbTwinStore, defaultTwinDeps, memoryTwinStore, runTwinRound, type MemoryTwinState, type TwinRoundResult } from "../office/handlers/twin.ts";
 import { nyDay } from "../office/keys.ts";
 import { syncTwinBook } from "../office/twin-book.ts";
 import type { OfficeDoc, TwinBook } from "../office/types.ts";
@@ -38,6 +42,7 @@ function report(r: TwinRoundResult, extra: Record<string, unknown> = {}) {
     JSON.stringify(
       {
         status: r.status,
+        kind: r.kind,
         day: r.day,
         events: r.events,
         view: r.view,
@@ -47,7 +52,7 @@ function report(r: TwinRoundResult, extra: Record<string, unknown> = {}) {
         skipped: r.skipped,
         trades: r.trades.map((t) => ({ id: t.id, ticker: t.ticker, side: t.side, slippageBps: t.slippageBps, quoteAt: t.quoteAt })),
         docIds: r.docIds,
-        feedItemId: r.feedItemId,
+        feedItemIds: r.feedItemIds,
         model: r.model,
         costUsd: +r.costUsd.toFixed(5),
         error: r.error,
@@ -64,22 +69,43 @@ async function real(userId: string) {
   if (!url) throw new Error("DATABASE_URL is not set");
   const db = openOfficeDb(url, 2);
   try {
-    const sync = await syncTwinBook(db, userId, { reseed: false });
-    console.log(`[office-twin] book: ${sync.action}${sync.book ? `, ${sync.book.positions.length} positions, last round ${sync.book.lastRoundDay ?? "never"}` : ""}`);
+    const dry = flag("dry-run");
     const deps = await defaultTwinDeps(db, { log: (l) => console.log(`[office-twin] ${l}`) });
-    if (flag("dry-run")) deps.model = mockModel();
-    const r = await runTwinRound(deps, { userId, trigger: "system", triggerRef: "admin:office-twin" });
-    report(r, { book: sync.action });
+    let state: MemoryTwinState | null = null;
+    if (dry) {
+      // Nothing written: the book is copied into memory; research, trade days and the risk brief are read from the database.
+      const book = await deps.store.getBook(userId);
+      state = { books: book ? [book] : [], trades: [], docs: [], runs: [], feed: [] };
+      const live = dbTwinStore(db);
+      deps.store = { ...memoryTwinStore(state), sharedDocs: live.sharedDocs, riskBrief: live.riskBrief, tradeDays: live.tradeDays };
+      deps.model = mockModel();
+      if (flag("last-close")) deps.maxQuoteAgeMs = 4 * 86_400_000;
+      console.log(`[office-twin] dry run: ${book ? `book ${book.builtAt ? "built" : "not built yet"}, ${book.positions.length} positions` : "no book"}`);
+    } else {
+      const sync = await syncTwinBook(db, userId, { reseed: false });
+      console.log(`[office-twin] book: ${sync.action}${sync.book ? `, ${sync.book.builtAt ? "built" : "not built yet"}, ${sync.book.positions.length} positions, last round ${sync.book.lastRoundDay ?? "never"}` : ""}`);
+    }
+    const r = await runTwinRound(deps, { userId, trigger: "system", triggerRef: "admin:office-twin", mode: flag("review") ? "review" : "event" });
+    report(r, dry && state ? { dryRun: true, feed: state.feed.map((f) => ({ title: f.title, body: f.body, label: f.data?.label })), book: state.books[0] ? { weights: weightsOf(state) } : null } : {});
   } finally {
     await db.end();
   }
+}
+
+/** The in-memory book's weights at its trades' fill prices (no amounts). */
+function weightsOf(state: MemoryTwinState): Record<string, number> {
+  const b = state.books[0]!;
+  const price = new Map(state.trades.map((t) => [t.ticker, t.fillPrice]));
+  const rows = b.positions.map((p) => ({ t: p.ticker, v: p.shares * (price.get(p.ticker) ?? 0) }));
+  const total = b.cash + rows.reduce((s, r) => s + r.v, 0);
+  return Object.fromEntries([...rows.map((r) => [r.t, +((r.v / total) * 100).toFixed(1)] as const), ["cash", +((b.cash / total) * 100).toFixed(1)] as const]);
 }
 
 /* ------------------------------------------------------------------ the fixture */
 
 const FIXTURE_USER = "00000000-0000-4000-8000-00000000f1c0";
 
-/** A book like the owner's (AAPL, MP, XAR, VOOG), round numbers, no member's data. */
+/** A book like an old copy of the owner's (AAPL, MP, XAR, VOOG), round numbers, no member's data; already built, so the fixture runs a decision round. */
 function fixtureBook(): TwinBook {
   const positions = [
     { ticker: "AAPL", shares: 3, cost: 190 },
@@ -87,7 +113,7 @@ function fixtureBook(): TwinBook {
     { ticker: "XAR", shares: 3, cost: 180 },
     { ticker: "VOOG", shares: 1, cost: 380 },
   ];
-  return { id: "fixture-book", userId: FIXTURE_USER, status: "active", currency: "USD", seededAt: "2026-12-12T15:00:00Z", startValue: 2000, seed: positions, cash: 40, positions, lastRoundDay: null, createdAt: "2026-12-12T15:00:00Z", updatedAt: "2026-12-12T15:00:00Z" };
+  return { id: "fixture-book", userId: FIXTURE_USER, status: "active", currency: "USD", seededAt: "2026-12-12T15:00:00Z", startValue: 2000, seed: positions, cash: 40, positions, lastRoundDay: null, builtAt: "2026-12-12T15:00:00Z", lastBuildDay: "2026-12-12", createdAt: "2026-12-12T15:00:00Z", updatedAt: "2026-12-12T15:00:00Z" };
 }
 
 /** Fixture research on the book's names, clearly marked; it never leaves this process. */
@@ -163,7 +189,7 @@ async function fixture() {
   );
   report(r, {
     fixture: true,
-    feed: state.feed.map((f) => ({ body: f.body, label: f.data?.label })),
+    feed: state.feed.map((f) => ({ title: f.title, body: f.body, label: f.data?.label })),
     documents: state.docs.filter((d) => d.kind === "twin_trade").map((d) => ({ id: d.id, status: d.status, title: d.title, summary: d.summary, facts: d.facts })),
     book: state.books[0] ? { cash: +state.books[0].cash.toFixed(2), positions: state.books[0].positions.map((p) => ({ ticker: p.ticker, shares: +p.shares.toFixed(4) })) } : null,
   });
@@ -173,7 +199,7 @@ if (flag("fixture")) await fixture();
 else {
   const user = value("user");
   if (!user || !/^[0-9a-f-]{36}$/i.test(user)) {
-    console.error("usage: office-twin --user <uuid> [--dry-run] | --fixture [--last-close] [--dry-run]");
+    console.error("usage: office-twin --user <uuid> [--review] [--dry-run [--last-close]] | --fixture [--last-close] [--dry-run]");
     process.exit(2);
   }
   await real(user);

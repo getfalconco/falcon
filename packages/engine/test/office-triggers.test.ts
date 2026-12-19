@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { estimateJobUsd, officeConfig, type OfficeConfig } from "../src/office/budget.ts";
 import { serverlessDbUrl, type Db } from "../src/office/db.ts";
 import { officeCodeCompliance } from "../src/office/handlers/compliance.ts";
-import { afterDocCleared, followUpsAllowed, morningDue, queueStoryAlerts, enqueueDueMorningNotes } from "../src/office/handlers/triggers.ts";
+import { afterDocCleared, followUpsAllowed, morningDue, queueStoryAlerts, enqueueDueMorningNotes, enqueueTwinSchedule } from "../src/office/handlers/triggers.ts";
 import type { OfficeDoc } from "../src/office/types.ts";
 
 const cfg = (env: Record<string, string>): OfficeConfig => officeConfig(env);
@@ -124,4 +124,20 @@ test("serverlessDbUrl: the session pooler becomes the transaction pooler; anythi
   assert.equal(serverlessDbUrl("postgresql://u:p@db.abc.supabase.co:5432/postgres", {}), "postgresql://u:p@db.abc.supabase.co:5432/postgres");
   assert.equal(serverlessDbUrl("postgresql://u:p@localhost:5432/x", {}), "postgresql://u:p@localhost:5432/x");
   assert.equal(serverlessDbUrl("postgresql://u:p@aws-0-eu-west-1.pooler.supabase.com:5432/postgres", { OFFICE_DB_SESSION: "1" }), "postgresql://u:p@aws-0-eu-west-1.pooler.supabase.com:5432/postgres");
+});
+
+test("the Twin's schedule queues a build for a book not built and nothing while a switch is off or the market is shut", async () => {
+  const wed = Date.parse("2026-12-16T16:30:00Z"); // Wednesday 11:30 New York
+  const off = recorder();
+  assert.equal((await enqueueTwinSchedule(off, cfg({ OFFICE_TWIN: "1" }), wed)).queued, 0);
+  assert.equal((await enqueueTwinSchedule(off, cfg({ OFFICE_SCHEDULES: "1" }), wed)).queued, 0);
+  assert.equal(off.sql.length, 0, "no query at all");
+  const sat = recorder();
+  assert.equal((await enqueueTwinSchedule(sat, cfg({ OFFICE_SCHEDULES: "1", OFFICE_TWIN: "1" }), Date.parse("2026-12-19T16:30:00Z"))).queued, 0);
+  assert.equal(sat.sql.length, 0);
+  const on = recorder();
+  const r = await enqueueTwinSchedule(on, cfg({ OFFICE_SCHEDULES: "1", OFFICE_TWIN: "1" }), wed);
+  assert.equal(r.builds, 1);
+  const enq = on.sql.filter((x) => x.includes("office_job_enqueue"));
+  assert.equal(enq.length, 1);
 });

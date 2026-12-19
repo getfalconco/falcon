@@ -8,9 +8,16 @@
  *     a member asked for (a `requested` job); they are user-layer jobs, so
  *     they count against the user cap like any other.
  *   - a test_report clears (the end of research, then quant): a Twin round
- *     for each member whose paper copy holds its tickers, once a member a
- *     day, only while OFFICE_TWIN is on (and, with schedules off, again only
+ *     for each member whose paper portfolio holds its tickers, once a member
+ *     a day, only while OFFICE_TWIN is on (and, with schedules off, again only
  *     for member-asked documents).
+ *   - the Twin's schedule (enqueueTwinSchedule, from the scheduled function,
+ *     OFFICE_SCHEDULES and OFFICE_TWIN both on): a build round for every
+ *     book not built yet, on a session day from 10:00 New York until half an
+ *     hour before the close; the weekly review of every built book on the
+ *     week's Wednesday session (Thursday when Wednesday is a holiday) from
+ *     11:00 until half an hour before the close. Quotes are live then, so
+ *     the fills pass the 20-minute check.
  *   - the news classifier marks a story high impact (cli/news-classify.ts
  *     live): an alert job, only while OFFICE_SCHEDULES is on (with no
  *     runner draining the queue the jobs would only pile up) and only when
@@ -23,7 +30,9 @@
  * logged (no member data) and the document or label stands.
  */
 
-import type { OfficeConfig } from "../budget.ts";
+import { closeMinutes, nyClock } from "../../fund/schedule.ts";
+import { addDays, isNyseSession } from "../../study/abnormal.ts";
+import { estimateTwinBuildUsd, type OfficeConfig } from "../budget.ts";
 import type { Db } from "../db.ts";
 import { cleanTickers, jobDedupeKey, nyDay } from "../keys.ts";
 import { enqueueJob } from "../queue.ts";
@@ -43,18 +52,70 @@ export function followUpsAllowed(job: Pick<Job, "layer"> | null, config: Pick<Of
   return config.schedulesOn || job?.layer === "requested";
 }
 
-/** Members whose active paper copy started with or holds any of the tickers. */
+/** Members whose active paper portfolio holds any of the tickers. */
 export async function twinHoldersOf(db: Db, tickers: readonly string[]): Promise<string[]> {
   const list = cleanTickers(tickers);
   if (!list.length) return [];
   const r = await db.query<{ user_id: string }>(
     `select b.user_id::text as user_id from public.twin_books b
       where b.status = 'active'
-        and (exists (select 1 from jsonb_array_elements(b.seed) e where upper(e->>'ticker') = any($1::text[]))
-          or exists (select 1 from jsonb_array_elements(b.positions) e where upper(e->>'ticker') = any($1::text[]) and (e->>'shares')::numeric > 0))`,
+        and exists (select 1 from jsonb_array_elements(b.positions) e where upper(e->>'ticker') = any($1::text[]) and (e->>'shares')::numeric > 0)`,
     [list],
   );
   return r.rows.map((x) => x.user_id);
+}
+
+/** What the Twin's schedule queues at an instant: builds (any session day, 10:00 New York to half an hour before the close) and the weekly review (Wednesday's session, or Thursday's after a Wednesday holiday, from 11:00). Pure. */
+export function twinScheduleDue(nowMs: number): { build: boolean; review: boolean } {
+  const { ymd, minutes, weekday } = nyClock(nowMs);
+  if (!isNyseSession(ymd)) return { build: false, review: false };
+  const until = closeMinutes(ymd) - 30;
+  const build = minutes >= 10 * 60 && minutes < until;
+  const reviewDay = weekday === 3 || (weekday === 4 && !isNyseSession(addDays(ymd, -1)));
+  return { build, review: reviewDay && minutes >= 11 * 60 && minutes < until };
+}
+
+/**
+ * The Twin's scheduled rounds (the scheduled function, every 10 minutes):
+ * a build job for every active book not built yet and a weekly review job
+ * for every built one, when due (twinScheduleDue). One job a member a day
+ * each (the key carries the day); a book that already had a round today
+ * ends its job without a model call. Nothing while OFFICE_SCHEDULES or
+ * OFFICE_TWIN is off. Never throws.
+ */
+export async function enqueueTwinSchedule(db: Db, config: OfficeConfig, nowMs = Date.now()): Promise<Counts & { builds: number; reviews: number }> {
+  const out = { ...zero(), builds: 0, reviews: 0 };
+  if (!config.schedulesOn || !config.twinOn) return out;
+  const due = twinScheduleDue(nowMs);
+  if (!due.build && !due.review) return out;
+  const day = nyDay(nowMs);
+  try {
+    const r = await db.query<{ user_id: string; built: boolean }>(
+      `select b.user_id::text as user_id, b.built_at is not null as built from public.twin_books b
+        where b.status = 'active' and b.last_round_day is distinct from $1::date
+        order by b.created_at limit 500`,
+      [day],
+    );
+    for (const b of r.rows) {
+      const build = !b.built;
+      if (build ? !due.build : !due.review) continue;
+      const eventRef = build ? "twin:build" : "twin:weekly";
+      try {
+        const e = await enqueueJob(
+          db,
+          { queue: "twin", source: "schedule", layer: "user", userId: b.user_id, tickers: [], eventRef, day, payload: { mode: build ? "build" : "review" } },
+          { config, nowMs, ...(build ? { estimateUsd: estimateTwinBuildUsd() } : {}) },
+        );
+        out[e.outcome]++;
+        if (e.outcome === "queued") build ? out.builds++ : out.reviews++;
+      } catch (err) {
+        log("twin schedule", err);
+      }
+    }
+  } catch (err) {
+    log("twin schedule", err);
+  }
+  return out;
 }
 
 /** Queues one Twin round per holder (one a member a day: the key leaves the document out). */

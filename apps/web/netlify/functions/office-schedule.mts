@@ -8,10 +8,17 @@
  *   1. queues today's morning note for every member whose chosen time is
  *      within the next 30 minutes (or passed less than 3 hours ago), once a
  *      member a day (the queue dedupes);
- *   2. drains the member-facing queues (thesis, alert, morning, and twin
+ *   2. with OFFICE_TWIN on, queues the Twin's scheduled rounds: a build for
+ *      every book Falcon has not built yet (session days from 10:00 New
+ *      York) and the weekly review (Wednesday from 11:00), once a member a
+ *      day (handlers/triggers.ts enqueueTwinSchedule);
+ *   3. drains the member-facing queues (thesis, alert, morning, and twin
  *      while OFFICE_TWIN is on) for about 22 seconds, one step at a time,
  *      most urgent first: alert jobs the news classifier queued
- *      (news-classify.yml), thesis checks, the notes from step 1.
+ *      (news-classify.yml), thesis checks, the notes from step 1. A build
+ *      round's Opus call can outlast a scheduled run; such a step is retried
+ *      by the queue, and the Railway worker (once deployed) or the admin
+ *      CLI runs it whole.
  *
  * Netlify bills wall time and a scheduled run stops at 30 seconds, so the
  * drain only runs steps back to back and never sleeps; whatever is left
@@ -28,7 +35,7 @@ export default async function handler(): Promise<Response> {
   if (!on(process.env.OFFICE_SCHEDULES)) return Response.json({ skipped: "OFFICE_SCHEDULES is off" });
   if (!process.env.DATABASE_URL) return Response.json({ skipped: "missing DATABASE_URL" });
   const started = Date.now();
-  const [{ officeDb, officeSettings }, { drainQueues, installMorningSource }, { enqueueDueMorningNotes }, { logSystemError }] = await Promise.all([
+  const [{ officeDb, officeSettings }, { drainQueues, installMorningSource }, { enqueueDueMorningNotes, enqueueTwinSchedule }, { logSystemError }] = await Promise.all([
     import("../../lib/office/server.ts"),
     import("../../lib/office/notes-server.ts"),
     import("../../../../packages/engine/src/office/handlers/triggers.ts"),
@@ -40,9 +47,10 @@ export default async function handler(): Promise<Response> {
   try {
     installMorningSource(db);
     const morning = await enqueueDueMorningNotes(db, config, started);
+    const twin = config.twinOn ? await enqueueTwinSchedule(db, config, started) : null;
     const queues = config.twinOn ? (["alert", "thesis", "morning", "twin"] as const) : (["alert", "thesis", "morning"] as const);
     const drained = await drainQueues(db, [...queues], Math.max(5_000, DRAIN_MS - (Date.now() - started)));
-    const out = { morning, steps: drained.steps, outcomes: drained.outcomes, ms: Date.now() - started };
+    const out = { morning, twin, steps: drained.steps, outcomes: drained.outcomes, ms: Date.now() - started };
     console.log(`[office-schedule] ${JSON.stringify(out)}`);
     return Response.json(out);
   } catch (err) {

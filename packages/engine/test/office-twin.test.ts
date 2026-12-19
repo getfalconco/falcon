@@ -1,13 +1,17 @@
-// The Twin's round: clipping to the fixed limits, sizing, the quote check, paper fills, the book lifecycle's seed, and a
-// whole round in memory with a scripted model (pure; no database, no model call, no network).
+// The Twin: clipping to the fixed limits, sizing, the quote check, paper fills, the book lifecycle's seed, the build
+// round's targets and orders, and whole rounds in memory with a scripted model (pure; no database, no model call, no network).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelClient } from "../src/fund/llm.ts";
 import type { Quote } from "../src/fund/paper.ts";
 import { ZERO_USAGE } from "../src/fund/types.ts";
 import { codeOnlyCompliance } from "../src/office/docs.ts";
-import { decideTwinRound, fillTwinRound, memoryTwinStore, runTwinRound, tradeSentence, twinMaterial, TWIN_FILL_MIN_MS, type MemoryTwinState, type TwinDeps, type TwinPlan } from "../src/office/handlers/twin.ts";
-import { seedFromRows } from "../src/office/twin-book.ts";
+import { FactBook } from "../src/fund/facts.ts";
+import { compactMoney, decideTwinRound, fillTwinRound, memoryTwinStore, runTwinRound, tradeSentence, tradeTitle, twinMaterial, TWIN_BUILD_STEP_MS, TWIN_FILL_MIN_MS, type MemoryTwinState, type TwinDeps, type TwinPlan } from "../src/office/handlers/twin.ts";
+import { estimateTwinBuildUsd } from "../src/office/budget.ts";
+import { twinScheduleDue } from "../src/office/handlers/triggers.ts";
+import { seedFromRows, startingCash } from "../src/office/twin-book.ts";
+import { barMetrics, buildOrders, buildTargets, BUILD_EXIT_REASON, candidateLines, parseBuild, remapReason, type TwinCandidate } from "../src/office/twin-build.ts";
 import { cleanReason, clipDecisions, parseDecisions, twinFill, twinQuoteProblem, twinSectorOf, valueTwin, type TwinDecision } from "../src/office/twin-plan.ts";
 import { PAPER_LABEL, type OfficeDoc, type TwinBook } from "../src/office/types.ts";
 
@@ -52,11 +56,11 @@ test("sizes are code's: a medium trim sells 5% of the copy, an exit sells everyt
   assert.deepEqual(big.orders[0]!.clippedBy, ["held"]);
 });
 
-test("no shorts, no names outside the copy, no leverage", () => {
+test("no shorts, no names outside the holdings and candidates, no leverage", () => {
   const r = clipDecisions({ positions: [{ ticker: "AAPL", shares: 1, cost: null }, { ticker: "XAR", shares: 18, cost: null }], cash: 0, prices, decisions: [d("MP", "trim"), d("TSLA", "add"), d("AAPL", "add")], left: 3, universe: new Set(["AAPL", "MP", "XAR"]), sectorOf });
   assert.equal(r.orders.length, 0);
   assert.match(r.dropped.find((x) => x.ticker === "MP")!.why, /no shorts/);
-  assert.match(r.dropped.find((x) => x.ticker === "TSLA")!.why, /not a name/);
+  assert.match(r.dropped.find((x) => x.ticker === "TSLA")!.why, /not a name the book holds or a candidate/);
   assert.match(r.dropped.find((x) => x.ticker === "AAPL")!.why, /cash/);
 });
 
@@ -98,12 +102,14 @@ test("at most the trades left; one decision per name; holds and bad reasons drop
   assert.ok(dup.dropped.some((x) => x.ticker === "VOOG" && /figures/.test(x.why)));
 });
 
-test("reasons: no digits, copy rules fixed, read after 'because'", () => {
-  assert.equal(cleanReason("Because the Pentagon deal looks less certain."), "the Pentagon deal looks less certain");
-  assert.equal(cleanReason("MP's contract news — weaker than hoped"), "MP's contract news, weaker than hoped");
-  assert.equal(cleanReason("the test shows further falls.}"), "the test shows further falls");
-  assert.equal(cleanReason("see {Fx} here"), "see Fx here");
+test("reasons: sentences in the first person, digits only as known fact tokens, copy rules fixed", () => {
+  assert.equal(cleanReason("Because the Pentagon deal looks less certain."), "The Pentagon deal looks less certain.");
+  assert.equal(cleanReason("MP's contract news — weaker than hoped"), "MP's contract news, weaker than hoped.");
+  assert.equal(cleanReason("the test shows further falls.}"), null, "a stray brace never reaches a post");
   assert.equal(cleanReason("revenue fell 20%"), null);
+  assert.equal(cleanReason("revenue fell {F3}. It still leads.", new Set(["F3"])), "Revenue fell {F3}. It still leads.");
+  assert.equal(cleanReason("revenue fell {F9}", new Set(["F3"])), null, "an unknown fact");
+  assert.equal(cleanReason("revenue fell {F3}", new Set()), null, "no facts given: no token");
   assert.equal(cleanReason("   "), null);
   assert.deepEqual(parseDecisions({ decisions: [{ ticker: " mp ", action: "trim", size: "huge", reason: "x" }, { ticker: "A", action: "short" }] }), [{ ticker: "MP", action: "trim", size: "small", reason: "x" }]);
 });
@@ -132,7 +138,7 @@ test("paper fills: sells receive less, buys pay up and are cut to the cash", () 
   assert.equal(twinFill({ side: "buy", shares: 1 }, quote("MP", 50), 0), null);
 });
 
-test("the seed: US dollar stock-like positions with a ticker, summed, cost known only when every part has one", () => {
+test("the seed: US dollar stock-like positions with a ticker, summed, cost known only when every part has one; the book starts as that much cash", () => {
   const s = seedFromRows(
     [
       { ticker: "aapl", kind: "stock", quantity: "2", avg_cost: "100", price: null, market_value: "400", currency: "USD", account_currency: "USD" },
@@ -153,6 +159,7 @@ test("the seed: US dollar stock-like positions with a ticker, summed, cost known
   ]);
   assert.equal(s.cash, 50);
   assert.equal(s.value, 50 + 600 + 150);
+  assert.deepEqual(startingCash(s), { positions: [], cash: 800, value: 800, currency: "USD" });
 });
 
 /* ------------------------------------------------------------------ a whole round in memory */
@@ -160,7 +167,7 @@ test("the seed: US dollar stock-like positions with a ticker, summed, cost known
 const USER = "00000000-0000-4000-8000-000000000001";
 
 function book(over: Partial<TwinBook> = {}): TwinBook {
-  return { id: "book-1", userId: USER, status: "active", currency: "USD", seededAt: "2026-12-10T00:00:00Z", startValue: 10_000, seed: positions, cash: 250, positions, lastRoundDay: null, createdAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z", ...over };
+  return { id: "book-1", userId: USER, status: "active", currency: "USD", seededAt: "2026-12-10T00:00:00Z", startValue: 10_000, seed: positions, cash: 250, positions, lastRoundDay: null, builtAt: "2026-12-10T15:00:00Z", lastBuildDay: "2026-12-10", createdAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z", ...over };
 }
 
 function doc(id: string, kind: OfficeDoc["kind"], tickers: string[], over: Partial<OfficeDoc> = {}): OfficeDoc {
@@ -183,7 +190,7 @@ function deps(state: MemoryTwinState, model: ModelClient | null, quotes = new Ma
 
 const fresh = (): MemoryTwinState => ({ books: [book()], trades: [], docs: [doc("od_mp", "event_note", ["MP"]), doc("od_macro", "macro_view", [])], runs: [], feed: [] });
 
-test("a round trims on an event, fills on paper, writes the document and one feed post with the label", async () => {
+test("a round trims on an event, fills on paper, writes the document and one feed post per trade with the label", async () => {
   const state = fresh();
   const seen: { user?: string } = {};
   const r = await runTwinRound(deps(state, scripted([{ ticker: "MP", action: "trim", size: "medium", reason: "The new note says the price floor deal is less certain." }], seen)), { userId: USER, trigger: "system" });
@@ -208,13 +215,19 @@ test("a round trims on an event, fills on paper, writes the document and one fee
   const post = state.feed[0]!;
   assert.equal(post.kind, "twin_trade");
   assert.equal(post.data?.label, PAPER_LABEL);
-  assert.equal(post.dedupeKey, `twin_trade:${DAY}`);
-  assert.equal(post.body, "In my copy I trimmed MP from 25.0% to 20.0% of the portfolio, because the new note says the price floor deal is less certain.");
+  assert.equal(post.dedupeKey, `twin_trade:${DAY}:MP`);
+  assert.equal(post.title, "Trimming MP");
+  assert.match(post.body, /^I sold \$\d+ of MP, from 25\.0% to 20\.0% of Falcon Duo\. The new note says the price floor deal is less certain\.$/);
+  const trade = post.data!.trade as Record<string, unknown>;
+  assert.equal(trade.ticker, "MP");
+  assert.equal(trade.side, "sell");
+  assert.equal(trade.shares, 10);
+  assert.ok(typeof post.data!.bookReturn === "number");
   assert.equal(state.runs[0]!.finish!.status, "ok");
   assert.equal(r.costUsd, 0.004);
 });
 
-test("no event on the copy's names: no round, no model call", async () => {
+test("no event on the book's names: no round, no model call", async () => {
   const state = fresh();
   state.docs = [doc("od_x", "event_note", ["TSLA"]), doc("od_macro", "macro_view", [])];
   let called = false;
@@ -247,7 +260,7 @@ test("a stale quote fills nothing (the market is shut), but the round still coun
 
 test("the week's limit holds in the round: 10 trades in 7 days leave none", async () => {
   const state = fresh();
-  for (let i = 0; i < 10; i++) state.trades.push({ id: `t${i}`, bookId: "book-1", userId: USER, day: i < 5 ? "2026-12-16" : "2026-12-17", at: "2026-12-16T16:00:00Z", ticker: "MP", side: "buy", shares: 1, quotePrice: 50, quoteAt: "2026-12-16T16:00:00Z", quoteSource: "x", bid: null, ask: null, fillPrice: 50, notional: 50, slippageBps: 0, roundId: null, docId: null, knownAt: "2026-12-16T16:00:00Z" });
+  for (let i = 0; i < 10; i++) state.trades.push({ id: `t${i}`, bookId: "book-1", userId: USER, day: i < 5 ? "2026-12-16" : "2026-12-17", at: "2026-12-16T16:00:00Z", ticker: "MP", side: "buy", shares: 1, quotePrice: 50, quoteAt: "2026-12-16T16:00:00Z", quoteSource: "x", bid: null, ask: null, fillPrice: 50, notional: 50, slippageBps: 0, roundId: null, docId: null, knownAt: "2026-12-16T16:00:00Z", build: false });
   const r = await runTwinRound(deps(state, scripted([])), { userId: USER, trigger: "system" });
   assert.equal(r.status, "no_trades_left");
 });
@@ -262,10 +275,16 @@ test("holding everything is a round without trades or posts", async () => {
 });
 
 test("the material and the sentences: weights, no amounts; figures only as fact tokens", () => {
-  const m = twinMaterial({ day: DAY, rows: [{ ticker: "MP", weight: 0.25, sector: "Materials" }], cashWeight: 0.025, universe: ["MP"], left: 3, events: [doc("od_mp", "event_note", ["MP"])], macro: null, risk: null });
+  const m = twinMaterial({ day: DAY, rows: [{ ticker: "MP", weight: 0.25, sector: "Materials" }], cashWeight: 0.025, left: 3, events: [doc("od_mp", "event_note", ["MP"])], macro: null, risk: null });
   assert.ok(m.includes("MP: 25.0%, Materials") && m.includes("Cash: 2.5%") && !m.includes("$"));
-  assert.equal(tradeSentence({ action: "exit", ticker: "MP", heldBefore: true, reason: "x" }, "F1", "F2"), "In my copy I sold all of MP, which was {F1} of the portfolio, because x.");
-  assert.equal(tradeSentence({ action: "add", ticker: "XAR", heldBefore: false, reason: "x" }, "F1", "F2"), "In my copy I bought XAR, now {F2} of the portfolio, because x.");
+  const ids = { before: "F1", after: "F2", amount: "F3" };
+  assert.equal(tradeSentence({ action: "exit", ticker: "MP", heldBefore: true }, ids, "X."), "I sold all of MP, which was {F1} of Falcon Duo. X.");
+  assert.equal(tradeSentence({ action: "add", ticker: "XAR", heldBefore: false }, ids, "X."), "I put {F3} into XAR, now {F2} of Falcon Duo. X.");
+  assert.equal(tradeTitle({ action: "add", ticker: "KKR", heldBefore: false }, compactMoney(14_213)), "Putting $14k into KKR");
+  assert.equal(tradeTitle({ action: "add", ticker: "KKR", heldBefore: true }, compactMoney(1_250)), "Adding $1.3k to KKR");
+  assert.equal(tradeTitle({ action: "exit", ticker: "MP", heldBefore: true }, "$900"), "Selling all of MP");
+  assert.equal(compactMoney(850), "$850");
+  assert.equal(compactMoney(2_000_000), "$2M");
 });
 
 test("two queue steps: the decision's plan survives JSON, fills stop between orders when time runs short, and a rerun never fills twice", async () => {
@@ -288,12 +307,212 @@ test("two queue steps: the decision's plan survives JSON, fills stop between ord
   assert.equal(first.finished, false);
   assert.equal(first.progress.next, 1);
   assert.equal(state.trades.length, 1);
-  assert.equal(state.feed.length, 0, "the post waits for the last order");
+  assert.equal(state.feed.length, 1, "each trade posts as it fills");
   // The step dies before writing its progress: the rerun from the start skips the order already filled.
   const rerun = await fillTwinRound(dp, input, plan, null, null);
   assert.equal(rerun.finished, true);
   assert.equal(state.trades.length, 2);
   assert.ok(rerun.progress.skipped.some((x) => /earlier attempt/.test(x.why)));
-  assert.equal(state.feed.length, 1);
+  assert.equal(state.feed.length, 2);
   assert.equal(state.runs[0]!.finish!.status, "ok");
+});
+
+/* ------------------------------------------------------------------ Falcon's own portfolio: the build */
+
+const bars = (closes: number[]) => closes.map((close, i) => ({ date: new Date(Date.parse("2025-12-01") + i * 86_400_000).toISOString().slice(0, 10), open: close, high: close, low: close, close, volume: 1 }));
+
+test("bar figures: returns over 1, 3, 6 and 12 months, volatility, the fall from the high; null when the history is short", () => {
+  const up = bars(Array.from({ length: 260 }, (_, i) => 100 + i));
+  const m = barMetrics(up);
+  assert.ok(Math.abs(m.r1m! - (359 / 338 - 1)) < 1e-12);
+  assert.ok(Math.abs(m.r12m! - (359 / 107 - 1)) < 1e-12);
+  assert.equal(m.fromHigh, 0);
+  assert.ok(m.vol! > 0);
+  const short = barMetrics(bars([10, 11, 12]));
+  assert.equal(short.r1m, null);
+  assert.equal(short.vol, null);
+});
+
+const cand = (ticker: string, over: Partial<TwinCandidate> = {}): TwinCandidate => ({ ticker, name: `${ticker} Inc`, kind: "stock", sector: null, capBn: 100, metrics: barMetrics(bars(Array.from({ length: 260 }, (_, i) => 50 + i / 10))), barsAsOf: new Date(NOW - 86_400_000).toISOString(), trailingPe: 20, forwardPe: 18, dividendYield: 0.01, change52w: null, quoteAsOf: new Date(NOW - 60_000).toISOString(), held: false, ...over });
+
+test("candidate lines: figures as facts with ids, no dollar sign", () => {
+  const facts = new FactBook();
+  const lines = candidateLines([cand("KKR", { sector: "Financials" })], facts);
+  assert.match(lines[0]!, /^- KKR \(KKR Inc\), stock, Financials: cap F1=100bn, 1m F2=\+/);
+  assert.ok(!lines[0]!.includes("$"));
+  assert.equal(facts.get("F1")!.label, "KKR market value");
+  assert.ok(facts.facts.every((f) => f.asOf));
+});
+
+const sectorsOf: Record<string, string> = { A: "Information Technology", B: "Information Technology", C: "Information Technology", D: "Financials", E: "Health Care", F: "Energy" };
+const buildSector = (t: string) => sectorsOf[t] ?? null;
+
+test("build targets: words become weights, one name at most 25%, one sector at most 40%, what no name can take stays cash", () => {
+  const all = new Set(["A", "B", "C", "D", "E", "F", "SPY"]);
+  const a = parseBuild({ view: "v", cash: "low", picks: ["A", "B", "C", "D", "E"].map((t) => ({ ticker: t, weight: "core", reason: "It leads its market." })) });
+  const t = buildTargets(a, { allowed: all, sectorOf: buildSector });
+  const tech = t.targets.filter((x) => sectorsOf[x.ticker] === "Information Technology").reduce((s, x) => s + x.weight, 0);
+  assert.ok(tech <= 0.4 + 1e-9, `tech ${tech}`);
+  assert.ok(t.targets.every((x) => x.weight <= 0.25 + 1e-9));
+  assert.ok(Math.abs(t.targets.reduce((s, x) => s + x.weight, 0) + t.cash - 1) < 1e-9);
+  // Two names only: each capped at the position limit, the rest in cash.
+  const two = buildTargets(parseBuild({ cash: "low", picks: [{ ticker: "D", weight: "core", reason: "Fees grow." }, { ticker: "E", weight: "small", reason: "Steady demand." }] }), { allowed: all, sectorOf: buildSector });
+  assert.ok(two.targets.every((x) => x.weight <= 0.25));
+  assert.ok(two.cash > 0.5);
+  // Unknown names, bad reasons and a 21st name drop out; a weight word defaults to standard.
+  const bad = buildTargets(parseBuild({ cash: "huge", picks: [{ ticker: "ZZZ", weight: "core", reason: "x" }, { ticker: "A", weight: "giant", reason: "It rose 20%." }, { ticker: "B", reason: "Fine." }] }), { allowed: all, sectorOf: buildSector });
+  assert.deepEqual(bad.targets.map((x) => [x.ticker, x.word]), [["B", "standard"]]);
+  assert.deepEqual(bad.dropped.map((x) => x.ticker), ["ZZZ", "A"]);
+  const many = buildTargets(parseBuild({ cash: "low", picks: Array.from({ length: 25 }, (_, i) => ({ ticker: `T${i}`, weight: "small", reason: "Fine." })) }), { allowed: new Set(Array.from({ length: 25 }, (_, i) => `T${i}`)), sectorOf: () => null });
+  assert.equal(many.targets.length, 20);
+});
+
+test("build orders: names that do not fit are sold, then buys toward the targets, never more than the cash", () => {
+  const px = new Map([["AAPL", 200], ["MP", 50], ["XAR", 100], ["VOOG", 400], ["D", 20], ["E", 10]]);
+  const targets = [
+    { ticker: "D", weight: 0.3, word: "core" as const, reason: "Fees grow." },
+    { ticker: "AAPL", weight: 0.1, word: "small" as const, reason: "Steady." },
+    { ticker: "E", weight: 0.5, word: "core" as const, reason: "Demand." },
+  ];
+  const { orders } = buildOrders({ positions, cash: 250, prices: px, targets });
+  const sells = orders.filter((o) => o.side === "sell");
+  assert.deepEqual(sells.map((o) => [o.ticker, o.action]), [["AAPL", "trim"], ["MP", "exit"], ["VOOG", "exit"], ["XAR", "exit"]]);
+  assert.equal(sells.find((o) => o.ticker === "MP")!.reason, BUILD_EXIT_REASON);
+  assert.ok(orders.findIndex((o) => o.side === "buy") === sells.length, "sells first");
+  const cashAfterSells = 250 + sells.reduce((s, o) => s + o.shares * o.refPrice, 0);
+  const spent = orders.filter((o) => o.side === "buy").reduce((s, o) => s + o.shares * o.refPrice, 0);
+  assert.ok(spent <= cashAfterSells * 0.995 + 1e-6);
+  assert.ok(Math.abs(orders.find((o) => o.ticker === "E")!.weightAfter - 0.5) < 0.01);
+  // From cash: only buys.
+  const fromCash = buildOrders({ positions: [], cash: 10_000, prices: px, targets });
+  assert.ok(fromCash.orders.every((o) => o.side === "buy" && !o.heldBefore));
+});
+
+test("a reason's fact tokens move into the trade document's own facts", () => {
+  const round = new FactBook();
+  const id = round.add("KKR twelve month return", -0.23, "ret", "Falcon's daily prices", "2026-12-17T23:00:00Z");
+  const doc = new FactBook();
+  doc.add("KKR share before", 0, "pct", "code", "2026-12-18T15:00:00Z");
+  const r = remapReason(`The stock is down {${id}} this year.`, round.facts, doc);
+  assert.equal(r, "The stock is down {F2} this year.");
+  assert.equal(doc.get("F2")!.value, -0.23);
+});
+
+/** A model that answers the build with the candidates' first names, citing one candidate fact. */
+function builder(seen: { calls: number; agent?: string } = { calls: 0 }): ModelClient {
+  return {
+    dryRun: true,
+    async call(c) {
+      seen.calls++;
+      seen.agent = c.agent.model;
+      const fact = /KKR: cap (F\d+)=/.exec(c.user)?.[1] ?? "F1";
+      const picks = ["KKR", "D", "E", "F", "SPY", "TLT"].map((t) => ({ ticker: t, weight: t === "SPY" ? "core" : "standard", reason: t === "KKR" ? `Fee earnings keep growing and the company is worth {${fact}}. It adds steady fees.` : "It adds a different source of return." }));
+      return { json: { view: "A spread of sectors with a broad fund at the core.", cash: "low", picks }, thinking: "", usage: { ...ZERO_USAGE, costUsd: 0.25 }, stopReason: "end_turn", model: c.agent.model };
+    },
+  };
+}
+
+const buildCands = ["KKR", "D", "E", "F", "SPY", "TLT"].map((t) => cand(t, { kind: t === "SPY" || t === "TLT" ? "fund" : "stock", sector: t === "SPY" || t === "TLT" ? null : (sectorsOf[t] ?? "Financials") }));
+const buildPrices = new Map([["KKR", 100], ["D", 20], ["E", 10], ["F", 30], ["SPY", 600], ["TLT", 90], ...prices]);
+
+function buildDeps(state: MemoryTwinState, model: ModelClient | null, o: { stale?: boolean } = {}): TwinDeps {
+  const qs = new Map([...buildPrices].map(([t, p]) => [t, quote(t, p, o.stale ? NOW - 3 * 3_600_000 : NOW - 60_000)]));
+  return { ...deps(state, model, qs), sectorLookup: (t) => sectorsOf[t] ?? sectors[t] ?? null, candidates: async ({ held }) => [...held.map((t) => cand(t, { held: true })), ...buildCands] };
+}
+
+test("the build round: an old copy that never traded becomes cash, Opus picks the portfolio, code fills it all at once outside the trade counts, one post", async () => {
+  const state: MemoryTwinState = { books: [book({ builtAt: null, lastBuildDay: null })], trades: [], docs: [doc("od_kkr", "event_note", ["KKR"], { day: "2026-12-16" })], runs: [], feed: [] };
+  const seen = { calls: 0 } as { calls: number; agent?: string };
+  const r = await runTwinRound(buildDeps(state, builder(seen)), { userId: USER, trigger: "system" });
+  assert.equal(r.status, "decided", JSON.stringify(r.dropped));
+  assert.equal(r.kind, "build");
+  assert.equal(seen.agent, "claude-opus-5-5");
+  const b = state.books[0]!;
+  assert.deepEqual(b.seed, [], "the old copy became cash");
+  assert.ok(b.builtAt, `built: ${JSON.stringify({ skipped: r.skipped, dropped: r.dropped, orders: r.orders.length })}`);
+  assert.equal(b.lastBuildDay, DAY);
+  assert.equal(b.lastRoundDay, DAY, "the build is the day's round");
+  assert.ok(r.trades.length >= 6, `${r.trades.length} trades`);
+  assert.ok(r.trades.every((t) => t.build && t.side === "buy"));
+  assert.ok(b.cash >= 0 && b.cash < 10_000 * 0.05);
+  const val = valueTwin(b.positions, b.cash, buildPrices);
+  assert.ok(val.rows.every((x) => x.weight! <= 0.25 + 1e-3));
+  // The cited figure is a fact of the KKR document; the reason renders it.
+  const kkr = state.docs.find((x) => x.kind === "twin_trade" && x.tickers[0] === "KKR")!;
+  assert.equal(kkr.status, "cleared");
+  assert.ok(kkr.facts.some((f) => f.label === "KKR market value"));
+  assert.equal(kkr.body.build, true);
+  assert.equal(state.feed.length, 1);
+  const post = state.feed[0]!;
+  assert.equal(post.title, "Building Falcon Duo");
+  assert.equal(post.dedupeKey, `twin_build:${DAY}`);
+  assert.equal(post.data?.label, PAPER_LABEL);
+  assert.equal((post.data!.trades as unknown[]).length, r.trades.length);
+  assert.match(post.body, /^I built Falcon Duo, my own portfolio on paper, with the same money as yours: \d+ names/);
+  // The build counted for no trade limit.
+  assert.equal((await memoryTwinStore(state).tradeDays(USER)).length, 0);
+  assert.equal(r.costUsd, 0.25);
+  // Once a day: a second build the same day stops before any model call.
+  state.books = [{ ...state.books[0]!, builtAt: null }];
+  const again = await runTwinRound(buildDeps(state, builder(seen)), { userId: USER, trigger: "system" });
+  assert.equal(again.status, "already_ran");
+  assert.equal(seen.calls, 1);
+});
+
+test("a build with a shut market fills nothing: the book stays unbuilt for another day", async () => {
+  const state: MemoryTwinState = { books: [book({ builtAt: null, lastBuildDay: null, seed: [], positions: [], cash: 10_000 })], trades: [], docs: [], runs: [], feed: [] };
+  const r = await runTwinRound(buildDeps(state, builder(), { stale: true }), { userId: USER, trigger: "system" });
+  assert.equal(r.status, "decided");
+  assert.equal(r.trades.length, 0);
+  assert.equal(state.books[0]!.builtAt, null);
+  assert.equal(state.feed.length, 0);
+});
+
+test("a build waits for a step long enough for its model call, spending nothing", async () => {
+  const state: MemoryTwinState = { books: [book({ builtAt: null, lastBuildDay: null })], trades: [], docs: [], runs: [], feed: [] };
+  const seen = { calls: 0 };
+  const r = await decideTwinRound(buildDeps(state, builder(seen)), { userId: USER, trigger: "schedule", deadlineMs: NOW + TWIN_BUILD_STEP_MS - 1 });
+  assert.equal(r.result.status, "needs_long_step");
+  assert.equal(seen.calls, 0);
+  assert.equal(state.runs.length, 0);
+  assert.equal(state.books[0]!.lastBuildDay, null);
+});
+
+test("a build with too few usable names stops before the day is claimed", async () => {
+  const state: MemoryTwinState = { books: [book({ builtAt: null, lastBuildDay: null, seed: [], positions: [], cash: 10_000 })], trades: [], docs: [], runs: [], feed: [] };
+  const few: ModelClient = { dryRun: true, call: async () => ({ json: { view: "v", cash: "low", picks: [{ ticker: "KKR", weight: "core", reason: "Fees." }] }, thinking: "", usage: ZERO_USAGE, stopReason: null, model: "m" }) };
+  const r = await runTwinRound(buildDeps(state, few), { userId: USER, trigger: "system" });
+  assert.equal(r.status, "too_few_names");
+  assert.equal(state.books[0]!.lastBuildDay, null);
+  assert.equal(state.runs[0]!.finish!.status, "failed");
+});
+
+test("after the build: the weekly review runs without an event and may buy a new candidate", async () => {
+  const state = fresh();
+  state.docs = [];
+  const seen: { user?: string } = {};
+  const model = scripted([{ ticker: "KKR", action: "add", size: "medium", reason: "Fee earnings keep growing. It adds a steady business." }], seen);
+  const event = await runTwinRound(buildDeps(state, model), { userId: USER, trigger: "schedule" });
+  assert.equal(event.status, "no_event", "an event round still needs research on a held name");
+  const r = await runTwinRound(buildDeps(state, model), { userId: USER, trigger: "schedule", mode: "review" });
+  assert.equal(r.status, "decided");
+  assert.equal(r.kind, "review");
+  assert.ok(seen.user!.includes("weekly review") && seen.user!.includes("KKR (KKR Inc)"));
+  assert.equal(r.trades.length, 1);
+  assert.equal(r.trades[0]!.ticker, "KKR");
+  assert.equal(r.trades[0]!.build, false);
+  // A medium buy is 5% of the book; the cash it has cuts it (no leverage).
+  assert.deepEqual(r.orders[0]!.clippedBy, ["cash"]);
+  assert.equal(state.feed[0]!.title, "Putting $249 into KKR");
+  assert.match(state.feed[0]!.body, /^I put \$249 into KKR, now 2\.49% of Falcon Duo\. Fee earnings keep growing\./);
+});
+
+test("the Twin's schedule: builds on session days from 10:00 New York, the review on Wednesday from 11:00, nothing on a holiday or weekend", () => {
+  const ny = (iso: string) => Date.parse(iso);
+  assert.deepEqual(twinScheduleDue(ny("2026-12-16T15:30:00Z")), { build: true, review: false }); // Wed 10:30 New York
+  assert.deepEqual(twinScheduleDue(ny("2026-12-16T16:30:00Z")), { build: true, review: true }); // Wed 11:30
+  assert.deepEqual(twinScheduleDue(ny("2026-12-16T20:45:00Z")), { build: false, review: false }); // 15:45, too near the close
+  assert.deepEqual(twinScheduleDue(ny("2026-12-19T16:30:00Z")), { build: false, review: false }); // Saturday
+  assert.deepEqual(twinScheduleDue(ny("2026-12-25T16:30:00Z")), { build: false, review: false }); // Christmas
+  assert.ok(estimateTwinBuildUsd() > 0.3 && estimateTwinBuildUsd() < 3);
 });
