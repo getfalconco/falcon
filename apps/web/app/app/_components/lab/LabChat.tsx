@@ -20,6 +20,10 @@ import { explicitTermKeys, replyLang, termKeysIn } from "@/lib/desk/glossary-mat
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ToolSegment } from "./ChartBlock";
 import { MapBlock } from "./MapBlock";
+import { HowIFoundThisLinks } from "./HowIFoundThis";
+import { OfficeJobDone } from "./OfficeJobCard";
+import { jobDoneMessage } from "@/lib/office/job-card";
+import type { JobView } from "../../../../../../packages/engine/src/office/types.ts";
 import { RunChip, RunSplit, useRunPanel } from "./RunPanel";
 import { AskCard } from "./AskCard";
 import type { AskAnswer } from "@/lib/desk/ask";
@@ -78,7 +82,8 @@ export function LabChat({
   session: LabSession | undefined;
   title: string;
   onBack: () => void;
-  onSend: (text: string, images: PreparedImage[]) => void;
+  /** `auto`: a message the chat sends itself (an office job it watched finished), shown as that one muted line. */
+  onSend: (text: string, images: PreparedImage[], opts?: { auto?: string }) => void;
   onStop: () => void;
   /** Asks again for this reply (cuts the thread back to the user turn before it). */
   onRetry: (replyId: string) => void;
@@ -135,7 +140,19 @@ export function LabChat({
   const slashOpen = !!slashItems;
   // The "Jump to latest" button shows when the viewer has scrolled up from the bottom.
   const [away, setAway] = useState(false);
-  const lastUserId = [...messages].reverse().find((m) => m.role === "user")?.id;
+  const lastUserId = [...messages].reverse().find((m) => m.role === "user" && !m.auto)?.id;
+  // Office jobs this page watched finish (lab/OfficeJobCard.tsx): Falcon is asked to summarize each, once the chat is free.
+  const [jobsDone, setJobsDone] = useState<JobView[]>([]);
+  const onJobDone = useMemo(() => (job: JobView) => setJobsDone((q) => (q.some((j) => j.id === job.id) ? q : [...q, job])), []);
+  useEffect(() => {
+    const job = jobsDone[0];
+    if (!job || busy) return;
+    // The member's language: their last message they wrote themselves.
+    const asked = [...messages].reverse().find((m) => m.role === "user" && !m.auto)?.text ?? "";
+    const msg = jobDoneMessage(job, replyLang(asked) === "tr" ? "tr" : "en");
+    setJobsDone((q) => q.slice(1));
+    onSend(msg.text, [], { auto: msg.label });
+  }, [jobsDone, busy, messages, onSend]);
 
   useEffect(() => {
     setSlashActive(0);
@@ -377,6 +394,7 @@ export function LabChat({
       >
         {messages.length ? (
           <GlossaryActions.Provider value={glossary}>
+          <OfficeJobDone.Provider value={onJobDone}>
           <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6 px-4 py-6 sm:px-6" aria-busy={busy}>
             {messages.map((m, idx) =>
               m.role === "user" ? (
@@ -400,6 +418,7 @@ export function LabChat({
               ),
             )}
           </div>
+          </OfficeJobDone.Provider>
           </GlossaryActions.Provider>
         ) : (
           <EmptyState disabled={busy} onPick={(prompt) => onSend(prompt, [])} />
@@ -597,6 +616,12 @@ function UserMessage({ m, onEdit }: { m: LabMessage; onEdit?: (text: string) => 
     el?.setSelectionRange(el.value.length, el.value.length);
   }, [editing]);
   if (!onEdit && editing) setEditing(false);
+  if (m.auto)
+    return (
+      <Appear from="user" at={m.at}>
+        <p className="text-center text-fs-12.5 leading-fs-18 text-fore-4">{m.auto}</p>
+      </Appear>
+    );
   const save = () => {
     const t = draft.trim();
     if (!t || !onEdit) return;
@@ -675,6 +700,12 @@ function UserMessage({ m, onEdit }: { m: LabMessage; onEdit?: (text: string) => 
 }
 
 type Part = { kind: "text"; text: string } | { kind: "activity"; items: ActivityItem[] };
+
+/** The office documents a reply read, less any its job cards already link. */
+function officeDocs(tools: LabTool[]) {
+  const carded = new Set(tools.flatMap((t) => (t.job?.resultDocId ? [t.job.resultDocId] : [])));
+  return tools.flatMap((t) => (t.doc && t.ok !== false && !carded.has(t.doc.id) ? [t.doc] : []));
+}
 
 /**
  * The reply's text cut where its lookups and code happened: paragraphs and runs of activity (tool calls and the
@@ -760,7 +791,7 @@ function Reply({
   }, [streaming, m.cites, m.tools, m.run, m.text, sourceTools]);
   // Nothing yet: the thinking indicator. Once the reply works on tools or code, its trace shows that it is working
   // until the answer starts (a run that only drew a chart or took an app action has no trace, so the indicator stays).
-  const waiting = streaming && (!lastPart || (lastPart.kind === "activity" && lastPart.items.every((x) => "tool" in x && (x.tool.chart || x.tool.map || x.tool.action) && x.tool.state === "done")));
+  const waiting = streaming && (!lastPart || (lastPart.kind === "activity" && lastPart.items.every((x) => "tool" in x && (x.tool.chart || x.tool.map || x.tool.action || x.tool.job) && x.tool.state === "done")));
   // Sources for the inline chips and the footer's list; the footer fades in only when the reply finished here.
   const lang = replyLang(m.text);
   // The trace's labels: the member's language (Falcon AI answers in it), else the reply's.
@@ -791,6 +822,8 @@ function Reply({
           .map((t) => (
             <MapBlock key={`map-${t.id}`} id={t.id} spec={t.map!} live={streaming} />
           ))}
+        {/* "How I found this" for each office document the reply read (lib/desk/tools/office.ts), under its text; a job card links its own. */}
+        {!streaming ? <HowIFoundThisLinks docs={officeDocs(m.tools ?? [])} lang={traceLang} /> : null}
         {m.ask ? <AskCard ask={m.ask} answerable={!!onAnswer} onAnswer={onAnswer} /> : null}
         {m.run?.result && onViewRun ? <RunChip run={m.run} active={runShown} onOpen={() => onViewRun(m.run!)} /> : null}
         {!streaming && extra ? extra(m) : null}

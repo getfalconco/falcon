@@ -72,7 +72,7 @@ export function StrategyTab({ tabId, headerExtra }: { tabId?: string; headerExtr
         initialText={prefill?.id === openId ? prefill.text : undefined}
         initialFiles={prefill?.id === openId ? prefill.files : undefined}
         autoSend={prefill?.id === openId && prefill.send}
-        onSend={(text, images) => send(openId, text, images)}
+        onSend={(text, images, opts) => send(openId, text, images, opts)}
         onStop={() => stop(openId)}
         onRetry={(replyId) => retry(openId, replyId)}
         onEdit={(messageId, text) => edit(openId, messageId, text)}

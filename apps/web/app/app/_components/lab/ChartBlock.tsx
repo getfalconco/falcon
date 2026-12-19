@@ -10,12 +10,13 @@ import type { LabTool } from "./sessions";
 import { Activity, superseded, type ActivityItem } from "./ToolRun";
 import type { ThinkingLang } from "@/components/ui/thinking";
 import { AppActionChip } from "./AppActionChip";
+import { OfficeJobCard } from "./OfficeJobCard";
 
 /**
  * Charts in a Desk reply. `ToolSegment` stands in for a run of tool calls and
  * code (LabChat): lookups and code are rows of one trace (lab/ToolRun.tsx
  * Activity), a `show_chart` call that drew a chart becomes the chart itself,
- * after that trace. A `show_map` call that
+ * after that trace; an `office_run` call becomes its job card (lab/OfficeJobCard.tsx). A `show_map` call that
  * took a vessel snapshot shows no row here: its map goes at the end of the
  * reply, after the text (LabChat Reply, lab/MapBlock.tsx). A chart or map that
  * failed stays a row with its error.
@@ -40,7 +41,9 @@ export function ToolSegment({ items, all, live, working, lang }: { items: Activi
   const tools = items.flatMap((x) => ("tool" in x ? [x.tool] : []));
   // A row left still loading is hidden once the same command ran again (that row shows the outcome).
   // A second show_map in one reply draws nothing and needs no row (the route answers it with "already shown").
-  const traced = items.filter((x) => !("tool" in x) || (!x.tool.chart && !x.tool.map && !x.tool.action && !superseded(x.tool, all) && !(x.tool.ok && x.tool.cmd?.startsWith("/map"))));
+  // An office job (office_run) shows as its card (lab/OfficeJobCard.tsx), in place of a row.
+  const traced = items.filter((x) => !("tool" in x) || (!x.tool.chart && !x.tool.map && !x.tool.action && !x.tool.job && !superseded(x.tool, all) && !(x.tool.ok && x.tool.cmd?.startsWith("/map"))));
+  const jobs = tools.filter((t) => t.job);
   const charts = tools.filter((t) => t.chart);
   // App actions Falcon AI took (lab/AppActionChip.tsx): a chip each, in place of a row.
   const actions = tools.filter((t) => t.action);
@@ -54,6 +57,9 @@ export function ToolSegment({ items, all, live, working, lang }: { items: Activi
           ))}
         </div>
       ) : null}
+      {jobs.map((t) => (
+        <OfficeJobCard key={`${t.id}:${t.job!.id}`} job={t.job!} live={live} lang={lang} />
+      ))}
       {charts.map((t) => (
         <ChartBlock key={t.id} id={t.id} spec={t.chart!} live={live} />
       ))}

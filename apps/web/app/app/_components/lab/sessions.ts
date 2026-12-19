@@ -11,6 +11,7 @@ import { LIVE_MS, mergeIncoming, type StoredSession } from "@/lib/desk/session-s
 import { PAGE_ID, forgetStoredSessions, readStoredSessions, scheduleServerSave, setStreaming, startServerSync, streamingElsewhere, watchStoredSessions, writeStoredSessions } from "./session-store";
 import { applyMemoryFromStream, memoryForRequest } from "./memory-store";
 import { parseAppAction, type AppAction } from "@/lib/desk/app-actions";
+import { cleanDocRef, cleanJobRef, type OfficeDocRef, type OfficeJobRef } from "@/lib/office/job-card";
 import { appSnapshot, runAppAction } from "./app-bridge";
 import { reattemptHop, rewound } from "@/lib/desk/resume";
 import { STORED_CUT, cleanCiteReport, stripCitations, type CiteReport } from "@/lib/desk/citations";
@@ -40,7 +41,7 @@ export type LabImage = { id: string; thumb: string | null; w: number; h: number 
  * paragraphs written before and after it. `result` is the raw JSON Claude read
  * (shortened in storage).
  */
-export type LabTool = { id: string; label: string; state: "running" | "done"; ok?: boolean; ms?: number; result?: string; at: number; /** "/quote AAPL" (lib/desk/tools/command.ts) */ cmd?: string; /** filing_text: the filing URL */ ref?: string; /** show_chart: the chart drawn here (lib/desk/chart-spec.ts; lab/ChartBlock.tsx) */ chart?: ChartSpec; /** show_map: the vessel snapshot shown here (lib/desk/map-spec.ts; lab/MapBlock.tsx), kept as taken */ map?: MapSpec; /** An app action Falcon AI took (lib/desk/app-actions.ts; lab/AppActionChip.tsx); run once when it streams, never from storage */ action?: AppAction; /** A long download while it runs: points loaded of the total (an options history pull) */ progress?: { loaded: number; total: number }; /** Done but still loading when the reply could not wait (a neutral row; hidden once the same command ran later) */ pending?: boolean; /** Its source id in the conversation ("t3"), which the reply's citations name (lib/desk/citations.ts) */ src?: string; /** list_news: each listed row's stored link by id (from Falcon's news store, sent beside the result; the model never sees it) */ links?: Record<string, string> };
+export type LabTool = { id: string; label: string; state: "running" | "done"; ok?: boolean; ms?: number; result?: string; at: number; /** "/quote AAPL" (lib/desk/tools/command.ts) */ cmd?: string; /** filing_text: the filing URL */ ref?: string; /** show_chart: the chart drawn here (lib/desk/chart-spec.ts; lab/ChartBlock.tsx) */ chart?: ChartSpec; /** show_map: the vessel snapshot shown here (lib/desk/map-spec.ts; lab/MapBlock.tsx), kept as taken */ map?: MapSpec; /** An app action Falcon AI took (lib/desk/app-actions.ts; lab/AppActionChip.tsx); run once when it streams, never from storage */ action?: AppAction; /** A long download while it runs: points loaded of the total (an options history pull) */ progress?: { loaded: number; total: number }; /** Done but still loading when the reply could not wait (a neutral row; hidden once the same command ran later) */ pending?: boolean; /** Its source id in the conversation ("t3"), which the reply's citations name (lib/desk/citations.ts) */ src?: string; /** list_news: each listed row's stored link by id (from Falcon's news store, sent beside the result; the model never sees it) */ links?: Record<string, string>; /** office_run: the job its card shows (lib/office/job-card.ts; lab/OfficeJobCard.tsx), as it last was */ job?: OfficeJobRef; /** office_doc (and office_job once done): the document the "How I found this" link opens (lab/HowIFoundThis.tsx) */ doc?: OfficeDocRef };
 
 /** A tool's `links` as sent or stored: http(s) links by numeric id, at most 50. */
 function cleanLinks(v: unknown): Record<string, string> | undefined {
@@ -61,6 +62,8 @@ export type LabMessage = {
   text: string;
   at: number;
   images?: LabImage[];
+  /** User only: sent by the chat itself (an office job it watched finished), shown as this one muted line instead of a bubble; `text` is what Falcon reads. */
+  auto?: string;
   /** Assistant only: still arriving, stopped by the viewer, or failed (`error` says why). */
   status?: "streaming" | "stopped" | "error";
   /** A reply streaming in another tab of this browser: that page's id (lab/session-store.ts PAGE_ID); stored with a streaming reply. */
@@ -155,6 +158,10 @@ function cleanTools(v: unknown): LabTool[] | undefined {
       }
       const action = t.action ? parseAppAction(t.action) : null;
       if (action) out.action = action;
+      const job = t.job ? cleanJobRef(t.job) : null;
+      if (job) out.job = job;
+      const doc = t.doc ? cleanDocRef(t.doc) : null;
+      if (doc) out.doc = doc;
       return out;
     });
   return list.length ? list : undefined;
@@ -234,6 +241,11 @@ export function parseReply(raw: string): { text: string; tools: LabTool[]; error
         if (map) next.map = map;
         const action = ev.action ? parseAppAction(ev.action) : (prev?.action ?? null);
         if (action) next.action = action;
+        // The Analyst Office (lib/desk/tools/office.ts): a job card, or the document a "How I found this" link opens.
+        const job = ev.job ? cleanJobRef(ev.job) : (prev?.job ?? null);
+        if (job) next.job = job;
+        const doc = ev.doc ? cleanDocRef(ev.doc) : (prev?.doc ?? null);
+        if (doc) next.doc = doc;
         if (k >= 0) tools[k] = next;
         else tools.push(next);
       }
@@ -256,6 +268,7 @@ function cleanMessage(m: unknown): LabMessage | null {
   const out: LabMessage = { id: x.id, role: x.role, text: x.text, at: x.at };
   const images = x.role === "user" ? cleanImages(x.images) : undefined;
   if (images) out.images = images;
+  if (x.role === "user" && typeof x.auto === "string" && x.auto.trim()) out.auto = x.auto.slice(0, 120);
   // A reply still streaming in another live tab shows as running there; one whose page went away is as far as it got.
   if (x.status === "streaming" && streamingElsewhere(x.tab)) {
     out.status = "streaming";
@@ -610,11 +623,11 @@ export function useLabSessions(scope: string) {
   );
 
   const send = useCallback(
-    (sessionId: string, text: string, images: PreparedImage[] = []) => {
+    (sessionId: string, text: string, images: PreparedImage[] = [], opts: { auto?: string } = {}) => {
       if (inFlight.has(sessionId)) return;
       const now = Date.now();
       for (const img of images) fullImages.set(img.id, { mediaType: img.mediaType, data: img.data });
-      const message: LabMessage = { id: newId(), role: "user", text, at: now };
+      const message: LabMessage = { id: newId(), role: "user", text, at: now, ...(opts.auto ? { auto: opts.auto } : {}) };
       if (images.length) message.images = images.map((i) => ({ id: i.id, thumb: i.thumb, w: i.w, h: i.h }));
       const reply: LabMessage = { id: newId(), role: "assistant", text: "", at: now, status: "streaming" };
       const list = get(scope);
