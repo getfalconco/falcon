@@ -43,7 +43,7 @@ surprise_line: one short sentence (under 25 words) saying what the surprise is a
 3. facts: up to 10 key facts that drive the story. Most are numbers (revenue, earnings per share, guidance ranges, deal values, trial results, share counts, prices); a few key facts are not numbers (a named regulatory approval, the counterparty of a deal, the new chief executive). For each:
 - kind: number when the value is a number; text when it is a name or a short phrase with no number.
 - label: what the fact is, in a few words ("Q3 revenue", "Q4 revenue outlook midpoint", "Merger counterparty").
-- value: for a number, the number exactly as the source writes it, with its unit and sign as written ("$2.08 billion", "$0.76", "52%", "$(60.8) million"). Never round, convert, add up or compute a number. If the source gives a range, copy the range as written. For text, a few words copied from the source ("Acme Corp.", "FDA approval").
+- value: for a number, the number exactly as the source writes it, with its unit and sign as written ("$2.08 billion", "$0.76", "52%", "$(60.8) million"). Never round, convert, add up or compute a number. A table often states its unit once in its heading ("(dollars in millions)", "(in thousands, except per share data)"): add that unit to an amount taken from it ("$1,163.5 million", not "$ 1,163.5"), but not to per-share figures. If the source gives a range, copy the range as written. For text, a few words copied from the source ("Acme Corp.", "FDA approval").
 - source: the id of the source it comes from ("s1").
 - quote: a short exact passage from that source (one sentence or one table row, under 300 characters) that contains the value. Copy it character for character.
 

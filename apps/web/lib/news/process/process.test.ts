@@ -10,7 +10,7 @@ import { moveSince, referenceSession } from "./market.ts";
 import { checkAnswer } from "./prompt.ts";
 import { CLAIM_SQL, FileProcessStore, PgProcessStore } from "./store.ts";
 import { MIN_LINK_EVENTS, cleanCopy, copyProblems, resultProblems, type AffectedCompany, type ProcessResult } from "./types.ts";
-import { askAnalyst, checkFact, quoteFound, sourceEntry, type Analyst } from "./run.ts";
+import { askAnalyst, checkFact, quoteFound, sourceEntry, tableScale, type Analyst } from "./run.ts";
 import { nyseSessions } from "../../../../../packages/engine/src/study/abnormal.ts";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "news-process-"));
@@ -311,6 +311,21 @@ test("facts are checked against their source text with the citation verifier", (
   assert.equal(checkFact({ label: "EPS", value: "$1.11", source: "s1", quote: "EPS came to $1.11 a share" }, entry, text).status, "quote_not_found");
   assert.ok(quoteFound("Non-GAAP diluted EPS was $1.11", text));
   assert.ok(!quoteFound("EPS", text));
+});
+
+test("an amount copied from a table gets the scale its heading declares (Toro Q4 net sales, news:144645361)", () => {
+  const text = "SEGMENT RESULTS\n(Unaudited)\n(Dollars in millions)\nThree Months Ended\nNet sales $ 1,163.5 $ 1,170.2\nDiluted EPS $ 1.24 $ 1.06";
+  const entry = sourceEntry("s1", "8-K", text);
+  const sales = checkFact({ label: "Q4 net sales", value: "$ 1,163.5", source: "s1", quote: "Net sales $ 1,163.5 $ 1,170.2" }, entry, text);
+  assert.equal(sales.value, "$1,163.5 million");
+  assert.equal(sales.status, "verified");
+  assert.match(sales.note ?? "", /in millions/);
+  // Per-share figures and amounts that already carry a scale stay as written.
+  assert.equal(checkFact({ label: "EPS", value: "$ 1.24", source: "s1", quote: "Diluted EPS $ 1.24 $ 1.06" }, entry, text).value, "$ 1.24");
+  assert.deepEqual(tableScale("$1.2 billion", "revenue of $1.2 billion", text), { scale: null, ambiguous: false });
+  // No declared scale: nothing added. Two scales: left unchecked.
+  assert.deepEqual(tableScale("$ 1,163.5", "Net sales $ 1,163.5", "Net sales $ 1,163.5"), { scale: null, ambiguous: false });
+  assert.deepEqual(tableScale("$ 1,163.5", "Net sales $ 1,163.5", "(in millions) ... (in thousands)"), { scale: null, ambiguous: true });
 });
 
 // The production failure (CAPN 8-K, process-v1.1): facts[2] was a named approval, not a number, and the whole run failed

@@ -573,6 +573,26 @@ export function sourceEntry(id: string, title: string, text: string): SourceEntr
   return { id, name: "news_source", input: {}, ok: true, data: { title, text }, source: { label: title } };
 }
 
+const SCALE_WORD = /\b(thousand|million|billion|trillion|[kmb]n?|mm)\b/i;
+
+/**
+ * The scale a financial table declares for its figures ("(dollars in
+ * millions)", "(in thousands, except per share data)"), when a money value
+ * copied from it has none: "$ 1,163.5" from a table "in millions" is $1,163.5
+ * million. Only for amounts of 1,000 or more (per-share figures stay as
+ * written), only when the quote has no scale word of its own, and only when
+ * the source declares one scale (two different ones: null, the value is left
+ * unchecked). Pure.
+ */
+export function tableScale(value: string, quote: string, text: string): { scale: string | null; ambiguous: boolean } {
+  if (!/[$€£¥]|\b(USD|EUR|GBP)\b/.test(value) || SCALE_WORD.test(value) || SCALE_WORD.test(quote)) return { scale: null, ambiguous: false };
+  const n = Number((/\d[\d,]*(\.\d+)?/.exec(value)?.[0] ?? "").replace(/,/g, ""));
+  if (!(Math.abs(n) >= 1000)) return { scale: null, ambiguous: false };
+  const declared = new Set([...text.matchAll(/\(\s*(?:[a-z.$ ]{0,20}\s)?in\s+(thousands|millions|billions)\b/gi)].map((m) => m[1]!.toLowerCase().replace(/s$/, "")));
+  if (declared.size === 1) return { scale: [...declared][0]!, ambiguous: false };
+  return { scale: null, ambiguous: declared.size > 1 };
+}
+
 /** Checks one fact: a number in its source (citation verifier) and the quote; a text fact (no number) by its quote only. Pure. */
 export function checkFact(f: { kind?: "number" | "text"; label: string; value: string; source: string; quote: string }, entry: SourceEntry | undefined, text: string): Fact {
   if (f.kind === "text") {
@@ -581,8 +601,19 @@ export function checkFact(f: { kind?: "number" | "text"; label: string; value: s
   }
   const c = verifyCitation({ label: f.value, ref: f.source }, entry);
   const found = quoteFound(f.quote, text);
-  const status: Fact["status"] = c.status === "verified" ? (found ? "verified" : "quote_not_found") : c.status === "unchecked" ? "unchecked" : "number_not_found";
-  return { label: f.label, value: f.value, source: f.source, quote: f.quote, kind: "number", status, ...(c.note ? { note: c.note } : {}), ...(c.status === "verified" && c.excerpt ? { excerpt: c.excerpt.slice(0, 500) } : {}) };
+  let status: Fact["status"] = c.status === "verified" ? (found ? "verified" : "quote_not_found") : c.status === "unchecked" ? "unchecked" : "number_not_found";
+  // A table's figures carry their scale in its heading, not in the cell: add it, or leave the value unchecked when the source declares more than one.
+  let value = f.value;
+  let note = c.note;
+  const t = tableScale(f.value, f.quote, text);
+  if (t.scale) {
+    value = `${f.value.replace(/([$€£¥])\s+/, "$1").trim()} ${t.scale}`;
+    note = `Scale from the source table's heading (in ${t.scale}s).${note ? ` ${note}` : ""}`;
+  } else if (t.ambiguous && status === "verified") {
+    status = "unchecked";
+    note = `The source declares more than one table scale; this amount has none of its own.${note ? ` ${note}` : ""}`;
+  }
+  return { label: f.label, value, source: f.source, quote: f.quote, kind: "number", status, ...(note ? { note } : {}), ...(c.status === "verified" && c.excerpt ? { excerpt: c.excerpt.slice(0, 500) } : {}) };
 }
 
 /** Data-like numbers in model prose that no source (nor the expectations) contains. Pure. */
