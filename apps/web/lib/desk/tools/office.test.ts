@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deskToolCommand } from "./command";
-import { OFFICE_TOOLS, docResult, isOfficeTool, memberBody, officeToolLabel, parseRunInput, parseThesisInput, portfolioResult, runOfficeTool, twinResult, type OfficeHoldings, type OfficeToolContext } from "./office";
+import { OFFICE_TOOLS, docResult, isOfficeTool, memberBody, memberMoneyFact, officeToolLabel, parseRunInput, parseThesisInput, portfolioResult, runOfficeTool, twinResult, twinTradeFacts, type OfficeHoldings, type OfficeToolContext } from "./office";
 import { aboutMinutes, cleanDocRef, cleanJobRef, isLiveJob, jobDoneMessage, jobNote, jobTitle } from "../../office/job-card";
 import { officeConfig } from "../../../../../packages/engine/src/office/budget.ts";
 import { PAPER_LABEL, type OfficeDoc, type Thesis, type TwinTrade } from "../../../../../packages/engine/src/office/types.ts";
@@ -164,7 +164,9 @@ test("office_portfolio: positions, theses and rules of this member", () => {
   const r = portfolioResult(HOLDINGS, null, [thesis], []);
   assert.equal(r.stored, true);
   assert.equal(r.positions[0]!.weightPct, 40.1);
-  assert.equal(r.positions[0]!.gainPct, -24.2);
+  assert.equal(r.positions[0]!.returnSinceCostPct, -24.2);
+  assert.equal(r.returnSinceCostPct, 8.3);
+  assert.equal(portfolioResult({ ...HOLDINGS, cash: 379.17 }, null, [], []).cashPct, 25);
   assert.equal(r.theses[0]!.ruleConfirmed, true);
   assert.equal(r.riskBrief, null);
   assert.equal(portfolioResult(null, null, [], []).stored, false);
@@ -177,18 +179,56 @@ test("office_twin: without a book the copy is the member's holdings; every trade
   assert.equal(copy.status, "copy");
   assert.equal(copy.label, PAPER_LABEL);
   assert.deepEqual(copy.holdings, [
-    { ticker: "AAPL", twinShares: 3, yourShares: 3 },
-    { ticker: "MP", twinShares: 10, yourShares: 10 },
+    { ticker: "AAPL", twinWeightPct: 59.9, yourWeightPct: 59.9 },
+    { ticker: "MP", twinWeightPct: 40.1, yourWeightPct: 40.1 },
   ]);
-  assert.equal(copy.comparison.twinValue, copy.comparison.yourValue);
-  const trade: TwinTrade & { reason: string } = { id: "tt_1", bookId: "b", userId: USER, day: "2026-12-19", at: "2026-12-19T15:30:00Z", ticker: "MP", side: "sell", shares: 5, quotePrice: 45.5, quoteAt: "", quoteSource: "Databento", bid: null, ask: null, fillPrice: 45.4, notional: 227, slippageBps: 2, roundId: null, docId: "od_x", knownAt: "", reason: "Cut MP after the guidance" };
+  const doc = { body: { action: "trim" }, facts: [{ id: "F1", label: "MP share of Falcon's copy before the trade", value: 0.4, unit: "pct" as const, source: "", asOf: "" }, { id: "F2", label: "MP share of Falcon's copy after the trade", value: 0.2, unit: "pct" as const, source: "", asOf: "" }] };
+  const tf = twinTradeFacts(doc);
+  assert.deepEqual(tf, { action: "trim", sizePct: 20, weightAfterPct: 20 });
+  const trade = { day: "2026-12-19", at: "2026-12-19T15:30:00Z", ticker: "MP", side: "sell" as const, docId: "od_x", reason: "Cut MP after the guidance", ...tf };
   const book = { status: "active" as const, seededAt: "2026-12-18T00:00:00Z", startValue: 1100, cash: 227, currency: "USD", positions: [{ ticker: "MP", shares: 5, cost: 60 }, { ticker: "AAPL", shares: 3, cost: 150 }] };
   const r = twinResult(book, [trade], HOLDINGS, prices);
-  assert.equal(r.comparison.twinValue, 227 + 5 * 45.5 + 3 * 227.5);
   assert.equal(r.trades[0]!.label, PAPER_LABEL);
+  assert.equal(r.trades[0]!.action, "trimmed");
+  assert.equal(r.trades[0]!.sizePctOfCopy, 20);
   assert.equal(r.trades[0]!.reason, "Cut MP after the guidance");
-  assert.deepEqual(r.holdings.find((h) => h.ticker === "MP"), { ticker: "MP", twinShares: 5, yourShares: 10 });
-  assert.equal(r.comparison.twinChangePct, 3.36);
+  assert.deepEqual(r.holdings.find((h) => h.ticker === "MP"), { ticker: "MP", twinWeightPct: 20, yourWeightPct: 40.1 });
+  assert.equal((r as { cashPct?: number }).cashPct, 20);
+  assert.equal((r as { twinChangePct?: number }).twinChangePct, 3.36);
+  assert.equal(twinResult(book, [{ ...trade, action: null, side: "buy" }], HOLDINGS, prices).trades[0]!.action, "bought");
+});
+
+test("office_portfolio and office_twin never carry the member's dollar amounts or share counts", async () => {
+  // Distinct amounts so any leak shows up in the JSON.
+  const money: OfficeHoldings = {
+    paper: false,
+    positions: [
+      { ticker: "MP", name: "MP Materials", kind: "stock", shares: 17.25, avgCost: 61.37, costBasis: 1043.29, price: 45.53, priceSource: "live", value: 774.01, weightPct: 25.8, gain: -269.28, gainPct: -25.81, dayChangePct: -1.23, currency: "USD" },
+      { ticker: "AAPL", name: "Apple", kind: "stock", shares: 9.5, avgCost: 151.11, costBasis: 1435.55, price: 233.47, priceSource: "close", value: 2217.97, weightPct: 74.2, gain: 782.42, gainPct: 54.5, currency: "USD" },
+    ],
+    totals: [{ currency: "USD", value: 2991.98, cost: 2478.84, gain: 513.14 }],
+    cash: 808.08,
+    asOf: "2026-12-19T15:00:00Z",
+  };
+  const book = { status: "active" as const, seededAt: "2026-12-18T00:00:00Z", startValue: 3700.06, cash: 911.19, currency: "USD", positions: [{ ticker: "MP", shares: 12.75, cost: 61.37 }, { ticker: "AAPL", shares: 9.5, cost: 151.11 }] };
+  const trade = { day: "2026-12-19", at: "2026-12-19T15:30:00Z", ticker: "MP", side: "sell" as const, docId: "od_x", reason: "In my copy I trimmed MP from 25.8% to 18.2% of the portfolio, because of the guidance.", action: "trim", sizePct: 7.6, weightAfterPct: 18.2 };
+  const outputs = [JSON.stringify(portfolioResult(money, null, [], [])), JSON.stringify(twinResult(book, [trade], money, { MP: 45.53, AAPL: 233.47 })), JSON.stringify(twinResult(null, [], money, { MP: 45.53, AAPL: 233.47 }))];
+  const amounts = ["17.25", "61.37", "1043.29", "45.53", "774.01", "269.28", "9.5", "151.11", "1435.55", "233.47", "2217.97", "782.42", "2991.98", "2478.84", "513.14", "808.08", "3700.06", "911.19", "12.75"];
+  const moneyKey = /"(shares|twinShares|yourShares|avgCost|costBasis|cost|price|value|twinValue|yourValue|startValue|gain|cash|totals|notional|fillPrice|quotePrice|account\w*)"/i;
+  for (const out of outputs) {
+    assert.ok(!/\$\s?\d|USD\s?\d|\d\s?(USD|dollars?)\b/i.test(out), `no currency amount: ${out}`);
+    assert.ok(!moneyKey.test(out), `no money field: ${out.match(moneyKey)?.[0]}`);
+    const numbers = new Set(out.match(/-?\d+(\.\d+)?/g)!.map((n) => n.replace(/^-/, "")));
+    for (const a of amounts) assert.ok(!numbers.has(a), `${a} leaked`);
+  }
+  // The member's own documents: share counts, cash and values out; market prices and weights stay.
+  assert.equal(memberMoneyFact({ label: "MP shares traded on paper", unit: "text" }), true);
+  assert.equal(memberMoneyFact({ label: "Cash in the copy", unit: "usd" }), true);
+  assert.equal(memberMoneyFact({ label: "Portfolio value", unit: "usd" }), true);
+  assert.equal(memberMoneyFact({ label: "MP paper fill price", unit: "usd" }), false);
+  assert.equal(memberMoneyFact({ label: "MP share of Falcon's copy after the trade", unit: "pct" }), false);
+  const own = docResult({ doc: doc({ kind: "twin_trade", scope: "user", userId: USER, facts: [{ id: "F1", label: "MP last price", value: 45.53, unit: "usd", source: "q", asOf: "" }, { id: "F2", label: "MP shares traded on paper", value: "5", unit: "text", source: "c", asOf: "" }] }), chain: [], hidden: 0 });
+  assert.deepEqual(own.figures.map((f) => f.id), ["F1"]);
 });
 
 test("member tools need a member; no database is a plain error", async () => {
