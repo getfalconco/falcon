@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Steps } from "@ark-ui/react/steps";
 import { ArrowRight, Check, ChevronDown, Wallet, X } from "lucide-react";
 import { useAuthUser } from "@/lib/account/profile-client";
@@ -28,7 +28,8 @@ import { useOfficeRun } from "./office-run";
  * the setup is left and opened again in this visit). Start Falcon saves
  * them as one versioned object, user_metadata.analyst_setup_v1, the way the
  * onboarding keeps its choices (OnboardingSteps.tsx). The preview (no
- * account) saves nothing. Nothing in the app reads the object yet. Then the
+ * account) keeps it in this page's memory only (usePreviewSetup). Today then
+ * hides its card until a new account appears (lib/today/setup-due.ts). Then the
  * member's office starts reading their portfolio in the background
  * (office-run.tsx) and the setup closes with onDone; Today shows a card while
  * the office works.
@@ -125,7 +126,11 @@ type Draft = {
 export type AnalystSetupV1 = {
   version: 1;
   savedAt: string;
-  portfolio: { accountIds: string[]; watch: string[] };
+  /**
+   * accountIds: the accounts included in the analysis. knownAccountIds: every account there at Start Falcon, included or
+   * not; Today shows the setup again when a new one appears (lib/today/setup-due.ts). Missing in setups saved before it.
+   */
+  portfolio: { accountIds: string[]; knownAccountIds?: string[]; watch: string[] };
   investing: { holding: Holding; instruments: Instrument[]; benchmark: Benchmark; currency: Currency };
   watching: { topics: Topic[]; explainTerms: boolean };
   notes: {
@@ -196,6 +201,61 @@ function freshDraft(): Draft {
   };
 }
 
+/**
+ * The wizard filled in from a finished setup (user_metadata.analyst_setup_v1), for when it comes back after a new
+ * account appears: the saved answers, defaults for anything missing or unknown. Accounts left out last time stay out;
+ * every other account, the new one too, is included. Null without a saved setup.
+ */
+function draftFromSaved(saved: unknown, accountIds: readonly string[]): Draft | null {
+  if (!saved || typeof saved !== "object") return null;
+  const s = saved as Partial<AnalystSetupV1>;
+  const d = freshDraft();
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
+  const pick = <T extends string>(v: unknown, options: Option<T>[], fallback: T): T => (options.some((o) => o.value === v) ? (v as T) : fallback);
+  const picks = <T extends string>(v: unknown, options: Option<T>[], fallback: T[]): T[] => {
+    const list = strings(v);
+    return list ? list.filter((x): x is T => options.some((o) => o.value === x)) : fallback;
+  };
+  const time = (v: unknown, fallback: string) => (typeof v === "string" && /^\d{2}:\d{2}$/.test(v) ? v : fallback);
+  const included = strings(s.portfolio?.accountIds) ?? [];
+  const excluded = new Set((strings(s.portfolio?.knownAccountIds) ?? []).filter((id) => !included.includes(id)));
+  return {
+    accounts: excluded.size ? accountIds.filter((id) => !excluded.has(id)) : null,
+    watch: strings(s.portfolio?.watch) ?? d.watch,
+    holding: pick(s.investing?.holding, HOLDING, d.holding),
+    instruments: picks(s.investing?.instruments, INSTRUMENTS, d.instruments),
+    benchmark: pick(s.investing?.benchmark, BENCHMARKS, d.benchmark),
+    currency: CURRENCIES.some((o) => o.value === s.investing?.currency) ? (s.investing!.currency as Currency) : null,
+    topics: picks(s.watching?.topics, TOPICS, d.topics),
+    explainTerms: typeof s.watching?.explainTerms === "boolean" ? s.watching.explainTerms : d.explainTerms,
+    morningNote: time(s.notes?.morningNote, d.morningNote),
+    channels: picks(s.notes?.channels, CHANNELS, d.channels),
+    alerts: pick(s.notes?.alerts, ALERTS, d.alerts),
+    quietFrom: time(s.notes?.quietHours?.from, d.quietFrom),
+    quietTo: time(s.notes?.quietHours?.to, d.quietTo),
+    language: pick(s.notes?.language, LANGUAGES, d.language),
+    length: pick(s.notes?.length, LENGTHS, d.length),
+  };
+}
+
+/* The preview (no account) keeps its finished setup in memory for this page visit, so Today follows the same rule. */
+let previewSetup: AnalystSetupV1 | null = null;
+const previewListeners = new Set<() => void>();
+
+/** The preview's finished setup for this page visit (what a member's analyst_setup_v1 holds), else null. */
+export function usePreviewSetup(): AnalystSetupV1 | null {
+  return useSyncExternalStore(
+    (l) => {
+      previewListeners.add(l);
+      return () => {
+        previewListeners.delete(l);
+      };
+    },
+    () => previewSetup,
+    () => null,
+  );
+}
+
 /** Progress kept for this page visit, so leaving the setup by mistake loses nothing. */
 let kept: { draft: Draft; step: number; furthest: number } | null = null;
 
@@ -210,19 +270,22 @@ const TEXT_BTN = `inline-flex h-9 items-center rounded-lg px-3 text-fs-13.5 font
 const LINK = `rounded text-fs-13.5 font-medium text-fore underline decoration-line/25 underline-offset-[3px] transition-colors hover:decoration-line/60 ${FOCUS}`;
 
 /** At 720px of pane width and up ([@container(min-width:720px)]) the step list sits beside the fields; below, a compact row above. */
-export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean; onClose: () => void; onDone: (saved: boolean) => void }) {
+/** `saved`: the finished setup when it comes back after a new account appears; the wizard starts filled in from it. */
+export function AnalystSetup({ signedIn, saved, onClose, onDone }: { signedIn: boolean; saved?: unknown; onClose: () => void; onDone: (saved: boolean) => void }) {
   const titleId = useId();
   const { holdings, openIntegrations } = useWorkspace();
   const user = useAuthUser(signedIn);
   const country = typeof user?.user_metadata?.country === "string" ? (user.user_metadata.country as string) : null;
   const accounts = useMemo(() => holdings.data?.accounts ?? [], [holdings.data]);
 
-  const [draft, setDraft] = useState<Draft>(() => kept?.draft ?? freshDraft());
+  // Filled in from a finished setup: every step counts as done, so the list can go straight to any of them.
+  const [prefill] = useState(() => (kept ? null : draftFromSaved(saved, accounts.map((a) => a.id))));
+  const [draft, setDraft] = useState<Draft>(() => kept?.draft ?? prefill ?? freshDraft());
   const [step, setStep] = useState(() => kept?.step ?? 0);
   // Which way the last move went: the new step's title and cards come in from that side (.setup-step in globals.css).
   const [dir, setDir] = useState<"fwd" | "back">("fwd");
   // The furthest step reached: every step before it was saved and continued, so the list can go back to it.
-  const [furthest, setFurthest] = useState(() => kept?.furthest ?? 0);
+  const [furthest, setFurthest] = useState(() => kept?.furthest ?? (prefill ? LAST : 0));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const office = useOfficeRun();
@@ -267,7 +330,7 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     const setup: AnalystSetupV1 = {
       version: 1,
       savedAt: new Date().toISOString(),
-      portfolio: { accountIds: included, watch: draft.watch },
+      portfolio: { accountIds: included, knownAccountIds: accounts.map((a) => a.id), watch: draft.watch },
       investing: { holding: draft.holding, instruments: draft.instruments, benchmark: draft.benchmark, currency },
       watching: { topics: draft.topics, explainTerms: draft.explainTerms },
       notes: {
@@ -283,6 +346,8 @@ export function AnalystSetup({ signedIn, onClose, onDone }: { signedIn: boolean;
     if (!signedIn) {
       console.log("[preview] would save user_metadata.analyst_setup_v1", setup);
       kept = null;
+      previewSetup = setup;
+      previewListeners.forEach((l) => l());
       startOffice(setup);
       onDone(false);
       return;

@@ -18,7 +18,9 @@ import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
 import { useCalmMotion } from "../lab/motion";
 import { ICON_STROKE } from "../Sidebar";
 import HedgeFundBanner, { useHedgeFundCard } from "../HedgeFundBanner";
-import { AnalystSetup } from "./AnalystSetup";
+import { requireSupabase } from "@/lib/supabase";
+import { savedSetup, setupDue } from "@/lib/today/setup-due";
+import { AnalystSetup, usePreviewSetup } from "./AnalystSetup";
 import { ProcessingCard } from "./ProcessingCard";
 import { TodayPositions, useTodayPositions } from "./TodayPositions";
 import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
@@ -84,7 +86,8 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
   const showConnect = useConnectCard();
   const showHoldings = useHoldingsCard();
   const office = useOfficeRun();
-  const top = useTopCards(showConnect, showHoldings, office);
+  const analyst = useSetupDue(signedIn);
+  const top = useTopCards(showConnect, showHoldings, office, analyst.key);
   // The card stack, when shown on arrival, is the first step and the rest
   // come one step later. Fixed at mount: a delay changed under a running entrance would restart it.
   const [first] = useState(() => (showConnect || showHoldings ? 1 : 0));
@@ -101,6 +104,7 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
     return (
       <AnalystSetup
         signedIn={signedIn}
+        saved={analyst.saved}
         onClose={setup.onClose}
         onDone={() => {
           // Back to Today with the analyst card closed (as its X does); the office's card now leads the stack.
@@ -286,6 +290,47 @@ function useConnectCard(): boolean {
   return portfolioLoaded && portfolio.length === 0;
 }
 
+/* ------------------------------------------------- Make Falcon yours */
+
+/**
+ * Whether Make Falcon yours is due (lib/today/setup-due.ts): until the member
+ * finishes it (user_metadata.analyst_setup_v1; the preview's in this page's
+ * memory), then again only when a portfolio account appears that the saved
+ * setup does not cover. `key` (the current account ids) while due, else null;
+ * nothing while the account is still loading. `saved` is the finished setup,
+ * which fills the wizard in when it comes back.
+ *
+ * A setup saved before knownAccountIds counts every account there now as
+ * covered: once the stored accounts have loaded, they are written into it, so
+ * an account added later brings the setup back.
+ */
+function useSetupDue(signedIn: boolean): { key: string | null; saved: unknown } {
+  const { holdings } = useWorkspace();
+  const user = useAuthUser(signedIn);
+  const preview = usePreviewSetup();
+  const saved: unknown = signedIn ? user?.user_metadata?.analyst_setup_v1 : preview;
+  const covered = savedSetup(saved);
+  const ids = holdings.data ? holdings.data.accounts.map((a) => a.id).sort() : holdings.status === "error" ? [] : null;
+  const idsKey = ids ? ids.join(",") : null;
+  const backfill = signedIn && covered !== null && covered.known === null && holdings.mode === "sizes" && holdings.status === "ready" && !holdings.test && idsKey !== null;
+  const backfilled = useRef(false);
+  useEffect(() => {
+    if (!backfill || backfilled.current || idsKey === null) return;
+    backfilled.current = true;
+    const known = idsKey ? idsKey.split(",") : [];
+    void (async () => {
+      const client = requireSupabase();
+      const { data } = await client.auth.getUser();
+      const fresh: unknown = data.user?.user_metadata?.analyst_setup_v1;
+      if (!fresh || typeof fresh !== "object" || savedSetup(fresh)?.known) return;
+      const portfolio = (fresh as { portfolio?: unknown }).portfolio;
+      await client.auth.updateUser({ data: { analyst_setup_v1: { ...fresh, portfolio: { ...(portfolio && typeof portfolio === "object" ? portfolio : {}), knownAccountIds: known } } } });
+    })().catch(() => undefined);
+  }, [backfill, idsKey]);
+  if (signedIn && user === undefined) return { key: null, saved: null };
+  return { key: setupDue(covered, ids) ? (idsKey ?? "") : null, saved };
+}
+
 /* ------------------------------------------------------ top card stack */
 
 type TopCard = "processing" | "connect" | "analyst";
@@ -295,7 +340,8 @@ type TopCard = "processing" | "connect" | "analyst";
  * (while there is no portfolio) and then Make Falcon yours, less the ones the
  * member closed. With a portfolio only Make Falcon yours can show (above the
  * holdings section). Closes are kept in memory only, on purpose for now: a
- * reload brings the cards back.
+ * reload brings the cards back. Make Falcon yours shows only while it is due
+ * (useSetupDue): a finished setup keeps it away until a new account appears.
  *
  * The office's card leads while its run goes (it has no X). When the run
  * ends with Falcon's first look the card expands into it (ProcessingCard);
@@ -303,14 +349,17 @@ type TopCard = "processing" | "connect" | "analyst";
  * dismiss), and a run that ended while Today was not shown leaves no card
  * behind unless it has a first look.
  */
-function useTopCards(showConnect: boolean, showHoldings: boolean, office: OfficeRun): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
+function useTopCards(showConnect: boolean, showHoldings: boolean, office: OfficeRun, analystKey: string | null): { cards: TopCard[]; dismiss: (card: TopCard) => void } {
   const [closed, setClosed] = useState<ReadonlySet<TopCard>>(() => new Set());
+  // Make Falcon yours shows while useSetupDue gives a key; a close holds for that key only, so a new account brings it back.
+  const [closedAnalyst, setClosedAnalyst] = useState<string | null>(null);
   // The run whose card was seen running on this page, and the run whose card has left.
   const [seenRun, setSeenRun] = useState<number | null>(null);
   const [closedRun, setClosedRun] = useState<number | null>(null);
   if (office.status === "running" && seenRun !== office.runId) setSeenRun(office.runId);
   const dismiss = (card: TopCard) => {
     if (card === "processing") setClosedRun(office.runId);
+    else if (card === "analyst") setClosedAnalyst(analystKey);
     else setClosed((c) => new Set([...c, card]));
   };
   const cards: TopCard[] = [];
@@ -318,7 +367,7 @@ function useTopCards(showConnect: boolean, showHoldings: boolean, office: Office
   const processing = office.status === "running" || (office.status === "done" && (seenRun === office.runId || office.look !== null));
   if (processing && closedRun !== office.runId) cards.push("processing");
   if (showConnect && !closed.has("connect")) cards.push("connect");
-  if ((showConnect || showHoldings) && !closed.has("analyst")) cards.push("analyst");
+  if ((showConnect || showHoldings) && analystKey !== null && closedAnalyst !== analystKey) cards.push("analyst");
   return { cards, dismiss };
 }
 
