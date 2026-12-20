@@ -43,6 +43,8 @@ export function resetYahoo(): void {
   quoteCache.clear();
   summaryCache.clear();
   chartCache.clear();
+  liveChartCache.clear();
+  screenerCache.clear();
   calendarCache.clear();
   optionsCache.clear();
 }
@@ -114,6 +116,34 @@ export function yahooChart(symbol: string, range: string, interval: string, sign
     if (!res.ok) throw new Error(`Yahoo chart HTTP ${res.status}`);
     const json = (await res.json()) as { chart?: { result?: ChartResult[] | null } };
     return json.chart?.result?.[0] ?? null;
+  });
+}
+
+const liveChartCache = new TtlCache<Promise<ChartResult | null>>(10_000, 200);
+
+/** As yahooChart, held only 10 s: the Markets page's chart, which polls every 15 s while its exchange is open. */
+export function yahooChartLive(symbol: string, range: string, interval: string, signal?: AbortSignal): Promise<ChartResult | null> {
+  return cached(liveChartCache, `${symbol}|${range}|${interval}`, async () => {
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}`;
+    const res = await yahooFetcher.fetch(url, { headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "application/json" } }, signal);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Yahoo chart HTTP ${res.status}`);
+    const json = (await res.json()) as { chart?: { result?: ChartResult[] | null } };
+    return json.chart?.result?.[0] ?? null;
+  });
+}
+
+/* ------------------------------------------------------------------ predefined screeners */
+
+const screenerCache = new TtlCache<Promise<YahooQuote[]>>(60_000, 20);
+
+/** A predefined US screener ("day_gainers", "day_losers", "most_actives"): v7-style quote rows. Cached 60 s. */
+export function yahooScreener(id: "day_gainers" | "day_losers" | "most_actives", count: number, signal?: AbortSignal): Promise<YahooQuote[]> {
+  return cached(screenerCache, `${id}|${count}`, async () => {
+    const res = await withCrumb(`https://query2.finance.yahoo.com/v1/finance/screener/predefined/saved?scrIds=${id}&count=${count}&crumb={crumb}`, {}, signal);
+    if (!res.ok) throw new Error(`Yahoo screener HTTP ${res.status}`);
+    const json = (await res.json()) as { finance?: { result?: Array<{ quotes?: YahooQuote[] }> } };
+    return json.finance?.result?.[0]?.quotes ?? [];
   });
 }
 
