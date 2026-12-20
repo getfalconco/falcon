@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { interLatin, interLatinExt, playfair, playfairLatinExt, libreBaskerville } from "./fonts";
+import { interLatin, interLatinExt, playfair, playfairLatinExt, libreBaskerville, carlito, carlitoLatinExt } from "./fonts";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 import { SEO } from "@/lib/marketing-copy";
@@ -39,7 +39,7 @@ export default function RootLayout({
       lang="en"
       // /app sets its theme on <html> before hydration (app/app/layout.tsx).
       suppressHydrationWarning
-      className={`${interLatin.variable} ${interLatinExt.variable} ${playfair.variable} ${playfairLatinExt.variable} ${libreBaskerville.variable} ${GeistMono.variable}`}>
+      className={`${interLatin.variable} ${interLatinExt.variable} ${playfair.variable} ${playfairLatinExt.variable} ${libreBaskerville.variable} ${carlito.variable} ${carlitoLatinExt.variable} ${GeistMono.variable}`}>
       <body className="min-h-screen bg-[#fdfdfd] font-sans text-[#111111] antialiased">
         {children}
         <AppHostPwa />

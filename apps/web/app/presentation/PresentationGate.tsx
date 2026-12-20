@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 import { BUTTON_TEXT_STYLE } from "../components/GetStartedButton";
 import Deck from "./Deck";
 import { TurkeyFlag, UkFlag } from "./flags";
-import OrbTuner, { useOrbTuning } from "./OrbTuner";
 
 /** "done": the language screen has closed and the deck shows on a light page. */
 type Stage = "password" | "language" | "done";
@@ -81,7 +80,6 @@ export default function PresentationGate() {
   const [light, setLight] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const shake = useAnimationControls();
-  const orb = useOrbTuning();
 
   useEffect(() => {
     if (language) {
@@ -295,12 +293,10 @@ export default function PresentationGate() {
           </motion.section>
         ) : (
           <motion.div key="cover" className="absolute inset-0">
-            <Deck language={language ?? "en"} orbColors={orb.colors} reduce={reduce} />
+            <Deck language={language ?? "en"} reduce={reduce} />
           </motion.div>
         )}
       </AnimatePresence>
-
-      {stage === "done" && orb.tune && orb.open ? <OrbTuner colors={orb.colors} onChange={orb.update} /> : null}
     </main>
   );
 }
