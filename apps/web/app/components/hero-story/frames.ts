@@ -6,9 +6,11 @@
  * Colors: 0 ink, 1 accent (orange), 2 faint ink.
  */
 
+import { HERO_CHART } from "./hero-chart-config";
+import type { HeroChartConfig } from "./hero-chart-schema";
 import type { StoryView } from "./view";
 
-export const DOTS = 3000;
+export const DOTS = 4500;
 export const STEPS = 8;
 
 export type Frame = { x: Float32Array; y: Float32Array; r: Float32Array; c: Uint8Array };
@@ -205,34 +207,55 @@ function smooth01(t: number): number {
  * read as one dense shape: each ridge is a line of ink dots, the bands between
  * them are faint, and the top ridge is orange.
  */
-export function heroUnitPoints(): { x: number; y: number; c: number }[] {
-  const rng = mulberry32(2026);
-  const N = 160;
-  const LAYERS = 6;
+export function heroUnitPoints(cfg: HeroChartConfig = HERO_CHART): { x: number; y: number; c: number }[] {
+  const rng = mulberry32(cfg.seed);
+  const N = cfg.samples;
+  const LAYERS = cfg.layers;
   const xs = Array.from({ length: N }, (_, i) => i / (N - 1));
-  // Rises left to right like a chart, tapering into the line at both ends.
-  const env = xs.map((x) => (0.35 + 0.65 * x) * smooth01(x / 0.2) * smooth01((1 - x) / 0.14));
+  // A price chart: a jagged random walk with an upward drift, filled down to the separator.
+  const price: number[] = [];
+  let v = 0;
+  for (let i = 0; i < N; i++) {
+    // Choppy: rallies and sell-offs in turn, a small net gain, the odd gap either way.
+    const regime = Math.sin((i / N) * Math.PI * cfg.swingSpeed + 0.3) * cfg.swingSize + Math.sin((i / N) * Math.PI * cfg.swing2Speed + 1.1) * cfg.swing2Size;
+    v += cfg.drift + regime + gauss(rng) * cfg.noise + (rng() < cfg.jumpChance ? (rng() < 0.5 ? -1 : 1) * cfg.jumpSize * rng() : 0);
+    price.push(v);
+  }
+  const plo = Math.min(...price);
+  const phi = Math.max(...price);
+  // Every layer starts from one point at the bottom left and fans out into the chart.
+  const FAN = cfg.fanWidth;
+  const env = price.map((p, i) => (cfg.floor + (1 - cfg.floor) * ((p - plo) / (phi - plo || 1))) * Math.pow(smooth01(xs[i]! / FAN), cfg.fanCurve));
   const tops: number[][] = [];
   let base = xs.map(() => 1);
   for (let k = 0; k < LAYERS; k++) {
-    const w = walk(N, rng, k === LAYERS - 1 ? 0.5 : 0.28);
-    const share = 0.62 / LAYERS;
-    const top = base.map((b, i) => b - env[i]! * share * (0.45 + 1.1 * w[i]!));
+    const w = walk(N, rng, cfg.layerWobble);
+    const share = 0.97 / LAYERS;
+    const top = base.map((b, i) => b - env[i]! * share * (1 - cfg.layerSpread / 2 + cfg.layerSpread * w[i]!));
     tops.push(top);
     base = top;
   }
+  // Stretch so the summit sits just under the box's top edge.
+  const summit = Math.min(...tops[LAYERS - 1]!);
+  const fit = (y: number) => 1 - ((1 - y) * cfg.height) / (1 - summit || 1);
+  for (const t of tops) for (let i = 0; i < N; i++) t[i] = fit(t[i]!);
 
   const out: { x: number; y: number; c: number }[] = [];
   const ridge = (top: number[], n: number, c: number, sy: number) => {
     const poly = top.map((y, i) => [xs[i]!, y] as [number, number]);
     for (const p of alongLine(poly, n, 0.0016, sy, 1, c, rng)) out.push({ x: p.x, y: Math.min(1, p.y), c });
   };
-  const LINE = 190;
-  const TOP = 340;
-  for (let k = 0; k < LAYERS - 1; k++) ridge(tops[k]!, LINE, 0, 0.0016);
-  ridge(tops[LAYERS - 1]!, TOP, 1, 0.0022);
+  // The top line, the price itself, is orange; the layers under it are ink.
+  const ORANGE = LAYERS - 1;
+  // The lines take at most 85% of the dots; past that, fewer per line.
+  const want = cfg.topDots + cfg.lineDots * (LAYERS - 1);
+  const cut = want > DOTS * 0.85 ? (DOTS * 0.85) / want : 1;
+  const topN = cut === 1 ? cfg.topDots : Math.round(cfg.topDots * cut);
+  const lineN = cut === 1 ? cfg.lineDots : Math.round(cfg.lineDots * cut);
+  // Each line its own color: 3.. in HeroStory's FILL (lineColors, repeating past the last).
+  for (let k = 0; k < LAYERS; k++) ridge(tops[k]!, k === ORANGE ? topN : lineN, k === ORANGE ? 1 : 3 + (k % cfg.lineColors.length), k === ORANGE ? cfg.topBlur : cfg.lineBlur);
 
-  // The bands: faint dots, denser near the line, so the layers read as depth.
+  // The bands: faint dots fill the mountain, so the layers read as one solid shape.
   const left = DOTS - out.length;
   const weights = Array.from({ length: LAYERS }, (_, k) => LAYERS - k);
   const wsum = weights.reduce((a, b) => a + b, 0);
@@ -252,15 +275,16 @@ export function heroUnitPoints(): { x: number; y: number; c: number }[] {
 }
 
 /** The server's static first frame: per color (ink, orange, faint), one SVG path of zero-length round-capped strokes in a 1000 x 1000 box. */
-export function heroPlaceholderPaths(): string[] {
-  const paths = ["", "", ""];
-  for (const p of heroUnitPoints()) paths[p.c] += `M${(p.x * 1000).toFixed(1)} ${(p.y * 1000).toFixed(1)}h0`;
+export function heroPlaceholderPaths(cfg: HeroChartConfig = HERO_CHART): string[] {
+  const paths = Array.from({ length: 3 + cfg.lineColors.length }, () => "");
+  for (const p of heroUnitPoints(cfg)) paths[p.c] += `M${(p.x * 1000).toFixed(1)} ${(p.y * 1000).toFixed(1)}h0`;
   return paths;
 }
 
-export function buildFrames(view: StoryView, W: number, H: number): { frames: Frame[]; anchors: Anchors[] } {
+export function buildFrames(view: StoryView, W: number, H: number, chart: HeroChartConfig = HERO_CHART): { frames: Frame[]; anchors: Anchors[] } {
   const mobile = W < 520;
   const R = mobile ? 0.95 : 1.1;
+  const R1 = mobile ? chart.dotSizeMobile : chart.dotSize;
   const rng = mulberry32(11);
   const mx = W * 0.04;
   const frames: Frame[] = [];
@@ -270,7 +294,7 @@ export function buildFrames(view: StoryView, W: number, H: number): { frames: Fr
   const slots = view.closes.length - 1;
 
   // 1. The hero: a generated chart sitting on the separator (the box's bottom edge), not market data.
-  frames.push(toFrame(heroUnitPoints().map((p) => ({ x: p.x * W, y: p.y * (H - 2), r: R, c: p.c }))));
+  frames.push(toFrame(heroUnitPoints(chart).map((p) => ({ x: p.x * W, y: p.y * (H - 2), r: R1, c: p.c }))));
   anchors.push({});
 
   // 2. The event: the line makes room after the release; a dotted marker drops at it.

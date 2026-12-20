@@ -21,11 +21,10 @@ const LEGACY_AUTH = /^\/(login|signup)(\/.*)?$/;
 const LEGACY_AUTH_TARGET: Record<string, string> = { login: "/sign-in", signup: "/sign-up" };
 
 /**
- * The retired waitlist pages (early access, the waitlist, membership tiers,
- * invite links): permanent redirects to the sign-up page on the app host
+ * The retired early access, membership tier and invite pages: permanent redirects to the sign-up page on the app host
  * (SIGNUP_URL), which sends a signed-in member on to /app. Not on the admin host.
  */
-const RETIRED_WAITLIST = /^\/(early-access|waitlist|membership|invite)(\/.*)?$/;
+const RETIRED_WAITLIST = /^\/(early-access|membership|invite)(\/.*)?$/;
 
 /**
  * The retired welcome page (/welcome): a permanent redirect to where members

@@ -6,7 +6,6 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import GetStartedButton from "./GetStartedButton";
-import { SIGNUP_URL } from "@/lib/app-host";
 
 const FEATURE_MENU: { title: string; href: string }[] = [
   {
@@ -86,7 +85,7 @@ export default function Navbar({
 
   return (
     <header
-      className="fixed inset-x-0 top-0 z-50 pt-3 sm:pt-4"
+      className="absolute inset-x-0 top-0 z-50 pt-3 sm:pt-4"
       style={{ backgroundColor: dark ? "transparent" : background }}
     >
       {!dark && (
@@ -145,9 +144,10 @@ export default function Navbar({
                   onMouseEnter={hasMenu ? openFeatures : undefined}
                   onMouseLeave={hasMenu ? scheduleCloseFeatures : undefined}
                 >
+                  {/* Hover: a soft grey box behind the tab and dark text; the negative margin keeps the spacing. */}
                   <Link
                     href={tab.href}
-                    className="transition-colors"
+                    className={`-mx-2.5 -my-1.5 rounded-md px-2.5 py-1.5 transition-colors ${dark ? "hover:bg-white/10 hover:!text-[#f5f5f5]" : "hover:bg-[#efefec] hover:!text-[#1d1b1b]"}`}
                     style={{
                       color:
                         active || (hasMenu && featuresOpen)
@@ -217,17 +217,18 @@ export default function Navbar({
               );
             })}
           </ul>
+          {/* Grey at rest, black on hover (light pages); unchanged on dark ones. */}
           <Link
-            href={SIGNUP_URL}
-            className="rounded-md border px-3 py-[5px] transition-colors"
+            href="/waitlist"
+            className={`rounded-md border px-3 py-[5px] transition-colors ${
+              dark
+                ? "border-white/35 text-[#f5f5f5]"
+                : "border-[rgba(29,27,27,0.25)] text-[#8f8f8f] hover:border-[#1d1b1b] hover:text-[#1d1b1b]"
+            }`}
             style={{
               fontFamily: "var(--font-geist-mono), monospace",
               fontSize: "11px",
               lineHeight: "15px",
-              color: tabActive,
-              borderColor: dark
-                ? "rgba(255,255,255,0.35)"
-                : "rgba(29,27,27,0.35)",
             }}
           >
             Join the waitlist
