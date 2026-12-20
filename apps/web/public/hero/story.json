@@ -1,0 +1,1490 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-20T16:40:58.481Z",
+  "command": "pnpm --filter web hero:story",
+  "selection": {
+    "rule": "MU's newest scored earnings_forecasts row when it has every value; else the newest large-cap release (market value >= $10bn, packages/engine/data/company-industry.json) with every value, later release time then larger market value first",
+    "skipped": [
+      {
+        "ticker": "MU",
+        "reportDate": "2026-12-17",
+        "missing": "fewer than 10 closes from 2026-12-18 (have 1)"
+      },
+      {
+        "ticker": "CCL",
+        "reportDate": "2026-12-18",
+        "missing": "fewer than 10 closes from 2026-12-18 (have 1)"
+      },
+      {
+        "ticker": "DRI",
+        "reportDate": "2026-12-18",
+        "missing": "fewer than 10 closes from 2026-12-18 (have 1)"
+      },
+      {
+        "ticker": "NKE",
+        "reportDate": "2026-12-17",
+        "missing": "fewer than 10 closes from 2026-12-18 (have 1)"
+      },
+      {
+        "ticker": "ACN",
+        "reportDate": "2026-12-17",
+        "missing": "fewer than 10 closes from 2026-12-17 (have 2)"
+      },
+      {
+        "ticker": "GIS",
+        "reportDate": "2026-12-17",
+        "missing": "fewer than 10 closes from 2026-12-17 (have 2)"
+      },
+      {
+        "ticker": "FDS",
+        "reportDate": "2026-12-17",
+        "missing": "fewer than 10 closes from 2026-12-17 (have 2)"
+      },
+      {
+        "ticker": "LEN",
+        "reportDate": "2026-12-16",
+        "missing": "fewer than 10 closes from 2026-12-17 (have 2)"
+      },
+      {
+        "ticker": "ORCL",
+        "reportDate": "2026-12-14",
+        "missing": "fewer than 10 closes from 2026-12-15 (have 4)"
+      },
+      {
+        "ticker": "CIEN",
+        "reportDate": "2026-12-10",
+        "missing": "fewer than 10 closes from 2026-12-10 (have 7)"
+      },
+      {
+        "ticker": "AVGO",
+        "reportDate": "2026-12-09",
+        "missing": "fewer than 10 closes from 2026-12-10 (have 7)"
+      },
+      {
+        "ticker": "ADBE",
+        "reportDate": "2026-12-09",
+        "missing": "fewer than 10 closes from 2026-12-10 (have 7)"
+      },
+      {
+        "ticker": "SNPS",
+        "reportDate": "2026-12-08",
+        "missing": "fewer than 10 closes from 2026-12-09 (have 8)"
+      },
+      {
+        "ticker": "LULU",
+        "reportDate": "2026-12-08",
+        "missing": "fewer than 10 closes from 2026-12-09 (have 8)"
+      },
+      {
+        "ticker": "AZO",
+        "reportDate": "2026-12-08",
+        "missing": "fewer than 10 closes from 2026-12-08 (have 9)"
+      },
+      {
+        "ticker": "SAIL",
+        "reportDate": "2026-12-08",
+        "missing": "fewer than 10 closes from 2026-12-08 (have 9)"
+      },
+      {
+        "ticker": "GME",
+        "reportDate": "2026-12-08",
+        "missing": "fewer than 10 closes from 2026-12-08 (have 9)"
+      }
+    ]
+  },
+  "company": {
+    "ticker": "VEEV",
+    "name": "Veeva Systems",
+    "marketCapBn": 44.5,
+    "sectorEtf": "XLK"
+  },
+  "event": {
+    "reportDate": "2026-12-03",
+    "reportTime": "after_close",
+    "baseSession": "2026-12-03",
+    "reactionSession": "2026-12-04",
+    "filing": {
+      "form": "8-K",
+      "items": [
+        "2.02",
+        "9.01"
+      ],
+      "acceptedAt": "2026-12-03T21:05:19.000Z",
+      "acceptedNy": "16:05",
+      "accession": "0001393052-26-000046",
+      "indexUrl": "https://www.sec.gov/Archives/edgar/data/1393052/000139305226000046/0001393052-26-000046-index.htm",
+      "releaseUrl": "https://www.sec.gov/Archives/edgar/data/1393052/000139305226000046/veev-20261031xex991.htm",
+      "headline": "VEEV 8-K: Results of Operations. Veeva Announces Fiscal 2027 Third Quarter Results",
+      "source": "public.news_filings (SEC EDGAR sweep)",
+      "fetchedAt": "2026-12-03T21:12:14.375Z"
+    },
+    "quote": {
+      "sentence": "Total revenues for the third quarter were $953.4 million, up from $811.2 million one year ago, an increase of 18% year over year.",
+      "key": "$953.4 million",
+      "checkedVerbatimAt": "2026-12-20T16:40:58.481Z"
+    },
+    "summary": "Veeva grew third quarter revenue 18% from a year earlier to $953.4 million, and its finance chief said the results exceeded guidance on all metrics. Its outlook for the fourth quarter calls for total revenues between $950 and $953 million, about level with the quarter it just reported.",
+    "noteHeadline": "Veeva beat its own guidance. Options price a {implied} move, Falcon expects {model}."
+  },
+  "prices": {
+    "source": "public.prices_daily, split-adjusted with public.prices_splits (packages/engine/src/fund/data.ts bars)",
+    "preSessions": 60,
+    "postSessions": 10,
+    "eventIndex": 59,
+    "readAt": "2026-12-20T16:40:58.481Z",
+    "closes": [
+      {
+        "date": "2026-09-10",
+        "close": 260.98
+      },
+      {
+        "date": "2026-09-11",
+        "close": 262.4
+      },
+      {
+        "date": "2026-09-14",
+        "close": 265.67
+      },
+      {
+        "date": "2026-09-15",
+        "close": 266.62
+      },
+      {
+        "date": "2026-09-16",
+        "close": 264.9
+      },
+      {
+        "date": "2026-09-17",
+        "close": 263.75
+      },
+      {
+        "date": "2026-09-18",
+        "close": 260.21
+      },
+      {
+        "date": "2026-09-21",
+        "close": 261.31
+      },
+      {
+        "date": "2026-09-22",
+        "close": 260.91
+      },
+      {
+        "date": "2026-09-23",
+        "close": 270.75
+      },
+      {
+        "date": "2026-09-24",
+        "close": 274.84
+      },
+      {
+        "date": "2026-09-25",
+        "close": 280.68
+      },
+      {
+        "date": "2026-09-28",
+        "close": 279.96
+      },
+      {
+        "date": "2026-09-29",
+        "close": 278.57
+      },
+      {
+        "date": "2026-09-30",
+        "close": 285.45
+      },
+      {
+        "date": "2026-10-01",
+        "close": 281.93
+      },
+      {
+        "date": "2026-10-02",
+        "close": 273.33
+      },
+      {
+        "date": "2026-10-05",
+        "close": 283.45
+      },
+      {
+        "date": "2026-10-06",
+        "close": 283.5
+      },
+      {
+        "date": "2026-10-07",
+        "close": 282.5
+      },
+      {
+        "date": "2026-10-08",
+        "close": 284.84
+      },
+      {
+        "date": "2026-10-09",
+        "close": 296.13
+      },
+      {
+        "date": "2026-10-12",
+        "close": 295.85
+      },
+      {
+        "date": "2026-10-13",
+        "close": 301.63
+      },
+      {
+        "date": "2026-10-14",
+        "close": 297.35
+      },
+      {
+        "date": "2026-10-15",
+        "close": 313.03
+      },
+      {
+        "date": "2026-10-16",
+        "close": 310.36
+      },
+      {
+        "date": "2026-10-19",
+        "close": 316.8
+      },
+      {
+        "date": "2026-10-20",
+        "close": 318.67
+      },
+      {
+        "date": "2026-10-21",
+        "close": 320.55
+      },
+      {
+        "date": "2026-10-22",
+        "close": 322.55
+      },
+      {
+        "date": "2026-10-23",
+        "close": 323.04
+      },
+      {
+        "date": "2026-10-26",
+        "close": 318.18
+      },
+      {
+        "date": "2026-10-27",
+        "close": 313.46
+      },
+      {
+        "date": "2026-10-28",
+        "close": 317.82
+      },
+      {
+        "date": "2026-10-29",
+        "close": 310.34
+      },
+      {
+        "date": "2026-10-30",
+        "close": 312.96
+      },
+      {
+        "date": "2026-11-02",
+        "close": 307
+      },
+      {
+        "date": "2026-11-03",
+        "close": 303.21
+      },
+      {
+        "date": "2026-11-04",
+        "close": 310.63
+      },
+      {
+        "date": "2026-11-05",
+        "close": 310.1
+      },
+      {
+        "date": "2026-11-06",
+        "close": 303.73
+      },
+      {
+        "date": "2026-11-09",
+        "close": 306.4
+      },
+      {
+        "date": "2026-11-10",
+        "close": 305.55
+      },
+      {
+        "date": "2026-11-11",
+        "close": 304.77
+      },
+      {
+        "date": "2026-11-12",
+        "close": 302.42
+      },
+      {
+        "date": "2026-11-13",
+        "close": 301.53
+      },
+      {
+        "date": "2026-11-16",
+        "close": 299.28
+      },
+      {
+        "date": "2026-11-17",
+        "close": 288.41
+      },
+      {
+        "date": "2026-11-18",
+        "close": 277.2
+      },
+      {
+        "date": "2026-11-19",
+        "close": 262.92
+      },
+      {
+        "date": "2026-11-20",
+        "close": 266.22
+      },
+      {
+        "date": "2026-11-23",
+        "close": 268.65
+      },
+      {
+        "date": "2026-11-24",
+        "close": 273.62
+      },
+      {
+        "date": "2026-11-25",
+        "close": 271.9
+      },
+      {
+        "date": "2026-11-27",
+        "close": 271.6
+      },
+      {
+        "date": "2026-11-30",
+        "close": 264.85
+      },
+      {
+        "date": "2026-12-01",
+        "close": 265.71
+      },
+      {
+        "date": "2026-12-02",
+        "close": 272.2
+      },
+      {
+        "date": "2026-12-03",
+        "close": 267.48
+      },
+      {
+        "date": "2026-12-04",
+        "close": 274.73
+      },
+      {
+        "date": "2026-12-07",
+        "close": 280.92
+      },
+      {
+        "date": "2026-12-08",
+        "close": 279.52
+      },
+      {
+        "date": "2026-12-09",
+        "close": 276.22
+      },
+      {
+        "date": "2026-12-10",
+        "close": 270.39
+      },
+      {
+        "date": "2026-12-11",
+        "close": 264.62
+      },
+      {
+        "date": "2026-12-14",
+        "close": 265.19
+      },
+      {
+        "date": "2026-12-15",
+        "close": 262.99
+      },
+      {
+        "date": "2026-12-16",
+        "close": 266.35
+      },
+      {
+        "date": "2026-12-17",
+        "close": 265.42
+      }
+    ]
+  },
+  "test": {
+    "source": "packages/engine/src/fund/quant.ts testIdea, earnings_gap",
+    "asOf": "2026-12-04T14:30:00.000Z",
+    "lastBarDate": "2026-12-03",
+    "label": "Earnings reactions in XLK names",
+    "condition": "the stock opened at least 1% below its prior close against XLK on its earnings reaction day; outcome from that open over 5 sessions",
+    "direction": "short",
+    "horizonSessions": 5,
+    "gapAtOpen": -0.061052,
+    "n": 189,
+    "hits": 87,
+    "hitRate": 0.460317,
+    "wilsonLo": 0.390756,
+    "wilsonHi": 0.531459,
+    "pValue": 0.308505,
+    "meanSigned": -0.015834,
+    "meanLo": -0.032372,
+    "meanHi": 0.00028,
+    "baseRate": 0.4575,
+    "baseN": 400,
+    "firstDate": "2026-07-31",
+    "lastDate": "2026-11-11",
+    "inputs": [
+      {
+        "kind": "prices",
+        "id": "bars:XLK",
+        "label": "XLK daily bars to 2026-12-03",
+        "asOf": "2026-12-03T23:00:00.000Z"
+      },
+      {
+        "kind": "test",
+        "id": "historical_events:XLK",
+        "label": "400 earnings events (historical_events) with price windows",
+        "asOf": "2026-12-03T23:00:00.000Z"
+      }
+    ],
+    "outcomes": [
+      {
+        "ticker": "SLAB",
+        "date": "2026-11-11",
+        "signed": -0.055193
+      },
+      {
+        "ticker": "QBTS",
+        "date": "2026-11-10",
+        "signed": 0.192855
+      },
+      {
+        "ticker": "QLYS",
+        "date": "2026-11-10",
+        "signed": -0.020554
+      },
+      {
+        "ticker": "TTD",
+        "date": "2026-11-10",
+        "signed": -0.044589
+      },
+      {
+        "ticker": "QUBT",
+        "date": "2026-11-10",
+        "signed": 0.165323
+      },
+      {
+        "ticker": "CEVA",
+        "date": "2026-11-09",
+        "signed": -0.09744
+      },
+      {
+        "ticker": "DOCS",
+        "date": "2026-11-06",
+        "signed": -0.05637
+      },
+      {
+        "ticker": "FIVN",
+        "date": "2026-11-06",
+        "signed": -0.013241
+      },
+      {
+        "ticker": "TEAM",
+        "date": "2026-11-06",
+        "signed": 0.057765
+      },
+      {
+        "ticker": "TBCH",
+        "date": "2026-11-06",
+        "signed": -0.117107
+      },
+      {
+        "ticker": "TXG",
+        "date": "2026-11-06",
+        "signed": 0.019887
+      },
+      {
+        "ticker": "BILL",
+        "date": "2026-11-06",
+        "signed": -0.035767
+      },
+      {
+        "ticker": "CRSR",
+        "date": "2026-11-06",
+        "signed": -0.065518
+      },
+      {
+        "ticker": "WK",
+        "date": "2026-11-06",
+        "signed": 0.083878
+      },
+      {
+        "ticker": "EXFY",
+        "date": "2026-11-06",
+        "signed": 0.173655
+      },
+      {
+        "ticker": "MCHP",
+        "date": "2026-11-06",
+        "signed": 0.08365
+      },
+      {
+        "ticker": "SYNA",
+        "date": "2026-11-06",
+        "signed": 0.02982
+      },
+      {
+        "ticker": "PDFS",
+        "date": "2026-11-06",
+        "signed": -0.116058
+      },
+      {
+        "ticker": "PCTY",
+        "date": "2026-11-06",
+        "signed": -0.061411
+      },
+      {
+        "ticker": "DBX",
+        "date": "2026-11-06",
+        "signed": 0.102133
+      },
+      {
+        "ticker": "ROK",
+        "date": "2026-11-05",
+        "signed": 0.003764
+      },
+      {
+        "ticker": "QCOM",
+        "date": "2026-11-05",
+        "signed": -0.164883
+      },
+      {
+        "ticker": "POWI",
+        "date": "2026-11-05",
+        "signed": -0.077745
+      },
+      {
+        "ticker": "TRIP",
+        "date": "2026-11-05",
+        "signed": 0.090126
+      },
+      {
+        "ticker": "FSLY",
+        "date": "2026-11-05",
+        "signed": 0.008291
+      },
+      {
+        "ticker": "DDD",
+        "date": "2026-11-05",
+        "signed": 0.133139
+      },
+      {
+        "ticker": "LZ",
+        "date": "2026-11-05",
+        "signed": 0.070006
+      },
+      {
+        "ticker": "MTSI",
+        "date": "2026-11-05",
+        "signed": -0.131744
+      },
+      {
+        "ticker": "PAYC",
+        "date": "2026-11-05",
+        "signed": 0.029351
+      },
+      {
+        "ticker": "CRUS",
+        "date": "2026-11-05",
+        "signed": -0.087345
+      },
+      {
+        "ticker": "FIG",
+        "date": "2026-11-05",
+        "signed": 0.101948
+      },
+      {
+        "ticker": "COHR",
+        "date": "2026-11-05",
+        "signed": -0.259243
+      },
+      {
+        "ticker": "KVYO",
+        "date": "2026-11-05",
+        "signed": -0.034033
+      },
+      {
+        "ticker": "NTCT",
+        "date": "2026-11-05",
+        "signed": 0.099724
+      },
+      {
+        "ticker": "VIAV",
+        "date": "2026-11-05",
+        "signed": -0.247282
+      },
+      {
+        "ticker": "CGNX",
+        "date": "2026-11-05",
+        "signed": -0.014614
+      },
+      {
+        "ticker": "SNAP",
+        "date": "2026-11-05",
+        "signed": 0.002328
+      },
+      {
+        "ticker": "TOST",
+        "date": "2026-11-04",
+        "signed": -0.086878
+      },
+      {
+        "ticker": "MQ",
+        "date": "2026-11-04",
+        "signed": -0.116492
+      },
+      {
+        "ticker": "TRMB",
+        "date": "2026-11-04",
+        "signed": 0.01287
+      },
+      {
+        "ticker": "FRSH",
+        "date": "2026-11-04",
+        "signed": 0.032587
+      },
+      {
+        "ticker": "ALAB",
+        "date": "2026-11-04",
+        "signed": -0.035766
+      },
+      {
+        "ticker": "SWKS",
+        "date": "2026-11-04",
+        "signed": -0.172662
+      },
+      {
+        "ticker": "DDOG",
+        "date": "2026-11-04",
+        "signed": 0.062861
+      },
+      {
+        "ticker": "LDOS",
+        "date": "2026-11-03",
+        "signed": -0.039534
+      },
+      {
+        "ticker": "WAY",
+        "date": "2026-11-03",
+        "signed": -0.172121
+      },
+      {
+        "ticker": "SHOP",
+        "date": "2026-11-03",
+        "signed": -0.139222
+      },
+      {
+        "ticker": "HNGE",
+        "date": "2026-11-03",
+        "signed": -0.105316
+      },
+      {
+        "ticker": "DOCN",
+        "date": "2026-11-03",
+        "signed": 0.079871
+      },
+      {
+        "ticker": "MTCH",
+        "date": "2026-11-03",
+        "signed": -0.007895
+      },
+      {
+        "ticker": "PLTR",
+        "date": "2026-11-03",
+        "signed": -0.030722
+      },
+      {
+        "ticker": "PPLI",
+        "date": "2026-11-03",
+        "signed": -0.233688
+      },
+      {
+        "ticker": "DT",
+        "date": "2026-11-03",
+        "signed": 0.019473
+      },
+      {
+        "ticker": "AAPL",
+        "date": "2026-11-03",
+        "signed": -0.101781
+      },
+      {
+        "ticker": "LITE",
+        "date": "2026-11-02",
+        "signed": 0.242095
+      },
+      {
+        "ticker": "RDDT",
+        "date": "2026-10-30",
+        "signed": -0.044102
+      },
+      {
+        "ticker": "TWLO",
+        "date": "2026-10-30",
+        "signed": -0.185355
+      },
+      {
+        "ticker": "ILMN",
+        "date": "2026-10-30",
+        "signed": 0.078412
+      },
+      {
+        "ticker": "RBLX",
+        "date": "2026-10-30",
+        "signed": -0.150327
+      },
+      {
+        "ticker": "FSLR",
+        "date": "2026-10-30",
+        "signed": -0.273233
+      },
+      {
+        "ticker": "SNDK",
+        "date": "2026-10-30",
+        "signed": 0.227982
+      },
+      {
+        "ticker": "COUR",
+        "date": "2026-10-30",
+        "signed": 0.012821
+      },
+      {
+        "ticker": "INTC",
+        "date": "2026-10-30",
+        "signed": 0.127323
+      },
+      {
+        "ticker": "PINS",
+        "date": "2026-10-30",
+        "signed": -0.163808
+      },
+      {
+        "ticker": "DXC",
+        "date": "2026-10-30",
+        "signed": -0.154548
+      },
+      {
+        "ticker": "NOW",
+        "date": "2026-10-29",
+        "signed": 0.034295
+      },
+      {
+        "ticker": "MBLY",
+        "date": "2026-10-29",
+        "signed": 0.112719
+      },
+      {
+        "ticker": "TENB",
+        "date": "2026-10-29",
+        "signed": -0.100949
+      },
+      {
+        "ticker": "XRX",
+        "date": "2026-10-29",
+        "signed": 0.32913
+      },
+      {
+        "ticker": "QTWO",
+        "date": "2026-10-29",
+        "signed": -0.210026
+      },
+      {
+        "ticker": "PLXS",
+        "date": "2026-10-29",
+        "signed": 0.040295
+      },
+      {
+        "ticker": "ALGM",
+        "date": "2026-10-29",
+        "signed": 0.002812
+      },
+      {
+        "ticker": "FTNT",
+        "date": "2026-10-29",
+        "signed": -0.076957
+      },
+      {
+        "ticker": "ALKT",
+        "date": "2026-10-29",
+        "signed": -0.030808
+      },
+      {
+        "ticker": "CTSH",
+        "date": "2026-10-29",
+        "signed": -0.120754
+      },
+      {
+        "ticker": "FORM",
+        "date": "2026-10-29",
+        "signed": 0.09693
+      },
+      {
+        "ticker": "BHE",
+        "date": "2026-10-29",
+        "signed": 0.016008
+      },
+      {
+        "ticker": "NXT",
+        "date": "2026-10-29",
+        "signed": -0.402332
+      },
+      {
+        "ticker": "TT",
+        "date": "2026-10-29",
+        "signed": -0.039136
+      },
+      {
+        "ticker": "GOOGL",
+        "date": "2026-10-29",
+        "signed": -0.072906
+      },
+      {
+        "ticker": "AUR",
+        "date": "2026-10-29",
+        "signed": 0.082483
+      },
+      {
+        "ticker": "PSN",
+        "date": "2026-10-28",
+        "signed": -0.131532
+      },
+      {
+        "ticker": "ADP",
+        "date": "2026-10-28",
+        "signed": -0.097438
+      },
+      {
+        "ticker": "ST",
+        "date": "2026-10-28",
+        "signed": -0.086928
+      },
+      {
+        "ticker": "DBD",
+        "date": "2026-10-28",
+        "signed": 0.002276
+      },
+      {
+        "ticker": "TER",
+        "date": "2026-10-28",
+        "signed": 0.035342
+      },
+      {
+        "ticker": "LOGI",
+        "date": "2026-10-28",
+        "signed": -0.004296
+      },
+      {
+        "ticker": "NXPI",
+        "date": "2026-10-28",
+        "signed": -0.178284
+      },
+      {
+        "ticker": "ENPH",
+        "date": "2026-10-28",
+        "signed": -0.350246
+      },
+      {
+        "ticker": "FFIV",
+        "date": "2026-10-28",
+        "signed": 0.139216
+      },
+      {
+        "ticker": "STX",
+        "date": "2026-10-28",
+        "signed": -0.012231
+      },
+      {
+        "ticker": "AVTR",
+        "date": "2026-10-28",
+        "signed": -0.024804
+      },
+      {
+        "ticker": "HUBB",
+        "date": "2026-10-27",
+        "signed": -0.078372
+      },
+      {
+        "ticker": "CVLT",
+        "date": "2026-10-27",
+        "signed": -0.097909
+      },
+      {
+        "ticker": "WDC",
+        "date": "2026-10-23",
+        "signed": -0.104414
+      },
+      {
+        "ticker": "VRSN",
+        "date": "2026-10-23",
+        "signed": -0.00889
+      },
+      {
+        "ticker": "MXL",
+        "date": "2026-10-23",
+        "signed": -0.077709
+      },
+      {
+        "ticker": "SSNC",
+        "date": "2026-10-23",
+        "signed": 0.113642
+      },
+      {
+        "ticker": "IBM",
+        "date": "2026-10-22",
+        "signed": -0.016815
+      },
+      {
+        "ticker": "META",
+        "date": "2026-10-22",
+        "signed": 0.127242
+      },
+      {
+        "ticker": "TTMI",
+        "date": "2026-10-22",
+        "signed": -0.051236
+      },
+      {
+        "ticker": "TMO",
+        "date": "2026-10-21",
+        "signed": -0.031684
+      },
+      {
+        "ticker": "DHR",
+        "date": "2026-10-21",
+        "signed": -0.055921
+      },
+      {
+        "ticker": "PEGA",
+        "date": "2026-10-21",
+        "signed": 0.013275
+      },
+      {
+        "ticker": "MU",
+        "date": "2026-10-01",
+        "signed": -0.00922
+      },
+      {
+        "ticker": "JBL",
+        "date": "2026-09-30",
+        "signed": 0.022982
+      },
+      {
+        "ticker": "ADBE",
+        "date": "2026-09-11",
+        "signed": -0.039568
+      },
+      {
+        "ticker": "NAVN",
+        "date": "2026-09-10",
+        "signed": -0.060368
+      },
+      {
+        "ticker": "TTAN",
+        "date": "2026-09-09",
+        "signed": 0.106792
+      },
+      {
+        "ticker": "BRZE",
+        "date": "2026-09-09",
+        "signed": 0.00882
+      },
+      {
+        "ticker": "SAIL",
+        "date": "2026-09-09",
+        "signed": -0.192745
+      },
+      {
+        "ticker": "ZS",
+        "date": "2026-09-04",
+        "signed": 0.012254
+      },
+      {
+        "ticker": "ASAN",
+        "date": "2026-09-04",
+        "signed": -0.000868
+      },
+      {
+        "ticker": "PATH",
+        "date": "2026-09-04",
+        "signed": 0.155889
+      },
+      {
+        "ticker": "NTAP",
+        "date": "2026-09-03",
+        "signed": -0.12442
+      },
+      {
+        "ticker": "HPE",
+        "date": "2026-09-03",
+        "signed": -0.150821
+      },
+      {
+        "ticker": "AVGO",
+        "date": "2026-09-03",
+        "signed": -0.01658
+      },
+      {
+        "ticker": "CRDO",
+        "date": "2026-09-02",
+        "signed": 0.133853
+      },
+      {
+        "ticker": "MDB",
+        "date": "2026-09-02",
+        "signed": 0.079068
+      },
+      {
+        "ticker": "PANW",
+        "date": "2026-09-02",
+        "signed": 0.055541
+      },
+      {
+        "ticker": "WDAY",
+        "date": "2026-08-28",
+        "signed": -0.096335
+      },
+      {
+        "ticker": "MRVL",
+        "date": "2026-08-28",
+        "signed": 0.061751
+      },
+      {
+        "ticker": "RBRK",
+        "date": "2026-08-28",
+        "signed": 0.057657
+      },
+      {
+        "ticker": "S",
+        "date": "2026-08-28",
+        "signed": 0.067475
+      },
+      {
+        "ticker": "ADSK",
+        "date": "2026-08-28",
+        "signed": 0.079353
+      },
+      {
+        "ticker": "HPQ",
+        "date": "2026-08-27",
+        "signed": -0.163632
+      },
+      {
+        "ticker": "INTU",
+        "date": "2026-08-26",
+        "signed": -0.050146
+      },
+      {
+        "ticker": "NCNO",
+        "date": "2026-08-26",
+        "signed": -0.137433
+      },
+      {
+        "ticker": "ZM",
+        "date": "2026-08-26",
+        "signed": 0.019365
+      },
+      {
+        "ticker": "WOLF",
+        "date": "2026-08-20",
+        "signed": -0.01966
+      },
+      {
+        "ticker": "FN",
+        "date": "2026-08-18",
+        "signed": 0.146687
+      },
+      {
+        "ticker": "AMAT",
+        "date": "2026-08-14",
+        "signed": -0.035676
+      },
+      {
+        "ticker": "KULR",
+        "date": "2026-08-14",
+        "signed": -0.090063
+      },
+      {
+        "ticker": "MRLN",
+        "date": "2026-08-14",
+        "signed": 0.145888
+      },
+      {
+        "ticker": "CSCO",
+        "date": "2026-08-13",
+        "signed": 0.000597
+      },
+      {
+        "ticker": "INFQ",
+        "date": "2026-08-13",
+        "signed": -0.075053
+      },
+      {
+        "ticker": "COHR",
+        "date": "2026-08-13",
+        "signed": 0.137436
+      },
+      {
+        "ticker": "SLAB",
+        "date": "2026-08-12",
+        "signed": -0.023435
+      },
+      {
+        "ticker": "CEVA",
+        "date": "2026-08-10",
+        "signed": 0.106896
+      },
+      {
+        "ticker": "FIVN",
+        "date": "2026-08-07",
+        "signed": -0.216542
+      },
+      {
+        "ticker": "ESE",
+        "date": "2026-08-07",
+        "signed": 0.038259
+      },
+      {
+        "ticker": "TTD",
+        "date": "2026-08-07",
+        "signed": -0.116525
+      },
+      {
+        "ticker": "LASR",
+        "date": "2026-08-07",
+        "signed": 0.150707
+      },
+      {
+        "ticker": "TXG",
+        "date": "2026-08-07",
+        "signed": -0.262953
+      },
+      {
+        "ticker": "ATEN",
+        "date": "2026-08-06",
+        "signed": 0.046705
+      },
+      {
+        "ticker": "SNDK",
+        "date": "2026-08-06",
+        "signed": -0.114822
+      },
+      {
+        "ticker": "ACIW",
+        "date": "2026-08-06",
+        "signed": 0.033787
+      },
+      {
+        "ticker": "CRUS",
+        "date": "2026-08-06",
+        "signed": 0.03308
+      },
+      {
+        "ticker": "KLIC",
+        "date": "2026-08-06",
+        "signed": -0.034379
+      },
+      {
+        "ticker": "APP",
+        "date": "2026-08-06",
+        "signed": 0.133448
+      },
+      {
+        "ticker": "KVYO",
+        "date": "2026-08-06",
+        "signed": -0.033863
+      },
+      {
+        "ticker": "TRIP",
+        "date": "2026-08-06",
+        "signed": 0.051975
+      },
+      {
+        "ticker": "BSY",
+        "date": "2026-08-06",
+        "signed": -0.019313
+      },
+      {
+        "ticker": "SABR",
+        "date": "2026-08-06",
+        "signed": 0.008619
+      },
+      {
+        "ticker": "PLTK",
+        "date": "2026-08-06",
+        "signed": 0.349395
+      },
+      {
+        "ticker": "EPAM",
+        "date": "2026-08-06",
+        "signed": -0.117188
+      },
+      {
+        "ticker": "QBTS",
+        "date": "2026-08-06",
+        "signed": -0.093777
+      },
+      {
+        "ticker": "FSLY",
+        "date": "2026-08-06",
+        "signed": -0.224218
+      },
+      {
+        "ticker": "DUOL",
+        "date": "2026-08-06",
+        "signed": -0.003788
+      },
+      {
+        "ticker": "HUBS",
+        "date": "2026-08-06",
+        "signed": -0.056682
+      },
+      {
+        "ticker": "DDOG",
+        "date": "2026-08-06",
+        "signed": -0.028226
+      },
+      {
+        "ticker": "WDC",
+        "date": "2026-08-06",
+        "signed": -0.027841
+      },
+      {
+        "ticker": "NTCT",
+        "date": "2026-08-06",
+        "signed": 0.027903
+      },
+      {
+        "ticker": "FIG",
+        "date": "2026-08-06",
+        "signed": 0.008567
+      },
+      {
+        "ticker": "LZ",
+        "date": "2026-08-06",
+        "signed": 0.145144
+      },
+      {
+        "ticker": "MKSI",
+        "date": "2026-08-06",
+        "signed": -0.023375
+      },
+      {
+        "ticker": "HNGE",
+        "date": "2026-08-05",
+        "signed": -0.17081
+      },
+      {
+        "ticker": "VSH",
+        "date": "2026-08-05",
+        "signed": 0.096507
+      },
+      {
+        "ticker": "FRSH",
+        "date": "2026-08-05",
+        "signed": -0.021079
+      },
+      {
+        "ticker": "MTCH",
+        "date": "2026-08-05",
+        "signed": 0.022864
+      },
+      {
+        "ticker": "ALAB",
+        "date": "2026-08-05",
+        "signed": 0.097744
+      },
+      {
+        "ticker": "SEDG",
+        "date": "2026-08-05",
+        "signed": 0.159222
+      },
+      {
+        "ticker": "TDC",
+        "date": "2026-08-05",
+        "signed": 0.01731
+      },
+      {
+        "ticker": "PINS",
+        "date": "2026-08-05",
+        "signed": 0.002919
+      },
+      {
+        "ticker": "FLUT",
+        "date": "2026-08-05",
+        "signed": -0.020131
+      },
+      {
+        "ticker": "EGHT",
+        "date": "2026-08-05",
+        "signed": -0.121256
+      },
+      {
+        "ticker": "LSCC",
+        "date": "2026-08-05",
+        "signed": 0.04004
+      },
+      {
+        "ticker": "SPCX",
+        "date": "2026-08-05",
+        "signed": -0.192843
+      },
+      {
+        "ticker": "AMD",
+        "date": "2026-08-05",
+        "signed": 0.014329
+      },
+      {
+        "ticker": "EXTR",
+        "date": "2026-08-05",
+        "signed": 0.102534
+      },
+      {
+        "ticker": "KD",
+        "date": "2026-08-05",
+        "signed": 0.059062
+      },
+      {
+        "ticker": "ROK",
+        "date": "2026-08-04",
+        "signed": 0.058242
+      },
+      {
+        "ticker": "RVTY",
+        "date": "2026-08-04",
+        "signed": 0.007545
+      },
+      {
+        "ticker": "BRKR",
+        "date": "2026-08-04",
+        "signed": -0.020793
+      },
+      {
+        "ticker": "SHLS",
+        "date": "2026-08-04",
+        "signed": 0.074963
+      },
+      {
+        "ticker": "DOCN",
+        "date": "2026-08-04",
+        "signed": -0.062069
+      },
+      {
+        "ticker": "VERX",
+        "date": "2026-08-04",
+        "signed": 0.020407
+      },
+      {
+        "ticker": "OLED",
+        "date": "2026-07-31",
+        "signed": -0.060082
+      },
+      {
+        "ticker": "RDDT",
+        "date": "2026-07-31",
+        "signed": 0.022886
+      }
+    ],
+    "thisEvent": {
+      "date": "2026-12-04",
+      "signed": -0.160161,
+      "measuredAt": "2026-12-20T16:40:58.481Z"
+    }
+  },
+  "options": {
+    "source": "public.earnings_forecasts (packages/engine/src/forecast/earnings-lock-store.ts), straddle from options_daily, OPRA via Databento",
+    "key": "falcon-v2:VEEV:2026-12-03:2026-12-03",
+    "snapshotSession": "2026-12-03",
+    "snapshotAt": "2026-12-03T20:45:00.000Z",
+    "writtenAt": "2026-12-04T21:37:14.187Z",
+    "writtenBeforeReaction": false,
+    "impliedMove": 0.097943,
+    "straddleRaw": 0.110614,
+    "fallback": false,
+    "expiry": "2026-12-18",
+    "strike": 270,
+    "spot": 268.05,
+    "model": {
+      "name": "falcon-v2",
+      "version": "falcon-v2/method-b",
+      "paramsAsOf": "2026-11-29",
+      "fitMonth": "2026-11",
+      "expectedMove": 0.067144,
+      "lo80": 0.012263,
+      "hi80": 0.191705,
+      "lo50": 0.031984,
+      "hi50": 0.124885,
+      "naive": 0.077383
+    },
+    "realizedMove": 0.027105,
+    "resolvedAt": "2026-12-05T05:45:15.381Z",
+    "testedOn": {
+      "reports": 8384,
+      "source": "research/earnings-forecast/predictions_v2.csv rows with scored_v2 = 1 (research/earnings-forecast/report_v2.md)"
+    }
+  },
+  "note": {
+    "source": "apps/web/app/app/_components/today/AnalystSetup.tsx morningNoteDefault: 08:30 New York, shown on the member's clock",
+    "day": "2026-12-04",
+    "newYork": "08:30",
+    "zone": "Europe/Istanbul",
+    "local": "16:30",
+    "at": "2026-12-04T13:30:00.000Z"
+  },
+  "portfolio": {
+    "demo": true,
+    "rule": "Demo: VEEV plus the first four other names of lib/workspace/own-card.ts DEMO_PORTFOLIO, the same amount in each at the 2026-09-10 close, valued at the 2026-12-03 close (prices_daily)",
+    "from": "2026-09-10",
+    "to": "2026-12-03",
+    "holdings": [
+      {
+        "ticker": "VEEV",
+        "name": "Veeva Systems",
+        "weight": 0.218113,
+        "startClose": 260.98,
+        "endClose": 267.48
+      },
+      {
+        "ticker": "AAPL",
+        "name": "Apple",
+        "weight": 0.226028,
+        "startClose": 326.57,
+        "endClose": 346.85
+      },
+      {
+        "ticker": "MSFT",
+        "name": "Microsoft",
+        "weight": 0.201866,
+        "startClose": 492.44,
+        "endClose": 467.11
+      },
+      {
+        "ticker": "NVDA",
+        "name": "NVIDIA",
+        "weight": 0.146745,
+        "startClose": 218.36,
+        "endClose": 150.57
+      },
+      {
+        "ticker": "AMD",
+        "name": "AMD",
+        "weight": 0.207247,
+        "startClose": 503.6,
+        "endClose": 490.43
+      }
+    ]
+  }
+}
