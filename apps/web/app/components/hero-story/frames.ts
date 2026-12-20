@@ -179,23 +179,83 @@ function scale(lo: number, hi: number, a: number, b: number) {
   return (v: number) => a + ((v - lo) / (hi - lo || 1)) * (b - a);
 }
 
-/** Step 1 in unit coordinates (0..1 on both axes): the 60 closes before the release as a band of dots. */
-export function heroUnitPoints(view: StoryView): { x: number; y: number }[] {
-  const rng = mulberry32(7);
-  const pre = view.closes.slice(0, view.eventIndex + 1);
-  const lo = Math.min(...pre);
-  const hi = Math.max(...pre);
-  const sx = scale(0, pre.length - 1, 0.03, 0.97);
-  const sy = scale(lo, hi, 0.78, 0.24);
-  const poly = pre.map((c, i) => [sx(i), sy(c)] as [number, number]);
-  return alongLine(poly, DOTS, 0.0035, 0.008, 1, 0, rng).map((p) => ({ x: p.x, y: p.y }));
+/** Smoothed random walk of n samples in 0..1, seeded. */
+function walk(n: number, rng: () => number, rough: number): number[] {
+  const raw: number[] = [];
+  let v = 0;
+  let dv = 0;
+  for (let i = 0; i < n; i++) {
+    dv = dv * 0.82 + gauss(rng) * rough;
+    v += dv;
+    raw.push(v);
+  }
+  const lo = Math.min(...raw);
+  const hi = Math.max(...raw);
+  return raw.map((x) => (x - lo) / (hi - lo || 1));
 }
 
-/** The server's static first frame: one SVG path of zero-length round-capped strokes in a 1000 x 1000 box. */
-export function heroPlaceholderPath(view: StoryView): string {
-  return heroUnitPoints(view)
-    .map((p) => `M${(p.x * 1000).toFixed(1)} ${(p.y * 1000).toFixed(1)}h0`)
-    .join("");
+function smooth01(t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  return u * u * (3 - 2 * u);
+}
+
+/**
+ * Step 1 in unit coordinates (0..1 on both axes; y = 1 is the separator it
+ * sits on): a generated chart, not market data. Stacked random-walk layers
+ * read as one dense shape: each ridge is a line of ink dots, the bands between
+ * them are faint, and the top ridge is orange.
+ */
+export function heroUnitPoints(): { x: number; y: number; c: number }[] {
+  const rng = mulberry32(2026);
+  const N = 160;
+  const LAYERS = 6;
+  const xs = Array.from({ length: N }, (_, i) => i / (N - 1));
+  // Rises left to right like a chart, tapering into the line at both ends.
+  const env = xs.map((x) => (0.35 + 0.65 * x) * smooth01(x / 0.2) * smooth01((1 - x) / 0.14));
+  const tops: number[][] = [];
+  let base = xs.map(() => 1);
+  for (let k = 0; k < LAYERS; k++) {
+    const w = walk(N, rng, k === LAYERS - 1 ? 0.5 : 0.28);
+    const share = 0.62 / LAYERS;
+    const top = base.map((b, i) => b - env[i]! * share * (0.45 + 1.1 * w[i]!));
+    tops.push(top);
+    base = top;
+  }
+
+  const out: { x: number; y: number; c: number }[] = [];
+  const ridge = (top: number[], n: number, c: number, sy: number) => {
+    const poly = top.map((y, i) => [xs[i]!, y] as [number, number]);
+    for (const p of alongLine(poly, n, 0.0016, sy, 1, c, rng)) out.push({ x: p.x, y: Math.min(1, p.y), c });
+  };
+  const LINE = 190;
+  const TOP = 340;
+  for (let k = 0; k < LAYERS - 1; k++) ridge(tops[k]!, LINE, 0, 0.0016);
+  ridge(tops[LAYERS - 1]!, TOP, 1, 0.0022);
+
+  // The bands: faint dots, denser near the line, so the layers read as depth.
+  const left = DOTS - out.length;
+  const weights = Array.from({ length: LAYERS }, (_, k) => LAYERS - k);
+  const wsum = weights.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < LAYERS; k++) {
+    const n = k === LAYERS - 1 ? DOTS - out.length : Math.round((left * weights[k]!) / wsum);
+    const lower = k === 0 ? xs.map(() => 1) : tops[k - 1]!;
+    for (let j = 0; j < n; j++) {
+      const t = rng() * (N - 1);
+      const i = Math.floor(t);
+      const f = t - i;
+      const lo = lower[i]! + (lower[i + 1 === N ? i : i + 1]! - lower[i]!) * f;
+      const hi = tops[k]![i]! + (tops[k]![i + 1 === N ? i : i + 1]! - tops[k]![i]!) * f;
+      out.push({ x: t / (N - 1), y: hi + (lo - hi) * rng(), c: 2 });
+    }
+  }
+  return out;
+}
+
+/** The server's static first frame: per color (ink, orange, faint), one SVG path of zero-length round-capped strokes in a 1000 x 1000 box. */
+export function heroPlaceholderPaths(): string[] {
+  const paths = ["", "", ""];
+  for (const p of heroUnitPoints()) paths[p.c] += `M${(p.x * 1000).toFixed(1)} ${(p.y * 1000).toFixed(1)}h0`;
+  return paths;
 }
 
 export function buildFrames(view: StoryView, W: number, H: number): { frames: Frame[]; anchors: Anchors[] } {
@@ -209,8 +269,8 @@ export function buildFrames(view: StoryView, W: number, H: number): { frames: Fr
   const ev = view.eventIndex;
   const slots = view.closes.length - 1;
 
-  // 1. The hero: the price line over the 60 sessions before the release.
-  frames.push(toFrame(heroUnitPoints(view).map((p) => ({ x: p.x * W, y: p.y * H, r: R, c: 0 }))));
+  // 1. The hero: a generated chart sitting on the separator (the box's bottom edge), not market data.
+  frames.push(toFrame(heroUnitPoints().map((p) => ({ x: p.x * W, y: p.y * (H - 2), r: R, c: p.c }))));
   anchors.push({});
 
   // 2. The event: the line makes room after the release; a dotted marker drops at it.

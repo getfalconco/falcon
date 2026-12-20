@@ -1,6 +1,6 @@
 import Navbar from "./components/Navbar";
 import HeroStory from "./components/hero-story/HeroStory";
-import { heroPlaceholderPath } from "./components/hero-story/frames";
+import { heroPlaceholderPaths } from "./components/hero-story/frames";
 import { storyView } from "./components/hero-story/view";
 import BrokerMarquee from "./components/BrokerMarquee";
 import RunAnywhere from "./components/RunAnywhere";
@@ -9,7 +9,7 @@ import story from "@/public/hero/story.json";
 
 // The scroll story's data, written by scripts/hero-story.ts.
 const view = storyView(story);
-const placeholder = heroPlaceholderPath(view);
+const placeholder = heroPlaceholderPaths();
 
 export default function Home() {
   return (

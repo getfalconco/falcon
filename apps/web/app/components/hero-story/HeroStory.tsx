@@ -40,7 +40,7 @@ function Check() {
   );
 }
 
-export default function HeroStory({ view, placeholder }: { view: StoryView; placeholder: string }) {
+export default function HeroStory({ view, placeholder }: { view: StoryView; placeholder: string[] }) {
   const sectionRef = useRef<HTMLElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -211,11 +211,11 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
 
   const steps: React.ReactNode[] = [
     <>
-      <h1 className="relative z-10 text-[28px] leading-[1.2] md:w-[min(800px,58vw)] md:text-[clamp(30px,3.4vw,46px)]" style={{ fontFamily: SERIF, fontWeight: 400, color: "rgb(29, 27, 27)" }}>
+      <h1 className="relative z-10 text-[28px] leading-[1.2] md:w-[min(820px,58vw)] md:text-[clamp(28px,2.8vw,40px)]" style={{ fontFamily: SERIF, fontWeight: 400, color: "rgb(29, 27, 27)" }}>
         With Falcon, every investor gets an analyst team.
       </h1>
-      <p className="mt-3 text-[15px] leading-[24px] md:mt-6 md:text-[17px] md:leading-[27px]" style={{ fontFamily: SERIF, color: "rgb(58, 56, 56)" }}>
-        Scroll to watch it work.
+      <p className="mt-3 max-w-[580px] text-[15px] leading-[24px] md:mt-6 md:text-[17px] md:leading-[28px]" style={{ fontFamily: SERIF, color: "rgb(58, 56, 56)" }}>
+        We believe every investor should have an analyst that reads everything and shows its work. Investing is also the hardest test of whether AI can be trusted: every claim can be checked, and the market keeps score.
       </p>
     </>,
     <>
@@ -272,8 +272,14 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
 
   return (
     <section ref={sectionRef} aria-label="How Falcon works" className="relative h-[800svh] bg-[#FAFAF8]">
-      <div className="sticky top-0 h-[100svh] overflow-hidden pt-12 sm:pt-14">
-        <div className="mx-auto flex h-full max-w-[1440px] flex-col px-6 sm:px-8 md:flex-row md:items-center md:gap-10 lg:gap-14 lg:px-10">
+      <div className="sticky top-0 h-[100svh] overflow-hidden pt-[60px] sm:pt-[72px]">
+        <div className="relative mx-auto flex h-full max-w-[1440px] flex-col px-6 sm:px-8 md:flex-row md:items-center md:gap-10 lg:gap-14 lg:px-10">
+          {/* The separator under step 1's chart: the canvas box's bottom edge, across the header's width. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute left-6 right-6 top-[60svh] h-px sm:left-8 sm:right-8 md:top-[calc(50%+min(43%,410px))] lg:left-10 lg:right-10"
+            style={{ ...show(0), background: "rgba(29, 27, 27, 0.15)" }}
+          />
           {/* Text: every step in reading order; the current one shows. */}
           <ol className="order-2 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] items-start pt-4 md:order-1 md:h-full md:w-[50%] md:flex-none md:items-start md:pt-[18svh]">
             {steps.map((content, k) => (
@@ -297,13 +303,16 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
           {/* Canvas: decoration drawn from the same data. */}
           <div aria-hidden className="relative order-1 h-[60svh] shrink-0 md:order-2 md:h-[min(86%,820px)] md:flex-1">
             <div ref={boxRef} className="absolute inset-0">
+              {/* Step 1 before the canvas draws; its y = 1000 is the canvas's H - 2, just above the separator. */}
               <svg
                 viewBox="0 0 1000 1000"
                 preserveAspectRatio="none"
-                className="absolute inset-0 h-full w-full"
+                className="absolute inset-x-0 top-0 h-[calc(100%-2px)] w-full overflow-visible"
                 style={{ opacity: drawn ? 0 : 1 }}
               >
-                <path d={placeholder} stroke={FILL[0]} strokeWidth={2.2} strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
+                {[2, 0, 1].map((c) => (
+                  <path key={c} d={placeholder[c]} stroke={FILL[c]} strokeWidth={2.2} strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
+                ))}
               </svg>
               <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
             </div>
