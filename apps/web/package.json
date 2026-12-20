@@ -47,6 +47,7 @@
     "date-fns": "^4.4.0",
     "framer-motion": "^11.3.0",
     "geist": "^1.7.2",
+    "lightweight-charts": "^5.4.0",
     "lucide-react": "^0.427.0",
     "maplibre-gl": "^5.24.1",
     "next": "^14.2.35",

@@ -54,6 +54,7 @@ import { StrategyTab } from "./tabs/StrategyTab";
 import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
 import { COLLAPSE_MS, StockSide, useSideFrame } from "./stock/StockSide";
 import { TODAY_BG, TodayHome } from "./today/TodayHome";
+import { MarketsBadge, MarketsView } from "./markets/MarketsView";
 import { OfficeRunProvider } from "./today/office-run";
 
 const IS_DEV = process.env.NODE_ENV === "development";
@@ -821,7 +822,7 @@ function WorkspaceScoped({
       case "metrics":
         return { icon: TAB_ICON.metrics, name: "Metrics", actions };
       case "markets":
-        return { icon: TAB_ICON.markets, name: "Markets", actions };
+        return { icon: TAB_ICON.markets, name: "Markets", detail: <MarketsBadge />, actions };
       case "office":
         // The Office has no page header (its own left pane starts at the top); a split pane keeps one for its name and close button.
         return role === "single" ? null : { icon: TAB_ICON.office, name: "Office", actions };
@@ -896,8 +897,15 @@ function WorkspaceScoped({
         </div>
       );
     }
-    if (tab.kind === "dashboard" || tab.kind === "metrics" || tab.kind === "markets") {
-      // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics and Markets are empty for now.
+    if (tab.kind === "markets") {
+      return (
+        <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
+          <MarketsView />
+        </div>
+      );
+    }
+    if (tab.kind === "dashboard" || tab.kind === "metrics") {
+      // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics is empty for now.
       return (
         <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
           {tab.kind === "dashboard" ? <TodayHome signedIn={viewer.client !== null} setup={todaySetup} /> : null}
