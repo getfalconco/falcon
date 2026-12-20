@@ -20,7 +20,7 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        serif: ['var(--font-serif)', "Georgia", '"Times New Roman"', "serif"],
+        serif: ['var(--font-serif)', "var(--font-serif-latin-ext)", "Georgia", '"Times New Roman"', "serif"],
         // The /sign-in and /sign-up heading (app/components/AuthFormParts.tsx); app/fonts.ts loads the face.
         baskerville: ["var(--font-libre-baskerville)", "Georgia", "serif"],
       },

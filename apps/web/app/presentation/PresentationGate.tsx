@@ -1,19 +1,16 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 import { EASE } from "@meridian/ui";
 import { cn } from "@/lib/utils";
 import { BUTTON_TEXT_STYLE } from "../components/GetStartedButton";
-
-/** WebGL, client only. */
-const Orb = dynamic(() => import("@/components/ui/orb"), { ssr: false });
+import Deck from "./Deck";
 import { TurkeyFlag, UkFlag } from "./flags";
 import OrbTuner, { useOrbTuning } from "./OrbTuner";
 
-/** "done": the language screen has closed and the page sits light and empty. */
+/** "done": the language screen has closed and the deck shows on a light page. */
 type Stage = "password" | "language" | "done";
 type Language = "en" | "tr";
 
@@ -38,15 +35,6 @@ const COPY: Record<Language, { heading: string; continue: string }> = {
   en: { heading: "Select your language", continue: "Continue" },
   tr: { heading: "Dilini seç", continue: "Devam Et" },
 };
-
-/** The title screen after the language is chosen. The label keeps its line breaks. */
-const COVER: Record<Language, { label: string; subtitle: string; tagline: string }> = {
-  en: { label: "Daily portfolio\nbriefings for\ninvestors.", subtitle: "Pitch Deck", tagline: "Your portfolio, explained every morning." },
-  tr: { label: "Yatırımcılar için\nher sabah\nportföy özeti.", subtitle: "Yatırımcı Sunumu", tagline: "Portföyün her sabah, açık ve net." },
-};
-
-/** The cover waits for the language screen to leave and the page to turn light. */
-const COVER_DELAY = 0.75;
 
 /**
  * Every language's text stacked in one grid cell, the active one shown: the
@@ -141,9 +129,6 @@ export default function PresentationGate() {
       void shake.start({ x: [0, -9, 8, -6, 5, -2, 0], transition: { duration: 0.45, ease: "easeInOut" } });
     }
   }
-
-  const coverLang: Language = language ?? "en";
-  const cover = { lang: coverLang, copy: COVER[coverLang] };
 
   return (
     <main
@@ -309,42 +294,8 @@ export default function PresentationGate() {
             </div>
           </motion.section>
         ) : (
-          <motion.div key="cover" className="absolute inset-0 overflow-hidden">
-            <motion.div
-              className="absolute inset-0"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: { duration: reduce ? 0.3 : 1.6, ease: EASE, delay: reduce ? 0 : COVER_DELAY } }}
-            >
-              <Orb className="absolute inset-0" colors={orb.colors} still={reduce} />
-            </motion.div>
-
-            <motion.p
-              lang={cover.lang}
-              className="absolute left-6 top-6 whitespace-pre-line text-[11px] font-medium leading-[1.35] text-fore sm:left-10 sm:top-10"
-              {...enter(COVER_DELAY + 0.5)}
-            >
-              {cover.copy.label}
-            </motion.p>
-
-            <div lang={cover.lang} className="absolute inset-0 flex flex-col items-center justify-center px-6 pt-[6vh] text-center">
-              <motion.h1
-                className="font-serif text-[clamp(72px,13vw,168px)] font-normal leading-none tracking-[-0.02em]"
-                {...enter(COVER_DELAY + 0.65)}
-              >
-                Falcon
-              </motion.h1>
-              <motion.p className="mt-5 font-serif text-[clamp(15px,1.5vw,19px)] text-fore-3" {...enter(COVER_DELAY + 0.8)}>
-                {cover.copy.subtitle}
-              </motion.p>
-            </div>
-
-            <motion.p
-              lang={cover.lang}
-              className="absolute inset-x-6 bottom-[9vh] text-center font-serif text-[clamp(18px,2vw,26px)]"
-              {...enter(COVER_DELAY + 0.95)}
-            >
-              {cover.copy.tagline}
-            </motion.p>
+          <motion.div key="cover" className="absolute inset-0">
+            <Deck language={language ?? "en"} orbColors={orb.colors} reduce={reduce} />
           </motion.div>
         )}
       </AnimatePresence>
