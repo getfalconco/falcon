@@ -1,0 +1,76 @@
+# The Analyst Office's worker on GitHub Actions (instead of a Railway service):
+# claims office jobs and runs their steps with the same handlers as the
+# website (packages/engine/src/cli/office-worker.ts). Its steps may last 180 s,
+# so it runs what the Netlify drain (22 s) cannot: Falcon Duo's build round
+# (one Opus call over the candidates) and long decision rounds. Every 15
+# minutes on weekdays during US market hours; each run stops after 12
+# minutes, or after 90 s with nothing to do. The repo is public, so these
+# minutes are free. Same caps as the rest of the office (office_job_enqueue).
+#
+# Switches: OFFICE_SCHEDULES and OFFICE_TWIN default to on here (the repo
+# variables can set them to 0); Duo's master switch in the admin's Falcon
+# Duo page (office_config) still decides whether twin jobs run.
+name: Office worker
+
+on:
+  schedule:
+    # 14:00 to 21:45 UTC, Monday to Friday: 9:00 to 16:45 New York in winter, 10:00 to 17:45 in summer.
+    - cron: "2,17,32,47 14-21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Longest run, in minutes"
+        default: "12"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: office-worker
+  cancel-in-progress: false
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning title=Secrets missing::The office worker needs DATABASE_URL and ANTHROPIC_API_KEY."
+            echo "skip=1" >> "$GITHUB_ENV"
+          else
+            echo "skip=0" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.skip == '0'
+
+      - uses: pnpm/action-setup@v4
+        if: env.skip == '0'
+
+      - uses: actions/setup-node@v4
+        if: env.skip == '0'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install engine dependencies
+        if: env.skip == '0'
+        run: pnpm install --frozen-lockfile --filter "@falcon/engine..."
+
+      - name: Run the worker
+        if: env.skip == '0'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OFFICE_SCHEDULES: ${{ vars.OFFICE_SCHEDULES || '1' }}
+          OFFICE_TWIN: ${{ vars.OFFICE_TWIN || '1' }}
+          OFFICE_CAP_COMPANY_USD: ${{ vars.OFFICE_CAP_COMPANY_USD }}
+          OFFICE_CAP_USER_USD: ${{ vars.OFFICE_CAP_USER_USD }}
+          OFFICE_CAP_REQUESTED_USD: ${{ vars.OFFICE_CAP_REQUESTED_USD }}
+        run: pnpm --filter @falcon/engine run office-worker -- --parallel 2 --step-ms 180000 --max-minutes "${{ inputs.minutes || '12' }}" --exit-idle-ms 90000

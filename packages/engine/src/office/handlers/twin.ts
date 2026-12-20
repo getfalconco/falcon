@@ -530,6 +530,8 @@ export type TwinDeps = {
   config?: DuoConfig;
   /** The stored settings' version (loadDuoConfig), written in the round's run notes ("config v3"). */
   configVersion?: number;
+  /** The OFFICE_TWIN flag (officeConfig().twinOn) for the settings' master switch (duoMasterOn): when given and Duo is off, decideTwinRound stops with `switched_off` before any spend. Absent: no master check (tests, the admin CLI's --force). */
+  envTwinOn?: boolean;
 };
 
 /** How many stocks each kind of round offers the model by default (funds and held names come on top; the settings' candidates.buildStocks and roundStocks). */
@@ -714,6 +716,7 @@ export async function decideTwinRound(deps: TwinDeps, input: TwinRoundInput): Pr
     return { result: { ...result, status }, plan: null };
   };
   const cfg = deps.config ?? DEFAULT_DUO_CONFIG;
+  if (deps.envTwinOn !== undefined && !duoMasterOn(cfg, deps.envTwinOn)) return stop("switched_off", "Falcon Duo is switched off (the settings' master switch over OFFICE_TWIN)");
   const book = await deps.store.getBook(input.userId);
   if (!book) return stop("no_book");
   if (!duoOn(book)) return stop(book.enabledAt === null ? "off" : "paused");
@@ -909,7 +912,8 @@ async function decideBuildRound(deps: TwinDeps, input: TwinRoundInput, bookIn: T
   const volOf = volLookup(candidates, [...copy.keys()]);
   const kept = cfg.switches.keepThesisNames ? await store.keptNames(input.userId) : [];
   const known = (d: OfficeDoc) => Date.parse(d.knownAt) <= t0 + 60_000;
-  const docs = ip.buildResearch ? (await store.sharedDocs({ tickers: [], kinds: ["event_note", "test_report"], sinceDay: addDays(day, -ip.buildResearchDays), limit: ip.buildDocLimit })).filter(known) : [];
+  const researchKinds = cfg.schedule.researchKinds as DocKind[];
+  const docs = ip.buildResearch && researchKinds.length ? (await store.sharedDocs({ tickers: [], kinds: researchKinds, sinceDay: addDays(day, -ip.buildResearchDays), limit: ip.buildDocLimit })).filter(known) : [];
   const macro = ip.buildMacro ? ((await store.sharedDocs({ tickers: [], kinds: ["macro_view"], sinceDay: addDays(day, -ip.buildMacroDays), limit: 1 })).filter(known)[0] ?? null) : null;
   result.events = docs.map((d) => d.id);
 
@@ -969,9 +973,9 @@ async function decideBuildRound(deps: TwinDeps, input: TwinRoundInput, bookIn: T
     await store.finishRun(run.id, { status: "failed", model: result.model, usage, error, notes: [...configNotes(deps), ...t.dropped.map((d) => `dropped ${d.ticker}: ${d.why}`)] }).catch(() => undefined);
     return { result: { ...result, status: "too_few_names", dropped: t.dropped, error }, plan: null };
   }
-  const styled = styledTargets({ plan: t.targets, copy, kept: new Set(kept), volOf, sectorOf, band: cfg.style.riskBand, shift: cfg.style.sectorShift, blend: cfg.switches.styleBlend, caps: cfg.limits });
+  const styled = styledTargets({ plan: t.targets, copy, kept: new Set(kept), volOf, sectorOf, band: cfg.style.riskBand, shift: cfg.style.sectorShift, blend: cfg.switches.styleBlend, caps: cfg.limits, coreFunds: cfg.candidates.coreFunds });
   log(`style: ${classes.join(", ") || "any"}; risk ${styled.blend.riskCopy.toFixed(3)} to ${styled.blend.riskPlan.toFixed(3)}, kept ${(styled.blend.k * 100).toFixed(0)}% of the move`);
-  const o = buildOrders({ positions: book.positions, cash: book.cash, prices, targets: styled.targets, minTrade: cfg.limits });
+  const o = buildOrders({ positions: book.positions, cash: book.cash, prices, targets: styled.targets, minTrade: cfg.limits, maxFills: cfg.limits.buildMaxFills });
   result.orders = o.orders;
   result.dropped = [...t.dropped, ...o.dropped];
   if (!(await store.claimBuild(book.id, day))) {
@@ -1274,7 +1278,7 @@ export async function runTwinRound(deps: TwinDeps, input: TwinRoundInput): Promi
 /* ------------------------------------------------------------------ wiring */
 
 /** The production dependencies: the database store, the model when ANTHROPIC_API_KEY is set, Yahoo quotes, the SIC sector table, the candidates from stored prices and Yahoo. */
-export async function defaultTwinDeps(db: Db, o: { compliance?: ComplianceHook; log?: (line: string) => void; config?: DuoConfig; configVersion?: number } = {}): Promise<TwinDeps> {
+export async function defaultTwinDeps(db: Db, o: { compliance?: ComplianceHook; log?: (line: string) => void; config?: DuoConfig; configVersion?: number; envTwinOn?: boolean } = {}): Promise<TwinDeps> {
   const [{ yahooQuotes }, { sectorOfTicker }, { anthropicModel }, { env }, { officeDeps }, { loadTwinCandidates }, { yahooQuoteFields }] = await Promise.all([
     import("../../fund/market.ts"),
     import("../../fund/sectors.ts"),
@@ -1301,6 +1305,7 @@ export async function defaultTwinDeps(db: Db, o: { compliance?: ComplianceHook; 
     log: o.log,
     config: o.config,
     configVersion: o.configVersion,
+    envTwinOn: o.envTwinOn,
   };
 }
 
@@ -1341,7 +1346,8 @@ export function twinHandler(o: { compliance?: TwinComplianceFactory } = {}): Job
       if (!userId) return { kind: "fail", error: "a twin job needs its member", retryable: false };
       const trigger = TRIGGER[ctx.job.source] ?? "system";
       const stored = await loadDuoConfig(ctx.db);
-      if (!duoMasterOn(stored.config, officeConfig().twinOn)) {
+      const envTwinOn = officeConfig().twinOn;
+      if (!duoMasterOn(stored.config, envTwinOn)) {
         if (ctx.job.payload.twinPlan) {
           const plan = ctx.job.payload.twinPlan as TwinPlan;
           await dbTwinStore(ctx.db).finishRun(plan.runId, { status: "failed", model: plan.model, usage: plan.usage, error: "Falcon Duo was switched off in the settings" }).catch(() => undefined);
@@ -1349,7 +1355,7 @@ export function twinHandler(o: { compliance?: TwinComplianceFactory } = {}): Job
         return { kind: "done", resultDocId: null, docIds: [], costUsd: 0 };
       }
       const comp = twinCompliance(stored.config, { db: ctx.db, userId, jobId: ctx.job.id, trigger, signal: ctx.signal }, o.compliance);
-      const deps = await defaultTwinDeps(ctx.db, { compliance: comp?.hook, config: stored.config, configVersion: stored.version });
+      const deps = await defaultTwinDeps(ctx.db, { compliance: comp?.hook, config: stored.config, configVersion: stored.version, envTwinOn });
       const mode: TwinRoundMode = ctx.job.payload.mode === "review" ? "review" : "event";
       const input: TwinRoundInput = { userId, trigger, triggerRef: ctx.job.eventRef, jobId: ctx.job.id, day: ctx.job.day, mode, deadlineMs: ctx.deadlineMs };
       const reviewUsd = () => comp?.costUsd() ?? 0;

@@ -14,13 +14,23 @@
  *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --dry-run --last-close   # same, filling in memory at the last close
  *   pnpm --filter @falcon/engine run office-twin -- --fixture                     # in memory: a fixture book and fixture research, real quotes and the model
  *   pnpm --filter @falcon/engine run office-twin -- --fixture --last-close        # the fixture may fill at the last close (market shut)
+ *   pnpm --filter @falcon/engine run office-twin -- --user <uuid> --force         # run even while Falcon Duo is switched off (skips the master switch check, below)
  *
  * The fixture and --dry-run write nothing anywhere: books, documents, trades
  * and feed posts live in memory and are printed.
+ *
+ * Master switch: a round that would spend (not --dry-run) stops with status
+ * switched_off, before any model call, when Falcon Duo is off: the stored
+ * settings' switches.master over OFFICE_TWIN (duoMasterOn; with "env", the
+ * default, OFFICE_TWIN must be 1). --force skips that check (an admin run
+ * while Duo is off). Real runs read the stored settings (loadDuoConfig), as
+ * the queue's handler does; the fixture runs on the defaults.
  */
 
 import { env } from "../env.ts";
 import { anthropicModel, mockModel } from "../fund/llm.ts";
+import { officeConfig } from "../office/budget.ts";
+import { loadDuoConfig } from "../office/duo-config.ts";
 import { yahooQuotes } from "../fund/market.ts";
 import { sectorOfTicker } from "../fund/sectors.ts";
 import { openOfficeDb } from "../office/db.ts";
@@ -32,6 +42,8 @@ import type { OfficeDoc, TwinBook } from "../office/types.ts";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
+/** The OFFICE_TWIN flag for the master check; undefined (no check) with --force or --dry-run (mock model, nothing spent). */
+const envTwinOn = flag("force") || flag("dry-run") ? undefined : officeConfig().twinOn;
 const value = (name: string) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] ?? null : null;
@@ -70,7 +82,8 @@ async function real(userId: string) {
   const db = openOfficeDb(url, 2);
   try {
     const dry = flag("dry-run");
-    const deps = await defaultTwinDeps(db, { log: (l) => console.log(`[office-twin] ${l}`) });
+    const stored = await loadDuoConfig(db);
+    const deps = await defaultTwinDeps(db, { log: (l) => console.log(`[office-twin] ${l}`), config: stored.config, configVersion: stored.version, envTwinOn });
     let state: MemoryTwinState | null = null;
     if (dry) {
       // Nothing written: the book is copied into memory; research, trade days and the risk brief are read from the database.
@@ -190,6 +203,7 @@ async function fixture() {
       sectorLookup: sectorOfTicker,
       maxQuoteAgeMs: flag("last-close") ? 4 * 86_400_000 : undefined,
       log: (l) => console.log(`[office-twin fixture] ${l}`),
+      envTwinOn,
     },
     { userId: FIXTURE_USER, trigger: "system", triggerRef: "admin:office-twin:fixture" },
   );
@@ -205,7 +219,7 @@ if (flag("fixture")) await fixture();
 else {
   const user = value("user");
   if (!user || !/^[0-9a-f-]{36}$/i.test(user)) {
-    console.error("usage: office-twin --user <uuid> [--review] [--dry-run [--last-close]] | --fixture [--last-close] [--dry-run]");
+    console.error("usage: office-twin --user <uuid> [--review] [--dry-run [--last-close]] [--force] | --fixture [--last-close] [--dry-run] [--force]");
     process.exit(2);
   }
   await real(user);

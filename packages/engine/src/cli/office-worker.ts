@@ -10,6 +10,8 @@
  *   pnpm --filter @falcon/engine run office-worker -- --queues research,quant
  *   pnpm --filter @falcon/engine run office-worker -- --job <uuid>      drive one job and its follow-ups to the end, then exit
  *   pnpm --filter @falcon/engine run office-worker -- --once            one step of the most urgent job, then exit
+ *   pnpm --filter @falcon/engine run office-worker -- --max-minutes 12 --exit-idle-ms 90000
+ *                                                                        stop after 12 minutes, or after 90 s with no work (scheduled runs)
  *   pnpm --filter @falcon/engine run office-worker -- --dry-run         mocked model (no API calls, nothing spent)
  *                                                                        (--mock or OFFICE_MOCK_MODEL=1 do the same)
  *
@@ -35,7 +37,7 @@ import { QUEUES, type Job, type Queue } from "../office/types.ts";
 import type { Db } from "../office/db.ts";
 import { jobFromRow, type Row } from "../office/rows.ts";
 
-type Args = { parallel: number; queues: Queue[] | undefined; job: string | null; once: boolean; dryRun: boolean; stepMs: number; idleMs: number };
+type Args = { parallel: number; queues: Queue[] | undefined; job: string | null; once: boolean; dryRun: boolean; stepMs: number; idleMs: number; maxMs: number | null; exitIdleMs: number | null };
 
 export function parseArgs(argv: readonly string[]): Args {
   const val = (name: string) => {
@@ -54,6 +56,8 @@ export function parseArgs(argv: readonly string[]): Args {
     dryRun: argv.includes("--dry-run") || argv.includes("--mock"),
     stepMs: Math.max(10_000, Number(val("--step-ms") ?? 45_000) || 45_000),
     idleMs: Math.max(500, Number(val("--idle-ms") ?? 2_000) || 2_000),
+    maxMs: val("--max-minutes") ? Math.max(1, Number(val("--max-minutes")) || 1) * 60_000 : null,
+    exitIdleMs: val("--exit-idle-ms") ? Math.max(1_000, Number(val("--exit-idle-ms")) || 1_000) : null,
   };
 }
 
@@ -131,8 +135,13 @@ async function main(): Promise<void> {
     process.on("SIGINT", onSignal);
     process.on("SIGTERM", onSignal);
     console.error(`[office-worker] ${worker} running ${a.parallel} at a time on ${a.queues?.join(", ") ?? Object.keys(handlers).join(", ")}${a.dryRun ? " (dry run)" : ""}`);
+    // --max-minutes: take no new step once the time is up (a step in flight finishes, at most --step-ms more).
+    // --exit-idle-ms: stop once no runner of this process found work for that long (a scheduled run, e.g. GitHub Actions).
+    const startedAt = Date.now();
+    let lastWork = Date.now();
+    const timeUp = () => (a.maxMs !== null && Date.now() - startedAt >= a.maxMs) || (a.exitIdleMs !== null && Date.now() - lastWork >= a.exitIdleMs);
     const loop = async () => {
-      while (!stopping) {
+      while (!stopping && !timeUp()) {
         let r: AdvanceResult;
         try {
           r = await step();
@@ -141,7 +150,8 @@ async function main(): Promise<void> {
           r = { job: null, ran: false, outcome: "idle" };
         }
         logResult(r);
-        if (!r.ran && !stopping) await sleep(a.idleMs);
+        if (r.ran) lastWork = Date.now();
+        else if (!stopping) await sleep(a.idleMs);
       }
     };
     await Promise.all(Array.from({ length: a.parallel }, loop));

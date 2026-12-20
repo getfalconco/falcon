@@ -147,8 +147,8 @@ jobs:
           # The impact rule (packages/engine/src/news/impact-rule.ts): on when the repo variable is "impact-rule-v2".
           NEWS_IMPACT_RULE: ${{ vars.NEWS_IMPACT_RULE }}
           # The Analyst Office's alert jobs for new high impact stories on members' holdings: only when the repo
-          # variable OFFICE_SCHEDULES is "1" (keep it equal to Netlify's), capped like the site by OFFICE_CAP_COMPANY_USD.
-          OFFICE_SCHEDULES: ${{ vars.OFFICE_SCHEDULES }}
+          # variable OFFICE_SCHEDULES is not "0" (on by default since 2026-12-20, like Netlify's), capped like the site by OFFICE_CAP_COMPANY_USD.
+          OFFICE_SCHEDULES: ${{ vars.OFFICE_SCHEDULES || '1' }}
           OFFICE_CAP_COMPANY_USD: ${{ vars.OFFICE_CAP_COMPANY_USD }}
           OFFICE_CAP_USER_USD: ${{ vars.OFFICE_CAP_USER_USD }}
         run: pnpm --filter @falcon/engine run news-classify -- live --hours "$HOURS" --budget "$BUDGET" --daily-cap "$DAILY_CAP"

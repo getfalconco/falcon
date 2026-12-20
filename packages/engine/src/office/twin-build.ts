@@ -263,9 +263,12 @@ const floor4 = (x: number) => Math.floor(x * 1e4 + 1e-9) / 1e4;
  * then buys toward each target, largest first, scaled down together when the
  * cash after the sells (less a 0.5% margin for the fills) is short. Orders
  * under the smallest trade are left out. Not limited by the daily or weekly
- * trade counts (the build is exempt). Pure.
+ * trade counts (the build is exempt), but at most `maxFills` orders come out
+ * (the settings' limits.buildMaxFills; the database trigger holds the same
+ * limit): sells first, then the largest buys by amount; the rest are dropped.
+ * Pure.
  */
-export function buildOrders(x: { positions: readonly TwinPosition[]; cash: number; prices: ReadonlyMap<string, number>; targets: readonly BuildTarget[]; minTrade?: MinTrade }): { orders: TwinOrder[]; dropped: TwinDropped[] } {
+export function buildOrders(x: { positions: readonly TwinPosition[]; cash: number; prices: ReadonlyMap<string, number>; targets: readonly BuildTarget[]; minTrade?: MinTrade; maxFills?: number }): { orders: TwinOrder[]; dropped: TwinDropped[] } {
   const dropped: TwinDropped[] = [];
   const val = valueTwin(x.positions, x.cash, x.prices);
   if (val.value === null || !(val.value > 0)) return { orders: [], dropped: [{ ticker: "-", action: "build", why: val.value === null ? `no price for ${val.missing.join(", ")}` : "the book is empty" }] };
@@ -322,7 +325,15 @@ export function buildOrders(x: { positions: readonly TwinPosition[]; cash: numbe
     if (k < 1) o.clippedBy.push("cash");
     buys.push(o);
   }
-  return { orders: [...sells, ...buys], dropped };
+  const max = x.maxFills ?? Infinity;
+  if (sells.length + buys.length <= max) return { orders: [...sells, ...buys], dropped };
+  // Over the build's fill limit: sells first (they fund the buys), then the largest buys; dropping buys only leaves cash.
+  const why = `past the ${max} fills a build may make (limits.buildMaxFills)`;
+  const keptSells = sells.slice(0, Math.max(0, max));
+  const room = Math.max(0, max - keptSells.length);
+  const keep = new Set([...buys].sort((a, b) => b.shares * b.refPrice - a.shares * a.refPrice || a.ticker.localeCompare(b.ticker)).slice(0, room));
+  for (const o of [...sells.slice(keptSells.length), ...buys.filter((b) => !keep.has(b))]) dropped.push({ ticker: o.ticker, action: "build", why });
+  return { orders: [...keptSells, ...buys.filter((b) => keep.has(b))], dropped };
 }
 
 /* ------------------------------------------------------------------ the member's style */
@@ -381,12 +392,12 @@ export function portfolioRisk(weights: ReadonlyMap<string, number>, volOf: (tick
   return r;
 }
 
-/** A name's sector group for the style: its sector, else bonds, commodities or broad stock funds, else unknown. Pure. */
-export function sectorGroupOf(ticker: string, sectorOf: (t: string) => string | null): string {
+/** A name's sector group for the style: its sector, else bonds, commodities or broad stock funds (BROAD_FUNDS and `coreFunds`, the settings' candidates.coreFunds; CORE_FUNDS by default), else unknown. Pure. */
+export function sectorGroupOf(ticker: string, sectorOf: (t: string) => string | null, coreFunds: readonly string[] = CORE_FUNDS): string {
   const t = ticker.toUpperCase();
   if (BOND_FUNDS.has(t)) return "bonds";
   if (COMMODITY_FUNDS.has(t)) return "commodities";
-  return sectorOf(t) ?? (BROAD_FUNDS.has(t) || CORE_FUNDS.includes(t) ? "broad" : "unknown");
+  return sectorOf(t) ?? (BROAD_FUNDS.has(t) || coreFunds.includes(t) ? "broad" : "unknown");
 }
 
 /** Half the summed changes of the sector groups' weights between two portfolios (0: the same mix, 1: nothing in common). Pure. */
@@ -490,12 +501,14 @@ export function styledTargets(x: {
   /** Scale the plan back toward the copy (default true). */
   blend?: boolean;
   caps?: BuildCaps;
+  /** The funds that count as broad for the sector groups (the settings' candidates.coreFunds; CORE_FUNDS by default). */
+  coreFunds?: readonly string[];
 }): { targets: BuildTarget[]; blend: StyleBlend } {
   const caps = x.caps ?? DEFAULT_CAPS;
   const withKept = keepNames(x.plan, x.copy, x.kept, aims(caps).position);
   const plan = new Map(withKept.map((t) => [t.ticker, t.weight]));
   const on = x.blend !== false;
-  const blend = styleBlend({ copy: x.copy, plan, volOf: x.volOf, groupOf: (t) => sectorGroupOf(t, x.sectorOf), band: on ? x.band : Infinity, shift: on ? x.shift : Infinity });
+  const blend = styleBlend({ copy: x.copy, plan, volOf: x.volOf, groupOf: (t) => sectorGroupOf(t, x.sectorOf, x.coreFunds), band: on ? x.band : Infinity, shift: on ? x.shift : Infinity });
   const capped = capBlend(blend.weights, x.copy, x.sectorOf, caps);
   const by = new Map(withKept.map((t) => [t.ticker, t]));
   const targets = [...capped]

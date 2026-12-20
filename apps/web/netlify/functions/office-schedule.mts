@@ -14,17 +14,16 @@
  *      York) and the weekly review (Wednesday from 11:00), once a member a
  *      day (handlers/triggers.ts enqueueTwinSchedule; times and switches
  *      from Duo's settings);
- *   3. drains the member-facing queues (thesis, alert, morning, and twin
- *      while Duo is on) for about 22 seconds, one step at a time,
- *      most urgent first: alert jobs the news classifier queued
- *      (news-classify.yml), thesis checks, the notes from step 1. A build
- *      round's Opus call can outlast a scheduled run; such a step is retried
- *      by the queue, and the Railway worker (once deployed) or the admin
- *      CLI runs it whole.
+ *   3. drains the member-facing queues (thesis, alert, morning) for about
+ *      22 seconds, one step at a time, most urgent first: alert jobs the
+ *      news classifier queued (news-classify.yml), thesis checks, the notes
+ *      from step 1. Twin jobs are left to the office worker on GitHub
+ *      Actions (.github/workflows/office-worker.yml, 180 s steps), since a
+ *      build round's Opus call cannot fit in a scheduled run.
  *
  * Netlify bills wall time and a scheduled run stops at 30 seconds, so the
  * drain only runs steps back to back and never sleeps; whatever is left
- * waits for the next run (or the Railway worker, once it exists). Every step
+ * waits for the next run or the office worker. Every step
  * goes through the same caps as the rest of the office (office_job_enqueue).
  * Scheduled functions run only on the published production deploy.
  */
@@ -53,8 +52,8 @@ export default async function handler(): Promise<Response> {
     const duo = (await loadDuoConfig(db)).config;
     const twinOn = duoMasterOn(duo, config.twinOn);
     const twin = twinOn ? await enqueueTwinSchedule(db, config, started, duo) : null;
-    const queues = twinOn ? (["alert", "thesis", "morning", "twin"] as const) : (["alert", "thesis", "morning"] as const);
-    const drained = await drainQueues(db, [...queues], Math.max(5_000, DRAIN_MS - (Date.now() - started)));
+    // Twin jobs are the worker's (.github/workflows/office-worker.yml, 180 s steps): a build round cannot fit in this run.
+    const drained = await drainQueues(db, ["alert", "thesis", "morning"], Math.max(5_000, DRAIN_MS - (Date.now() - started)));
     const out = { morning, twin, steps: drained.steps, outcomes: drained.outcomes, ms: Date.now() - started };
     console.log(`[office-schedule] ${JSON.stringify(out)}`);
     return Response.json(out);

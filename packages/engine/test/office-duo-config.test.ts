@@ -344,3 +344,113 @@ test("styleBlend off: the build is not scaled back toward the copy, still capped
   assert.equal(off.blend.k, 1);
   assert.equal(off.targets.find((t) => t.ticker === "C")!.weight, 0.245, "the position cap (25%, aimed half a point under) still holds");
 });
+
+/* ------------------------------------------------------------------ settings that were only partly wired */
+
+const NEW = ["NA", "NB", "NC", "ND", "NE", "NF"];
+/** A build round's deps: the book unbuilt, six new candidates at 100, the model picks AAPL and the six; the store records the kinds of research asked for. */
+function buildDeps(config: DuoConfig, asked: string[][], envTwinOn?: boolean) {
+  const state: MemoryTwinState = { ...fresh(), books: [book({ builtAt: null, lastBuildDay: null })], docs: [doc("od_mp", "event_note", ["MP"]), doc("od_dp", "data_pack", ["MP"])] };
+  const px = new Map([...prices, ...NEW.map((t) => [t, 100] as const)]);
+  const seen = { calls: 0 };
+  const store = memoryTwinStore(state, () => NOW, config.limits);
+  const d: TwinDeps = {
+    ...deps(state, null, config),
+    store: { ...store, sharedDocs: async (q) => (q.kinds.includes("macro_view") ? undefined : asked.push([...q.kinds]), store.sharedDocs(q)) },
+    quotes: async (s) => new Map(s.flatMap((t) => (px.has(t) ? [[t, quote(t, px.get(t)!)] as const] : []))),
+    candidates: async ({ held }) => [...held.map((t) => cand(t, true)), ...NEW.map((t) => cand(t))],
+    model: {
+      dryRun: true,
+      async call(c) {
+        seen.calls++;
+        const picks = ["AAPL", ...NEW].map((ticker) => ({ ticker, weight: "standard", reason: "It fits the portfolio's style well." }));
+        return { json: { view: "A wider spread of the same kinds of names.", cash: "low", picks }, thinking: "", usage: { ...ZERO_USAGE, costUsd: 0.5 }, stopReason: "end_turn", model: c.agent.model };
+      },
+    },
+    envTwinOn,
+  };
+  return { state, d, seen };
+}
+
+test("limits.buildMaxFills: the build plans no more orders than the limit, sells first then the largest buys, the rest dropped", async () => {
+  const all = await decideTwinRound(buildDeps(DEFAULT_DUO_CONFIG, []).d, { userId: USER, trigger: "system" });
+  assert.equal(all.result.status, "decided");
+  const sells = all.plan!.orders.filter((o) => o.side === "sell");
+  const buys = all.plan!.orders.filter((o) => o.side === "buy");
+  assert.ok(sells.length >= 2 && buys.length >= 4, `sells ${sells.length}, buys ${buys.length}`);
+  assert.ok(!all.plan!.dropped.some((x) => /buildMaxFills/.test(x.why)), "the default limit (60) drops nothing");
+
+  const max = sells.length + 2;
+  const capped = await decideTwinRound(buildDeps(withCfg((x) => (x.limits.buildMaxFills = max)), []).d, { userId: USER, trigger: "system" });
+  const orders = capped.plan!.orders;
+  assert.equal(orders.length, max);
+  assert.deepEqual(orders.slice(0, sells.length).map((o) => o.ticker), sells.map((o) => o.ticker), "every sell kept, first");
+  const largest = [...buys].sort((a, b) => b.shares * b.refPrice - a.shares * a.refPrice).slice(0, 2).map((o) => o.ticker).sort();
+  assert.deepEqual(orders.slice(sells.length).map((o) => o.ticker).sort(), largest, "the two largest buys kept");
+  const over = capped.plan!.dropped.filter((x) => /buildMaxFills/.test(x.why));
+  assert.equal(over.length, buys.length - 2);
+  assert.match(over[0]!.why, new RegExp(`past the ${max} fills`));
+
+  // Fewer fills than sells: the first sells only, no buy.
+  const { buildOrders } = await import("../src/office/twin-build.ts");
+  const px = new Map([["A", 10], ["B", 10], ["C", 10]]);
+  const o = buildOrders({ positions: [{ ticker: "A", shares: 10, cost: 10 }, { ticker: "B", shares: 10, cost: 10 }], cash: 0, prices: px, targets: [{ ticker: "C", weight: 0.9, word: "core", reason: "r." }], maxFills: 1 });
+  assert.deepEqual(o.orders.map((x) => `${x.side} ${x.ticker}`), ["sell A"]);
+  assert.deepEqual(o.dropped.map((x) => x.ticker).sort(), ["B", "C"]);
+});
+
+test("schedule.researchKinds: the build reads the configured kinds of research", async () => {
+  const asked: string[][] = [];
+  const def = buildDeps(DEFAULT_DUO_CONFIG, asked);
+  const a = await decideTwinRound(def.d, { userId: USER, trigger: "system" });
+  assert.deepEqual(asked, [["event_note", "test_report"]], "the defaults read as before");
+  assert.deepEqual(a.result.events, ["od_mp"]);
+
+  asked.length = 0;
+  const b = await decideTwinRound(buildDeps(withCfg((x) => (x.schedule.researchKinds = ["event_note", "data_pack"])), asked).d, { userId: USER, trigger: "system" });
+  assert.deepEqual(asked, [["event_note", "data_pack"]]);
+  assert.deepEqual([...b.result.events].sort(), ["od_dp", "od_mp"]);
+
+  asked.length = 0;
+  const c = await decideTwinRound(buildDeps(withCfg((x) => (x.schedule.researchKinds = [])), asked).d, { userId: USER, trigger: "system" });
+  assert.deepEqual(asked, [], "no kinds: no research read");
+  assert.deepEqual(c.result.events, []);
+});
+
+test("candidates.coreFunds: the style's broad group follows the configured funds", async () => {
+  const { sectorGroupOf, styledTargets } = await import("../src/office/twin-build.ts");
+  const none = () => null;
+  assert.equal(sectorGroupOf("SMH", none), "broad", "a default core fund");
+  assert.equal(sectorGroupOf("SMH", none, ["SPY"]), "unknown", "dropped from the configured list");
+  assert.equal(sectorGroupOf("ZZZF", none, ["ZZZF"]), "broad", "added to the configured list");
+  assert.equal(sectorGroupOf("SPY", none, []), "broad", "BROAD_FUNDS still count");
+  // A move from one broad fund to another is no sector move with the fund in the list; without it, the whole move counts.
+  const x = { plan: [{ ticker: "ZZZF", weight: 0.2, word: "core" as const, reason: "r." }], copy: new Map([["SPY", 0.2]]), kept: new Set<string>(), volOf: () => 0.2, sectorOf: none };
+  assert.ok(Math.abs(styledTargets(x).blend.shiftPlan - 0.2) < 1e-12, "the whole 20% moved between groups");
+  assert.equal(styledTargets({ ...x, coreFunds: ["ZZZF"] }).blend.shiftPlan, 0);
+});
+
+test("master switch: decideTwinRound stops with switched_off before any spend when Duo is off; absent env flag skips the check", async () => {
+  for (const [master, env, off] of [
+    ["env", false, true],
+    ["env", true, false],
+    ["off", true, true],
+    ["on", false, false],
+  ] as const) {
+    const b = buildDeps(withCfg((x) => (x.switches.master = master)), [], env);
+    const d = await decideTwinRound(b.d, { userId: USER, trigger: "system" });
+    assert.equal(d.result.status === "switched_off", off, `${master} with OFFICE_TWIN ${env}`);
+    if (off) {
+      assert.equal(b.seen.calls, 0);
+      assert.equal(b.state.runs.length, 0);
+    } else assert.equal(b.seen.calls, 1);
+  }
+  const forced = buildDeps(withCfg((x) => (x.switches.master = "off")), []);
+  assert.equal((await decideTwinRound(forced.d, { userId: USER, trigger: "system" })).result.status, "decided", "no envTwinOn (the CLI's --force): no master check");
+  // A decision round too.
+  const state = fresh();
+  const seen = { calls: 0 } as Parameters<typeof scripted>[1];
+  const r = await runTwinRound({ ...deps(state, scripted(kkr, seen), DEFAULT_DUO_CONFIG), envTwinOn: false }, { userId: USER, trigger: "system" });
+  assert.equal(r.status, "switched_off");
+  assert.equal(seen.calls, 0);
+});
