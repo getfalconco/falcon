@@ -17,11 +17,15 @@
 # Repo secrets: DATABASE_URL (the Supabase Postgres URL); EIA_API_KEY (free,
 # https://www.eia.gov/opendata/register.php). Without the key only TSA is
 # refreshed.
+# Paused 2026-12-20: EIA answers 403 to the key since 2026-12-19 and the page
+# is not used. The schedule (here and in .github/scripts/ticker.mjs) is off;
+# a manual run still works. To restore: a new EIA_API_KEY secret, then put
+# the cron back here and the row back in ticker.mjs.
 name: Power and travel
 
 on:
-  schedule:
-    - cron: "25 */3 * * *"
+  # schedule:
+  #   - cron: "25 */3 * * *"
   workflow_dispatch:
 
 permissions:

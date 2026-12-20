@@ -37,7 +37,8 @@ export const TABLE = [
   { workflow: "news-classify.yml", cron: "7,22,37,52 * * * *" },
   { workflow: "chokepoint-ais.yml", cron: "23 * * * *" },
   { workflow: "news-watch.yml", cron: "17 */2 * * *" },
-  { workflow: "power-passengers.yml", cron: "25 */3 * * *" },
+  // power-passengers.yml: paused 2026-12-20 (EIA key rejected with 403 since 2026-12-19; the page is not used). Put back:
+  // { workflow: "power-passengers.yml", cron: "25 */3 * * *" },
   { workflow: "calendar-daily.yml", cron: "15 10 * * *" },
   { workflow: "short-interest.yml", cron: "30 11 9-13,24-28 * *" },
   { workflow: "options-daily.yml", cron: "3 22 * * 1-5" },

@@ -8,7 +8,7 @@
 #   news-classify      every 15 minutes (:07, :22, :37, :52)
 #   chokepoint-ais     hourly at :23
 #   news-watch         every 2 hours at :17
-#   power-passengers   every 3 hours at :25
+#   power-passengers   paused 2026-12-20 (see power-passengers.yml)
 #   calendar-daily     10:15 daily
 #   short-interest     11:30 on the 9th-13th and 24th-28th
 #   options-daily      22:03 Mon-Fri, 01:30 and 05:30 Tue-Sat, 12:30 Mon-Fri
