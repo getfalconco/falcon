@@ -96,8 +96,8 @@ export default function KestrelPage() {
             <p>
               Ask ChatGPT or Claude what to do with your portfolio, and you will
               get a confident answer. Ask again tomorrow, and you may get a
-              different one. Put the same model inside a system that pulls the
-              filings, checks its own numbers and cites its sources, and the
+              different one. Put the same model inside a system that works through
+              large datasets, checks its own numbers and cites its sources, and the
               answer changes again. But does it get better?
             </p>
             <p>

@@ -68,7 +68,8 @@ function buildDots(): Dot[] {
   return dots.filter((d) => d.y > 0 && d.y < 1 && d.x > 0 && d.x < 1);
 }
 
-export default function ArenaChart() {
+/** Optional entrance: the dots sweep in from the left. Delay and length in seconds. */
+export default function ArenaChart({ intro }: { intro?: { delay: number; duration: number } }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -79,6 +80,10 @@ export default function ArenaChart() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const dots = buildDots();
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // How far the sweep has got (0..1 across the box); 1 = everything drawn.
+    let reveal = intro && !reduced ? 0 : 1;
+    const FRONT = 0.08;
 
     const draw = () => {
       const w = box.clientWidth;
@@ -90,9 +95,13 @@ export default function ArenaChart() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const r = Math.max(0.8, Math.min(1.3, w / 600));
+      const front = reveal * (1 + FRONT);
       for (const d of dots) {
+        // Dots just behind the sweep's front fade in; dots ahead of it are not drawn yet.
+        const k = reveal >= 1 ? 1 : Math.min(1, (front - d.x) / FRONT);
+        if (k <= 0) continue;
         const [cr, cg, cb] = SERIES[d.c]!.color;
-        ctx.fillStyle = `rgba(${cr},${cg},${cb},${d.a.toFixed(3)})`;
+        ctx.fillStyle = `rgba(${cr},${cg},${cb},${(d.a * k).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(d.x * w, d.y * h, r, 0, Math.PI * 2);
         ctx.fill();
@@ -102,8 +111,23 @@ export default function ArenaChart() {
     draw();
     const ro = new ResizeObserver(draw);
     ro.observe(box);
-    return () => ro.disconnect();
-  }, []);
+
+    let raf = 0;
+    if (reveal < 1 && intro) {
+      const t0 = performance.now() + intro.delay * 1000;
+      const ease = (x: number) => 1 - Math.pow(1 - x, 3);
+      const step = (now: number) => {
+        reveal = ease(Math.min(1, Math.max(0, (now - t0) / (intro.duration * 1000))));
+        draw();
+        if (reveal < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [intro]);
 
   return (
     <div ref={boxRef} aria-hidden className="relative aspect-[16/9] w-full bg-[#EFEFEC]">
