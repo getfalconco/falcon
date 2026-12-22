@@ -48,9 +48,6 @@ export type SourceId =
   | "portwatch"
   | "ais"
   | "finra"
-  | "eia_hourly"
-  | "eia_daily"
-  | "tsa"
   | "wikimedia"
   | "calendar"
   | "earnings_calendar"
@@ -132,27 +129,6 @@ export const SOURCES: SourceDef[] = [
     table: "short_interest.settlement_date",
     cadence: "Twice a month, ~10 days lag",
     rule: { kind: "finra", warnDays: 15, redDays: 19 },
-  },
-  {
-    id: "eia_hourly",
-    label: "EIA power (hourly)",
-    table: "power_hourly.hour_utc",
-    cadence: "Every 3 hours, EIA trails a few hours",
-    rule: { kind: "age", warnMin: 8 * H, redMin: 16 * H },
-  },
-  {
-    id: "eia_daily",
-    label: "EIA power (daily)",
-    table: "power_daily.day",
-    cadence: "Daily (Eastern days), yesterday by midday UTC",
-    rule: { kind: "daily", readyDays: 1, readyUtcHour: 12, warnHours: 9, redHours: 33 },
-  },
-  {
-    id: "tsa",
-    label: "TSA travelers",
-    table: "tsa_daily.day",
-    cadence: "Daily, published weekdays (weekend days on Monday)",
-    rule: { kind: "daily", readyDays: 1, readyUtcHour: 16, weekdays: true, warnHours: 8, redHours: 32 },
   },
   {
     id: "wikimedia",

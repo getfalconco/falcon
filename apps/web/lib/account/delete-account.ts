@@ -1,12 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * Deleting an account, shared by the member's own POST /api/account/delete
- * and the admin's DELETE /api/admin/users/[id]. Server only.
+ * Deleting an account, used by the admin's DELETE /api/admin/users/[id].
+ * Server only.
  *
- * Steps, in order (checked against the live schema, 2026-12-13):
- *   1. look up the account's legacy SnapTrade user id (snaptrade_secrets,
- *      broker_links), so its cleanup can be recorded; unknown = stop;
+ * Steps, in order (checked against the live schema, 2026-12-13; the legacy
+ * desktop tables were dropped on 2026-12-22):
+ *   1. look up the account's legacy SnapTrade user id, so its cleanup can be
+ *      recorded; unknown = stop. Its tables (snaptrade_secrets, broker_links)
+ *      were dropped empty on 2026-12-22, so the Supabase store finds none;
  *   2. record the cleanups owed outside Supabase in account_deletion_tasks
  *      (the SnapTrade user when there is one, the engine's risk data) BEFORE
  *      anything is deleted; failing = stop. No worker processes this queue
@@ -15,9 +17,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *   3. delete the auth user. Its sessions, identities and every row with an
  *      ON DELETE CASCADE go with it: onboarding_responses (watchlist and
  *      answers), portfolio_accounts, portfolio_positions,
- *      portfolio_holdings_history, desk_sessions, desk_memory,
- *      tracking_agents, paper_portfolios, portfolio_snapshots, research_jobs,
- *      broker_links, snaptrade_secrets. A failure cancels the pending tasks;
+ *      portfolio_holdings_history, desk_sessions, desk_memory. A failure
+ *      cancels the pending tasks;
  *   4. what has no cascade: desk_usage rows and the profile photo in the
  *      private `avatars` bucket. Best effort once the account is gone; a
  *      failure is logged with the user id for a manual cleanup.
@@ -66,16 +67,8 @@ const codeOf = (e: StoreError | unknown) => {
 /** The store over Supabase with the service role. */
 export function supabaseAccountStore(admin: SupabaseClient): AccountStore {
   return {
-    async snaptradeUserId(userId) {
-      for (const table of ["snaptrade_secrets", "broker_links"]) {
-        const { data, error } = await admin.from(table).select("snaptrade_user_id").eq("user_id", userId).maybeSingle();
-        if (error) {
-          if (isMissingTable(error)) continue;
-          throw new Error(`${table} lookup failed: ${error.code ?? "unknown"}`);
-        }
-        const id = (data as { snaptrade_user_id?: string | null } | null)?.snaptrade_user_id?.trim();
-        if (id) return id;
-      }
+    async snaptradeUserId() {
+      // The legacy SnapTrade tables (snaptrade_secrets, broker_links) were dropped empty on 2026-12-22.
       return null;
     },
     async queueTasks(rows) {

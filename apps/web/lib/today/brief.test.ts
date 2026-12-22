@@ -31,7 +31,6 @@ import {
 import { epsPair, moveReason, periodOf, revenuePair, statedVerdict } from "./brief-events.ts";
 import { isMarketWrap, marketDriver } from "./brief.ts";
 import { storyHref, storyTarget } from "../workspace/ticker-link.ts";
-import { portfolioLine, weekWindow } from "./brief-portfolio.ts";
 import { resolveEdition, tradedSince } from "./market-session.ts";
 
 const at = (iso: string) => Date.parse(iso);
@@ -281,26 +280,6 @@ test("storiesFor: the reader's holdings lead, at most three", () => {
 });
 
 /* ------------------------------------------------------------ portfolio */
-
-test("portfolio line: earnings this week with a dollar move; none without positions", () => {
-  assert.deepEqual(weekWindow("2026-12-12"), { from: "2026-12-14", to: "2026-12-18" });
-  const line = portfolioLine({
-    today: "2026-12-10",
-    tickers: ["COST", "MSFT"],
-    positions: [{ ticker: "COST", kind: "stock", value: 10_000, currency: "USD" }],
-    events: [{ type: "earnings", ticker: "COST", date: "2026-12-10", details: { time: "after_close", expectedMove: { expected: 0.024, optionsImplied: 0.032 } } }],
-    tickerStories: [],
-  });
-  assert.ok(line);
-  const text = partsText(line!);
-  assert.match(text, /COST/);
-  assert.match(text, /\$240/);
-  assert.doesNotMatch(text, /largest|should|buy|sell|no options data/i);
-  const noOpt = partsText(portfolioLine({ today: "2026-12-10", tickers: ["ZZZ"], positions: [], events: [{ type: "earnings", ticker: "ZZZ", date: "2026-12-11", details: { time: "before_open", expectedMove: { expected: 0.05 } } }], tickerStories: [] })!);
-  assert.match(noOpt, /ZZZ reports Friday before the open \(Falcon expects a move of about 5\.0%; no options data\)/);
-  const empty = portfolioLine({ today: "2026-12-10", tickers: ["MSFT"], positions: [], events: [], tickerStories: [] });
-  assert.ok(empty && /Nothing on Falcon's calendar/.test(partsText(empty)));
-});
 
 /* ------------------------------------------------------------ length */
 
@@ -662,13 +641,6 @@ test("grammar: every story, market and calendar variant reads cleanly", () => {
     }),
   );
   texts.push(...assembleBrief(cal, null, sat).next.map(partsText));
-  // The portfolio line.
-  for (const positions of [[], [{ ticker: "COST", kind: "stock", value: 10_000, currency: "USD" }]]) {
-    for (const tickerStories of [[], [{ ticker: "COST", storyId: "news:1", headline: "x" }, { ticker: "MSFT", storyId: "news:2", headline: "y" }]]) {
-      const line = portfolioLine({ today: "2026-12-10", tickers: ["COST", "MSFT"], positions, events: [{ type: "earnings", ticker: "COST", date: "2026-12-10", details: { time: "after_close", expectedMove: { expected: 0.024 } } }], tickerStories });
-      if (line) texts.push(partsText(line));
-    }
-  }
   assert.ok(texts.length > 150, String(texts.length));
   for (const x of texts) assert.deepEqual(grammarProblems(x), [], x);
 });

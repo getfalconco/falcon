@@ -11,9 +11,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import type { DetectorEvent } from "../src/detectors/types.ts";
 import { ENGINE_ROOT } from "../src/http.ts";
-import { memoryJudgmentStore, STUDY_ROWS_SQL, type ForecastRow } from "../src/ledger.ts";
-import { runSightings, type RunOptions } from "../src/pipeline.ts";
-import type { EvidenceRegistry } from "../src/quality.ts";
+import { STUDY_ROWS_SQL, type ForecastRow } from "../src/ledger.ts";
 import { nyseSessions } from "../src/study/abnormal.ts";
 import { PASS_BAR } from "../src/study/filing-events.ts";
 import {
@@ -30,19 +28,6 @@ import {
   windowClosed,
   type StudyLedgerRow,
 } from "../src/study/forward.ts";
-import { summaryLines } from "../src/summary.ts";
-import { framingProblems } from "../src/validate.ts";
-
-const LIQUID = { price: 24.5, medianDollarVolume20d: 12_000_000 };
-const NEG = { period: "2015-01 to 2026-06", n: 263, nEvents: 115, windowDays: 20, meanAbnPct: -3.01, medianAbnPct: -2.88, tStat: -3.69, p: 0.0002, benchmark: "beta_x_spy", computedAt: "2026-11-15" };
-/** A registry that would document late filings (F6 with a negative own estimate), to show the study cap holds anyway. */
-const REGISTRY: EvidenceRegistry = {
-  version: 1,
-  families: {
-    F6: { eventType: "distress_nt", label: "Late filing notice", match: "exact", citation: "Bartov & Konchitchki (2017)", url: "https://doi.org/10.2308/acch-51887", effect: "negative returns around NT filings", period: "2000-2008", expectedSign: -1, ownEstimate: NEG },
-    F7: { eventType: "insider_cluster", label: "Insider purchase cluster", match: "exact", citation: "Cohen, Malloy & Pomorski (2012)", url: "https://doi.org/10.1111/j.1540-6261.2012.01740.x", effect: "abnormal returns", period: "1986-2007", ownEstimate: { ...NEG, meanAbnPct: 1, tStat: 2.5, p: 0.01 } },
-  },
-};
 
 function nt(i: number, over: Partial<DetectorEvent> = {}): DetectorEvent {
   const acc = `0000000000-26-${String(900 + i).padStart(6, "0")}`;
@@ -92,25 +77,6 @@ function insider(i: number): DetectorEvent {
     quotes: [`DOE JANE (Chief Executive Officer): Common Stock, 2026-11-10, code P, ${i + 1}000 shares at 24.10`],
   };
 }
-
-const run = (events: DetectorEvent[], over: Partial<RunOptions> = {}) =>
-  runSightings({
-    sector: "semis",
-    sinceMs: Date.parse("2026-11-14T00:00:00Z"),
-    untilMs: Date.parse("2026-11-18T00:00:00Z"),
-    maxCards: 2,
-    judge: null,
-    graph: { generatedAt: "2026-11-01", names: {}, edges: [] },
-    judgments: memoryJudgmentStore(),
-    legacyEvents: async () => [],
-    detect: async () => events,
-    liquidity: async () => LIQUID,
-    registry: REGISTRY,
-    familyStats: { version: 1, families: {} },
-    interimDocumented: true,
-    dryRun: true,
-    ...over,
-  });
 
 describe("events-v2-nt10k pre-registration", () => {
   it("the engine's study matches the frozen file", () => {
@@ -191,54 +157,6 @@ describe("tagging the ledger (tagStudyRows)", () => {
     assert.equal(x.covariates.study, "events-v2-nt10k");
     assert.equal(x.covariates.noCard, "no filed quote of 20 characters or more");
     assert.deepEqual(r.tagged["events-v2-nt10k"], { events: [nt(2).id], withoutCard: 1 });
-  });
-});
-
-describe("a Sightings run logs every NT 10-K, featured or not, card or not", () => {
-  it("tags featured, unfeatured and card-less NT 10-K events; not NT 10-Q; NT 10-K cards stay Watch", async () => {
-    const noQuote = nt(4, { quotes: [] });
-    const tenQ = nt(5, { form: "NT 10-Q" });
-    const events = [nt(1), nt(2), nt(3), noQuote, tenQ, insider(1), insider(2), insider(3)];
-    const r = await run(events);
-    // Two cards featured (Documented ones outrank Watch): no NT 10-K among them.
-    assert.equal(r.feed.cards.length, 2);
-    const ntK = new Set([nt(1).id, nt(2).id, nt(3).id, noQuote.id]);
-    assert.ok(r.feed.cards.every((c) => c.tier === "documented" && !ntK.has(c.event.id)));
-    const ledger = r.ledger ?? [];
-    const tagged = ledger.filter((x) => x.covariates.study === "events-v2-nt10k");
-    assert.deepEqual(new Set(tagged.map((x) => x.event_id)), ntK);
-    assert.ok(tagged.every((x) => x.published === false && x.tier === "watch" && x.sign_pred === -1));
-    assert.equal(tagged.find((x) => x.event_id === noQuote.id)?.covariates.noCard, "no filed quote of 20 characters or more");
-    assert.equal(tagged.find((x) => x.event_id === noQuote.id)?.card_sha256, null);
-    assert.ok(tagged.filter((x) => x.event_id !== noQuote.id).every((x) => x.card_sha256?.length === 64));
-    // The NT 10-Q is logged as an ordinary card row, without the study tag.
-    const q = ledger.filter((x) => x.event_id === tenQ.id);
-    assert.equal(q.length, 1);
-    assert.equal(q[0]!.covariates.study, undefined);
-    assert.deepEqual(r.studies?.["events-v2-nt10k"], { events: [nt(1).id, nt(2).id, nt(3).id, noQuote.id], withoutCard: 1 });
-    // The registry here would document late filings; the NT 10-Q is Documented, the NT 10-K capped at Watch.
-    assert.equal(q[0]!.tier, "documented");
-    assert.equal(r.analysis?.tiers.documented, 4);
-  });
-
-  it("an NT 10-K card is Watch, not an opportunity, and its text claims no measured effect", async () => {
-    const r = await run([nt(1)], { maxCards: 5 });
-    const c = r.feed.cards[0]!;
-    const h = c.hits[0]!;
-    assert.equal(c.tier, "watch");
-    assert.equal(h.tier, "watch");
-    assert.equal(h.documentedBy, undefined);
-    assert.equal(h.opportunityEligible, false);
-    assert.equal(h.direction, "down");
-    assert.match(h.scoreReason ?? "", /no measured effect for it yet/);
-    // Featured: its ledger row is published and tagged.
-    assert.deepEqual(r.ledger?.map((x) => [x.event_id, x.published, x.covariates.study]), [[nt(1).id, true, "events-v2-nt10k"]]);
-    for (const text of [h.mechanism, h.scoreReason ?? "", h.invalidatedBy ?? "", c.event.headline, c.event.summary]) {
-      assert.doesNotMatch(text, /\d+(\.\d+)?\s*%|backed by|on average|historically|tends? to|research (shows|documents)|documented/i, text);
-      assert.deepEqual(framingProblems(text, "t"), []);
-    }
-    const line = summaryLines({ run: r, judged: 0, judgeName: "none", publish: { state: "dry-run" }, exitCode: 0, studyLedger: { "events-v2-nt10k": { events: 7, duplicates: 1, windowClosed: 2 } } }).find((l) => l.startsWith("forward study"));
-    assert.equal(line, "forward study events-v2-nt10k (NT 10-K from 2026-11-15, open): 1 events tagged this run; running n 7 in the ledger (1 repeats within 30 days left out), 2 past the 20-session window; bar n >= 100 measured, review at n 100 or 2027-12-31");
   });
 });
 

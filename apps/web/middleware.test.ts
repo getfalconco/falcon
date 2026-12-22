@@ -49,7 +49,7 @@ const APP = "app.getfalcon.co";
 const SITE = "getfalcon.co";
 
 /** Only the admin calls these (admin's Database tables). */
-const ADMIN_ONLY = ["/api/news/process", "/api/news/process?rows=news:1", "/api/vessels?bbox=1,1,2,2", "/api/attention", "/api/short-interest", "/api/power-passengers"];
+const ADMIN_ONLY = ["/api/news/process", "/api/news/process?rows=news:1", "/api/vessels?bbox=1,1,2,2", "/api/attention", "/api/short-interest"];
 /** Also public elsewhere: the news-watch workflow reads /api/news, Falcon AI's map card /api/chokepoints, stock pages /api/graph and /api/options. */
 const SHARED = ["/api/news?kind=news&limit=1", "/api/chokepoints?days=90", "/api/graph?all=1", "/api/options?all=1"];
 

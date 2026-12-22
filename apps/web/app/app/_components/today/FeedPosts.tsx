@@ -8,14 +8,13 @@ import { authHeaders } from "@/lib/workspace/api-auth";
 import { FalconBadge } from "../lab/FalconMark";
 import { ICON_STROKE } from "../Sidebar";
 import { PRIMARY_BTN } from "./PaperStartForm";
-import { TwinTradePost } from "./TwinTradePost";
 
 /**
- * The Today feed's stored posts (feed_items: morning notes, alerts, the
- * Twin's paper trades, job results, thesis confirmations, messages) and the
+ * The Today feed's stored posts (feed_items: morning notes, alerts, job
+ * results, thesis confirmations, messages) and the
  * thesis talk under Meet Falcon. Plain rows like Meet Falcon: the Falcon
- * header with its avatar and the post's age, a title, the text; a Twin trade
- * carries its "On paper, not advice" label, an alert its story link. A post
+ * header with its avatar and the post's age, a title, the text; an alert
+ * carries its story link. A post
  * is marked read once half of it has been on screen; the cross hides it.
  *
  * The thesis talk (spec 7E): the member answers Meet Falcon's question in
@@ -50,7 +49,6 @@ export function StoredPost({ item, now, onSeen, onDismiss }: { item: FeedItemVie
     return () => io.disconnect();
   }, [item.id, item.read, onSeen]);
   const headingId = `feed-${item.id}`;
-  if (item.kind === "twin_trade" && item.trade) return <TwinTradePost item={item} trade={item.trade} now={now} articleRef={ref} onDismiss={onDismiss} />;
   return (
     <article ref={ref} aria-labelledby={item.title ? headingId : undefined} className="group/post py-5 first:pt-0">
       <div className="flex items-center gap-2.5">
@@ -84,7 +82,6 @@ export function StoredPost({ item, now, onSeen, onDismiss }: { item: FeedItemVie
           </p>
         ))}
       </div>
-      {item.kind === "twin_trade" && item.label ? <p className="mt-3 text-fs-12.5 font-medium leading-fs-18 text-quiet">{item.label}</p> : null}
       {item.kind === "alert" && item.url ? (
         <a href={item.url} target="_blank" rel="noreferrer noopener" className={`mt-3 inline-block text-fs-13 font-medium text-fore underline decoration-line/30 underline-offset-2 hover:decoration-line/60 ${FOCUS}`}>
           Read the story

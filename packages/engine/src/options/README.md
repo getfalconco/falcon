@@ -13,61 +13,23 @@ Everything is pure and tested except the fetchers in `client.ts` and
 | `american.ts` | Bjerksund-Stensland 2002, CRR tree, bivariate normal, American IV |
 | `rates.ts` | FRED DTB3 risk-free rate, Yahoo trailing dividend yield |
 | `surface.ts` | Per underlying-day features from an end-of-day snapshot |
-| `flow.ts` | Per ticker-day trade-side flow and the quiet-accumulation score |
 | `cards.ts` | The Sightings card block (`RippleOptions`): implied moves raw and beyond the market, matched comparison with a hit's record, beta |
 | `chains.ts` | Shared core: snapshot choice, batched quote pulls (caps, account refusals, deadline), per-ticker records |
-| `sightings-options.ts` | The options job of a Sightings run: names, store reuse, caps, blocks onto the cards |
+| `sightings-options.ts` | Shared helpers from the old Sightings options job (`capFromEnv`, skip reasons, `attachOptions`), used by `daily.ts` and the prices job |
 | `daily.ts` | The daily universe job: graph tickers, liquidity gate, caps in Supabase, store writes |
 | `store.ts` | Supabase `options_daily` (records, skips, IV percentile) and `options_spend` (persistent ledger) |
-| `cli.ts` | `spend`, `features`, `flow`, `cards` commands |
 
 Tests: `test/options-math.test.ts`, `test/options-cost.test.ts`,
 `test/options-surface.test.ts`; fixtures (real KLAC records, trimmed) live
 locally in `test/fixtures/options/` and are not committed (Databento licence);
 the suites that need them skip when the files are missing.
 
-## Options on Sightings cards
+## Options on Sightings cards (removed)
 
-`sightings-options.ts` runs inside every Sightings run (`src/cli/sightings.ts`,
-after the cards are built, before they are published). For the tickers on the
-published cards (event company, then hits; deduplicated, US listings, liquid
-by `quality.ts isLiquid`, at most `OPTIONS_MAX_NAMES`, default 80) it takes
-one `cbbo-1m` snapshot of each chain at 15:45 New York (12:45 on early-close
-days) of the latest session whose snapshot is at least 15 minutes old and
-inside Databento's range: the morning runs read the previous close, the
-evening run that day's. Definitions come from the OSI symbols in the quote
-records (no `definition` pull); the spot is the XNAS.ITCH 1-minute bar
-ending at the snapshot (Yahoo's close or the parity spot as fallbacks). A
-snapshot already computed is kept in `.cache/options/` and reused for free.
-
-Per name (`cards.ts`, @falcon/ripple `RippleOptions`): ATM IV 30 days; the
-implied move over 5 and 20 sessions, raw (ATM IV of the first expiry on or
-after the window's last session x sqrt(L/252) x sqrt(2/pi)) and beyond the
-market (the variance minus beta^2 VIX^2 first; beta from a year of Yahoo
-closes against SPY, VIX from FRED VIXCLS; null when the market part is the
-whole variance); XZZ skew and the CW call-put spread as descriptive numbers;
-spot and as-of time. On a hit with a record (>= 6 past events), `matched`
-sets the implied move beyond the market over the record's own window next
-to the record's mean |move - benchmark move| (`historyAbsMovePct`): the H7
-matched units. The raw implied move is never compared with the history
-(options price more than the abnormal history 87% of the time in raw units).
-IV percentile from the options store once 20 days are kept (daily.ts); no open interest
-(no GEX: about $0.035 a name). Chains with a surface warning, no ATM curve or
-fewer than 20 contracts with an IV are left out.
-
-Cost and caps: about $0.06 for 60 names (four 15-parent requests priced at
-one 10-minute block each, plus ITCH bars). Every pull is priced first and
-checked under the ledger lock against the per-run cap (`OPTIONS_RUN_CAP_USD`,
-default $0.75: the run's own caller `sightings-options@<time>`) and the
-monthly cap (`OPTIONS_MONTH_CAP_USD`, default $20: every `sightings-options`
-caller in the UTC month, a `SpendCap`). In GitHub Actions the ledger and the
-snapshot cache travel between runs in the "options ledger" cache. A refused
-pull stops the job quietly and the run summary line says so, e.g.
-`options: 46 of 62 names priced at 2026-11-13 15:45 ET; left out 21: ...;
-$0.06 this run (cap $0.75), $0.06 this month (cap $20.00)`.
-
-`node --import tsx src/options/cli.ts cards --feed https://getfalcon.co/api/sightings [--dry-run]`
-runs the job on any feed (`--dry-run` only prices it).
+The Sightings run that priced the tickers on its cards was removed on
+2026-12-22 with the rest of the Sightings engine (git history has it). The
+blocks already stored on the cards stay; `sightings-options.ts` keeps only
+the helpers the daily job still uses.
 
 ## Options for the whole universe, daily
 
@@ -86,8 +48,7 @@ percentile of today's ATM IV among the ticker's stored days (from 20 days on;
 over the last 92 days; rows are kept forever, never pruned: they are the
 track record's raw material). Unusable chains are stored as skips
 (no quotes, poor chain) so they are not bought again that session. The
-Sightings run reads the store first: card tickers priced that session cost
-nothing, and what it prices is stored too. `/api/options` serves the store
+`/api/options` serves the store
 (apps/web `lib/options-api.ts`).
 
 Requests: 4 parents each, 6 in flight (a request takes about 10 s plus its
@@ -104,7 +65,7 @@ to `options_spend` as it ends, so the monthly tally cannot reset with a lost
 cache. A cap, a 100-minute time limit, or Databento refusing for account
 reasons (HTTP 401/402/403 or an answer naming billing, credit or payment:
 the free credit used up) stops the pulls quietly; the run exits 0 with a
-warning annotation and the Sightings run is unaffected.
+warning annotation.
 
 ### Display licensing (open question)
 
@@ -149,8 +110,7 @@ means nobody too, the founder admin session is gone) in Netlify to restrict it, 
   10-minute price. The real bill is by bytes and is lower.
 - The API key is read with `env("DATABENTO_API_KEY")` and only ever goes into
   the Authorization header.
-- `node --import tsx src/options/cli.ts spend` prints the ledger by caller.
-  Always run a pull plan with `--dry-run` (or `dryRun: true`) first.
+- Always run a pull plan with `--dry-run` (or `dryRun: true`) first.
 
 ## Measured costs (get_cost, KLAC, 2026-11-13)
 
@@ -206,9 +166,8 @@ costs the same per byte.
   4.64M Nasdaq shares were signed (the closing cross alone was 2.78M, the
   rest N is hidden-order executions); consolidated volume was 12.5M. The
   consolidated alternatives (EQUS.MINI, DBEQ.BASIC, XNAS.BASIC) carry N on
-  almost everything. `flow.ts` can sign N trades by the tick rule
-  (`classify: "tick"`, auction prints excluded) for XNAS.BASIC; on that day
-  the given-side imbalance was -15.8% (ITCH), tick-rule -9.0% (ITCH) and
+  almost everything. N trades can be signed by the tick rule (auction
+  prints excluded) for XNAS.BASIC; on that day the given-side imbalance was -15.8% (ITCH), tick-rule -9.0% (ITCH) and
   -9.6% (XNAS.BASIC): same sign, different scale. Treat them as different
   measures.
 - **Risk-free rate**: FRED DTB3 (3-month bill, discount basis) converted to a
@@ -256,22 +215,6 @@ Single-contract IVs are noisy: the XZZ skew on KLAC ranged from 0.6 to 8.6
 points across expiries on one day. Prefer `skewMean`, or changes in a
 name's own skew over time, to cross-sectional levels.
 
-## Flow features (`aggregateFlow`, `quietAccumulation`)
-
-Per New York date, regular session (09:30 to 16:00 plus 5 s for the
-closing cross): buy, sell and unknown volume and dollars, `netSignedDollar`,
-`imbalance` (shares) and `dollarImbalance` over signed trades only,
-`signedShare` (signed / all volume), `auctionVolume` (side-less prints in
-the opening 2 s or at/after the close), VWAP. Unknown-side trades are never
-guessed unless `classify: "tick"`.
-
-Quiet accumulation over a window of `window` sessions (default 5): window
-dollar imbalance; window return from the close before the window to the
-last close; sigma = sd of daily log returns over the 60 sessions before the
-window (>= 20); `zMove = |ln(1 + ret)| / (sigma sqrt(window))`; `quiet` when
-zMove <= 0.5; `score = imbalance x max(0, 1 - zMove)`. Days with
-signedShare under 2% are skipped.
-
 ## KLAC 2026-11-13 (validation pull)
 
 Spot 151.38 (15:44 bar close), r 4.22%, q 0.55%, 2,694 contracts, 2,480
@@ -294,5 +237,3 @@ const pull = { caller: "options-h4", maxCallUsd: 0.5, maxCallerUsd: 20 };
 const day = await fetchOptionDay(client, { parents: ["KLAC.OPT"], date, volume: false, pull });
 // ... spot, rate, yield, then surfaceFeatures({...})
 ```
-
-CLI: `node --import tsx src/options/cli.ts features --ticker KLAC --date 2026-11-13 --caller options-h4 --max-caller 20 [--dry-run] [--no-oi] [--no-volume] [--json]`.

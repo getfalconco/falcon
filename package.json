@@ -8,10 +8,6 @@
       "esbuild",
       "sharp"
     ],
-    "ignoredBuiltDependencies": [
-      "@vgpu/adapter-node",
-      "webgpu"
-    ],
     "packageExtensions": {
       "next@14": {
         "peerDependencies": {
@@ -52,16 +48,6 @@
             "optional": true
           }
         }
-      },
-      "@tabler/icons-react": {
-        "peerDependencies": {
-          "@types/react": "*"
-        },
-        "peerDependenciesMeta": {
-          "@types/react": {
-            "optional": true
-          }
-        }
       }
     }
   },
@@ -74,8 +60,7 @@
     "build:web": "turbo run build --filter=web",
     "start:web": "pnpm --filter web start",
     "dev:mobile": "pnpm --filter mobile web",
-    "mobile": "pnpm --filter mobile",
-    "sightings": "pnpm --filter @falcon/engine run sightings"
+    "mobile": "pnpm --filter mobile"
   },
   "devDependencies": {
     "turbo": "^2.9.16"

@@ -1,5 +1,5 @@
 /**
- * The market calendar's event shape (GET /api/calendar, apps/web/lib/calendar):
+ * The market calendar's event shape (apps/web/lib/calendar):
  * one normalized event per earnings release, macro release, lock-up expiry,
  * FDA decision date, dividend, index change or options expiration, and the
  * public.calendar_events row it is stored as (migration

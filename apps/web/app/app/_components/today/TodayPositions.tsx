@@ -23,50 +23,39 @@ import {
   type MissingCost,
   type OverviewModel,
 } from "@/lib/workspace/positions-view";
-import { DEFAULT_TWIN_RANGE, TWIN_RANGES, falconTwin, twinCurves, twinRangesOn, twinReturns, twinRows, type FalconAnswer, type TwinHolding, type TwinRange, type TwinRow, type TwinSide } from "@/lib/workspace/twin";
-import { PAPER_LABEL } from "../../../../../../packages/engine/src/office/types";
+import { CHART_RANGES, DEFAULT_CHART_RANGE, chartRangesOn, portfolioCurve, portfolioReturn, portfolioRows, type ChartRange, type PortfolioHolding, type PortfolioSide } from "@/lib/workspace/portfolio-chart";
 import { useWorkspace } from "../context";
 import { ICON_STROKE } from "../Sidebar";
 import { PositionLogo } from "../tabs/PositionLogo";
-import { FALCON_COLOR, TwinChart, YOURS_COLOR, useTwinHistory } from "./TwinChart";
+import { PortfolioChart, YOURS_COLOR, usePortfolioHistory } from "./PortfolioChart";
 import { useDuo } from "./duo-store";
 
 /**
  * The Today page's portfolio card, "Falcon vs Yours", beside the main column
- * on wide panes (under it on narrow ones; placed by TodayHome). Two
- * portfolios side by side: the member's, and Falcon Duo, a paper copy of it
- * that Falcon improves in the member's own style (the Analyst Office's Twin).
- * While Duo is off (duo-store.ts) the card shows only the member's side and a
- * quiet Start Duo, which opens the Activate popup at the top of Today. Once
- * on, until Falcon's first changes, it shows the member's portfolio on both
- * sides (lib/workspace/twin.ts falconTwin: same holdings, weights and value,
- * so the two match and "vs. You" is 0.00%); then Falcon Duo's own value,
- * weights and returns from the server (the equity answer's `falcon`), its
- * last trade named under the table with "On paper, not advice". The menu
- * beside the eye pauses, resumes or resets Duo (reset asks first). Nothing
- * here trades or advises.
+ * on wide panes (under it on narrow ones; placed by TodayHome): the member's
+ * portfolio. Falcon Duo no longer runs; its switch stays here (duo-store.ts):
+ * Start Duo while it is off (it opens the Activate popup at the top of
+ * Today), and while it is on a status with a menu that pauses or resumes it.
+ * Nothing here trades or advises.
  *
- * Top to bottom: both values; the chart (TwinChart.tsx: the member's real
- * history from their saved holdings x market prices, both lines ending at
- * the live totals) with its ranges (a range longer than the history is
- * disabled; All starts the day the portfolio was first saved); Portfolio
- * Value with the day's move, both returns (since what was paid when every
- * position has a cost basis, else over the range, tagged with it) and their
- * difference; the holdings with each portfolio's weight. Under it: the
- * positions without a cost basis (with a small form to add what was paid, on
- * screenshot and CSV accounts), which prices the values use, and where the
- * chart starts. The same stored holdings, live prices and logos as the rest
- * of the app (useWorkspace().holdings, lib/workspace/positions-view.ts);
- * every figure comes from code, never a model, and stays in this browser and
- * Falcon's server. The eye hides the money amounts (percentages stay),
- * remembered in this browser.
+ * Top to bottom: the value; the chart (PortfolioChart.tsx: the member's real
+ * history from their saved holdings x market prices, ending at the live
+ * total) with its ranges (a range longer than the history is disabled; All
+ * starts the day the portfolio was first saved); Portfolio Value with the
+ * day's move and the return (since what was paid when every position has a
+ * cost basis, else over the range, tagged with it); the holdings with their
+ * weights. Under it: the positions without a cost basis (with a small form to
+ * add what was paid, on screenshot and CSV accounts), which prices the values
+ * use, and where the chart starts. The same stored holdings, live prices and
+ * logos as the rest of the app (useWorkspace().holdings,
+ * lib/workspace/positions-view.ts); every figure comes from code, never a
+ * model, and stays in this browser and Falcon's server. The eye hides the
+ * money amounts (percentages stay), remembered in this browser.
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
 const TONE_CLASS = { up: "text-up", down: "text-down", flat: "text-quiet" } as const;
-/** Holding, Falcon, You: fixed number columns so the rows line up. */
-const COLS = "grid grid-cols-[minmax(0,1fr)_72px_48px] items-center gap-x-2";
-/** Holding, You: while Falcon Duo is off. */
+/** Holding, You: a fixed number column so the rows line up. */
 const COLS_SOLO = "grid grid-cols-[minmax(0,1fr)_48px] items-center gap-x-2";
 /** The Portfolio table's heights in px (header h-6, rows min-h-[34px]) and the rows it always shows beside the main column. */
 const TABLE_HEAD_H = 24;
@@ -164,10 +153,10 @@ export function useTodayPositions(): { model: TodayPositionsModel | null; pendin
 
 /* ------------------------------------------------------------------- card */
 
-/** The member's side of the comparison, from the overview: value, the day's move, the return since bought, and every holding's weight. */
-export function yourSide(model: TodayPositionsModel): TwinSide {
+/** The member's portfolio from the overview: value, the day's move, the return since bought, and every holding's weight. */
+export function yourSide(model: TodayPositionsModel): PortfolioSide {
   const day = model.indicator?.today ?? null;
-  const holdings: TwinHolding[] = [
+  const holdings: PortfolioHolding[] = [
     ...model.groups
       .flatMap((g) => g.rows)
       .filter((r) => r.value !== null)
@@ -191,7 +180,7 @@ function dateText(t: number): string {
   return d.getFullYear() === new Date().getFullYear() ? `${MONTH_SHORT[d.getMonth()]} ${d.getDate()}` : `${MONTH_SHORT[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
-const RANGE_WORDS: Record<TwinRange, string> = { "1D": "the day", "7D": "the past 7 days", "1M": "the past month", "3M": "the past 3 months", "1Y": "the past year", All: "all of your history" };
+const RANGE_WORDS: Record<ChartRange, string> = { "1D": "the day", "7D": "the past 7 days", "1M": "the past month", "3M": "the past 3 months", "1Y": "the past year", All: "all of your history" };
 
 /**
  * `column`: beside the main column, where the card is held to the window's height and only the Portfolio table and
@@ -203,36 +192,29 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
   const { openTicker, holdings, saveImport } = useWorkspace();
   const hidden = useHiddenValues();
   const duo = useDuo();
-  // Off (or not known yet, or nothing in US dollars to copy): only the member's side.
-  const solo = duo.state !== "on" && duo.state !== "paused";
   const cur = model.currency;
-  // The account's first day and Falcon's side, kept while another range loads, for the range buttons and the values.
+  // The account's first day, kept while another range loads, for the range buttons.
   const [firstAt, setFirstAt] = useState<number | null>(null);
-  const [keptFalcon, setKeptFalcon] = useState<FalconAnswer | null>(null);
-  const [picked, setPicked] = useState<TwinRange>(DEFAULT_TWIN_RANGE);
-  const on = twinRangesOn(firstAt, Date.now());
-  const range: TwinRange = on[picked] ? picked : "All";
-  const { answer, loading } = useTwinHistory(range, cur, true);
+  const [picked, setPicked] = useState<ChartRange>(DEFAULT_CHART_RANGE);
+  const on = chartRangesOn(firstAt, Date.now());
+  const range: ChartRange = on[picked] ? picked : "All";
+  const { answer, loading } = usePortfolioHistory(range, cur, true);
   useEffect(() => {
-    if (!answer) return;
-    setFirstAt(answer.firstAt);
-    if (answer.falcon !== undefined) setKeptFalcon(answer.falcon);
+    if (answer) setFirstAt(answer.firstAt);
   }, [answer]);
-  const falcon = answer ? answer.falcon ?? null : keptFalcon;
-  const twin = useMemo(() => falconTwin(yourSide(model), falcon, cur), [model, falcon, cur]);
-  const rows = useMemo(() => twinRows(twin.falcon.holdings, twin.yours.holdings), [twin]);
+  const yours = useMemo(() => yourSide(model), [model]);
+  const rows = useMemo(() => portfolioRows(yours.holdings), [yours]);
   const names = useMemo(() => new Map(model.groups.flatMap((g) => g.rows).map((r) => [r.key, r.name])), [model.groups]);
-  const lastTrade = twin.source === "twin" ? falcon?.trades[0] ?? null : null;
-  const curves = useMemo(() => (answer ? twinCurves(answer.points, twin, Math.max(answer.at, Date.now()), answer.firstAt) : null), [answer, twin]);
-  const drawn = curves !== null && curves.points.length > 1;
-  const returns = twinReturns(twin, drawn ? curves : null);
+  const curve = useMemo(() => (answer ? portfolioCurve(answer.points, yours.value, Math.max(answer.at, Date.now()), answer.firstAt) : null), [answer, yours.value]);
+  const drawn = curve !== null && curve.points.length > 1;
+  const ret = portfolioReturn(yours, drawn ? curve : null);
 
   const editable = model.missing.filter((m) => m.editable);
   const day = model.indicator?.today ?? null;
   const big = (v: number) => (hidden ? HIDDEN : money(v, cur, { digits: Math.abs(v) >= 100_000 ? 0 : 2 }));
-  const rangeTag = returns.basis === "range" ? range : null;
+  const rangeTag = ret.basis === "range" ? range : null;
   const rangeTitle = `The change over ${RANGE_WORDS[range]}${range === "All" && firstAt ? `, since ${dateText(firstAt)}` : ""}. With what you paid for every holding, this shows the return since you bought.`;
-  const allTime = twin.yours.allTime;
+  const allTime = yours.allTime;
   const allTimeTitle = allTime
     ? allTime.source === "live"
       ? "Since what you paid, at the prices below"
@@ -248,18 +230,10 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
           {/* The tooltip is placed from this row's left edge, so it stays inside the card (which clips what overflows it). */}
           <div className="relative flex items-center gap-1">
             <h2 className="text-fs-12 font-semibold uppercase tracking-[0.06em] text-quiet">Falcon vs Yours</h2>
-            <InfoTip
-              text={
-                solo
-                  ? "Falcon makes a paper copy of your portfolio and tries to improve it in your own style: the same kinds of assets, a similar level of risk, and your reasons for each stock. Every change comes with an explanation, and you'll see side by side how the copy does against yours."
-                  : twin.source === "twin"
-                    ? `Falcon Duo is a paper copy of your portfolio that Falcon improves in your own style: the same kinds of assets, a similar level of risk, and your reasons for each stock. Every change comes with an explanation. ${PAPER_LABEL}.`
-                    : "Falcon Duo is a paper copy of your portfolio that Falcon improves in your own style: the same kinds of assets, a similar level of risk, and your reasons for each stock. Until Falcon makes its first changes, both sides show yours."
-              }
-            />
+            <InfoTip text="Falcon makes a paper copy of your portfolio and tries to improve it in your own style: the same kinds of assets, a similar level of risk, and your reasons for each stock. Every change comes with an explanation, and you'll see side by side how the copy does against yours." />
           </div>
           <div className="-mr-1.5 flex items-center">
-          {solo ? null : <DuoMenu paused={duo.state === "paused"} busy={duo.busy} onChoose={(c) => void duo.choose(c)} />}
+          {duo.state === "on" || duo.state === "paused" ? <DuoMenu paused={duo.state === "paused"} busy={duo.busy} onChoose={(c) => void duo.choose(c)} /> : null}
           <button
             type="button"
             onClick={() => writeHidden(!hidden)}
@@ -273,12 +247,8 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
           </div>
         </div>
         <div className="mt-1 grid grid-cols-2 gap-3">
-          {solo ? (
-            duo.state === "off" ? <DuoStart onStart={duo.open} /> : null
-          ) : (
-            <BigValue value={big(twin.falcon.value)} label="Falcon Duo" color={FALCON_COLOR} tag={duo.state === "paused" ? "Paused" : null} />
-          )}
-          <BigValue value={big(twin.yours.value)} label="Yours" color={YOURS_COLOR} />
+          {duo.state === "off" ? <DuoStart onStart={duo.open} /> : duo.state === "on" || duo.state === "paused" ? <DuoStatus paused={duo.state === "paused"} /> : null}
+          <BigValue value={big(yours.value)} label="Yours" color={YOURS_COLOR} />
         </div>
       </div>
 
@@ -289,7 +259,7 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
         style={column ? { flex: `0 1 ${CHART_H}px`, minHeight: CHART_MIN_H } : undefined}
       >
         {drawn ? (
-          <TwinChart curves={curves} range={range} currency={cur} hidden={hidden} height={column ? chartH.height : 180} solo={solo} />
+          <PortfolioChart curve={curve} range={range} currency={cur} hidden={hidden} height={column ? chartH.height : 180} />
         ) : (
           <div className="flex items-center justify-center px-4 text-center text-fs-12 leading-fs-18 text-quiet" style={{ height: column ? chartH.height : 180 }}>
             {loading || !answer ? "Loading" : "Your chart starts when your portfolio is saved."}
@@ -298,7 +268,7 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
       </div>
 
       <div role="radiogroup" aria-label="Range" className="mt-2 flex shrink-0 gap-1 px-4">
-        {TWIN_RANGES.map((r) => {
+        {CHART_RANGES.map((r) => {
           const off = !on[r];
           const title = off
             ? `Your history starts ${firstAt !== null ? dateText(firstAt) : "later"}, so ${r} isn't full yet. All shows everything since then.`
@@ -324,58 +294,27 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
         })}
       </div>
 
-      {solo ? (
-        <div className="mx-4 mt-2.5 grid shrink-0 grid-cols-2 border-t border-line/[0.08]">
-          <Stat label="Portfolio Value" title="Yours, cash included" className="border-r pr-3">
-            <span className="text-fore">{big(twin.yours.value)}</span>
-            {twin.yours.day ? (
-              <Sub title={day?.when === "last session" ? "The last session's change" : "Today's change"}>
-                <span className={TONE_CLASS[flat(twin.yours.day.amount)]}>
-                  {hidden ? pctText(twin.yours.day.pct, 2) : `${signedMoney(twin.yours.day.amount, cur)} ${pctText(twin.yours.day.pct, 2)}`}
-                </span>{" "}
-                1D
-              </Sub>
-            ) : null}
-          </Stat>
-          <Stat label="Your Return" tag={rangeTag} title={returns.basis === "cost" ? "Your return since what you paid, at the prices below" : rangeTitle} className="pl-3">
-            <Ret pct={returns.yours} />
-            {allTime && !hidden ? (
-              <Sub title={allTimeTitle}>
-                <span className={TONE_CLASS[flat(allTime.amount)]}>{signedMoney(allTime.amount, cur)}</span> all time
-              </Sub>
-            ) : null}
-          </Stat>
-        </div>
-      ) : (
       <div className="mx-4 mt-2.5 grid shrink-0 grid-cols-2 border-t border-line/[0.08]">
-          <Stat label="Portfolio Value" title="Falcon Duo, cash included" className="border-b border-r pr-3">
-            <span className="text-fore">{big(twin.falcon.value)}</span>
-            {twin.falcon.day ? (
-              <Sub title={day?.when === "last session" ? "The last session's change" : "Today's change"}>
-                <span className={TONE_CLASS[flat(twin.falcon.day.amount)]}>
-                  {hidden ? pctText(twin.falcon.day.pct, 2) : `${signedMoney(twin.falcon.day.amount, cur)} ${pctText(twin.falcon.day.pct, 2)}`}
-                </span>{" "}
-                1D
-              </Sub>
-            ) : null}
-          </Stat>
-          <Stat label="Total Return" tag={rangeTag} title={returns.basis === "cost" ? "Falcon Duo's return since what was paid, at the prices below" : rangeTitle} className="border-b pl-3">
-            <Ret pct={returns.falcon} />
-          </Stat>
-          <Stat label="Your Return" tag={rangeTag} title={returns.basis === "cost" ? "Your return since what you paid, at the prices below" : rangeTitle} className="border-r pr-3">
-            <Ret pct={returns.yours} />
-            {allTime && !hidden ? (
-              <Sub title={allTimeTitle}>
-                <span className={TONE_CLASS[flat(allTime.amount)]}>{signedMoney(allTime.amount, cur)}</span> all time
-              </Sub>
-            ) : null}
-          </Stat>
-          <Stat label="vs. You" title="Falcon Duo's return minus yours, in percentage points" className="pl-3">
-            <Ret pct={returns.vs} />
-          </Stat>
-        </div>
-  
-      )}
+        <Stat label="Portfolio Value" title="Yours, cash included" className="border-r pr-3">
+          <span className="text-fore">{big(yours.value)}</span>
+          {yours.day ? (
+            <Sub title={day?.when === "last session" ? "The last session's change" : "Today's change"}>
+              <span className={TONE_CLASS[flat(yours.day.amount)]}>
+                {hidden ? pctText(yours.day.pct, 2) : `${signedMoney(yours.day.amount, cur)} ${pctText(yours.day.pct, 2)}`}
+              </span>{" "}
+              1D
+            </Sub>
+          ) : null}
+        </Stat>
+        <Stat label="Your Return" tag={rangeTag} title={ret.basis === "cost" ? "Your return since what you paid, at the prices below" : rangeTitle} className="pl-3">
+          <Ret pct={ret.pct} />
+          {allTime && !hidden ? (
+            <Sub title={allTimeTitle}>
+              <span className={TONE_CLASS[flat(allTime.amount)]}>{signedMoney(allTime.amount, cur)}</span> all time
+            </Sub>
+          ) : null}
+        </Stat>
+      </div>
 
       <h3 className="mt-2.5 shrink-0 px-4 text-fs-13 font-semibold text-fore">Portfolio</h3>
       {/* Beside the main column only this part scrolls, and only when it does not fit: the table (its header sticking to
@@ -387,29 +326,19 @@ export function TodayPositions({ model, surface, column }: { model: TodayPositio
         style={column ? { flex: "0 1000 auto", minHeight: TABLE_HEAD_H + Math.min(rows.length, TABLE_MIN_ROWS) * ROW_H } : undefined}
       >
         <div role="table" aria-label="Portfolio" className="px-4 pb-3 text-fs-13 leading-fs-20 tabular-nums">
-          <div role="row" className={`${solo ? COLS_SOLO : COLS} h-6 pb-1 text-fs-12 text-quiet ${column ? "sticky top-0 z-[1] -mx-2 bg-surface px-2 dark:bg-raised" : ""}`}>
+          <div role="row" className={`${COLS_SOLO} h-6 pb-1 text-fs-12 text-quiet ${column ? "sticky top-0 z-[1] -mx-2 bg-surface px-2 dark:bg-raised" : ""}`}>
             <span role="columnheader">Holding</span>
-            {solo ? null : (
-              <span role="columnheader" className="text-right">
-                Falcon
-              </span>
-            )}
             <span role="columnheader" className="text-right">
               You
             </span>
           </div>
           {rows.map((r) => (
-            <HoldingRow key={r.holding.key} row={r} name={column ? null : names.get(r.holding.key) ?? null} openTicker={openTicker} solo={solo} />
+            <HoldingRow key={r.key} holding={r} name={column ? null : names.get(r.key) ?? null} openTicker={openTicker} />
           ))}
         </div>
 
-        {model.missing.length || model.prices || historyNote || lastTrade ? (
+        {model.missing.length || model.prices || historyNote ? (
           <div className="border-t border-line/[0.06] px-4 py-2.5 text-fs-12 leading-fs-18 text-quiet">
-            {lastTrade ? (
-              <p className={model.missing.length || model.prices || historyNote ? "mb-1" : undefined}>
-                Falcon Duo&apos;s last trade: {lastTrade.verb} <span className="font-medium text-fore-4">{lastTrade.ticker}</span> on {dateText(lastTrade.at)}. {PAPER_LABEL}.
-              </p>
-            ) : null}
             {model.missing.length ? <MissingCostNote missing={model.missing} editable={editable} data={holdings.data} saveImport={saveImport} /> : null}
             {model.prices ? (
               <p className={model.missing.length ? "mt-1" : undefined} title="Values use these prices, so they can differ a little from your broker's app.">
@@ -458,6 +387,9 @@ function BigValue({ value, label, color, tag = null }: { value: string; label: s
   );
 }
 
+/** Falcon Duo's mark colour. */
+const DUO_COLOR = "rgb(var(--f-warn))";
+
 /** Falcon Duo's place while it is off: a quiet Start Duo, which opens the Activate popup at the top of Today. */
 function DuoStart({ onStart }: { onStart: () => void }) {
   return (
@@ -470,22 +402,29 @@ function DuoStart({ onStart }: { onStart: () => void }) {
         Start Duo
       </button>
       <div className="flex items-center gap-1.5 text-fs-12 text-quiet">
-        <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: FALCON_COLOR }} />
+        <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: DUO_COLOR }} />
         Falcon Duo
       </div>
     </div>
   );
 }
 
-/**
- * Falcon Duo's menu beside the eye: Pause Duo or Resume Duo, and Reset Duo,
- * which asks once more before it starts Duo over from the portfolio as it is
- * now (the old trades stay on record). Closes on a choice, Escape or a click
- * outside.
- */
-function DuoMenu({ paused, busy, onChoose }: { paused: boolean; busy: boolean; onChoose: (c: "pause" | "resume" | "reset") => void }) {
+/** Falcon Duo's place while it is switched on or paused: its name and state, no figures (Duo no longer runs). */
+function DuoStatus({ paused }: { paused: boolean }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-fs-20 font-semibold leading-fs-28 text-fore">{paused ? "Paused" : "On"}</div>
+      <div className="flex items-center gap-1.5 text-fs-12 text-quiet">
+        <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: DUO_COLOR }} />
+        Falcon Duo
+      </div>
+    </div>
+  );
+}
+
+/** Falcon Duo's menu beside the eye: Pause Duo or Resume Duo. Closes on a choice, Escape or a click outside. */
+function DuoMenu({ paused, busy, onChoose }: { paused: boolean; busy: boolean; onChoose: (c: "pause" | "resume") => void }) {
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -502,20 +441,12 @@ function DuoMenu({ paused, busy, onChoose }: { paused: boolean; busy: boolean; o
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
-  const pick = (c: "pause" | "resume" | "reset") => {
-    setOpen(false);
-    setConfirm(false);
-    onChoose(c);
-  };
   const item = `flex h-8 w-full items-center rounded-md px-2.5 text-left text-fs-13 text-fore transition-colors hover:bg-line/[0.06] disabled:opacity-40 ${FOCUS}`;
   return (
     <div ref={ref} className="relative">
       <button
         type="button"
-        onClick={() => {
-          setOpen((o) => !o);
-          setConfirm(false);
-        }}
+        onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Falcon Duo options"
@@ -526,28 +457,18 @@ function DuoMenu({ paused, busy, onChoose }: { paused: boolean; busy: boolean; o
       </button>
       {open ? (
         <div role="menu" className="absolute right-0 top-8 z-30 w-[176px] rounded-lg border border-line/[0.08] bg-raised p-1 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.25)]">
-          {confirm ? (
-            <div className="px-2.5 pb-1.5 pt-2">
-              <p className="text-fs-13 font-medium text-fore">Reset Duo?</p>
-              <div className="mt-2 flex gap-1.5">
-                <button type="button" role="menuitem" disabled={busy} onClick={() => pick("reset")} className={`inline-flex h-7 items-center rounded-md bg-fore px-2.5 text-fs-12.5 font-medium text-surface disabled:opacity-40 ${FOCUS}`}>
-                  Reset
-                </button>
-                <button type="button" role="menuitem" onClick={() => setConfirm(false)} className={`inline-flex h-7 items-center rounded-md px-2.5 text-fs-12.5 font-medium text-fore hover:bg-line/[0.06] ${FOCUS}`}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <button type="button" role="menuitem" disabled={busy} onClick={() => pick(paused ? "resume" : "pause")} className={item}>
-                {paused ? "Resume Duo" : "Pause Duo"}
-              </button>
-              <button type="button" role="menuitem" disabled={busy} onClick={() => setConfirm(true)} className={item}>
-                Reset Duo
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            onClick={() => {
+              setOpen(false);
+              onChoose(paused ? "resume" : "pause");
+            }}
+            className={item}
+          >
+            {paused ? "Resume Duo" : "Pause Duo"}
+          </button>
         </div>
       ) : null}
     </div>
@@ -604,27 +525,11 @@ function Ret({ pct }: { pct: number | null }) {
   );
 }
 
-/** A small pie of a weight, in Falcon's orange. */
-function WeightPie({ weight }: { weight: number }) {
-  const f = Math.min(1, Math.max(0, weight / 100));
-  const r = 5;
-  const a = f * 2 * Math.PI;
-  const x = 6 + r * Math.sin(a);
-  const y = 6 - r * Math.cos(a);
-  return (
-    <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden className="shrink-0">
-      <circle cx={6} cy={6} r={r} fill="rgb(var(--f-line) / 0.1)" />
-      {f >= 0.999 ? <circle cx={6} cy={6} r={r} fill={FALCON_COLOR} /> : f > 0 ? <path d={`M6,6 L6,1 A${r},${r} 0 ${f > 0.5 ? 1 : 0} 1 ${x.toFixed(2)},${y.toFixed(2)} Z`} fill={FALCON_COLOR} /> : null}
-    </svg>
-  );
-}
-
-function HoldingRow({ row, name, openTicker, solo }: { row: TwinRow; name: string | null; openTicker: (t: string) => void; solo: boolean }) {
-  const h = row.holding;
+function HoldingRow({ holding: h, name, openTicker }: { holding: PortfolioHolding; name: string | null; openTicker: (t: string) => void }) {
   const onOpen = h.ticker ? () => openTicker(h.ticker!) : null;
   const sym = currencySymbol(h.symbol) ?? h.symbol.slice(0, 1);
   return (
-    <div role="row" onClick={onOpen ?? undefined} className={`${solo ? COLS_SOLO : COLS} -mx-2 min-h-[34px] rounded-lg px-2 ${onOpen ? "cursor-pointer hover:bg-line/[0.035]" : ""}`}>
+    <div role="row" onClick={onOpen ?? undefined} className={`${COLS_SOLO} -mx-2 min-h-[34px] rounded-lg px-2 ${onOpen ? "cursor-pointer hover:bg-line/[0.035]" : ""}`}>
       <span role="cell" className="flex min-w-0 items-center gap-2">
         {h.kind === "cash" ? (
           <span aria-hidden className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-line/[0.07] text-[9.5px] font-semibold leading-none text-fore-4">
@@ -650,20 +555,8 @@ function HoldingRow({ row, name, openTicker, solo }: { row: TwinRow; name: strin
         )}
         {name ? <span className="min-w-0 truncate text-quiet">{name}</span> : null}
       </span>
-      {solo ? null : (
-        <span role="cell" className="flex items-center justify-end gap-1.5 text-fore">
-          {row.falcon === null ? (
-            <span className="text-quiet">-</span>
-          ) : (
-            <>
-              <WeightPie weight={row.falcon} />
-              {weightText(row.falcon)}
-            </>
-          )}
-        </span>
-      )}
-      <span role="cell" className={`text-right ${row.yours === null ? "text-quiet" : "text-fore-4"}`}>
-        {row.yours === null ? "-" : weightText(row.yours)}
+      <span role="cell" className={`text-right ${h.weight === null ? "text-quiet" : "text-fore-4"}`}>
+        {h.weight === null ? "-" : weightText(h.weight)}
       </span>
     </div>
   );

@@ -18,9 +18,7 @@ import type { PortfolioItem } from "./focus";
  *                connection to check, because a SnapTrade import reads the
  *                holdings and revokes the grant at once
  *                (app/api/portfolio/broker/holdings).
- *   2. sighting  Open a Sighting: set once a Sighting is on screen in any
- *                workspace (Workspace marks it, per person, in this browser).
- *   3. ask       Ask Falcon AI a question: this workspace's stored Falcon AI
+ *   2. ask       Ask Falcon AI a question: this workspace's stored Falcon AI
  *                sessions hold a message from the member. Sessions kept only
  *                on the account and not yet in this browser are not seen.
  *
@@ -44,7 +42,7 @@ import type { PortfolioItem } from "./focus";
  * list wrongly); the marks live for the page visit only.
  */
 
-/** Liquid, well-covered names that are all in the filing graph and the Sightings universe. */
+/** Liquid, well-covered names that are all in the filing graph. */
 export const DEMO_PORTFOLIO: readonly PortfolioItem[] = [
   { ticker: "AAPL", name: "Apple Inc." },
   { ticker: "MSFT", name: "Microsoft Corp" },
@@ -57,12 +55,11 @@ export const DEMO_PORTFOLIO: readonly PortfolioItem[] = [
 
 /* -------------------------------------------------------------- tasks */
 
-export type SetupTaskId = "holdings" | "sighting" | "ask";
+export type SetupTaskId = "holdings" | "ask";
 export type SetupState = Record<SetupTaskId, boolean>;
 
 export const SETUP_TASKS: readonly { id: SetupTaskId; label: string }[] = [
   { id: "holdings", label: "Add your holdings" },
-  { id: "sighting", label: "Open a Sighting" },
   { id: "ask", label: "Ask Falcon AI a question" },
 ];
 
@@ -132,7 +129,6 @@ export function mergeHoldings(portfolio: readonly PortfolioItem[], holdings: rea
 /* ------------------------------------------------------------ storage */
 
 const DISMISS_PREFIX = "falcon.own-card.v1";
-const SIGHTING_PREFIX = "falcon.setup.sighting-opened.v1";
 const DEMO_PREFIX = "falcon.demo-focus.v1";
 const HOLDINGS_PREFIX = "falcon.setup.holdings-added.v1";
 
@@ -188,17 +184,6 @@ export function readOwnCardDismissed(scope: string): boolean {
 export function writeOwnCardDismissed(scope: string, dismissed: boolean): void {
   const user = scopeUser(scope);
   write(`${DISMISS_PREFIX}:${user}`, user, dismissed ? "1" : null);
-}
-
-/** Per person: a Sighting has been on screen. */
-export function readSightingOpened(scope: string): boolean {
-  const user = scopeUser(scope);
-  return read(`${SIGHTING_PREFIX}:${user}`, user) === "1";
-}
-
-export function markSightingOpened(scope: string): void {
-  const user = scopeUser(scope);
-  if (!readSightingOpened(user)) write(`${SIGHTING_PREFIX}:${user}`, user, "1");
 }
 
 /**

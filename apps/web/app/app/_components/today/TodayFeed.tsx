@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowDown, ArrowUp } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { readProfile } from "@/lib/account/profile";
 import { useAuthUser } from "@/lib/account/profile-client";
@@ -11,8 +10,7 @@ import { ALLOCATION_TOP, allocation, feedPosts, fullTime, mergeFeed, relativeTim
 import { answeredLine, buildMeetRecord, introParagraphs, meetHoldingsOf, meetParagraphs, meetRecordOf, NO_FACTS, positionsKey, type MeetHolding, type MeetRecord } from "@/lib/today/meet";
 import { authHeaders } from "@/lib/workspace/api-auth";
 import { greetingName } from "@/lib/workspace/greeting";
-import { HIDDEN, money, pctText, positionRows, tone, weightText } from "@/lib/workspace/positions-view";
-import { falconTwin, twinCurves, twinReturns, type Twin } from "@/lib/workspace/twin";
+import { HIDDEN, money, positionRows, weightText } from "@/lib/workspace/positions-view";
 import { useWorkspace } from "../context";
 import { FalconBadge } from "../lab/FalconMark";
 import { ICON_STROKE } from "../Sidebar";
@@ -21,7 +19,7 @@ import { usePreviewSetup } from "./AnalystSetup";
 import { PaperStartForm, PRIMARY_BTN } from "./PaperStartForm";
 import { StoredPost, ThesisTalk } from "./FeedPosts";
 import { useFeedStore, type FeedStore } from "./feed-store";
-import { useTwinHistory } from "./TwinChart";
+import { usePortfolioHistory } from "./PortfolioChart";
 import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPositions";
 
 /**
@@ -32,9 +30,7 @@ import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPosi
  * portfolio, then up to two things it found in the member's own holdings and
  * one question (the biggest loss from cost, else the largest position),
  * which the member answers in Today's composer (Falcon AI keeps the answer as
- * their thesis for that ticker). Beside Falcon's name, its return (the same
- * figure as Total Return on the Falcon vs Yours card at its default range);
- * under the text, the portfolio's allocation.
+ * their thesis for that ticker). Under the text, the portfolio's allocation.
  *
  * The findings and the question are written once per set of positions by
  * POST /api/today/meet and kept as user_metadata.analyst_meet_v1 (the
@@ -48,7 +44,7 @@ import { useHiddenValues, yourSide, type TodayPositionsModel } from "./TodayPosi
  * paper portfolio (the paper account, a cash balance the member picks).
  *
  * After Meet Falcon come the Analyst Office's posts (feed_items: morning
- * notes, alerts, the Twin's paper trades, job results; ./FeedPosts.tsx,
+ * notes, alerts, job results; ./FeedPosts.tsx,
  * fetched and kept fresh by ./feed-store.ts), in one list by time. Once
  * Falcon AI saves the answer to Meet Falcon's question (thesis_save), the
  * answer and Falcon's saved line show under it (the thesis talk's thread); an
@@ -71,12 +67,10 @@ export function TodayFeed({ model, surface, signedIn }: { model: TodayPositionsM
 
 function PortfolioFeed({ model, surface, signedIn }: { model: TodayPositionsModel; surface: string; signedIn: boolean }) {
   const hidden = useHiddenValues();
-  const twin = useMemo(() => falconTwin(yourSide(model)), [model]);
-  // The card's default range ("All", since the first snapshot): its first moment is when Falcon's copy started.
-  const { answer } = useTwinHistory("All", model.currency, true);
-  const curves = useMemo(() => (answer ? twinCurves(answer.points, twin, Math.max(answer.at, Date.now()), answer.firstAt) : null), [answer, twin]);
-  const returns = twinReturns(twin, curves && curves.points.length > 1 ? curves : null);
-  const alloc = useMemo(() => allocation(twin.falcon.holdings), [twin]);
+  const yours = useMemo(() => yourSide(model), [model]);
+  // The card's default range ("All", since the first snapshot): its first moment is when the portfolio was first saved.
+  const { answer } = usePortfolioHistory("All", model.currency, true);
+  const alloc = useMemo(() => allocation(yours.holdings), [yours]);
   const posts = feedPosts({ hasPortfolio: alloc.slices.length > 0, startedAt: answer?.firstAt ?? null });
   const now = useNow();
   const member = useMember(signedIn);
@@ -96,12 +90,12 @@ function PortfolioFeed({ model, surface, signedIn }: { model: TodayPositionsMode
           <StoredPost key={e.key} item={e.item} now={now} onSeen={store.markSeen} onDismiss={store.dismiss} />
         ) : (
           <article key={e.key} aria-labelledby={`feed-${e.post.id}`} className="py-5 first:pt-0">
-            <PostHeader createdAt={e.post.createdAt} now={now} ret={returns.falcon} retTitle={returns.basis === "cost" ? "Falcon Duo's return since what was paid" : "Falcon Duo's return since it started"} />
+            <PostHeader createdAt={e.post.createdAt} now={now} />
             <h2 id={`feed-${e.post.id}`} className="mt-3 text-fs-16 font-semibold leading-fs-22 text-fore">
               Meet Falcon
             </h2>
             <MeetText member={member} record={meet.record} />
-            <AllocationCard alloc={alloc} twin={twin} currency={model.currency} hidden={hidden} surface={surface} />
+            <AllocationCard alloc={alloc} value={yours.value} currency={model.currency} hidden={hidden} surface={surface} />
             {question && (!signedIn || store.loaded) ? (
               <ThesisTalk key={meet.record?.key} thread={store.payload.meet} onThread={(t) => onThread(store, t, meet.markAnswered)} legacyAnswered={meet.answered} legacyLine={answeredLine(question.ticker)} />
             ) : null}
@@ -255,7 +249,7 @@ function IntroFeed({ signedIn }: { signedIn: boolean }) {
       {mergeFeed([], store.payload.items).map((e) => (e.kind === "stored" ? <StoredPost key={e.key} item={e.item} now={now} onSeen={store.markSeen} onDismiss={store.dismiss} /> : null))}
       {posts.map((p) => (
         <article key={p.id} aria-labelledby={`feed-${p.id}`} className="py-5 first:pt-0">
-          <PostHeader createdAt={p.createdAt} now={now} ret={null} retTitle="" />
+          <PostHeader createdAt={p.createdAt} now={now} />
           <h2 id={`feed-${p.id}`} className="mt-3 text-fs-16 font-semibold leading-fs-22 text-fore">
             Meet Falcon
           </h2>
@@ -315,12 +309,11 @@ function useNow(): number {
   return now;
 }
 
-function PostHeader({ createdAt, now, ret, retTitle }: { createdAt: number | null; now: number; ret: number | null; retTitle: string }) {
+function PostHeader({ createdAt, now }: { createdAt: number | null; now: number }) {
   return (
     <div className="flex items-center gap-2.5">
       <FalconBadge size={36} />
       <span className="text-fs-14 font-semibold text-fore">Falcon</span>
-      {ret !== null ? <ReturnBadge pct={ret} title={retTitle} /> : null}
       {createdAt !== null ? (
         <time dateTime={new Date(createdAt).toISOString()} title={fullTime(createdAt)} className="ml-auto shrink-0 text-fs-13 tabular-nums text-quiet">
           {relativeTime(createdAt, now)}
@@ -329,20 +322,6 @@ function PostHeader({ createdAt, now, ret, retTitle }: { createdAt: number | nul
     </div>
   );
 }
-
-/** Falcon's return as plain text in the move's colour with a straight arrow: "↓ -6.12%", "↑ +11.80%". */
-function ReturnBadge({ pct, title }: { pct: number; title: string }) {
-  const t = Math.abs(pct) < 0.005 ? "flat" : tone(pct);
-  const Arrow = t === "down" ? ArrowDown : ArrowUp;
-  return (
-    <span title={title} className={`inline-flex items-center gap-0.5 text-fs-13 font-semibold tabular-nums ${TONE_TEXT[t]}`}>
-      {t === "flat" ? null : <Arrow width={13} height={13} strokeWidth={2.5} aria-hidden />}
-      {pctText(t === "flat" ? 0 : pct, 2)}
-    </span>
-  );
-}
-
-const TONE_TEXT = { up: "text-up", down: "text-down", flat: "text-quiet" } as const;
 
 /* ------------------------------------------------------------------ allocation */
 
@@ -377,14 +356,14 @@ function centre(alloc: Allocation): { value: string; label: string } {
 }
 
 /** The allocation, on the Today cards' own surface (`surface`, TodayHome's CONNECT_SURFACE) with their padding and title. */
-function AllocationCard({ alloc, twin, currency, hidden, surface }: { alloc: Allocation; twin: Twin; currency: string; hidden: boolean; surface: string }) {
+function AllocationCard({ alloc, value, currency, hidden, surface }: { alloc: Allocation; value: number; currency: string; hidden: boolean; surface: string }) {
   const mid = centre(alloc);
   const slices = useMemo(() => alloc.slices.map((s) => ({ key: s.key, label: sliceLabel(s), value: s.weight, color: { light: sliceColor(s).light, dark: sliceColor(s).dark } })), [alloc]);
   return (
     <section aria-label="Allocation" className={`mt-4 rounded-xl p-5 [container-type:inline-size] ${surface}`}>
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-fs-16 font-semibold leading-fs-22 text-fore">Allocation</h3>
-        <span className="text-fs-16 font-semibold leading-fs-22 tabular-nums text-fore">{hidden ? HIDDEN : money(twin.falcon.value, currency, { digits: 0 })}</span>
+        <span className="text-fs-16 font-semibold leading-fs-22 tabular-nums text-fore">{hidden ? HIDDEN : money(value, currency, { digits: 0 })}</span>
       </div>
       <div className="mt-3 flex flex-col items-center gap-6 [@container(min-width:420px)]:flex-row [@container(min-width:420px)]:items-center">
         <AllocationDonut slices={slices} centerValue={mid.value} centerCaption={mid.label} size={DONUT_SIZE} formatValue={weightText} />

@@ -6,8 +6,7 @@
  * Pure.
  *
  * Env (all optional; nothing paid runs on a schedule unless switched on):
- *   OFFICE_SCHEDULES=1           scheduled company and user layer work (morning, alerts, twin rounds)
- *   OFFICE_TWIN=1                Twin decision rounds
+ *   OFFICE_SCHEDULES=1           scheduled company and user layer work (morning, alerts)
  *   OFFICE_REQUESTED_DISABLED=1  stop member-started jobs (office_run)
  *   OFFICE_CAP_COMPANY_USD       daily cap, shared work        (default 10)
  *   OFFICE_CAP_USER_USD          daily cap, per-member work    (default 10)
@@ -28,7 +27,6 @@ export type MemberPlan = "early" | "paid" | "admin";
 
 export type OfficeConfig = {
   schedulesOn: boolean;
-  twinOn: boolean;
   requestedOn: boolean;
   /** Dollars per New York day, per budget layer. */
   capsUsd: Record<JobLayer, number>;
@@ -52,7 +50,6 @@ const amount = (v: string | undefined, d: number) => {
 export function officeConfig(env: Record<string, string | undefined> = process.env): OfficeConfig {
   return {
     schedulesOn: flag(env.OFFICE_SCHEDULES),
-    twinOn: flag(env.OFFICE_TWIN),
     requestedOn: !flag(env.OFFICE_REQUESTED_DISABLED),
     capsUsd: {
       company: amount(env.OFFICE_CAP_COMPANY_USD, DEFAULT_CAPS_USD.company),
@@ -135,37 +132,6 @@ export function estimateJobUsd(queue: Queue, o: EstimateOptions = {}): number {
   if (queue !== "compliance" && !CODE_REVIEWED_QUEUES.includes(queue)) usd += queueCallUsd("compliance");
   if (o.withFollowUps && queue === "research") usd += queueCallUsd("quant") + queueCallUsd("compliance");
   return Math.round(usd * ESTIMATE_MARGIN * 1e6) / 1e6;
-}
-
-/** The Twin's build round: one Opus call over the candidates (about 180 stocks and 30 funds with their figures) and up to 20 trade documents, each with a Sonnet review. */
-export const TWIN_BUILD_TOKENS = { input: 30_000, output: 12_000, documents: 20 } as const;
-
-/** The models Falcon Duo's settings pick (duo-config.ts agents, switches.compliance); the defaults price as before. */
-export type TwinPricing = { buildModel?: string; buildMaxTokens?: number; decisionModel?: string; complianceModel?: string; complianceByModel?: boolean };
-
-/** Falcon Duo's settings as the estimates read them. Pure. */
-export function twinPricing(c: { agents: Record<"build" | "decision" | "compliance", { model: string; maxTokens: number }>; switches: { compliance: "model" | "code" } }): TwinPricing {
-  return { buildModel: c.agents.build.model, buildMaxTokens: c.agents.build.maxTokens, decisionModel: c.agents.decision.model, complianceModel: c.agents.compliance.model, complianceByModel: c.switches.compliance === "model" };
-}
-
-const callUsd = (model: string, t: { input: number; output: number }) => costOf(model, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: t.input, outputTokens: t.output, thinkingTokens: 0 });
-
-/** One Compliance review of a Twin trade document, on the settings' model (none when its compliance is code only). Pure. */
-function twinReviewUsd(p: TwinPricing): number {
-  if (p.complianceByModel === false) return 0;
-  return p.complianceModel ? callUsd(p.complianceModel, QUEUE_TOKENS.compliance) : queueCallUsd("compliance");
-}
-
-/** The build round's estimate, with margin; `p` prices the settings' models (the output at most the build's token ceiling). Pure. */
-export function estimateTwinBuildUsd(p: TwinPricing = {}): number {
-  const call = callUsd(p.buildModel ?? MODEL_OPUS, { input: TWIN_BUILD_TOKENS.input, output: Math.min(TWIN_BUILD_TOKENS.output, p.buildMaxTokens ?? TWIN_BUILD_TOKENS.output) });
-  return Math.round((call + TWIN_BUILD_TOKENS.documents * twinReviewUsd(p)) * ESTIMATE_MARGIN * 1e6) / 1e6;
-}
-
-/** A decision round's estimate (the twin queue's job), with margin: estimateJobUsd("twin") with the settings' models. Pure. */
-export function estimateTwinRoundUsd(p: TwinPricing = {}): number {
-  const call = p.decisionModel ? callUsd(p.decisionModel, QUEUE_TOKENS.twin) : queueCallUsd("twin");
-  return Math.round((call + twinReviewUsd(p)) * ESTIMATE_MARGIN * 1e6) / 1e6;
 }
 
 /* ------------------------------------------------------------------ retries */

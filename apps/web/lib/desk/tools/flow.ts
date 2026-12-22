@@ -5,8 +5,8 @@
  * 13:00 on early-close days, plus 5 s so the closing cross is in).
  *
  * Side: Databento's `side` on a trade is the aggressor (B = buyer lifted the
- * offer, A = seller hit the bid, N = none), as the engine's flow study reads
- * it (packages/engine/src/options/flow.ts). Side-less prints in the opening
+ * offer, A = seller hit the bid, N = none), as the engine's flow study read
+ * it (removed 2026-12-22). Side-less prints in the opening
  * 2 s or at/after the close are the crosses; they count in volume, never in
  * the delta, and are left out of the large prints.
  *

@@ -13,6 +13,4 @@ export * from "./runs.ts";
 export * from "./docs.ts";
 export * from "./feed.ts";
 export * from "./theses.ts";
-export * from "./twin.ts";
-export * from "./duo-config.ts";
 export { docFromRow, jobFromRow, iso } from "./rows.ts";

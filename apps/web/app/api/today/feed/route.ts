@@ -30,7 +30,7 @@ export const runtime = "nodejs";
 
 const DEV = process.env.NODE_ENV === "development";
 const NO_STORE = { "Cache-Control": "no-store" };
-const LISTED: FeedKind[] = ["message", "morning_note", "alert", "twin_trade", "job_result", "thesis"];
+const LISTED: FeedKind[] = ["message", "morning_note", "alert", "job_result", "thesis"];
 const UUID = /^[0-9a-f-]{36}$/i;
 
 /** Meet Falcon's thread: the member's first_message item and its replies, or null. */

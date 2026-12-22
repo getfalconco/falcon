@@ -18,8 +18,8 @@
  *                     the latest stored brief, then one immutable row in
  *                     public.today_briefs (migration 20261215_today_briefs.sql)
  *                     with its facts, the model's raw answer and the problems.
- *                     Run by the engine CLI today-brief (GitHub Actions); never
- *                     on a page load.
+ *                     Its engine CLI (today-brief) was removed on 2026-12-22;
+ *                     never on a page load.
  *   servedBrief       what GET /api/today/brief returns: the latest stored
  *                     brief, or, while the table is missing or the job has not
  *                     run for a while, the code template built here (no model

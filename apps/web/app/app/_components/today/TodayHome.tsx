@@ -13,7 +13,6 @@ import { askFalconAI, showFalconChats } from "../lab/app-bridge";
 import { IMAGE_TYPES, MAX_IMAGES } from "../lab/images";
 import { useCalmMotion } from "../lab/motion";
 import { ICON_STROKE } from "../Sidebar";
-import HedgeFundBanner, { useHedgeFundCard } from "../HedgeFundBanner";
 import { requireSupabase } from "@/lib/supabase";
 import { savedSetup, setupDue } from "@/lib/today/setup-due";
 import { AnalystSetup, usePreviewSetup } from "./AnalystSetup";
@@ -22,7 +21,6 @@ import { TodayFeed } from "./TodayFeed";
 import { TopFade } from "./TopFade";
 import { TodayPositions, useTodayPositions } from "./TodayPositions";
 import { TiltedTiles, type TiltedTile } from "./TiltedTiles";
-import { DuoRings } from "./DuoRings";
 import { useDuo } from "./duo-store";
 import { useOfficeRun, type OfficeRun } from "./office-run";
 import { useMediaQuery } from "@/components/ui/status-bar-utils/use-media-query";
@@ -84,13 +82,10 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
   // The card stack, when shown on arrival, is the first step and the rest
   // come one step later. Fixed at mount: a delay changed under a running entrance would restart it.
   const [first] = useState(() => (showConnect || showHoldings ? 1 : 0));
-  const card = useHedgeFundCard();
-  const corner = useCornerCard(pageRef);
   // The two columns are laid out while the holdings load too, so the main column does not move when the card comes.
   // Off while the setup has the page's place, so the page is measured again when it comes back.
-  const side = useSideColumn(pageRef, (!!positions || positionsPending) && !setup.open, card.show ? corner : null);
+  const side = useSideColumn(pageRef, (!!positions || positionsPending) && !setup.open);
   const footRef = useRef<HTMLDivElement>(null);
-  const lift = useComposerLift(pageRef, footRef, !setup.open && card.show ? corner : null);
   useFootClearance(pageRef, footRef, !setup.open);
   // While the setup is open it is the Dashboard's page: the rail keeps Dashboard selected, and going elsewhere and
   // back finds it still open. It is left by the header's back arrow (Today) or by Start Falcon.
@@ -113,7 +108,6 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
   // warm off-white (a lifted dark surface in dark) so the white composer stands out. On each mount the blocks come in
   // one after another (.today-in in globals.css).
   return (
-    <>
     <div
       ref={pageRef}
       // No bottom padding: the composer (pinned at the main column's foot) keeps its own margin to the pane's bottom.
@@ -160,7 +154,7 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
           >
             {/* 8px wider than the column on each side, so the edges and shadows of cards scrolling under it never peek out.
                 flow-root keeps any child's top margin inside, so the solid background starts right where the fade ends. */}
-            <div className={`flow-root -mx-2 px-2 pb-8 ${TODAY_BG} max-lg:pb-3`} style={lift ? { paddingBottom: CORNER_EDGE + lift } : undefined}>
+            <div className={`flow-root -mx-2 px-2 pb-8 ${TODAY_BG} max-lg:pb-3`}>
               <div className="today-in" style={entranceDelay(first + 1)}>
                 <Composer />
               </div>
@@ -168,93 +162,19 @@ export function TodayHome({ signedIn, setup }: { signedIn: boolean; setup: Today
           </div>
         </div>
         {positions && side ? (
-          // Next to the main column, top-aligned with the first card and held in view while the page scrolls, clear of the
-          // hedge fund card when that card is below it.
+          // Next to the main column, top-aligned with the first card and held in view while the page scrolls.
           <div className="today-in sticky top-0 flex shrink-0 flex-col" style={{ ...entranceDelay(first), width: side.width, maxHeight: side.maxHeight }}>
             <TodayPositions model={positions} surface={CONNECT_SURFACE} column />
           </div>
         ) : null}
       </div>
     </div>
-    {card.show && corner ? (
-      // Fixed in the pane's bottom right corner, outside the scrolling page, so it is always in view.
-      <HedgeFundBanner
-        width={corner.width}
-        onDismiss={card.dismiss}
-        className="today-in absolute z-20"
-        style={{ ...entranceDelay(first + 4), right: corner.right, bottom: CORNER_EDGE }}
-      />
-    ) : null}
-    </>
   );
-}
-
-/* --------------------------------------------------- hedge fund card */
-
-/** Margin from the pane's edges (the page's own right padding). */
-const CORNER_EDGE = 32;
-
-type CornerPlace = { width: number; height: number; right: number };
-
-/** The card's width by the Today pane's width: smaller where the text column leaves less room (2:1 throughout). */
-function cornerWidth(pane: number): number {
-  return pane >= 1400 ? 360 : pane >= 1150 ? 330 : 300;
-}
-
-/**
- * The hedge fund card's size and place (HedgeFundBanner), fixed in the Today
- * pane's bottom right corner at every width: 300 to 360px wide by the pane's
- * width, `right` clear of the page's scrollbar. Null until measured.
- */
-function useCornerCard(pageRef: RefObject<HTMLDivElement>): CornerPlace | null {
-  const [place, setPlace] = useState<CornerPlace | null>(null);
-  useLayoutEffect(() => {
-    const page = pageRef.current;
-    if (!page) return;
-    const measure = () => {
-      const width = cornerWidth(page.offsetWidth);
-      const right = CORNER_EDGE + page.offsetWidth - page.clientWidth;
-      setPlace((p) => (p && p.width === width && p.right === right ? p : { width, height: width / 2, right }));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(page);
-    return () => ro.disconnect();
-  }, [pageRef]);
-  return place;
-}
-
-/**
- * Extra room under the composer where the hedge fund card would cover it: on
- * narrow panes the main column runs under the card's corner, so the composer
- * rises to 16px above the card there. 0 when the two do not meet, or with no
- * card (`corner` null).
- */
-function useComposerLift(pageRef: RefObject<HTMLDivElement>, footRef: RefObject<HTMLDivElement>, corner: CornerPlace | null): number {
-  const [lift, setLift] = useState(0);
-  useLayoutEffect(() => {
-    const page = pageRef.current;
-    const foot = footRef.current;
-    if (!page || !foot || !corner) {
-      setLift(0);
-      return;
-    }
-    const measure = () => {
-      const right = foot.getBoundingClientRect().right - page.getBoundingClientRect().left;
-      setLift(right + 16 > page.offsetWidth - corner.right - corner.width ? corner.height + 16 : 0);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(page);
-    ro.observe(foot);
-    return () => ro.disconnect();
-  }, [pageRef, footRef, corner]);
-  return lift;
 }
 
 /**
  * The page's scroll padding at its foot: the composer's measured height (its
- * box, the fade over it and any lift), so focusing or revealing an item near the end
+ * box and the fade over it), so focusing or revealing an item near the end
  * (the Meet Falcon reply box, the paper balance field) scrolls it fully above
  * the composer instead of behind it.
  */
@@ -294,13 +214,13 @@ type SidePlace = { left: number; width: number; gap: number; maxHeight: number }
  * Where the positions card goes on a page `w` wide: right beside the main
  * column, the two centered on the page as one block (the same room left and
  * right, at least 32px); the gap between them 48px, down to 32px when the
- * page is tight; the card as wide as the hedge fund card (300 to 360px),
- * down to 300px when the page is tight. Null when even that does not fit:
+ * page is tight; the card 300 to 360px wide by the page's width, down to
+ * 300px when the page is tight. Null when even that does not fit:
  * the card goes under the main column.
  */
 function sidePlace(w: number): { left: number; width: number; gap: number } | null {
   const free = w - PAGE_PAD_R - MAIN_W - SIDE_GAP - MIN_LEFT;
-  const width = Math.max(SIDE_MIN, Math.min(SIDE_MAX, cornerWidth(w), free));
+  const width = Math.max(SIDE_MIN, Math.min(SIDE_MAX, w >= 1400 ? 360 : w >= 1150 ? 330 : 300, free));
   if (free < width) return null;
   const gap = Math.min(SIDE_GAP_MAX, SIDE_GAP + free - width);
   return { left: Math.round((w - MAIN_W - gap - width) / 2), width, gap };
@@ -308,12 +228,11 @@ function sidePlace(w: number): { left: number; width: number; gap: number } | nu
 
 /**
  * The positions card's place beside the main column (sidePlace), measured
- * from the Today page; its height stops above the hedge fund card when that
- * card shows below it (`corner`), else 40px above the page's bottom. Null
+ * from the Today page; its height stops 40px above the page's bottom. Null
  * while there is no card, before the first measure, or on a page too narrow
  * for two columns.
  */
-function useSideColumn(pageRef: RefObject<HTMLDivElement>, enabled: boolean, corner: CornerPlace | null): SidePlace | null {
+function useSideColumn(pageRef: RefObject<HTMLDivElement>, enabled: boolean): SidePlace | null {
   const [place, setPlace] = useState<SidePlace | null>(null);
   useLayoutEffect(() => {
     const page = pageRef.current;
@@ -324,17 +243,14 @@ function useSideColumn(pageRef: RefObject<HTMLDivElement>, enabled: boolean, cor
     const measure = () => {
       const at = sidePlace(page.offsetWidth - SCROLLBAR_ROOM);
       const top = Number.parseFloat(getComputedStyle(page).paddingTop) || 0;
-      // The hedge fund card sits in the pane's bottom right corner: the column stops above it only where the two overlap.
-      const below = !!at && !!corner && at.left + MAIN_W + at.gap + at.width + 16 > page.offsetWidth - corner.right - corner.width;
-      const bottom = below && corner ? corner.height + CORNER_EDGE + 16 : 40;
-      const next = at ? { ...at, maxHeight: Math.max(240, page.clientHeight - top - bottom) } : null;
+      const next = at ? { ...at, maxHeight: Math.max(240, page.clientHeight - top - 40) } : null;
       setPlace((p) => (p && next && p.left === next.left && p.width === next.width && p.gap === next.gap && p.maxHeight === next.maxHeight ? p : next));
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(page);
     return () => ro.disconnect();
-  }, [pageRef, enabled, corner]);
+  }, [pageRef, enabled]);
   return place;
 }
 
@@ -756,9 +672,8 @@ const LATER_BTN = `mt-4 inline-flex h-8 items-center rounded-md border border-li
 
 /**
  * The Activate popup for Falcon Duo, at the top of the card stack. Start Duo
- * switches Duo on (the copy is taken from the portfolio now; the first round
- * runs in the next build window); Not now keeps it away for a week. Both
- * close the card. On wide cards the Duo mark sits on its right.
+ * switches Duo on (only the switch is kept: Duo no longer runs); Not now
+ * keeps it away for a week. Both close the card.
  */
 function DuoCard({ onClose }: { onClose: () => void }) {
   const duo = useDuo();
@@ -768,7 +683,6 @@ function DuoCard({ onClose }: { onClose: () => void }) {
   };
   return (
     <section aria-labelledby="today-duo-title" className={`${CONNECT_SURFACE} relative overflow-hidden rounded-xl p-5 [container-type:inline-size]`}>
-      <DuoRings show="[@container(min-width:700px)]:block" />
       <div className="relative max-w-[520px] [@container(min-width:700px)]:max-w-[470px]">
         <p className="text-fs-12 font-semibold uppercase tracking-[0.06em] text-quiet">Activate</p>
         <h2 id="today-duo-title" className="mt-1 text-fs-16 font-semibold leading-fs-22 text-fore">

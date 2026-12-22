@@ -284,27 +284,3 @@ describe("building matchups", () => {
     assert.equal(buildEarningsMatchup({ ticker: "NVDA", eventDate: "2026-11-18", realizedRawPct: null, realizedAbnPct: null, window: "d0" }, null, past), null);
   });
 });
-
-describe("forecast_matchups rows", () => {
-  it("creation and outcome columns round-trip through matchupFromRow; pending rows have no outcome", async () => {
-    const { creationRow, outcomeRow, matchupFromRow } = await import("../src/study/scoreboard-store.ts");
-    const straddle = { implied_move: 0.06, expiry: "2026-11-20", strike: 100, call_mid: 3.1, put_mid: 2.9, spot: 100, as_of: "2026-11-17T20:45:00.000Z", dte: 3 };
-    const past = [4, 6, 5, 7, 8].map((p, i) => ({ date: `2025-0${i + 1}-15`, pct: p }));
-    const pending = buildEarningsMatchup({ ticker: "ABC", eventDate: "2026-11-18", realizedRawPct: null, realizedAbnPct: null, window: "d0" }, straddle, past)!;
-    const row = creationRow(pending, { eventId: "0000-1", spot: 100, optionsSession: "2026-11-17", straddle });
-    assert.equal(row.key, "earn:ABC:2026-11-18");
-    assert.equal(row.market_method, "earnings_straddle");
-    assert.equal(row.units, "raw");
-    assert.equal(row.straddle, JSON.stringify(straddle));
-    assert.equal(outcomeRow(pending), null);
-    const back = matchupFromRow({ ...row, created_at: new Date(String(row.created_at)), base_date: new Date(`${row.base_date}T00:00:00Z`) }, { rawPct: -9, abnPct: -8, benchmark: "XLK" });
-    assert.equal(back.baseDate, "2026-11-17");
-    const o = outcomeRow(back, "yahoo")!;
-    close(o.realized_raw_pct as number, -9, 1e-12);
-    close(o.benchmark_pct as number, -1, 1e-12);
-    close(o.ratio as number, 1.5, 1e-9);
-    close(o.market_err as number, 3, 1e-9);
-    close(o.falcon_err as number, 3, 1e-9); // trailing mean of |4,6,5,7,8| = 6
-    assert.equal(o.dir_hit, null);
-  });
-});

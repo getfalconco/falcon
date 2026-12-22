@@ -206,18 +206,6 @@ async function readSource(id: SourceId, errors: Errors, nowMs: number): Promise<
       const f = s?.s ? await one<{ f: Date | null }>(`select max(fetched_at) f from public.short_interest where settlement_date = $1::date`, [s.s]) : null;
       return { latest: { day: s?.s ?? null }, lastDay: s?.s ?? null, detail: f?.f ? `settlement ${s!.s}, fetched ${fmtUtc(f.f)}` : null };
     }
-    case "eia_hourly": {
-      const r = await one<{ h: Date | null }>(`select max(hour_utc) h from public.power_hourly`);
-      return { latest: { at: ms(r?.h) }, lastAt: iso(r?.h) };
-    }
-    case "eia_daily": {
-      const r = await one<{ d: string | null }>(`select ${DAY_SQL("max(day)")} d from public.power_daily`);
-      return { latest: { day: r?.d ?? null }, lastDay: r?.d ?? null };
-    }
-    case "tsa": {
-      const r = await one<{ d: string; u: Date }>(`select day::text d, updated_at u from public.tsa_daily order by day desc limit 1`);
-      return { latest: { day: r?.d ?? null }, lastDay: r?.d ?? null, detail: r ? `stored ${fmtUtc(r.u)}` : null };
-    }
     case "wikimedia": {
       const r = await one<{ d: string | null }>(`select ${DAY_SQL("max(day)")} d from public.attention_daily`);
       return { latest: { day: r?.d ?? null }, lastDay: r?.d ?? null };
@@ -429,8 +417,6 @@ const DATE_SQL: Partial<Record<SourceId, string>> = {
   options: `select as_of::text d, min(created_at) a, count(*)::int n from public.options_daily where as_of >= $1::date group by 1`,
   prices: `select date::text d, min(created_at) a, count(*)::int n from public.prices_daily where date >= $1::date group by 1`,
   finra: `select settlement_date::text d, min(fetched_at) a, count(*)::int n from public.short_interest where settlement_date >= $1::date group by 1`,
-  tsa: `select day::text d, min(updated_at) a, count(*)::int n from public.tsa_daily where day >= $1::date group by 1`,
-  eia_daily: `select day::text d, null::timestamptz a, count(*)::int n from public.power_daily where day >= $1::date group by 1`,
   wikimedia: `select day::text d, null::timestamptz a, count(*)::int n from public.attention_daily where day >= $1::date group by 1`,
 };
 
@@ -543,12 +529,6 @@ async function buildHistory(): Promise<HistoryData> {
             sparkUnit: "rows per day",
             volume: newest ? { value: newest.n, unit: "rows" } : null,
           };
-        } else if (def.id === "eia_hourly") {
-          const list = await rows<{ h: Date; n: number }>(`select date_trunc('hour', hour_utc) h, count(*)::int n from public.power_hourly where hour_utc >= $1 group by 1`, [new Date(nowMs - 30 * 3_600_000).toISOString()]);
-          const buckets = list.map((r) => ({ hourMs: new Date(r.h).getTime(), n: r.n, firstMs: 0, lastMs: 0, valueMs: 0 }));
-          // EIA trails a few hours: the window ends 6 hours back so the line does not always dip to zero.
-          const spark = hourlyCounts(buckets, nowMs - 6 * 3_600_000);
-          sources[def.id] = { days: null, spark, sparkUnit: "rows per hour", volume: { value: spark.reduce((a, b) => a + b, 0), unit: "24h" } };
         }
       } catch (err) {
         notes.push(`Daily bars for ${def.label}: ${clean(err)}`);

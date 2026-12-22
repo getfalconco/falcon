@@ -93,17 +93,6 @@ export async function openMeetQuestion(userId: string | null): Promise<MeetQuest
   }
 }
 
-/** Last prices for tickers (live, else the stored close), keyed by ticker. */
-async function lastPrices(tickers: string[]): Promise<Record<string, number>> {
-  const quotes = await quotesFor([], tickers);
-  const out: Record<string, number> = {};
-  for (const t of tickers) {
-    const q = quotes[/^[A-Z]+\.[A-Z]$/.test(t) ? t.replace(".", "-") : t];
-    if (q && typeof q.price === "number") out[t] = q.price;
-  }
-  return out;
-}
-
 /** The office tools' context for one request: the database, settings and the member's lazy reads (each read at most once). */
 export function officeToolContext(userId: string | null): OfficeToolContext {
   let holdings: Promise<OfficeHoldings | null> | null = null;
@@ -114,6 +103,5 @@ export function officeToolContext(userId: string | null): OfficeToolContext {
     config: officeSettings(),
     plan: () => (plan ??= userId ? memberEmail(userId).then((email) => planOf({ email }), () => planOf({ email: null })) : Promise.resolve(planOf({ email: null }))),
     holdings: () => (holdings ??= userId ? memberHoldings(userId) : Promise.resolve(null)),
-    prices: lastPrices,
   };
 }

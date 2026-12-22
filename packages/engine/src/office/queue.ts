@@ -18,7 +18,6 @@
 import { hostname } from "node:os";
 import { estimateJobUsd, isNoCreditError, retryDelaySeconds, type EstimateOptions, type MemberPlan, type OfficeConfig } from "./budget.ts";
 import { callFn, type Db } from "./db.ts";
-import { duoMasterOn, loadDuoConfig, type DuoConfig } from "./duo-config.ts";
 import { cleanTickers, jobDedupeKey, nyDay } from "./keys.ts";
 import { jobFromRow, type Row } from "./rows.ts";
 import { TERMINAL_STATES, type EnqueueOutcome, type EnqueueRequest, type Job, type JobStep, type JobView, type Queue } from "./types.ts";
@@ -33,8 +32,6 @@ export type EnqueueOptions = {
   estimateUsd?: number;
   estimate?: EstimateOptions;
   nowMs?: number;
-  /** Falcon Duo's settings for a twin job's master switch (loaded with loadDuoConfig when absent). */
-  duo?: DuoConfig;
 };
 
 /** The enqueue function's argument for a request. Pure. */
@@ -70,13 +67,13 @@ export function enqueueParams(req: EnqueueRequest, o: EnqueueOptions): Record<st
  * (free), or refuses it (logged as a refused row) when the member's limit or
  * the layer's cap would be passed. Scheduled work is refused, unlogged,
  * while OFFICE_SCHEDULES is off, member-started work while
- * OFFICE_REQUESTED_DISABLED is on, and twin jobs while Falcon Duo is off
- * (its settings' master switch over OFFICE_TWIN, duo-config.ts duoMasterOn).
+ * OFFICE_REQUESTED_DISABLED is on, and twin jobs always (Falcon Duo no
+ * longer runs; the queue name stays for old rows).
  */
 export async function enqueueJob(db: Db, req: EnqueueRequest, o: EnqueueOptions): Promise<EnqueueOutcome> {
   const disabled = { outcome: "refused", reason: "disabled", job: null, used: null, spentUsd: null } as const;
   if ((req.source === "schedule" && !o.config.schedulesOn) || (req.layer === "requested" && !o.config.requestedOn)) return disabled;
-  if (req.queue === "twin" && !duoMasterOn(o.duo ?? (await loadDuoConfig(db)).config, o.config.twinOn)) return disabled;
+  if (req.queue === "twin") return disabled;
   const r = await callFn<{ outcome: string; reason: string | null; job: Row; used: number | null; spent_usd: number | null }>(db, "office_job_enqueue", enqueueParams(req, o));
   if (!r) throw new Error("office_job_enqueue returned nothing");
   const job = jobFromRow(r.job);

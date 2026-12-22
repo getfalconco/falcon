@@ -36,6 +36,8 @@ const RETIRED_WELCOME = /^\/welcome(\/.*)?$/;
 /** The admin's pages (app/admin) and API (app/api/admin): served only by the admin host. */
 const ADMIN_PAGES = /^\/admin(\/|$)/;
 const ADMIN_API = /^\/api\/admin(\/|$)/;
+/** The Kestrel operations panel (app/admin/(panel)/kestrel): 404, not the sign-in page, without an admin session. */
+const KESTREL_PAGES = /^\/admin\/kestrel(\/|$)/;
 /** The one admin API that works signed out (it signs in); it checks the session itself otherwise. */
 const ADMIN_SESSION_API = /^\/api\/admin\/session\/?$/;
 
@@ -44,7 +46,7 @@ const ADMIN_SESSION_API = /^\/api\/admin\/session\/?$/;
  * tables, and the Graph's filing graph and options data (/api/graph,
  * /api/options). The admin host serves them to a signed-in admin only.
  */
-const DATABASE_API = /^\/api\/(news|news\/process|vessels|chokepoints|attention|short-interest|power-passengers|graph|options)\/?$/;
+const DATABASE_API = /^\/api\/(news|news\/process|vessels|chokepoints|attention|short-interest|graph|options)\/?$/;
 /**
  * Of those, the ones nothing outside the admin calls: every other host answers
  * 404 (localhost under `next dev` serves them to a signed-in admin, for
@@ -54,7 +56,7 @@ const DATABASE_API = /^\/api\/(news|news\/process|vessels|chokepoints|attention|
  * /api/options (stock pages, Falcon AI and the iPhone app read them). The
  * admin-only routes check the admin session again (lib/admin/api.ts).
  */
-const ADMIN_ONLY_API = /^\/api\/(news\/process|vessels|attention|short-interest|power-passengers)\/?$/;
+const ADMIN_ONLY_API = /^\/api\/(news\/process|vessels|attention|short-interest)\/?$/;
 
 /** Static files (fonts, images, icons) are shared by every host. */
 const STATIC_FILE = /\.[^/]+$/;
@@ -78,6 +80,7 @@ async function hasAdminSession(request: NextRequest): Promise<boolean> {
 async function adminPage(request: NextRequest, page: string, base: { home: string; login: string }, rewrite: boolean): Promise<NextResponse> {
   const signedIn = await hasAdminSession(request);
   const isLogin = page === "/admin/login";
+  if (!signedIn && KESTREL_PAGES.test(page)) return notFound(request);
   if (!signedIn && !isLogin) return NextResponse.redirect(new URL(base.login, request.url));
   if (signedIn && isLogin) return NextResponse.redirect(new URL(base.home, request.url));
   const url = request.nextUrl.clone();

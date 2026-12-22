@@ -24,15 +24,16 @@ test("tickers normalize to the graph's form and bad ones are refused", () => {
 test("action tools become checked actions", () => {
   assert.deepEqual(actionFromTool("open_ticker", { ticker: "aapl" }), { type: "open_ticker", ticker: "AAPL" });
   assert.deepEqual(actionFromTool("open_dashboard", {}), { type: "open_dashboard" });
-  assert.deepEqual(actionFromTool("open_dashboard", { view: "sightings" }), { type: "open_sightings" });
   assert.throws(() => actionFromTool("show_in_graph", { ticker: "NVDA" }), ActionInputError, "the Graph moved to the admin");
-  assert.throws(() => actionFromTool("open_sighting", { card_id: "bad id with spaces" }), ActionInputError);
+  assert.throws(() => actionFromTool("open_sighting", { card_id: "c1" }), ActionInputError, "Sightings was removed");
   assert.throws(() => actionFromTool("delete_everything", {}), ActionInputError);
 });
 
 test("stream and storage actions are re-checked", () => {
-  const a = actionFromTool("open_sighting", { card_id: "c1", title: "NVDA beat" });
+  const a = actionFromTool("open_ticker", { ticker: "NVDA" });
   assert.deepEqual(parseAppAction(JSON.parse(JSON.stringify(a))), a);
+  assert.deepEqual(parseAppAction({ type: "open_sightings" }), { type: "open_dashboard" }, "saved Sightings actions open the Dashboard");
+  assert.equal(parseAppAction({ type: "open_sighting", cardId: "c1" }), null);
   assert.equal(parseAppAction({ type: "trade", ticker: "NVDA" }), null);
   assert.equal(parseAppAction({ type: "open_ticker", ticker: "not a ticker" }), null);
   assert.equal(parseAppAction({ type: "show_in_graph", ticker: "NVDA" }), null, "stored Graph actions are dropped");
@@ -53,11 +54,10 @@ test("labels and commands", () => {
 test("app context is trimmed and described", () => {
   assert.equal(cleanAppContext("nope"), null);
   assert.equal(cleanAppContext({}), null);
-  const c = cleanAppContext({ view: "Ticker page for NVDA", ticker: "nvda", tabs: ["NVDA", 3, "Graph"], focus: ["AAPL", "bad ticker!"], extra: "ignored", sighting: { id: "c1", title: "NVDA beat", ticker: "NVDA" } });
-  assert.deepEqual(c, { view: "Ticker page for NVDA", ticker: "NVDA", tabs: ["NVDA", "Graph"], focus: ["AAPL"], sighting: { id: "c1", title: "NVDA beat", ticker: "NVDA" } });
+  const c = cleanAppContext({ view: "Ticker page for NVDA", ticker: "nvda", tabs: ["NVDA", 3, "Graph"], focus: ["AAPL", "bad ticker!"], extra: "ignored" });
+  assert.deepEqual(c, { view: "Ticker page for NVDA", ticker: "NVDA", tabs: ["NVDA", "Graph"], focus: ["AAPL"] });
   const text = appContextText(c);
   assert.match(text, /Company on screen: NVDA/);
-  assert.match(text, /card_id c1/);
   assert.match(text, /Portfolio \(tickers the member imported, or their paper portfolio's\): AAPL/, "the focus field carries the portfolio");
   assert.equal(appContextText(null), "");
 });

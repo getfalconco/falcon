@@ -11,7 +11,6 @@ import {
   type OptionDefinition,
   type Quote,
 } from "../src/options/client.ts";
-import { aggregateFlow, quietAccumulation, type FlowDay } from "../src/options/flow.ts";
 import { bsmGreeks, bsmPrice, type Right } from "../src/options/math.ts";
 import { bs2002Price } from "../src/options/american.ts";
 import { callPutSpread, constantMaturityIv, DEFAULT_SURFACE_OPTIONS, expiryInstantMs, surfaceFeatures, xzzSkew, type ContractRow, type SurfaceInput } from "../src/options/surface.ts";
@@ -78,9 +77,6 @@ describe("record parsers (real KLAC records)", needs("klac-2026-11-13-raw.json")
     assert.ok(t.every((x) => ["B", "A", "N"].includes(x.side) && x.price > 0));
     const cross = t.find((x) => x.size > 1_000_000)!;
     assert.equal(cross.side, "N");
-    const flow = aggregateFlow(t);
-    assert.equal(flow.length, 1);
-    assert.equal(flow[0]!.auctionVolume, cross.size);
   });
 });
 
@@ -317,95 +313,5 @@ describe("surface helpers", () => {
     // Weights 200 and 20: (200 x 0.02 + 20 x -0.04) / 220.
     close(cw.value, (200 * 0.02 + 20 * -0.04) / 220, 1e-12);
     assert.equal(cw.pairs, 2);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Flow
-
-describe("order flow", () => {
-  const t = (iso: string, price: number, size: number, side: "B" | "A" | "N") => ({ tsMs: Date.parse(iso), price, size, side, publisherId: 2 });
-
-  it("aggregates by New York date, regular session, unknown side left out of signed numbers", () => {
-    const trades = [
-      t("2026-11-13T13:00:00Z", 100, 500, "B"), // 08:00 ET pre-market: dropped
-      t("2026-11-13T14:30:00.500Z", 100, 1000, "N"), // opening cross
-      t("2026-11-13T15:00:00Z", 100, 100, "B"),
-      t("2026-11-13T15:00:01Z", 101, 300, "B"),
-      t("2026-11-13T15:00:02Z", 100.5, 200, "A"),
-      t("2026-11-13T15:00:03Z", 100.6, 50, "N"), // hidden order
-      t("2026-11-13T21:00:00.2Z", 100.4, 5000, "N"), // closing cross
-      t("2026-11-14T00:30:00Z", 99, 700, "A"), // 19:30 ET after hours: dropped
-    ];
-    const [d] = aggregateFlow(trades);
-    assert.equal(d!.date, "2026-11-13");
-    assert.equal(d!.volume, 1000 + 100 + 300 + 200 + 50 + 5000);
-    assert.equal(d!.buyVolume, 400);
-    assert.equal(d!.sellVolume, 200);
-    assert.equal(d!.unknownVolume, 6050);
-    assert.equal(d!.auctionVolume, 6000);
-    close(d!.imbalance, 200 / 600, 1e-12);
-    close(d!.netSignedDollar, 100 * 100 + 101 * 300 - 100.5 * 200, 1e-9);
-    close(d!.signedShare, 600 / 6650, 1e-12);
-    // 00:30Z on the 14th is 19:30 ET on the 13th: same New York day when all sessions are kept.
-    const all = aggregateFlow(trades, { session: "all" });
-    assert.equal(all.length, 1);
-    assert.equal(all[0]!.volume, d!.volume + 500 + 700);
-  });
-
-  it("tick rule signs hidden trades but never auction prints", () => {
-    const trades = [
-      t("2026-11-13T14:30:00.500Z", 100, 1000, "N"),
-      t("2026-11-13T15:00:00Z", 100, 100, "B"),
-      t("2026-11-13T15:00:01Z", 100.2, 50, "N"), // uptick: buy
-      t("2026-11-13T15:00:02Z", 100.2, 50, "N"), // zero tick after uptick: buy
-      t("2026-11-13T15:00:03Z", 100.1, 70, "N"), // downtick: sell
-      t("2026-11-13T21:00:00.2Z", 99, 5000, "N"),
-    ];
-    const [d] = aggregateFlow(trades, { classify: "tick" });
-    assert.equal(d!.buyVolume, 200);
-    assert.equal(d!.sellVolume, 70);
-    assert.equal(d!.unknownVolume, 6000);
-  });
-
-  it("quiet accumulation: net buying on a flat price scores high; the same buying on a big move scores 0", () => {
-    const closes: Array<{ date: string; close: number }> = [];
-    const start = Date.parse("2026-06-01T12:00:00Z");
-    let p = 100;
-    for (let i = 0; i < 80; i++) {
-      if (i < 70) p *= 1 + (i % 2 ? 0.02 : -0.0196); // ~2% daily vol, then flat through the flow days
-      closes.push({ date: new Date(start + i * 86_400_000).toISOString().slice(0, 10), close: p });
-    }
-    const flowDays: FlowDay[] = closes.slice(70).map((c) => ({
-      date: c.date,
-      trades: 100,
-      volume: 1000,
-      buyVolume: 300,
-      sellVolume: 100,
-      unknownVolume: 600,
-      buyDollar: 30_000,
-      sellDollar: 10_000,
-      unknownDollar: 60_000,
-      auctionVolume: 0,
-      netSignedDollar: 20_000,
-      imbalance: 0.5,
-      dollarImbalance: 0.5,
-      signedShare: 0.4,
-      vwap: 100,
-    }));
-    const rows = quietAccumulation(flowDays, closes, { window: 5 });
-    assert.equal(rows.length, 6);
-    const r = rows[0]!;
-    close(r.imbalance, 0.5, 1e-12);
-    assert.equal(r.positiveDays, 5);
-    assert.ok(r.sigma! > 0.015 && r.sigma! < 0.025);
-    assert.ok(r.quiet, `zMove ${r.zMove}`);
-    close(r.zMove, 0, 1e-12);
-    close(r.score, 0.5, 1e-12);
-
-    const jumped = closes.map((c, i) => (i >= 70 ? { ...c, close: c.close * 1.15 } : c));
-    const moved = quietAccumulation(flowDays, jumped, { window: 5 })[0]!;
-    assert.equal(moved.quiet, false);
-    assert.equal(moved.score, 0);
   });
 });

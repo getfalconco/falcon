@@ -1,20 +1,33 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Fold } from "@/app/hedgefund/_components/RunCard";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { docKindWord, type CardLang, type OfficeDocRef } from "@/lib/office/job-card";
 import { readOfficeDoc, type DocRead } from "./office-client";
 
 /**
  * "How I found this" under a reply that used an office document (office_doc,
  * or office_job once done; lib/desk/tools/office.ts): opens the document's
- * evidence chain, read from /api/office/doc when first opened. The folds are
- * Falcon Fund's lineage folds (RunCard Fold), as Today's first look uses
- * them: the figures with their source and time, then the documents it rests
+ * evidence chain, read from /api/office/doc when first opened, in two folds
+ * (Fold): the figures with their source and time, then the documents it rests
  * on, nearest first. Inputs the member may not read are only counted.
  */
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line/20";
+
+/** One fold of the evidence chain, in the app's theme colors. */
+function Fold({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) {
+  return (
+    <details className="group border-t border-line/[0.08] py-3" open={open}>
+      <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-medium text-fore [&::-webkit-details-marker]:hidden">
+        {title}
+        <span className="text-fore-4 transition-transform group-open:rotate-45" aria-hidden>
+          +
+        </span>
+      </summary>
+      <div className="mt-3">{children}</div>
+    </details>
+  );
+}
 
 /** "Dec 18, 2026" for a date, "Dec 18, 2026, 4:00 PM" for a time, in the member's zone and language. */
 function when(iso: string, lang: CardLang): string {
@@ -61,7 +74,7 @@ function Chain({ read, lang }: { read: DocRead; lang: CardLang }) {
       {doc.summary ? <p className="mt-1 text-fs-12.5 leading-fs-18 text-fore-3">{doc.summary}</p> : null}
       <div className="mt-3 [&>details:first-child]:border-t">
         {doc.figures.length ? (
-          <Fold title={w.figures(doc.figures.length)} tone="app">
+          <Fold title={w.figures(doc.figures.length)}>
             <ul className="space-y-1.5">
               {doc.figures.map((f) => (
                 <li key={f.id}>
@@ -75,7 +88,7 @@ function Chain({ read, lang }: { read: DocRead; lang: CardLang }) {
             </ul>
           </Fold>
         ) : null}
-        <Fold title={w.inputs(chain.length)} tone="app" open={!doc.figures.length}>
+        <Fold title={w.inputs(chain.length)} open={!doc.figures.length}>
           {chain.length ? (
             <ol className="space-y-2.5">
               {chain.map((c) => (

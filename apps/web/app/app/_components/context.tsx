@@ -1,8 +1,6 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { SightingsFeed } from "@falcon/ripple";
-import type { FeedStatus } from "@/lib/workspace/sightings";
 import type { PortfolioItem } from "@/lib/workspace/focus";
 import type { HoldingsState } from "@/lib/workspace/holdings";
 import type { PortfolioAccount, PortfolioImport } from "@/lib/portfolio-holdings";
@@ -10,11 +8,6 @@ import type { TabKind } from "@/lib/workspace/layout";
 import type { SavedStrategy } from "@/lib/workspace/strategies";
 
 export type WorkspaceApi = {
-  feed: SightingsFeed | null;
-  feedStatus: FeedStatus;
-  sample: boolean;
-  loadedAt: number | null;
-  refreshFeed: () => void;
   /** The member's portfolio: tickers from holdings imports and the demo (lib/workspace/focus.ts). */
   portfolio: PortfolioItem[];
   portfolioSet: Set<string>;
@@ -22,17 +15,13 @@ export type WorkspaceApi = {
   portfolioLoaded: boolean;
   /** Opens (or focuses) the tab for a ticker. */
   openTicker: (ticker: string) => void;
-  /** Opens (or focuses) the tab for a Sightings card. */
-  openSighting: (cardId: string) => void;
   /** Dashboard focuses its tab; Strategy starts a new strategy. */
-  openTab: (kind: Exclude<TabKind, "ticker" | "sighting">) => void;
-  /** Opens the Sightings list view. */
-  openSightings: () => void;
+  openTab: (kind: Exclude<TabKind, "ticker">) => void;
   /** Storage key for this viewer's saved strategies. */
   userId: string;
   strategies: SavedStrategy[];
   openStrategy: (strategyId: string) => void;
-  /** Closes an open tab (ticker, sighting, strategy) by its id. */
+  /** Closes an open tab (ticker, strategy) by its id. */
   closeTab: (id: string) => void;
   /** Deletes a saved strategy and closes its tab. */
   deleteStrategy: (strategyId: string) => void;

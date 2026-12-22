@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     if (!user.email || !user.email_confirmed_at || !isAdminEmail(user.email)) {
       return NextResponse.json({ error: "This account does not have admin access." }, { status: 403, headers: NO_STORE });
     }
-    const token = await signAdminSession(user.email);
+    const token = await signAdminSession(user.email, Date.now(), user.id);
     if (!token) return NextResponse.json({ error: "Admin sign-in is not configured on this server." }, { status: 503, headers: NO_STORE });
     const res = NextResponse.json({ ok: true }, { headers: NO_STORE });
     res.cookies.set(ADMIN_COOKIE, token, adminCookieOptions());

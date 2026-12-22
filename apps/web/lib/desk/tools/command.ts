@@ -135,7 +135,7 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
       const what = str(i.text) ?? str(i.id);
       return { cmd: `/${name}${what ? ` ${quoted(what)}` : ""}` };
     }
-    // Falcon's own data and the app actions (lib/desk/tools/falcon.ts).
+    // Falcon's own data and the app actions (lib/desk/tools/falcon.ts). falcon_sightings and open_sighting: chats saved before Sightings was removed.
     case "falcon_sightings": {
       const list = str(i.list) && i.list !== "all" ? ` ${str(i.list)}` : "";
       return { cmd: `/sightings${list}${str(i.ticker) ? ` ${ticker(i)}` : ""}${str(i.sector) ? ` ${quoted(str(i.sector)!)}` : ""}` };
@@ -178,7 +178,7 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
       return { cmd: "/open sighting" };
     case "open_dashboard":
       return { cmd: `/open ${i.view === "sightings" ? "sightings" : "dashboard"}` };
-    // The Analyst Office (lib/desk/tools/office.ts): "/docs MP", "/doc od_...", "/portfolio", "/twin", "/research MP", "/job", "/thesis MP".
+    // The Analyst Office (lib/desk/tools/office.ts): "/docs MP", "/doc od_...", "/portfolio", "/research MP", "/job", "/thesis MP".
     case "office_docs": {
       const list = Array.isArray(i.tickers) ? i.tickers.filter((t): t is string => typeof t === "string").slice(0, 3).map((t) => clip(t.toUpperCase(), 10)) : [];
       return { cmd: ["/docs", ...list, i.my_tickers === true ? "--mine" : "", i.today === true ? "--today" : ""].filter(Boolean).join(" ") };
@@ -187,8 +187,6 @@ export function deskToolCommand(name: string, input: unknown): { cmd: string; re
       return { cmd: `/doc ${str(i.id) ? clip(str(i.id)!, 32) : "?"}` };
     case "office_portfolio":
       return { cmd: "/portfolio" };
-    case "office_twin":
-      return { cmd: "/twin" };
     case "office_run":
       return { cmd: [`/${str(i.queue) && /^(research|quant|risk|macro)$/.test(str(i.queue)!) ? str(i.queue) : "research"}`, str(i.ticker) ? ticker(i) : ""].filter(Boolean).join(" ") };
     case "office_job":

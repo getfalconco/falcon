@@ -14,16 +14,13 @@
 
 export type AppAction =
   | { type: "open_ticker"; ticker: string }
-  | { type: "open_dashboard" }
-  | { type: "open_sightings" }
-  | { type: "open_sighting"; cardId: string; title?: string };
+  | { type: "open_dashboard" };
 
-export const APP_ACTION_TOOLS = ["open_ticker", "open_dashboard", "open_sighting"] as const;
+export const APP_ACTION_TOOLS = ["open_ticker", "open_dashboard"] as const;
 export type AppActionTool = (typeof APP_ACTION_TOOLS)[number];
 export const isAppActionTool = (name: string): name is AppActionTool => (APP_ACTION_TOOLS as readonly string[]).includes(name);
 
 const TICKER = /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/;
-const CARD_ID = /^[A-Za-z0-9:_.-]{1,160}$/;
 
 type Input = Record<string, unknown>;
 const obj = (v: unknown): Input => (v && typeof v === "object" && !Array.isArray(v) ? (v as Input) : {});
@@ -45,13 +42,7 @@ export function actionFromTool(name: string, input: unknown): AppAction {
     case "open_ticker":
       return { type: "open_ticker", ticker: actionTicker(i.ticker) };
     case "open_dashboard":
-      return i.view === "sightings" ? { type: "open_sightings" } : { type: "open_dashboard" };
-    case "open_sighting": {
-      const id = typeof i.card_id === "string" ? i.card_id.trim() : "";
-      if (!CARD_ID.test(id)) throw new ActionInputError("card_id is required: a card id from falcon_sightings.");
-      const title = typeof i.title === "string" ? i.title.trim().slice(0, 60) : "";
-      return { type: "open_sighting", cardId: id, ...(title ? { title } : {}) };
-    }
+      return { type: "open_dashboard" };
     default:
       throw new ActionInputError(`Unknown app action "${name}".`);
   }
@@ -66,11 +57,8 @@ export function parseAppAction(v: unknown): AppAction | null {
         return { type: "open_ticker", ticker: actionTicker(a.ticker) };
       case "open_dashboard":
       case "open_sightings":
-        return { type: a.type };
-      case "open_sighting":
-        return typeof a.cardId === "string" && CARD_ID.test(a.cardId)
-          ? { type: "open_sighting", cardId: a.cardId, ...(typeof a.title === "string" && a.title ? { title: a.title.slice(0, 60) } : {}) }
-          : null;
+        // "open_sightings" from chats saved before Sightings was removed opens the Dashboard.
+        return { type: "open_dashboard" };
       default:
         return null;
     }
@@ -86,10 +74,6 @@ export function actionLabel(a: AppAction): string {
       return `Opened ${a.ticker}`;
     case "open_dashboard":
       return "Opened the Dashboard";
-    case "open_sightings":
-      return "Opened Sightings";
-    case "open_sighting":
-      return `Opened ${a.title ? `sighting: ${a.title}` : "a sighting"}`;
   }
 }
 
@@ -103,10 +87,8 @@ export type AppContext = {
   beside?: string;
   /** Open tabs, short titles. */
   tabs?: string[];
-  /** The ticker of the page in view or beside Falcon AI (ticker tab, sighting's company). */
+  /** The ticker of the page in view or beside Falcon AI (ticker tab). */
   ticker?: string;
-  /** A Sightings card open in a tab: id, title and company. */
-  sighting?: { id: string; title: string; ticker?: string };
   /** The member's portfolio (tickers from imports, or the old tickers-only paper portfolio); the field keeps its old focus-list name. */
   focus?: string[];
 };
@@ -134,9 +116,6 @@ export function cleanAppContext(v: unknown): AppContext | null {
   if (tabs.length) out.tabs = tabs;
   const ticker = tick(a.ticker);
   if (ticker) out.ticker = ticker;
-  const s = obj(a.sighting);
-  const sid = text(s.id, 160);
-  if (sid && CARD_ID.test(sid)) out.sighting = { id: sid, title: text(s.title, 120), ...(tick(s.ticker) ? { ticker: tick(s.ticker) } : {}) };
   const focus = (Array.isArray(a.focus) ? a.focus : []).map(tick).filter(Boolean).slice(0, 200);
   if (focus.length) out.focus = focus;
   return Object.keys(out).length ? out : null;
@@ -148,7 +127,6 @@ export function appContextText(c: AppContext | null): string {
   const lines = ["What the member has open in Falcon right now (from the app; \"this stock\" or \"what I'm looking at\" means this):"];
   if (c.view) lines.push(`- In view: ${c.view}${c.beside ? ` (beside it: ${c.beside})` : ""}`);
   if (c.ticker) lines.push(`- Company on screen: ${c.ticker}`);
-  if (c.sighting) lines.push(`- Sighting card open: "${c.sighting.title}"${c.sighting.ticker ? ` at ${c.sighting.ticker}` : ""} (card_id ${c.sighting.id})`);
   if (c.tabs?.length) lines.push(`- Open tabs: ${c.tabs.join(", ")}`);
   if (c.focus?.length) lines.push(`- Portfolio (tickers the member imported, or their paper portfolio's): ${c.focus.join(", ")}`);
   return lines.join("\n");

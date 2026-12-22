@@ -1,10 +1,8 @@
 /**
  * Form 4 `ownershipDocument` XML reader and the open-market trade rules the
- * engine's F7 insider detector uses (packages/engine/src/feed/form4.ts and
- * src/detectors/insider.ts, Cohen, Malloy and Pomorski 2012). Ported, not
- * imported: the engine is not a dependency of apps/web and its files use
- * `.ts` import paths this app's compiler settings do not accept. Keep the
- * rules in step with the engine when they change. Pure.
+ * engine's F7 insider detector used (Cohen, Malloy and Pomorski 2012; the
+ * engine's copy was removed with Sightings on 2026-12-22, so this is the
+ * only one). Pure.
  */
 
 export type ReportingOwner = {

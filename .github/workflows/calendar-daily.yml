@@ -1,8 +1,8 @@
 # The market calendar's daily refresh (packages/engine/src/cli/calendar-refresh.ts):
 # reads every source that needs scraping or parsing and stores the events in
 # Supabase public.calendar_events (one public.calendar_refresh record per
-# type), which GET /api/calendar serves. Options expirations are computed by
-# the API and never stored.
+# type), which the news jobs, the Analyst Office and Meet Falcon read.
+# Options expirations are computed on read and never stored.
 #
 #   earnings  Yahoo + Nasdaq, reconciled (the options job's calendar code), 75 days ahead
 #   macro     federalreserve.gov FOMC calendar, bls.gov release-schedule ICS (CPI, jobs)

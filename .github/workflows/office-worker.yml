@@ -1,15 +1,14 @@
 # The Analyst Office's worker on GitHub Actions (instead of a Railway service):
 # claims office jobs and runs their steps with the same handlers as the
 # website (packages/engine/src/cli/office-worker.ts). Its steps may last 180 s,
-# so it runs what the Netlify drain (22 s) cannot: Falcon Duo's build round
-# (one Opus call over the candidates) and long decision rounds. Every 15
+# so it runs what the Netlify drain (22 s) cannot: long research and quant
+# steps. Every 15
 # minutes on weekdays during US market hours; each run stops after 12
 # minutes, or after 90 s with nothing to do. The repo is public, so these
 # minutes are free. Same caps as the rest of the office (office_job_enqueue).
 #
-# Switches: OFFICE_SCHEDULES and OFFICE_TWIN default to on here (the repo
-# variables can set them to 0); Duo's master switch in the admin's Falcon
-# Duo page (office_config) still decides whether twin jobs run.
+# Switches: OFFICE_SCHEDULES defaults to on here (the repo variable can set
+# it to 0). Twin jobs are always refused (Falcon Duo no longer runs).
 name: Office worker
 
 on:
@@ -69,7 +68,6 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OFFICE_SCHEDULES: ${{ vars.OFFICE_SCHEDULES || '1' }}
-          OFFICE_TWIN: ${{ vars.OFFICE_TWIN || '1' }}
           OFFICE_CAP_COMPANY_USD: ${{ vars.OFFICE_CAP_COMPANY_USD }}
           OFFICE_CAP_USER_USD: ${{ vars.OFFICE_CAP_USER_USD }}
           OFFICE_CAP_REQUESTED_USD: ${{ vars.OFFICE_CAP_REQUESTED_USD }}

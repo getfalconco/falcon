@@ -21,7 +21,8 @@ export const ADMIN_SESSION_SECONDS = 60 * 60 * 12;
 
 const MIN_SECRET_LENGTH = 32;
 
-export type AdminSession = { email: string; exp: number };
+/** `uid` is the Supabase user id of the sign-in (cookies issued before it was added have none). */
+export type AdminSession = { email: string; exp: number; uid?: string };
 
 /** The allowlist from ADMIN_EMAILS, lowercased; empty when unset. */
 export function adminEmails(env: string | undefined = process.env.ADMIN_EMAILS): string[] {
@@ -67,11 +68,11 @@ async function hmacKey(): Promise<CryptoKey | null> {
   return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-/** A signed cookie value for this email, or null when admin auth is not configured. */
-export async function signAdminSession(email: string, now = Date.now()): Promise<string | null> {
+/** A signed cookie value for this email (and the sign-in's Supabase user id), or null when admin auth is not configured. */
+export async function signAdminSession(email: string, now = Date.now(), uid?: string): Promise<string | null> {
   const key = await hmacKey();
   if (!key || !isAdminEmail(email)) return null;
-  const payload: AdminSession = { email: email.trim().toLowerCase(), exp: now + ADMIN_SESSION_SECONDS * 1000 };
+  const payload: AdminSession = { email: email.trim().toLowerCase(), exp: now + ADMIN_SESSION_SECONDS * 1000, ...(uid ? { uid } : {}) };
   const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)));
   return `${body}.${toBase64Url(sig)}`;
@@ -96,7 +97,7 @@ export async function verifyAdminSession(token: string | null | undefined, now =
     const payload = JSON.parse(new TextDecoder().decode(raw)) as Partial<AdminSession>;
     if (typeof payload.email !== "string" || typeof payload.exp !== "number") return null;
     if (now >= payload.exp || !isAdminEmail(payload.email)) return null;
-    return { email: payload.email, exp: payload.exp };
+    return { email: payload.email, exp: payload.exp, ...(typeof payload.uid === "string" && payload.uid ? { uid: payload.uid } : {}) };
   } catch {
     return null;
   }

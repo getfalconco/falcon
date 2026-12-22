@@ -10,8 +10,9 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 /**
- * The Ripple Engine's Sightings feed (packages/engine writes it, daily from
- * .github/workflows/sightings.yml).
+ * The Ripple Engine's Sightings feed (public.sightings_cards). Its daily
+ * writer (.github/workflows/sightings.yml) was removed on 2026-12-22, so no
+ * new cards arrive; the iPhone app still reads this route.
  *
  *   GET /api/sightings                      ->  200 SightingsFeed
  *   GET /api/sightings?tickers=NVDA,AMD     ->  200 SightingsFeed & { portfolio, opportunities }

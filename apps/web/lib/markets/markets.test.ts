@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chartTabs, marketForTicker, rankMarkets, sessionStatus } from "./exchanges";
 import { BRIEF, demoBuyPoints, orderBrief } from "./fixture";
-import { weekDays, weekRows } from "./week";
 import type { Candle } from "./types";
 
 const at = (iso: string) => Date.parse(iso);
@@ -81,32 +80,4 @@ test("buy points: the member's names, samples only without a portfolio, none whe
   assert.equal(demoBuyPoints(candles, [], false).length, 0);
   // Same answer every time, so the points do not jump on a poll.
   assert.deepEqual(demoBuyPoints(candles, ["NVDA"], false), demoBuyPoints(candles, ["NVDA"], false));
-});
-
-test("this week: Monday to Friday, holidays, the member's earnings apart from the rest", () => {
-  assert.deepEqual(weekDays(at("2026-12-20T12:00:00-05:00")), ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"]);
-  const days = weekDays(at("2026-12-22T12:00:00-05:00"));
-  const ev = (ticker: string, date: string) =>
-    ({ id: `earnings:${ticker}:${date}`, type: "earnings", ticker, title: `${ticker} earnings`, date, start: date, end: date, allDay: true, timeLabel: "AMC", details: {}, source: "", sourceUrl: null, status: "confirmed", color: "business" }) as never;
-  const rows = weekRows([ev("MU", "2026-12-21"), ev("PAYX", "2026-12-22"), ev("NKE", "2026-12-22")], days, new Set(["MU"]));
-  assert.deepEqual(
-    rows.map((r) => [r.date, r.kind, r.tickers.join(",")]),
-    [
-      ["2026-12-21", "earnings", "MU"],
-      ["2026-12-22", "earnings", "PAYX,NKE"],
-      ["2026-12-24", "early", ""],
-      ["2026-12-25", "closed", ""],
-    ],
-  );
-  assert.equal(rows[0]!.time, "after close");
-  assert.equal(rows[3]!.text, "Market closed · Christmas");
-});
-
-test("This week's New York times move to the viewer's clock", async () => {
-  const { etToLocal } = await import("./week");
-  const ist = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" });
-  assert.equal(etToLocal("2026-12-24", "Early close · 1:00 PM ET", ist), "Early close · 21:00");
-  // July: New York on daylight time, so 8:30 AM ET is 15:30 in Istanbul.
-  assert.equal(etToLocal("2026-07-15", "8:30 AM ET", ist), "15:30");
-  assert.equal(etToLocal("2026-12-24", "Before open", ist), "Before open");
 });

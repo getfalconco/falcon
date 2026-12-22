@@ -5,8 +5,7 @@ import { X } from "lucide-react";
 import { pickAlert } from "@/lib/markets/alerts";
 import { longDate } from "@/lib/markets/ask";
 import { DEFAULT_TABS, MARKETS, MARKET_IDS, chartTabs, localDate, marketForTicker, nextDay, rankMarkets, sessionStatus, tradedToday, type MarketId } from "@/lib/markets/exchanges";
-import { useExchanges, useNow, useOverview, useWeekCalendar } from "@/lib/markets/feed";
-import { weekDays } from "@/lib/markets/week";
+import { useExchanges, useNow, useOverview } from "@/lib/markets/feed";
 import { AlertCard, useClosedAlerts } from "./AlertCard";
 import { chooseMainMarket, dismissMarketQuestion, setDetectedMarkets, useMainMarket } from "@/lib/markets/main-market";
 import { useWorkspace } from "../context";
@@ -14,7 +13,6 @@ import { useTodayPositions } from "../today/TodayPositions";
 import { CandleChart } from "./CandleChart";
 import { Card, FOCUS, sessionText, viewerZone } from "./parts";
 import { SectorHeat } from "./SectorHeat";
-import { ThisWeek } from "./ThisWeek";
 import { TopMovers } from "./TopMovers";
 import { WhatsMoving } from "./WhatsMoving";
 import { WorldStrip } from "./WorldStrip";
@@ -79,17 +77,12 @@ export function MarketsView() {
   const quotes = useMemo(() => overview.data?.quotes ?? {}, [overview.data]);
   const askFirst = portfolioLoaded && !detected?.length && mm.source === "default" && !mm.asked;
 
-  /* ---------------------------------------------- this week, and today's alert */
+  /* ---------------------------------------------- today's alert */
 
-  const days = useMemo(() => weekDays(now), [now]);
-  const usTickers = useMemo(() => tickers.filter((t) => !t.includes(".")), [tickers]);
-  const cal = useWeekCalendar(days[0]!, days[4]!, usTickers);
   const today = localDate(main, now);
   const moves = useMemo(() => new Map((model?.groups.flatMap((g) => g.rows) ?? []).filter((r) => r.ticker).map((r) => [r.ticker!, r.changePct ?? null])), [model]);
   const [closed, closeAlert] = useClosedAlerts();
   const alert = useMemo(() => {
-    const events = cal.data?.events ?? [];
-    const localTime = (e: (typeof events)[number]) => (e.allDay ? e.timeLabel : new Date(e.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
     return pickAlert(
       {
         today,
@@ -101,13 +94,14 @@ export function MarketsView() {
           const m = marketOf.get(t);
           return m && tradedToday(m, now) ? [{ ticker: t, changePct: moves.get(t) ?? null }] : [];
         }),
-        earnings: events.filter((e) => e.type === "earnings" && e.ticker && held.has(e.ticker)).map((e) => ({ ticker: e.ticker!, date: e.date, time: e.timeLabel })),
-        macro: MARKETS[main].us ? events.filter((e) => e.type === "macro").map((e) => ({ title: e.title, date: e.date, time: localTime(e) })) : [],
+        // The week's calendar card was removed (2026-12-22): no earnings or macro items.
+        earnings: [],
+        macro: [],
         indexChangePct: tradedToday(main, now) ? quotes[main]?.changePct ?? null : null,
       },
       closed,
     );
-  }, [cal.data, closed, held, main, marketOf, moves, now, quotes, tickers, today]);
+  }, [closed, main, marketOf, moves, now, quotes, tickers, today]);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-[#FAFAF9] px-6 pb-10 pt-5 dark:bg-surface-3 max-lg:px-3 max-lg:pt-3">
@@ -140,12 +134,11 @@ export function MarketsView() {
           <div className="flex flex-wrap gap-4">
             <SectorHeat sectors={overview.data?.sectors ?? null} loading={overview.loading} />
             <TopMovers movers={overview.data?.movers ?? null} loading={overview.loading} held={held} onTicker={openTicker} date={longDate(localDate("SPX", now))} />
-            <ThisWeek held={held} days={days} cal={cal} />
           </div>
         ) : (
           <Card label={`${MARKETS[market].label} details`} dashed>
             <p className="text-fs-13 leading-fs-20 text-quiet">
-              Sectors, top movers and the calendar for {MARKETS[market].label} are coming soon. Falcon covers them for the US markets today; the chart above is live for{" "}
+              Sectors and top movers for {MARKETS[market].label} are coming soon. Falcon covers them for the US markets today; the chart above is live for{" "}
               {MARKETS[market].exchange}.
             </p>
           </Card>

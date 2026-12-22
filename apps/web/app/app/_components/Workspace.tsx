@@ -9,7 +9,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isVerified } from "@/lib/auth";
 import { FUNNEL_TEST_MODE } from "@/lib/funnel-test-mode";
 import { isSupabaseConfigured, requireSupabase } from "@/lib/supabase";
-import { cardExplain } from "@falcon/ripple";
 import {
   cleanFocus,
   fetchNames,
@@ -21,11 +20,9 @@ import {
 } from "@/lib/workspace/focus";
 import { setTokenGetter } from "@/lib/workspace/api-auth";
 import { MAX_TABS, readLayout, readSidebarCollapsed, tabId, writeLayout, writeSidebarCollapsed, type Tab, type WorkspaceLayout } from "@/lib/workspace/layout";
-import { markSightingOpened } from "@/lib/workspace/own-card";
 import { hasStoryParam, takeTickerParam } from "@/lib/workspace/ticker-link";
 import { TEST_PORTFOLIO_ON, holdingsMode, useHoldings } from "@/lib/workspace/holdings";
 import { FIXTURE_TICKERS } from "@/lib/workspace/fixture-positions";
-import { useSightings } from "@/lib/workspace/sightings";
 import { MAIN_WORKSPACE_ID, storageScope, useWorkspaceIndex } from "@/lib/workspace/workspaces";
 import { AppearanceContext, useAppearanceState } from "@/lib/workspace/appearance";
 import { deleteStrategy, useStrategies } from "@/lib/workspace/strategies";
@@ -35,9 +32,8 @@ import { WorkspaceContext, type WorkspaceApi } from "./context";
 import type { AppAction } from "@/lib/desk/app-actions";
 import { useAppBridge } from "./lab/app-bridge";
 import { deskSnapshot } from "./lab/desk-snapshot";
-import { SightingsListView } from "./ListViews";
 import { GEIST } from "./parts";
-import { CardBody, CardHeader, ICON_BUTTON, IconButton, TextButton, type Icon } from "./shell/ui";
+import { CardHeader, ICON_BUTTON, IconButton, type Icon } from "./shell/ui";
 import { ICON_STROKE, PANEL_TOP, RAILS, Sidebar, TAB_ICON, navTarget, type NavId, type OpenItem } from "./Sidebar";
 import { ASSISTANT_NAME } from "./lab/FalconMark";
 import { useOpenChat } from "./lab/open-chat";
@@ -49,7 +45,6 @@ import { AccountRow } from "./AccountRow";
 import { WorkspaceSwitcher, type WorkspaceSwitcherApi } from "./WorkspaceSwitcher";
 import { IntegrationsView } from "./integrations/IntegrationsView";
 import { OfficeView } from "./office/OfficeView";
-import { SightingTab } from "./tabs/SightingTab";
 import { StrategyTab } from "./tabs/StrategyTab";
 import { StockMain, TickerTab, useCompanyName } from "./tabs/TickerTab";
 import { COLLAPSE_MS, StockSide, useSideFrame } from "./stock/StockSide";
@@ -198,7 +193,7 @@ function previewTickers(): PortfolioItem[] {
 }
 
 function usePortfolio({ scope, server, sample }: PortfolioSource, getToken: () => Promise<string | null>) {
-  // The preview starts empty: no account, nothing connected, so nothing held (the sample Sightings feed stays).
+  // The preview starts empty: no account, nothing connected, so nothing held.
   // Development only: `&tickers=1` starts it with a ticker-only list (no sizes), as older imports have.
   const [items, setItems] = useState<PortfolioItem[]>(() => (sample ? previewTickers() : readLocalFocus(scope) ?? []));
   const [loaded, setLoaded] = useState(() => sample || readLocalFocus(scope) !== null);
@@ -311,10 +306,8 @@ function openIn(layout: WorkspaceLayout, tab: Tab): WorkspaceLayout {
   return { ...withTab(layout, tab), activeId: tab.id };
 }
 
-type Section = "tab" | "sightings";
 /** Where the split's other pane sits. */
 type Side = "left" | "right";
-const SECTION_TARGETS: ReadonlySet<string> = new Set(["sightings"]);
 
 /** The tab a view target names: one already open, or one built from its id. */
 function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
@@ -322,14 +315,13 @@ function tabFromTarget(target: string, tabs: readonly Tab[]): Tab | null {
   if (found) return found;
   if (target === "dashboard" || target === "metrics" || target === "markets" || target === "office" || target === "integrations") return { id: target, kind: target };
   if (target.startsWith("ticker:")) return { id: target, kind: "ticker", ticker: target.slice(7) };
-  if (target.startsWith("sighting:")) return { id: target, kind: "sighting", cardId: target.slice(9) };
   if (target.startsWith("strategy:")) return { id: target, kind: "strategy", strategyId: target.slice(9) };
   return null;
 }
 
 function navOf(target: string | null, tabs: readonly Tab[]): NavId | null {
   if (!target) return null;
-  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "office" || target === "integrations" || target === "sightings") return target;
+  if (target === "dashboard" || target === "metrics" || target === "markets" || target === "office" || target === "integrations") return target;
   const kind = tabFromTarget(target, tabs)?.kind;
   // A stock page sits under Markets ("Markets > Company" in its header).
   return kind === "strategy" ? "strategy" : kind === "ticker" ? "markets" : null;
@@ -373,13 +365,10 @@ function WorkspaceScoped({
   const { items: portfolio, loaded: portfolioLoaded, update: setPortfolio } = usePortfolio({ scope, server: main && !preview, sample: main && preview }, getToken);
   const portfolioTickers = useMemo(() => portfolio.map((f) => f.ticker), [portfolio]);
   const portfolioSet = useMemo(() => new Set(portfolioTickers), [portfolioTickers]);
-  const sightings = useSightings(portfolioTickers, { getToken, enabled: portfolioLoaded });
   // Sizes and live prices: the stored portfolio for the signed-in main workspace, quotes only elsewhere (lib/workspace/holdings.ts).
   const holdingsApi = useHoldings({ mode: holdingsMode({ main, preview, signedIn: viewer.client !== null }), tickers: portfolioTickers, enabled: portfolioLoaded }, getToken);
   const [layout, setLayout] = useLayout(scope);
   const strategies = useStrategies(scope);
-  // Sightings opens in the card without being a tab; any tab action returns to the tab.
-  const [section, setSection] = useState<Section>("tab");
   /** Integrations' connect page is open: it brings its own header, so the page header steps aside. */
   const [integrationsConnecting, setIntegrationsConnecting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -435,7 +424,7 @@ function WorkspaceScoped({
   }, [mobile]);
 
   /* ----------------------------------------------- what is on screen */
-  const primary: string | null = section !== "tab" ? section : layout.activeId || null;
+  const primary: string | null = layout.activeId || null;
   const split = !mobile && layout.split && primary && layout.split.other !== primary ? layout.split : null;
   const focused = split ? focusedRole : "primary";
   const focusedTarget = focused === "other" && split ? split.other : primary;
@@ -448,11 +437,6 @@ function WorkspaceScoped({
 
   const goPrimary = useCallback(
     (target: string) => {
-      if (SECTION_TARGETS.has(target)) {
-        setSection(target as Section);
-        return;
-      }
-      setSection("tab");
       setLayout((l) => {
         const tab = tabFromTarget(target, l.tabs);
         return tab ? openIn(l, tab) : l;
@@ -464,10 +448,9 @@ function WorkspaceScoped({
   const setOther = useCallback(
     (target: string, side?: Side) =>
       setLayout((l) => {
-        const tab = SECTION_TARGETS.has(target) ? null : tabFromTarget(target, l.tabs);
-        if (!tab && !SECTION_TARGETS.has(target)) return l;
-        const base = tab ? withTab(l, tab) : l;
-        return { ...base, split: { other: target, side: side ?? l.split?.side ?? "right", ratio: l.split?.ratio ?? 0.5 } };
+        const tab = tabFromTarget(target, l.tabs);
+        if (!tab) return l;
+        return { ...withTab(l, tab), split: { other: target, side: side ?? l.split?.side ?? "right", ratio: l.split?.ratio ?? 0.5 } };
       }),
     [setLayout],
   );
@@ -566,25 +549,11 @@ function WorkspaceScoped({
 
   const api: WorkspaceApi = useMemo(
     () => ({
-      feed: sightings.feed,
-      feedStatus: sightings.status,
-      sample: sightings.sample,
-      loadedAt: sightings.loadedAt,
-      refreshFeed: sightings.refresh,
       portfolio,
       portfolioSet,
       portfolioLoaded,
       openTicker: (ticker) => open({ id: tabId({ kind: "ticker", ticker }), kind: "ticker", ticker }),
-      openSighting: (cardId) => {
-        const card = sightings.feed?.cards.find((c) => c.id === cardId);
-        const title = card ? `${card.event.ticker} ${cardExplain(card).kicker.toLowerCase()}` : undefined;
-        const tab: Tab = { id: tabId({ kind: "sighting", cardId }), kind: "sighting", cardId, title };
-        // Keep the card's title with the tab so it reads well before the feed loads.
-        setLayout((l) => withTab(l, tab));
-        open(tab);
-      },
       openTab: (kind) => (kind === "strategy" ? openStrategy("lab") : open({ id: kind, kind } as Tab)),
-      openSightings: () => navigate("sightings"),
       userId: scope,
       strategies,
       openStrategy,
@@ -604,9 +573,7 @@ function WorkspaceScoped({
       openSettings,
       openIntegrations,
     }),
-    // `sightings.refresh` is rebuilt every render; the rest decides.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [close, portfolio, portfolioLoaded, portfolioSet, getToken, holdingsApi.holdings, holdingsApi.saveImport, holdingsApi.clearHoldings, holdingsApi.refreshHoldings, holdingsApi.createPaper, holdingsApi.clearPaper, openSettings, openIntegrations, navigate, open, openStrategy, scope, setPortfolio, setLayout, sightings.feed, sightings.loadedAt, sightings.sample, sightings.status, strategies],
+    [close, portfolio, portfolioLoaded, portfolioSet, getToken, holdingsApi.holdings, holdingsApi.saveImport, holdingsApi.clearHoldings, holdingsApi.refreshHoldings, holdingsApi.createPaper, holdingsApi.clearPaper, openSettings, openIntegrations, open, openStrategy, scope, setPortfolio, strategies],
   );
 
   // `/app?ticker=AAPL` (the admin's ticker links, lib/workspace/ticker-link.ts) opens that ticker page once.
@@ -635,18 +602,13 @@ function WorkspaceScoped({
           return "Falcon AI";
         case "ticker":
           return tab.ticker;
-        case "sighting": {
-          const card = sightings.feed?.cards.find((c) => c.id === tab.cardId);
-          return card ? `${card.event.ticker} ${cardExplain(card).kicker.toLowerCase()}` : tab.title ?? "Sighting";
-        }
       }
     },
-    [sightings.feed],
+    [],
   );
 
   const labelFor = useCallback(
     (target: string): string => {
-      if (target === "sightings") return "Sightings";
       const tab = tabFromTarget(target, layout.tabs);
       return tab ? titleFor(tab) : target;
     },
@@ -657,7 +619,6 @@ function WorkspaceScoped({
   const describe = useCallback(
     (target: string | null): string => {
       if (!target) return "";
-      if (target === "sightings") return "Sightings list";
       const tab = tabFromTarget(target, layout.tabs);
       if (!tab) return "";
       if (tab.kind === "dashboard") return "Dashboard (Today)";
@@ -666,13 +627,9 @@ function WorkspaceScoped({
       if (tab.kind === "office") return "Office (hedge fund office, empty for now)";
       if (tab.kind === "integrations") return "Integrations (connect a brokerage)";
       if (tab.kind === "ticker") return `Ticker page for ${tab.ticker}`;
-      if (tab.kind === "sighting") {
-        const card = sightings.feed?.cards.find((c) => c.id === tab.cardId);
-        return card ? `Sighting: ${cardExplain(card).title}` : `Sighting: ${titleFor(tab)}`;
-      }
       return "Falcon AI (research chat)";
     },
-    [layout.tabs, sightings.feed, titleFor],
+    [layout.tabs],
   );
 
   const signOut = useMemo(() => {
@@ -688,7 +645,7 @@ function WorkspaceScoped({
     () =>
       layout.tabs
         .filter((t) => t.kind !== "dashboard" && t.kind !== "metrics" && t.kind !== "markets" && t.kind !== "office" && t.kind !== "integrations")
-        .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? titleFor(t).split(" ")[0] : undefined })),
+        .map((t) => ({ id: t.id, kind: t.kind, title: titleFor(t), ticker: t.kind === "ticker" ? t.ticker : undefined })),
     [layout.tabs, titleFor],
   );
 
@@ -749,12 +706,8 @@ function WorkspaceScoped({
     const seen = [primary, split?.other].find((t) => t && !isDesk(t));
     if (seen) lastView.current = seen;
   }, [isDesk, primary, split]);
-  // A Sighting on screen, however it was opened: the Dashboard's setup card counts it as done.
-  useEffect(() => {
-    if ([primary, split?.other].some((t) => t?.startsWith("sighting:"))) markSightingOpened(scope);
-  }, [primary, scope, split]);
-  const bridgeState = useRef({ layout, primary, split, describe, feed: sightings.feed, portfolioTickers });
-  bridgeState.current = { layout, primary, split, describe, feed: sightings.feed, portfolioTickers };
+  const bridgeState = useRef({ layout, primary, split, describe, portfolioTickers });
+  bridgeState.current = { layout, primary, split, describe, portfolioTickers };
   const bridge = useMemo(
     () => ({
       run: (a: AppAction) => {
@@ -763,13 +716,6 @@ function WorkspaceScoped({
             return showFromDesk(tabId({ kind: "ticker", ticker: a.ticker }));
           case "open_dashboard":
             return showFromDesk("dashboard");
-          case "open_sightings":
-            return showFromDesk("sightings");
-          case "open_sighting": {
-            const tab: Tab = { id: tabId({ kind: "sighting", cardId: a.cardId }), kind: "sighting", cardId: a.cardId, title: a.title };
-            setLayout((l) => withTab(l, tab));
-            return showFromDesk(tab.id);
-          }
         }
       },
       snapshot: () => deskSnapshot(bridgeState.current, lastView.current),
@@ -781,11 +727,9 @@ function WorkspaceScoped({
         navigate(t);
       },
     }),
-    [isDesk, labTarget, navigate, setLayout, setOther, showFromDesk],
+    [isDesk, labTarget, navigate, setOther, showFromDesk],
   );
   useAppBridge(bridge);
-
-  const status = sightings.status === "loading" && !sightings.loadedAt ? "Loading sightings" : "";
 
   /* ------------------------------------------------------ pane views */
 
@@ -803,13 +747,6 @@ function WorkspaceScoped({
   const stripFor = (target: string | null, role: PaneRole): PageStripProps | null => {
     if (!target) return null;
     const actions = paneActions(target, role);
-    if (target === "sightings") {
-      return {
-        icon: TAB_ICON.sighting,
-        name: "Sightings",
-        actions,
-      };
-    }
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return null;
     switch (tab.kind) {
@@ -843,21 +780,6 @@ function WorkspaceScoped({
           },
           actions,
         };
-      case "sighting":
-        return {
-          icon: TAB_ICON.sighting,
-          name: titleFor(tab),
-          actions: (
-            <>
-              {role === "single" ? (
-                <TextButton icon={X} onClick={() => close(tab.id)}>
-                  Close
-                </TextButton>
-              ) : null}
-              {actions}
-            </>
-          ),
-        };
     }
   };
 
@@ -871,7 +793,6 @@ function WorkspaceScoped({
       );
     }
     // The page header (stripFor) names the page and carries the pane's buttons; the views below add only their own.
-    if (target === "sightings") return <SightingsListView />;
     const tab = tabFromTarget(target, layout.tabs);
     if (!tab) return renderTarget(null, role);
     if (tab.kind === "strategy") return <StrategyTab key={tab.id} tabId={tab.id} />;
@@ -904,21 +825,10 @@ function WorkspaceScoped({
         </div>
       );
     }
-    if (tab.kind === "dashboard" || tab.kind === "metrics") {
-      // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics is empty for now.
-      return (
-        <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
-          {tab.kind === "dashboard" ? <TodayHome signedIn={viewer.client !== null} setup={todaySetup} /> : null}
-        </div>
-      );
-    }
+    // Today starts with the greeting, the Falcon AI composer and suggestions; Metrics is empty for now.
     return (
       <div key={tab.id} role="region" aria-label={titleFor(tab)} className="relative flex min-h-0 flex-1 flex-col">
-        <div className="flex min-h-0 flex-1">
-          <CardBody>
-            <TabContent tab={tab} />
-          </CardBody>
-        </div>
+        {tab.kind === "dashboard" ? <TodayHome signedIn={viewer.client !== null} setup={todaySetup} /> : null}
       </div>
     );
   };
@@ -1006,12 +916,6 @@ function WorkspaceScoped({
                 }} onSignOut={signOut} feedbackPage={feedbackPage} />,
                 workspace: SHOW_WORKSPACE_SWITCHER ? ({ expanded, tip }) => <WorkspaceSwitcher api={workspaces} expanded={expanded} tip={tip} /> : undefined,
               }}
-              status={
-                <>
-                  {status}
-                  {sightings.sample ? <span className="block text-warn">Sample data, development only</span> : null}
-                </>
-              }
             />
             </div>
             {stockTicker ? (
@@ -1219,24 +1123,6 @@ function Pane({
       {children}
     </section>
   );
-}
-
-function TabContent({ tab }: { tab: Tab }) {
-  switch (tab.kind) {
-    case "dashboard":
-    case "metrics":
-    case "markets":
-    case "office":
-    case "integrations":
-      // Rendered in renderTarget.
-      return null;
-    case "ticker":
-      return <TickerTab ticker={tab.ticker} />;
-    case "sighting":
-      return <SightingTab cardId={tab.cardId} />;
-    case "strategy":
-      return <StrategyTab />;
-  }
 }
 
 function NoTabs({ onOpen }: { onOpen: (kind: "dashboard") => void }) {

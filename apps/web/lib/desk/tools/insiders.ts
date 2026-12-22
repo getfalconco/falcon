@@ -3,7 +3,7 @@
  * one company, with routine and planned trades set aside, totals per
  * insider, and cluster flags.
  *
- * Rules (engine F7 insider detector, packages/engine/src/detectors/insider.ts):
+ * Rules (the engine's F7 insider detector, removed with Sightings on 2026-12-22):
  *   - open market only: codes P (purchase) and S (sale) of common stock;
  *     grants, option exercises, tax withholding and gifts are only counted;
  *   - 10b5-1 trades set aside (box ticked or a footnote naming a plan), and

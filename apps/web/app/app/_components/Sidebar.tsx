@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode, SVGProps } from "react";
-import { ChevronDown, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, X, Zap } from "lucide-react";
+import { ChevronDown, Columns2, LineChart, LogOut, MessageSquareText, PanelLeft, X } from "lucide-react";
 import { Blockchain01Icon, DashboardSquare03Icon, MarketAnalysisIcon, PlugIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import BrandMark from "../../components/BrandMark";
@@ -36,7 +36,7 @@ import { FIELD_SURFACE, ICON_STROKE } from "@/components/ui/field-styles";
  * the rail and the top bar (the Dashboard's is Hugeicons' DashboardSquare03).
  */
 
-export type NavId = "dashboard" | "metrics" | "markets" | "sightings" | "strategy" | "office" | "integrations";
+export type NavId = "dashboard" | "metrics" | "markets" | "strategy" | "office" | "integrations";
 
 /**
  * ICON_STROKE: stroke for the rail's and the top bar's icons (lucide's 2, rounded caps and joins).
@@ -52,7 +52,6 @@ export const TAB_ICON: Record<TabKind, Icon> = {
   office: OfficeIcon,
   integrations: IntegrationsIcon,
   ticker: LineChart,
-  sighting: Zap,
   strategy: MessageSquareText,
 };
 
@@ -140,17 +139,15 @@ export const NAV: RailItem<NavId>[] = [
     ],
   },
   { id: "markets", label: "Markets", icon: MarketsIcon },
-  { id: "sightings", label: "Sightings", icon: Zap },
   { id: "strategy", label: "Falcon AI", icon: MessageSquareText },
   { id: "office", label: "Office", icon: OfficeIcon },
 ];
 
 /**
- * The workspace rail: NAV without Sightings, which opens from See all on the Dashboard.
- * Integrations has no rail item: it opens from the Today page's connect card.
+ * The workspace rail. Integrations has no rail item: it opens from the Today page's connect card.
  */
 export const RAILS = {
-  portfolio: NAV.filter((n) => n.id !== "sightings"),
+  portfolio: NAV,
 };
 
 /** The view a nav item shows ("dashboard" is Today); Strategy Lab depends on which strategy, so it has none. */
@@ -301,7 +298,7 @@ export function Sidebar<T extends string>({
   account?: boolean;
   /** Holds the rail open (labels shown), whatever the pointer does. */
   pinned?: boolean;
-  status: ReactNode;
+  status?: ReactNode;
   /** The member app's layout (header, workspace selector, collapse); absent in the admin. */
   app?: AppSidebar;
 }) {

@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { allocation, feedPosts, mergeFeed, relativeTime, roundPct } from "./feed.ts";
 import { notificationTitle, paragraphsOf, thesisState, type FeedReplyView } from "./feed-items.ts";
-import type { TwinHolding } from "../workspace/twin.ts";
+import type { PortfolioHolding } from "../workspace/portfolio-chart.ts";
 
-const pos = (label: string, weight: number | null): TwinHolding => ({ key: `p:${label}`, kind: "stock", symbol: label, ticker: label, label, weight });
-const cash = (weight: number, currency = "USD"): TwinHolding => ({ key: `cash:${currency}`, kind: "cash", symbol: currency, ticker: null, label: currency, weight });
+const pos = (label: string, weight: number | null): PortfolioHolding => ({ key: `p:${label}`, kind: "stock", symbol: label, ticker: label, label, weight });
+const cash = (weight: number, currency = "USD"): PortfolioHolding => ({ key: `cash:${currency}`, kind: "cash", symbol: currency, ticker: null, label: currency, weight });
 
 test("allocation: largest first, cash last, the top three's share", () => {
   const a = allocation([pos("XAR", 20), cash(10), pos("VOOG", 40), pos("AAPL", 30)]);

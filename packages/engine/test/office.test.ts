@@ -6,7 +6,6 @@ import { test } from "node:test";
 import {
   DEFAULT_MEMBER_LIMITS,
   PAPER_LABEL,
-  applyFill,
   cleanTickers,
   codeReview,
   docQuerySql,
@@ -29,11 +28,9 @@ import {
   questionHash,
   renderDoc,
   retryDelaySeconds,
-  roundAllowed,
   runStartProblems,
   thesesFromMetadata,
   thesisProblems,
-  tradesLeft,
   visibleTo,
   type Db,
   type DocDraft,
@@ -73,7 +70,6 @@ test("dedupe keys: shared for member-started work, per member for user work, onc
 test("config: schedules off by default, limits and caps from env", () => {
   const c = officeConfig({});
   assert.equal(c.schedulesOn, false);
-  assert.equal(c.twinOn, false);
   assert.equal(c.requestedOn, true);
   assert.deepEqual(c.memberLimits, DEFAULT_MEMBER_LIMITS);
   assert.deepEqual(c.memberLimits, { early: 3, paid: 20, admin: 50 });
@@ -117,7 +113,6 @@ test("enqueue params: member limit only on a member-started job, cap per layer, 
   const follow = enqueueParams({ queue: "quant", source: "user", layer: "requested", userId: "u", parentJobId: "p" }, { config, plan: "early" });
   assert.equal(follow.member_limit, undefined, "an automatic follow-up is not charged to the member");
   assert.throws(() => enqueueParams({ queue: "risk", source: "schedule", layer: "user" }, { config }));
-  // Falcon Duo's settings may be read (no row: the defaults, master on OFFICE_TWIN); nothing else.
   const never: Db = { query: async (text: string) => (text.includes("public.office_config") ? { rows: [] } : assert.fail("no query while schedules are off")) as never };
   const off = await enqueueJob(never, { queue: "macro", source: "schedule", layer: "company" }, { config });
   assert.deepEqual(off, { outcome: "refused", reason: "disabled", job: null, used: null, spentUsd: null });
@@ -320,22 +315,6 @@ test("theses: a rule is saved only once confirmed; metadata theses import withou
   const out = thesesFromMetadata("u", meta);
   assert.deepEqual(out.map((t) => [t.ticker, t.thesis, t.source, t.sellRule ?? null]), [["MP", "China export limits", "meet", null], ["AAPL", "Services", "import", null]]);
   assert.deepEqual(thesesFromMetadata("u", { analyst_theses_v1: null }), []);
-});
-
-test("the Twin: 3 trades a day, 10 in 7 days, one round a day on an event, fills never short", () => {
-  assert.equal(tradesLeft([], "2026-12-19"), 3);
-  assert.equal(tradesLeft(["2026-12-19", "2026-12-19"], "2026-12-19"), 1);
-  const week = ["2026-12-13", "2026-12-14", "2026-12-14", "2026-12-15", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-17", "2026-12-18"];
-  assert.equal(tradesLeft(week, "2026-12-19"), 1);
-  assert.equal(tradesLeft([...week, "2026-12-12", "2026-12-12"], "2026-12-19"), 1, "older than 7 days does not count");
-  assert.ok(roundAllowed({ status: "active", enabledAt: "2026-12-01T00:00:00Z", lastRoundDay: "2026-12-18" }, "2026-12-19", true));
-  assert.ok(!roundAllowed({ status: "active", enabledAt: "2026-12-01T00:00:00Z", lastRoundDay: "2026-12-19" }, "2026-12-19", true));
-  assert.ok(!roundAllowed({ status: "active", enabledAt: "2026-12-01T00:00:00Z", lastRoundDay: null }, "2026-12-19", false));
-  const pos = [{ ticker: "MP", shares: 10, cost: 50 }];
-  assert.deepEqual(applyFill(pos, { ticker: "MP", side: "buy", shares: 10, fillPrice: 40 }), [{ ticker: "MP", shares: 20, cost: 45 }]);
-  assert.deepEqual(applyFill(pos, { ticker: "MP", side: "sell", shares: 10, fillPrice: 40 }), []);
-  assert.throws(() => applyFill(pos, { ticker: "MP", side: "sell", shares: 11, fillPrice: 40 }), /more than the copy holds/);
-  assert.throws(() => applyFill(pos, { ticker: "NVDA", side: "sell", shares: 1, fillPrice: 40 }));
 });
 
 test("feed posts follow the copy rules and the Twin's label", () => {

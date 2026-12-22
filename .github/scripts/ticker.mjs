@@ -13,9 +13,7 @@
 //
 // Every job listed here is idempotent: a second run of a slot (the
 // workflow's own cron, kept as a fallback, firing late) costs little or
-// nothing. Sightings is not listed: each run pays for model calls. Falcon
-// Fund is: a tick only spends on a slot or wake-up that is due and not yet
-// done, and exits fast when FALCON_FUND_LIVE is not "1".
+// nothing.
 //
 // Modes:
 //   run   the clock (job "tick"). Each minute is wrapped on its own, so a
@@ -37,8 +35,6 @@ export const TABLE = [
   { workflow: "news-classify.yml", cron: "7,22,37,52 * * * *" },
   { workflow: "chokepoint-ais.yml", cron: "23 * * * *" },
   { workflow: "news-watch.yml", cron: "17 */2 * * *" },
-  // power-passengers.yml: paused 2026-12-20 (EIA key rejected with 403 since 2026-12-19; the page is not used). Put back:
-  // { workflow: "power-passengers.yml", cron: "25 */3 * * *" },
   { workflow: "calendar-daily.yml", cron: "15 10 * * *" },
   { workflow: "short-interest.yml", cron: "30 11 9-13,24-28 * *" },
   { workflow: "options-daily.yml", cron: "3 22 * * 1-5" },
@@ -47,10 +43,6 @@ export const TABLE = [
   { workflow: "options-daily.yml", cron: "30 12 * * 1-5" },
   { workflow: "news-score.yml", cron: "45 22 * * 1-5" },
   { workflow: "news-score.yml", cron: "20 2 * * 2-6" },
-  // Falcon Fund: off since 2026-12-19 (Analyst Office spec, section 8; run
-  // falcon-fund.yml by hand). It ran every 5 minutes from 07:00 to 16:50 New
-  // York on weekdays; `nyWindow` dropped the minutes outside that window.
-  // { workflow: "falcon-fund.yml", cron: "1-56/5 11-21 * * 1-5", nyWindow: [7 * 60, 16 * 60 + 50] },
 ];
 
 const NY_PARTS = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -76,7 +68,7 @@ export function rowDue(row, at) {
  * news-classify labels whatever is not labeled yet under its spend caps;
  * chokepoint-ais fills the gap from ship tracks; calendar-daily rewrites the
  * stored calendar; news-score scores only closed windows and writes each
- * row once. Not here: news-watch, power-passengers and short-interest
+ * row once. Not here: news-watch and short-interest
  * (their next slot comes soon enough or their source is not worth an extra
  * pull).
  */

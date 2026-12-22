@@ -1,5 +1,5 @@
 /**
- * Which tickers the calendar shows per type by default (GET /api/calendar):
+ * Which tickers the calendar shows per type by default:
  *
  *   macro, opex, index   always, every event
  *   lockup               every recent IPO (most calendars leave them out)

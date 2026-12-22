@@ -1,5 +1,5 @@
 /**
- * Applies the Sightings migrations (cards, judge-once store, forward ledger, options store and spend ledger, daily prices and splits, scoreboard matchups, the track-record guards, reused-ticker listing starts, locked earnings forecasts, the prices quarantine, the earnings calendar, the market calendar events, the Attention page's Wikipedia pageviews, FINRA short interest, the chokepoint AIS nowcast, EIA demand and TSA travel numbers, news classification, news processing, the News table's label filter index, the System Health error log, news claim scores, link history and candidate links, the Today brief's immutable store, the admin audit log, dropping the retired admin_invites table, the News Process Message Batches queue, the Falcon Fund's tables, the portfolio cost basis columns, the Analyst Office's tables and job queue, the Today feed's Realtime publication, the Twin's own-portfolio build columns, and Falcon Duo's opt-in, pause and reset), in order, to the Supabase database
+ * Applies the data migrations (the stored Sightings cards, the Ripple judge-once store and forward ledger, options store and spend ledger, daily prices and splits, scoreboard matchups, the track-record guards, reused-ticker listing starts, locked earnings forecasts, the prices quarantine, the earnings calendar, the market calendar events, the Attention page's Wikipedia pageviews, FINRA short interest, the chokepoint AIS nowcast, news classification, news processing, the News table's label filter index, the System Health error log, news claim scores, link history and candidate links, the Today brief's immutable store, the admin audit log, dropping the retired admin_invites table, the News Process Message Batches queue, the Falcon Fund's kept tables (fund_docs, fund_trades), the portfolio cost basis columns, the Analyst Office's tables and job queue, the Today feed's Realtime publication, the Twin's own-portfolio build columns, Falcon Duo's opt-in, pause and reset (its switch), and the Kestrel experiment's append-only tables), in order, to the Supabase database
  * in DATABASE_URL (from the environment or apps/web/.env.local). The SQL is
  * idempotent (create/add ... if not exists), so the daily workflow runs it
  * before every run.
@@ -32,7 +32,6 @@ const FILES = [
   "20261204_attention.sql",
   "20261205_short_interest.sql",
   "20261206_chokepoint_ais.sql",
-  "20261207_power_passengers.sql",
   "20261208_news_classifications.sql",
   "20261209_news_processing.sql",
   "20261210_news_label_filter.sql",
@@ -55,6 +54,7 @@ const FILES = [
   "20261228_twin_own_portfolio.sql",
   "20261229_twin_opt_in.sql",
   "20261230_office_config.sql",
+  "20261231_kestrel_ops.sql",
 ];
 
 async function main() {

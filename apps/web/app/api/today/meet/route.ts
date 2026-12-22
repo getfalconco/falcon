@@ -4,7 +4,6 @@ import { limitsOff, recordUsage } from "@/lib/desk/limits";
 import { cleanMeetHoldings, meetRecordOf, positionsKey } from "@/lib/today/meet";
 import { runMeet } from "@/lib/today/meet-server";
 import { sonnet } from "@/lib/first-look/server";
-import { syncMemberTwin } from "@/lib/office/twin-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -29,8 +28,6 @@ export const maxDuration = 60;
  * whose kept record is for the same positions gets it back with no call; the
  * per-member rate limits bound the rest (user_metadata is client-writable).
  * Weights and tickers only: no amounts and no accounts reach this route.
- * For a member it also makes their Twin copy from their stored holdings if
- * there is none yet (lib/office/twin-server.ts; the book lifecycle).
  * `mock: true` (the preview, unless its address has meet=real) and a server
  * without ANTHROPIC_API_KEY make no model call: the story then comes from
  * code's sector rule. Same guard as the other AI routes: a verified member,
@@ -55,8 +52,6 @@ export async function POST(request: Request) {
   if (!g.ok) return g.response;
   const holdings = cleanMeetHoldings(g.body.holdings);
   if (!holdings.length) return json({ error: "Send the positions." }, 400, g.origin);
-  // Falcon's paper copy starts with Meet Falcon for members who saved before it existed (kept as it is otherwise).
-  if (g.userId) await syncMemberTwin(g.userId, false);
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   const mock = g.body.mock === true || !apiKey;
   if (g.userId && !mock) {

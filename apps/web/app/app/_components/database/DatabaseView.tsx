@@ -2,7 +2,6 @@
 
 import { AttentionView } from "./AttentionView";
 import { NewsTable } from "./NewsTable";
-import { PowerPassengersView } from "./PowerPassengersView";
 import { ShortInterestTable } from "./ShortInterestTable";
 import { VesselsView } from "./VesselsView";
 import type { DatabaseTable } from "./tables";
@@ -18,7 +17,5 @@ export function DatabaseView({ table }: { table: DatabaseTable }) {
       return <AttentionView />;
     case "short-interest":
       return <ShortInterestTable />;
-    case "power-passengers":
-      return <PowerPassengersView />;
   }
 }

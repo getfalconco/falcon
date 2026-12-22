@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { epsSentence, readMonthlyRevenue, readRelease } from "../src/events.ts";
 import { parseEnv } from "../src/env.ts";
 import { linksOf, relationFrom, walk, type Graph, type GraphEdge } from "../src/graph.ts";
 import { filingsFromSubmissions, parseFilingIndex } from "../src/sec.ts";
@@ -74,85 +73,6 @@ describe("EDGAR", () => {
     assert.equal(f[3]!.acceptedAt, "2026-10-08T20:30:00.000Z");
     assert.deepEqual(f[1]!.items, ["2.02", "9.01"]);
     assert.equal(f[1]!.url, "https://www.sec.gov/Archives/edgar/data/827054/a2/d2.htm");
-  });
-});
-
-describe("earnings releases", () => {
-  const release = [
-    "EXHIBIT 99.1",
-    "MICROCHIP TECHNOLOGY ANNOUNCES FINANCIAL RESULTS FOR",
-    "SECOND QUARTER OF FISCAL YEAR 2027",
-    "•",
-    "Net sales of $1.622 billion, increased 42.2% from the year-ago quarter and up 9.2% sequentially. The midpoint of our guidance provided on August 6, 2026 was net sales of $1.604 billion.",
-    "EBITDA was $89.7 million, or 16.8% of revenue, compared to $46.6 million in the same quarter a year ago.",
-    '"Our September quarter net sales were above the high end of our guidance, increasing 42.2% year over year," said the CEO.',
-    "We expect net sales for the December quarter to be between down 3% and up 1% sequentially, with a midpoint of down 1%.",
-    "This release contains forward-looking statements about net sales we expect in the December quarter of $1.6 billion.",
-  ].join("\n");
-
-  it("picks the revenue headline, not a margin of revenue", () => {
-    const r = readRelease(release);
-    assert.match(r.revenue ?? "", /^Net sales of \$1\.622 billion, increased 42\.2%/);
-    assert.equal(r.title, "Microchip Technology Announces Financial Results For Second Quarter Of Fiscal Year 2027");
-  });
-
-  it("picks the forward outlook, not a line about beating past guidance or boilerplate", () => {
-    const r = readRelease(release);
-    assert.equal(r.outlook, "We expect net sales for the December quarter to be between down 3% and up 1% sequentially, with a midpoint of down 1%.");
-    assert.equal(r.pendingAcquisition, null);
-  });
-
-  it("flags suspended guidance and a pending acquisition", () => {
-    const r = readRelease(
-      "Silicon Labs Reports Third Quarter 2026 Results\nRevenue was $251 million, up 22% year-over-year\nDue to the announced pending acquisition of Silicon Labs by Texas Instruments, Silicon Labs has suspended providing forward-looking guidance.",
-    );
-    assert.ok(r.guidanceSuspended);
-    assert.ok(r.pendingAcquisition);
-  });
-
-  it("writes the EPS line from Yahoo's figures", () => {
-    const s = epsSentence("Onto Innovation", {
-      fiscalQuarter: "3Q2026",
-      periodEnd: "2026-09-30",
-      reportedDate: "2026-11-09",
-      epsActual: 2.44,
-      epsEstimate: 2.30202,
-      surprisePct: 6,
-    });
-    assert.equal(s, "Onto Innovation reported EPS of $2.44 for the quarter ended September 30, 2026, 6.0% above the $2.30 consensus estimate.");
-  });
-});
-
-describe("monthly revenue reports", () => {
-  it("reads TSMC's sentence", () => {
-    const m = readMonthlyRevenue(
-      "TSMC (TWSE: 2330, NYSE: TSM) today announced its net revenue for October 2026: On a consolidated basis, revenue for October 2026 was approximately NT$586.89 billion, an increase of 14.7 percent from September 2026 and an increase of 59.7 percent from October 2025. Revenue for January",
-    );
-    assert.equal(m?.month, "October 2026");
-    assert.equal(m?.yoyPct, 59.7);
-    assert.equal(m?.momPct, 14.7);
-  });
-
-  it("reads ASE's table", () => {
-    const m = readMonthlyRevenue(
-      "announces its unaudited consolidated net revenues for October 2026.\nConsolidated net revenues (unaudited)\nOct |\nSept |\n(NT$ Million) |\nNet Revenues |\n88,615 |\n88,130 |\n60,231 |\n+0.6% |\n+47.1% |",
-    );
-    assert.equal(m?.yoyPct, 47.1);
-    assert.equal(m?.momPct, 0.6);
-    assert.match(m?.sentence ?? "", /NT\$88,615 million/);
-  });
-
-  it("reads TSMC's older wording", () => {
-    const m = readMonthlyRevenue(
-      "On a consolidated basis, revenues for January 2022 were approximately NT$172.18 billion, an increase of 10.8 percent from December 2021 and an increase of 35.8 percent from January 2021. TSMC January Revenue Report",
-    );
-    assert.equal(m?.month, "January 2022");
-    assert.equal(m?.yoyPct, 35.8);
-    assert.match(m?.sentence ?? "", /^Revenues for January 2022 were/);
-  });
-
-  it("returns null for a 6-K that is not a revenue report", () => {
-    assert.equal(readMonthlyRevenue("UMC will attend investor conferences on 2026/11/16"), null);
   });
 });
 

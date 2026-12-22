@@ -1,5 +1,6 @@
 /**
- * The market calendar (GET /api/calendar): earnings, macro releases, IPO
+ * The market calendar (server only; its GET /api/calendar route was removed
+ * on 2026-12-22): earnings, macro releases, IPO
  * lock-up expirations, FDA decision dates, dividends, index changes and
  * options expirations between two New York dates, as normalized events
  * (packages/engine/src/calendar/events.ts MarketEvent).

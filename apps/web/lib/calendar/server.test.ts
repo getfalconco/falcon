@@ -1,11 +1,11 @@
 // Run: cd packages/engine && node --import tsx --test ../../apps/web/lib/calendar/server.test.ts
-// GET /api/calendar's assembly (lib/calendar/server.ts) without a database: macro schedules and dividends read on
-// the fly from a mocked fetch, opex computed; the response shape, the scope filter, the note when the table is
-// missing; and the browser mapping (lib/calendar/client.ts).
+// The calendar's assembly (lib/calendar/server.ts loadCalendar) without a database: macro schedules and dividends
+// read on the fly from a mocked fetch, opex computed; the response shape, the scope filter, the note when the table
+// is missing; and the expected move details.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { nyInstantMs } from "../../../../packages/engine/src/study/abnormal.ts";
-import { calendarUrl, describeEvent, toCalendarEvent, type MarketEvent } from "./client";
+import type { MarketEvent } from "./client";
 import { resetLiveCalendar } from "./live";
 import { expectedMoveDetails, loadCalendar, mergeEarnings } from "./server";
 import { earningsEvent } from "../../../../packages/engine/src/calendar/earnings.ts";
@@ -104,7 +104,7 @@ test("near-term earnings win over the wide window for the same release", () => {
   ]);
 });
 
-test("the expected move details and the browser mapping", () => {
+test("the expected move details", () => {
   const e: MarketEvent = earningsEvent({ ticker: "DG", date: "2026-12-03", time: "before_open", status: "confirmed", conflict: false, source: "yahoo" }, "earnings_calendar");
   e.details = {
     ...e.details,
@@ -120,18 +120,4 @@ test("the expected move details and the browser mapping", () => {
     } as never),
   };
   assert.equal((e.details.expectedMove as { text: string }).text, "7%");
-  assert.match(describeEvent(e), /^BMO\. Falcon expected move 7% \(likely range 5% to 10%\)/);
-  const ui = toCalendarEvent(e);
-  assert.equal(ui.allDay, true);
-  assert.equal(ui.start.getFullYear(), 2026);
-  assert.equal(ui.start.getMonth(), 11);
-  assert.equal(ui.start.getDate(), 3);
-  assert.equal(ui.color, "business");
-  assert.equal(ui.location, "DG");
-  assert.ok(!/—/.test(describeEvent(e)), "no em dash");
-});
-
-test("the URL sorts tickers and leaves out defaults", () => {
-  assert.equal(calendarUrl({ from: "2026-12-01", to: "2026-12-31", tickers: ["okta", "ANT", "ANT"] }), "/api/calendar?from=2026-12-01&to=2026-12-31&tickers=ANT%2COKTA");
-  assert.equal(calendarUrl({ from: "2026-12-01", to: "2026-12-31", types: ["opex", "macro"], weeklies: true }), "/api/calendar?from=2026-12-01&to=2026-12-31&types=macro%2Copex&weeklies=1");
 });

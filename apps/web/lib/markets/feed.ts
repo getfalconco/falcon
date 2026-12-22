@@ -13,7 +13,6 @@
  */
 
 import { useEffect, useState } from "react";
-import { calendarUrl, type CalendarResponse } from "../calendar/client";
 import { sessionStatus, type ChartRange, type MarketId } from "./exchanges";
 import type { HeadlineRow } from "./headlines";
 import type { ChartData, ExchangesData, OverviewData } from "./types";
@@ -153,21 +152,6 @@ export function useExchanges(tickers: readonly string[]): Record<string, string 
     return () => ctrl.abort();
   }, [key]);
   return codes;
-}
-
-/** This week's earnings and macro releases (the US calendar); null while loading, `error` when it cannot be read. */
-export function useWeekCalendar(from: string, to: string, tickers: readonly string[]): { data: CalendarResponse | null; failed: boolean } {
-  const key = [...tickers].sort().join(",");
-  const [state, setState] = useState<{ data: CalendarResponse | null; failed: boolean }>({ data: null, failed: false });
-  useEffect(() => {
-    const ctrl = new AbortController();
-    setState({ data: null, failed: false });
-    getJson<CalendarResponse>(calendarUrl({ from, to, types: ["earnings", "macro"], tickers: key ? key.split(",").slice(0, 200) : [] }), ctrl.signal)
-      .then((d) => setState({ data: d, failed: false }))
-      .catch(() => !ctrl.signal.aborted && setState({ data: null, failed: true }));
-    return () => ctrl.abort();
-  }, [from, to, key]);
-  return state;
 }
 
 const HEADLINES_MS = 2 * 60_000;

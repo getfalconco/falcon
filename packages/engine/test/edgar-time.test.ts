@@ -12,7 +12,6 @@ import {
   type EdgarIndexConvention,
 } from "../src/edgar-time.ts";
 import { nyWallToIso, parseAtom, parseSecHeader } from "../src/feed/edgar.ts";
-import { nySession, reactionIndex } from "../src/history.ts";
 import { isNyseEarlyClose, nyseSessions, reactionDayIndex } from "../src/study/abnormal.ts";
 
 const NY = new Intl.DateTimeFormat("en-US", {
@@ -400,95 +399,3 @@ const READ_NOV16: ReadonlyArray<{ t: string; acc: string; form: string; filingDa
   { t: "AMKR", acc: "0001628280-26-073456", form: "4", filingDate: "2026-11-12", stamp: "2026-11-12T21:38:38.000Z", accepted: "2026-11-12 16:38:38", header: "20261112163838" },
 ];
 
-describe("edgar-time: every file true UTC (EDGAR, 2026-11-16)", () => {
-  /** Tops of files the old fallback called shifted (thin files: no entry says, but some are dated since 2026-10-03). */
-  const ALAB_TOP = index([
-    ["4", "2026-11-09", "2026-11-09T21:44:20Z"],
-    ["144/A", "2026-11-09", "2026-11-09T20:20:39Z"],
-    ["144", "2026-11-05", "2026-11-05T19:58:36Z"],
-    ["8-K", "2026-11-04", "2026-11-04T22:01:38Z"],
-    ["10-Q", "2026-11-04", "2026-11-03T22:35:42Z"],
-    ["8-K", "2026-11-03", "2026-11-03T21:09:51Z"],
-    ["4", "2026-10-09", "2026-10-09T23:21:26Z"],
-  ]);
-  const AVGO_TOP = index([
-    ["8-K", "2026-10-27", "2026-10-27T20:23:36Z"],
-    ["4", "2026-09-25", "2026-09-25T20:15:18Z"],
-    ["144", "2026-09-23", "2026-09-24T00:11:09Z"],
-    ["EFFECT", "2026-09-18", "2026-09-21T04:15:12Z"],
-    ["424B3", "2026-09-18", "2026-09-18T20:17:30Z"],
-  ]);
-  const AMKR_TOP = index([
-    ["4", "2026-11-12", "2026-11-12T21:38:38Z"],
-    ["144", "2026-11-10", "2026-11-10T21:02:21Z"],
-    ["10-Q", "2026-10-27", "2026-10-27T19:01:56Z"],
-    ["8-K", "2026-10-26", "2026-10-26T20:07:24Z"],
-  ]);
-
-  it("takes a file whose entries do not say as true UTC, even with entries dated since 2026-10-03", () => {
-    for (const top of [ALAB_TOP, AVGO_TOP, AMKR_TOP]) assert.equal(edgarIndexConvention(top, NOV16), "utc");
-  });
-
-  for (const o of READ_NOV16) {
-    it(`${o.t} ${o.form} ${o.acc}: submissions JSON, index page and SEC header agree`, () => {
-      const file = o.t === "ALAB" ? ALAB_TOP : o.t === "AVGO" ? AVGO_TOP : o.t === "AMKR" ? AMKR_TOP : null;
-      const convention = file ? edgarIndexConvention(file, NOV16) : null;
-      assert.equal(ny(edgarAcceptanceMs(o.stamp, { filingDate: o.filingDate, fetchedAtMs: NOV16, convention })), o.accepted);
-      assert.equal(ny(edgarAcceptanceMs(o.stamp, { filingDate: o.filingDate, fetchedAtMs: NOV16 })), o.accepted);
-      assert.equal(nyWallToIso(o.header), o.stamp);
-    });
-  }
-
-  it("keeps an after-close release after the close (MCHP 16:18:06 EST reacts the next session)", () => {
-    const ms = edgarAcceptanceMs("2026-11-05T21:18:06.000Z", { filingDate: "2026-11-05", fetchedAtMs: NOV16 })!;
-    assert.deepEqual(nySession(ms), { date: "2026-11-05", session: "after_close" });
-    const sessions = nyseSessions("2026-11-02", "2026-11-13");
-    assert.equal(sessions[reactionIndex(sessions, "2026-11-05", "after_close")!], "2026-11-06");
-    assert.equal(sessions[reactionDayIndex(sessions, ms)!], "2026-11-06");
-  });
-
-  it("16:00:00 exactly is at the close: the next session reacts; 15:59:59 is the same day", () => {
-    const sessions = nyseSessions("2026-11-09", "2026-11-13");
-    const atClose = edgarAcceptanceMs("2026-11-10T21:00:00.000Z", { filingDate: "2026-11-10", fetchedAtMs: NOV16 })!;
-    assert.equal(ny(atClose), "2026-11-10 16:00:00");
-    assert.equal(nySession(atClose).session, "after_close");
-    assert.equal(sessions[reactionDayIndex(sessions, atClose)!], "2026-11-11");
-    const before = edgarAcceptanceMs("2026-11-10T20:59:59.000Z", { filingDate: "2026-11-10", fetchedAtMs: NOV16 })!;
-    assert.equal(nySession(before).session, "during");
-    assert.equal(sessions[reactionDayIndex(sessions, before)!], "2026-11-10");
-  });
-
-  it("reads stamps across both clock changes of 2026 by the offset of their own instant", () => {
-    const read = (stamp: string, filingDate: string) => ny(edgarAcceptanceMs(stamp, { filingDate, fetchedAtMs: NOV16 }));
-    // Friday 2026-10-30 16:05 EDT (20:05Z), read after New York fell back on 11-01.
-    assert.equal(read("2026-10-30T20:05:00.000Z", "2026-10-30"), "2026-10-30 16:05:00");
-    // Monday 2026-11-02 16:05 EST (21:05Z), the first session after it.
-    assert.equal(read("2026-11-02T21:05:00.000Z", "2026-11-02"), "2026-11-02 16:05:00");
-    // Friday 2026-03-06 16:05 EST (21:05Z) and Monday 2026-03-09 16:05 EDT (20:05Z) around the spring change.
-    assert.equal(read("2026-03-06T21:05:00.000Z", "2026-03-06"), "2026-03-06 16:05:00");
-    assert.equal(read("2026-03-09T20:05:00.000Z", "2026-03-09"), "2026-03-09 16:05:00");
-    // SEC headers (New York wall clock) on either side.
-    assert.equal(nyWallToIso("20261030160500"), "2026-10-30T20:05:00.000Z");
-    assert.equal(nyWallToIso("20261102160500"), "2026-11-02T21:05:00.000Z");
-    assert.equal(nyWallToIso("20260309160500"), "2026-03-09T20:05:00.000Z");
-  });
-
-  it("an acceptance after an early close (13:00) reacts the next session", () => {
-    // 2026-11-27, the day after Thanksgiving, closes at 13:00.
-    assert.equal(isNyseEarlyClose("2026-11-27"), true);
-    const sessions = nyseSessions("2026-11-23", "2026-12-04");
-    const after = edgarAcceptanceMs("2026-11-27T18:05:00.000Z", { filingDate: "2026-11-27", fetchedAtMs: Date.parse("2026-12-01T17:00:00Z") })!;
-    assert.equal(ny(after), "2026-11-27 13:05:00");
-    assert.equal(sessions[reactionDayIndex(sessions, after)!], "2026-11-30");
-    const before = edgarAcceptanceMs("2026-11-27T17:55:00.000Z", { filingDate: "2026-11-27", fetchedAtMs: Date.parse("2026-12-01T17:00:00Z") })!;
-    assert.equal(sessions[reactionDayIndex(sessions, before)!], "2026-11-27");
-  });
-
-  it("reads the other source formats by their own clocks: SEC header (New York wall) and Atom (explicit offset)", () => {
-    const header = "<SEC-HEADER>\nACCESSION NUMBER:\t\t0000827054-26-000061\nCONFORMED SUBMISSION TYPE:\t8-K\n<ACCEPTANCE-DATETIME>20261105161806\n</SEC-HEADER>";
-    assert.equal(parseSecHeader(header).acceptedAt, "2026-11-05T21:18:06.000Z");
-    const atom = `<feed><entry><title>8-K - MICROCHIP TECHNOLOGY INC (0000827054) (Filer)</title><link rel="alternate" type="text/html" href="https://www.sec.gov/Archives/edgar/data/827054/000082705426000061/0000827054-26-000061-index.htm"/><summary type="html"> &lt;b&gt;Filed:&lt;/b&gt; 2026-11-05 &lt;b&gt;AccNo:&lt;/b&gt; 0000827054-26-000061 &lt;b&gt;Size:&lt;/b&gt; 1 MB&lt;br&gt;Item 2.02: Results of Operations and Financial Condition</summary><updated>2026-11-05T16:18:06-05:00</updated></entry></feed>`;
-    const [e] = parseAtom(atom);
-    assert.equal(e!.acceptedAt, "2026-11-05T21:18:06.000Z");
-  });
-});

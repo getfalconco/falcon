@@ -188,25 +188,3 @@ export function demoBuyPoints(candles: readonly Candle[], tickers: readonly stri
     return { time: candles[Math.min(candles.length - 1, at)]!.time, ticker };
   });
 }
-
-/* ------------------------------------------------------------------ This week */
-
-export type WeekRow = {
-  id: string;
-  /** New York date. */
-  date: string;
-  kind: "earnings" | "macro" | "closed" | "early";
-  text: string;
-  tickers: string[];
-  time: string | null;
-  high: boolean;
-  url: string | null;
-};
-
-/** The week of Dec 21, 2026, for when the calendar store is out of reach. */
-export const WEEK_FIXTURE: WeekRow[] = [
-  { id: "e-mu", date: "2026-12-21", kind: "earnings", text: "Earnings", tickers: ["MU"], time: "after close", high: false, url: null },
-  { id: "m-pce", date: "2026-12-22", kind: "macro", text: "PCE inflation", tickers: [], time: "8:30 AM ET", high: true, url: "https://www.bea.gov/data/personal-consumption-expenditures-price-index" },
-  { id: "e-nke", date: "2026-12-22", kind: "earnings", text: "Earnings", tickers: ["NKE", "FDX"], time: null, high: false, url: null },
-  { id: "m-claims", date: "2026-12-23", kind: "macro", text: "Jobless claims", tickers: [], time: "8:30 AM ET", high: false, url: "https://www.dol.gov/ui/data.pdf" },
-];

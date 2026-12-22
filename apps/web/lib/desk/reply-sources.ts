@@ -53,7 +53,6 @@ const TOOL_BY_COMMAND: Record<string, string | null> = {
   filings: "filings",
   filing: "filing_text",
   flow: "flow",
-  sightings: "falcon_sightings",
   graph: "falcon_graph",
   options: "falcon_options",
   company: "falcon_company",

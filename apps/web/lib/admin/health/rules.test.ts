@@ -94,25 +94,11 @@ test("earnings lock: sessions behind count only while reports are due", () => {
   assert.equal(snapshotSessionOf("2026-11-27", "before_open"), "2026-11-25");
 });
 
-test("TSA: published on weekdays, so Thursday's day is current until Monday", () => {
-  assert.equal(level("tsa", { day: "2026-12-03" }, "2026-12-05T20:00:00Z"), "ok");
-  assert.equal(level("tsa", { day: "2026-12-03" }, "2026-12-07T12:00:00Z"), "ok");
-  assert.equal(level("tsa", { day: "2026-12-03" }, "2026-12-08T01:00:00Z"), "warn");
-  assert.equal(level("tsa", { day: "2026-12-03" }, "2026-12-09T01:00:00Z"), "red");
-  // Midweek: Tuesday's number is due Wednesday.
-  assert.equal(level("tsa", { day: "2026-12-07" }, "2026-12-09T20:00:00Z"), "ok");
-  assert.equal(level("tsa", { day: "2026-12-07" }, "2026-12-10T12:00:00Z"), "warn");
-});
-
-test("Wikimedia and EIA: yesterday by the day's refresh", () => {
+test("Wikimedia: yesterday by the day's refresh", () => {
   assert.equal(level("wikimedia", { day: "2026-12-06" }, "2026-12-07T12:00:00Z"), "ok");
   assert.equal(level("wikimedia", { day: "2026-12-05" }, "2026-12-07T12:00:00Z"), "ok");
   assert.equal(level("wikimedia", { day: "2026-12-05" }, "2026-12-07T18:00:00Z"), "warn");
   assert.equal(level("wikimedia", { day: "2026-12-04" }, "2026-12-07T18:00:00Z"), "red");
-  assert.equal(level("eia_daily", { day: "2026-12-06" }, "2026-12-07T12:20:00Z"), "ok");
-  assert.equal(level("eia_daily", { day: "2026-12-05" }, "2026-12-07T23:00:00Z"), "warn");
-  assert.equal(level("eia_hourly", { at: at("2026-12-07T08:00:00Z") }, "2026-12-07T12:20:00Z"), "ok");
-  assert.equal(level("eia_hourly", { at: at("2026-12-07T02:00:00Z") }, "2026-12-07T12:20:00Z"), "warn");
 });
 
 test("PortWatch: 5 to 9 days behind is normal", () => {

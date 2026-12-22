@@ -18,7 +18,6 @@ import {
   Wifi01Icon,
 } from "@hugeicons/core-free-icons";
 import { ORDER_EXECUTION_ENABLED } from "@/lib/features";
-import { companyNameFor } from "@/lib/workspace/feed";
 import { useSymbolName } from "@/lib/workspace/symbols";
 import { useCompanySector } from "@/lib/workspace/company-sector";
 import { useWorkspace } from "../context";
@@ -31,14 +30,14 @@ import { PositionLogo } from "./PositionLogo";
 
 /**
  * Company name for a ticker: the symbol lists first (the same data as the top
- * bar search), then the portfolio and the feed, then the ticker itself.
+ * bar search), then the portfolio, then the ticker itself.
  * `null` while the lists are still answering.
  */
 export function useCompanyName(ticker: string): string | null {
-  const { feed, portfolio } = useWorkspace();
+  const { portfolio } = useWorkspace();
   const listed = useSymbolName(ticker);
   if (listed !== null) return listed ?? null;
-  return portfolio.find((p) => p.ticker === ticker)?.name || companyNameFor(feed, ticker) || ticker;
+  return portfolio.find((p) => p.ticker === ticker)?.name || ticker;
 }
 
 /** A Hugeicons free icon drawn at 32 and fitted to `px`, like the sidebar's icons (Sidebar.tsx DashboardIcon). */

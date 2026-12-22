@@ -10,8 +10,6 @@ import { redetectSplits, runPrices } from "../src/prices/daily.ts";
 import { RELIST_GAP_SESSIONS, cutoffsOf, detectRelistings, dropBeforeListing, isListed, relistingOf, sessionsBetween } from "../src/prices/listings.ts";
 import { memoryPricesStore, type DayBar } from "../src/prices/store.ts";
 import { nyseSessions } from "../src/study/abnormal.ts";
-import { ADJUST, CUT, ENTRIES, matchupsUsing, pollutedEvents, type EventRow } from "../scripts/listing-cleanup.ts";
-import { continuousAround, firstRegistration } from "../scripts/listing-audit.ts";
 
 const zstd = (zlib as unknown as { zstdCompressSync: (b: Buffer) => Buffer }).zstdCompressSync;
 const NOW = Date.parse("2026-11-16T22:00:00Z");
@@ -151,47 +149,5 @@ describe("prices job guard", () => {
     store.listingRows.set("X", { ticker: "X", listedFrom: "2026-01-05", status: "cut", source: "manual", detail: "" });
     assert.equal(await store.saveListings([{ ticker: "X", listedFrom: "2026-01-06", status: "review", source: "detected", detail: "" }]), 0);
     assert.equal(store.listingRows.get("X")?.listedFrom, "2026-01-05");
-  });
-});
-
-describe("cleanup and audit helpers", () => {
-  it("the list holds SPCX, AZUL kept with its ADS ratio, and no ticker twice", () => {
-    assert.ok(CUT.some((e) => e.ticker === "SPCX" && e.listedFrom === "2026-06-12"));
-    assert.equal(new Set(ENTRIES.map((e) => e.ticker)).size, ENTRIES.length);
-    assert.ok(ENTRIES.every((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.listedFrom) && e.evidence.length > 20 && e.cik > 0));
-    assert.ok(ENTRIES.every((e) => !/\u2014/.test(e.evidence)));
-    const azul = ADJUST.find((e) => e.ticker === "AZUL");
-    assert.ok(azul && !CUT.some((e) => e.ticker === "AZUL"));
-    // 3 preferred per old ADS, 75 common per preferred, 75:1 and 150,000:1 consolidations, 2 common per ADS today.
-    assert.ok(Math.abs(azul.ratio - 1e-5) < 1e-15);
-    assert.equal(azul.listedFrom, "2026-06-01");
-  });
-
-  it("finds reactions computed from the earlier holder's bars and the matchups that average them", () => {
-    const ev: EventRow[] = [
-      { id: "1", ticker: "CALY", event_date: "2024-05-08", price_source: "yahoo", flags: [], abn: 0.05 },
-      { id: "2", ticker: "CALY", event_date: "2024-08-07", price_source: "mixed", flags: ["price_source_disagree"], abn: 0.016 },
-      { id: "3", ticker: "CALY", event_date: "2024-11-13", price_source: "yahoo", flags: [], abn: -0.1 },
-      { id: "4", ticker: "CALY", event_date: "2026-02-13", price_source: "mixed", flags: [], abn: -0.15 },
-    ];
-    const bad = pollutedEvents(ev, [{ ticker: "CALY", listedFrom: "2026-01-16" }]);
-    assert.deepEqual(bad.map((e) => e.id), ["2"]);
-    const using = matchupsUsing(bad, ev, [
-      { key: "earn:CALY:2026-02-13", ticker: "CALY", event_date: "2026-02-13", falcon_abs_pct: 8.9 },
-      { key: "earn:CALY:2024-08-07", ticker: "CALY", event_date: "2024-08-07", falcon_abs_pct: 5 },
-      { key: "earn:CALY:2026-05-08", ticker: "CALY", event_date: "2026-05-08", falcon_abs_pct: null },
-    ]);
-    assert.deepEqual(using.map((m) => m.key), ["earn:CALY:2026-02-13"]);
-    // Out of the 8 most recent: no longer used.
-    assert.equal(matchupsUsing(bad, ev, [{ key: "k", ticker: "CALY", event_date: "2026-05-08", falcon_abs_pct: 9 }], 2).length, 0);
-  });
-
-  it("SEC first registration and price continuity", () => {
-    const r = firstRegistration({ filings: { recent: { form: ["10-Q", "424B4", "S-1", "D"], filingDate: ["2026-08-10", "2026-06-12", "2026-05-20", "2008-01-01"] }, files: [] } });
-    assert.deepEqual(r, { reg: "2026-05-20", prospectus: "2026-06-12" });
-    assert.equal(firstRegistration({ filings: { recent: { form: ["10-K"], filingDate: ["2026-02-01"] }, files: [{ filingFrom: "2001-03-04" }] } }).reg, "2001-03-04");
-    const flat = [bar("2026-06-29", 136), bar("2026-06-30", 136.7), bar("2026-07-01", 136.3), bar("2026-07-02", 137.1)];
-    assert.ok(continuousAround(flat, "2026-07-01"));
-    assert.ok(!continuousAround([bar("2026-04-06", 21.98), bar("2026-06-12", 160.95, 150)], "2026-06-12"));
   });
 });

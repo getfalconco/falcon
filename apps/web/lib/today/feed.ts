@@ -1,12 +1,11 @@
-import type { TwinHolding } from "../workspace/twin";
+import type { PortfolioHolding } from "../workspace/portfolio-chart";
 
 /**
  * Pure: the Today page's feed (today/TodayFeed.tsx), the main column's posts
  * from Falcon, newest first. Each post has a kind and the moment it arrived;
- * later kinds (morning notes, alerts, the twin's trades) join the same list.
- * For now there is one, "Meet Falcon" (its text: ./meet.ts): it arrives when
- * Falcon's copy of the portfolio started, the portfolio's first saved
- * holdings snapshot (the same day the Falcon vs Yours chart starts from).
+ * the office's posts (morning notes, alerts) join the same list. The first is
+ * "Meet Falcon" (its text: ./meet.ts): it arrives with the portfolio's first
+ * saved holdings snapshot (the same day the portfolio card's chart starts from).
  * Without a portfolio it is Falcon's introduction ("intro"), with no time.
  *
  * Every number here comes from the member's own holdings, in code.
@@ -24,7 +23,7 @@ export type AllocationSlice = {
   /** "position", the folded rest ("other") or the cash in one currency ("cash"). */
   kind: "position" | "other" | "cash";
   /** The holding, for its logo; null for the rest and cash. */
-  holding: TwinHolding | null;
+  holding: PortfolioHolding | null;
   label: string;
   /** Percent of the portfolio, cash included. */
   weight: number;
@@ -37,7 +36,7 @@ export type AllocationSlice = {
 export type Allocation = {
   slices: AllocationSlice[];
   /** The largest positions, in order (cash never counts). */
-  top: TwinHolding[];
+  top: PortfolioHolding[];
   /** Their share of the portfolio, percent. */
   topShare: number;
   /** Cash in every currency, percent. */
@@ -50,7 +49,7 @@ export type Allocation = {
  * "Other", cash last. Holdings whose weight cannot be told (another currency)
  * are left out.
  */
-export function allocation(holdings: readonly TwinHolding[]): Allocation {
+export function allocation(holdings: readonly PortfolioHolding[]): Allocation {
   const weighed = holdings.filter((h) => h.weight !== null && h.weight > 0);
   const positions = weighed.filter((h) => h.kind !== "cash").sort((a, b) => b.weight! - a.weight! || a.label.localeCompare(b.label));
   const cash = weighed.filter((h) => h.kind === "cash").reduce((s, h) => s + h.weight!, 0);

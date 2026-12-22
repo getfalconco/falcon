@@ -1,6 +1,5 @@
 "use client";
 
-import { cardExplain, type SightingsFeed } from "@falcon/ripple";
 import type { AppContext } from "@/lib/desk/app-actions";
 import type { SplitState, WorkspaceLayout } from "@/lib/workspace/layout";
 
@@ -10,7 +9,7 @@ import type { SplitState, WorkspaceLayout } from "@/lib/workspace/layout";
  * view before the member switched to the Desk.
  */
 export function deskSnapshot(
-  s: { layout: WorkspaceLayout; primary: string | null; split: SplitState | null; describe: (t: string | null) => string; feed: SightingsFeed | null; portfolioTickers: readonly string[] },
+  s: { layout: WorkspaceLayout; primary: string | null; split: SplitState | null; describe: (t: string | null) => string; portfolioTickers: readonly string[] },
   lastView: string | null,
 ): AppContext {
   const isDesk = (t: string | null | undefined) => !!t && t.startsWith("strategy:");
@@ -21,17 +20,9 @@ export function deskSnapshot(
   if (s.primary) out.view = name(s.primary);
   if (s.split?.other) out.beside = name(s.split.other);
   if (!onScreen.length && subject) out.view = `${out.view ?? "Falcon AI"}; viewed just before: ${s.describe(subject)}`;
-  out.tabs = s.layout.tabs.map((t) => (t.kind === "ticker" ? t.ticker : t.kind === "sighting" ? `sighting ${t.title ?? ""}`.trim() : t.kind === "strategy" ? "Falcon AI" : t.kind)).slice(0, 12);
+  out.tabs = s.layout.tabs.map((t) => (t.kind === "ticker" ? t.ticker : t.kind === "strategy" ? "Falcon AI" : t.kind)).slice(0, 12);
 
   if (subject?.startsWith("ticker:")) out.ticker = subject.slice(7);
-  else if (subject?.startsWith("sighting:")) {
-    const id = subject.slice(9);
-    const card = s.feed?.cards.find((c) => c.id === id);
-    if (card) {
-      out.ticker = card.event.ticker;
-      out.sighting = { id, title: cardExplain(card).title, ticker: card.event.ticker };
-    }
-  }
   if (s.portfolioTickers.length) out.focus = s.portfolioTickers.slice(0, 200);
   return out;
 }

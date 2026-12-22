@@ -1,16 +1,14 @@
 /**
- * Falcon AI's seven Analyst Office tools (spec section 6,
+ * Falcon AI's six Analyst Office tools (spec section 6,
  * Falcon_Analist_Ofisi_Sema.pdf; library: packages/engine/src/office, door:
  * apps/web/lib/office/server.ts):
  *
  *   office_docs       search the office's documents (summaries and ids); free, the first place Falcon looks
  *   office_doc        one document whole: rendered text, its figures with sources, its input chain
  *   office_portfolio  the member's own positions as weights and returns, latest risk brief, theses and watch rules
- *   office_twin       Falcon Duo (a paper copy of the member's portfolio Falcon improves in their style; off until started) as weights, its trades and reasons, against the real one
  *
- * The member's own money never reaches the model: office_portfolio and
- * office_twin return weights, percent returns, tickers, theses and rules, never
- * a dollar value, total, cash amount, cost, share count or account number.
+ * The member's own money never reaches the model: office_portfolio returns
+ * weights, percent returns, tickers, theses and rules, never a dollar value, total, cash amount, cost, share count or account number.
  * (The UI shows those itself, on the Falcon vs Yours card.)
  *   office_run        start research, a quant test, a risk check or a macro view (paid, daily limit, same-day repeat free)
  *   office_job        a job's state and, once done, its document
@@ -33,11 +31,10 @@ import { listTheses, listWatchRules, saveThesis, MAX_RULE_CHARS, MAX_THESIS_CHAR
 import { postFeedItem, replyToFeedItem } from "../../../../../packages/engine/src/office/feed.ts";
 import { saveConfirmedThesis, savedLine } from "../../../../../packages/engine/src/office/handlers/thesis.ts";
 import { memberMeta, noteSettingsOf } from "../../../../../packages/engine/src/office/handlers/notes.ts";
-import { getBook, listTwinTrades } from "../../../../../packages/engine/src/office/twin.ts";
 import { nyDay } from "../../../../../packages/engine/src/office/keys.ts";
 import type { MemberPlan, OfficeConfig } from "../../../../../packages/engine/src/office/budget.ts";
 import type { Db } from "../../../../../packages/engine/src/office/db.ts";
-import { DOC_KINDS, PAPER_LABEL, type DocKind, type DocSummary, type Job, type OfficeDoc, type Thesis, type TwinBook, type TwinTrade, type Viewer, type WatchRule } from "../../../../../packages/engine/src/office/types.ts";
+import { DOC_KINDS, PAPER_LABEL, type DocKind, type DocSummary, type Job, type OfficeDoc, type Thesis, type Viewer, type WatchRule } from "../../../../../packages/engine/src/office/types.ts";
 import type { OfficeDocRef, OfficeJobRef } from "../../office/job-card";
 import type { DeskToolOutcome } from "./index";
 import { meetRecordOf } from "../../today/meet";
@@ -87,8 +84,6 @@ export type OfficeToolContext = {
   plan: () => Promise<MemberPlan>;
   /** The member's holdings with live prices; null when nothing is stored. */
   holdings: () => Promise<OfficeHoldings | null>;
-  /** Last prices for tickers the member does not hold (the Twin's copy). */
-  prices?: (tickers: string[]) => Promise<Record<string, number>>;
   now?: () => number;
 };
 
@@ -144,16 +139,6 @@ export const OFFICE_TOOLS = [
     description:
       "The member's own portfolio as Falcon stores it, read for this member only: each position's weight (% of the portfolio), return since cost (%) and today's change (%); cash as a % of the account; the whole portfolio's return since cost (%); their latest risk brief from the office; the theses they told Falcon (why they hold a stock and what would make them sell); and the rules Falcon watches for them. It never gives dollar amounts, share counts or cost in dollars. Use it for questions about their holdings, concentration or returns, and before asking about or saving a thesis.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
-  },
-  {
-    name: "office_twin",
-    description:
-      "Falcon Duo, a paper copy of the member's portfolio that Falcon improves in the member's own style (the same kinds of assets, a similar level of risk, their reasons for each stock) and manages: whether it is off, on or paused, what it holds now as weights, every paper trade (what it did, its size as a % of Falcon Duo, Falcon's reason), and how it compares with the member's real portfolio (weights side by side, Falcon Duo's change since it started, %). It never gives dollar amounts or share counts. Every trade is on paper and labelled \"On paper, not advice\". It is off until the member starts it on Today; until Falcon's first changes it is the plain copy.",
-    input_schema: {
-      type: "object",
-      properties: { trades: { type: "integer", minimum: 0, maximum: 30, description: "Recent paper trades to include (default 10)." } },
-      additionalProperties: false,
-    },
   },
   {
     name: "office_run",
@@ -239,8 +224,6 @@ export function officeToolLabel(name: string, input: unknown, phase: "running" |
       return `${run ? "Reading" : "Read"} an office document`;
     case "office_portfolio":
       return `${run ? "Reading" : "Read"} your portfolio and theses`;
-    case "office_twin":
-      return `${run ? "Reading" : "Read"} Falcon Duo`;
     case "office_run": {
       const q = (MEMBER_QUEUES as readonly string[]).includes(String(i.queue)) ? (i.queue as MemberQueue) : "research";
       const [a, b] = QUEUE_RUNNING[q];
@@ -355,92 +338,6 @@ export function portfolioResult(h: OfficeHoldings | null, riskBrief: (DocSummary
     watchRules: rules.slice(0, 30).map((r) => ({ ticker: r.ticker, rule: r.ruleText, kind: r.kind, state: r.state, ...(r.lastTriggeredAt ? { lastTriggeredAt: r.lastTriggeredAt } : {}) })),
     money: "Weights and percent returns only. Falcon never shares the member's dollar amounts with you; for what the portfolio is worth, point them to the Falcon vs Yours card.",
     source: "The member's portfolio as stored in Falcon (their import or paper portfolio), weighted with live or last-close prices; theses and rules are what they told Falcon.",
-  };
-}
-
-type TwinHolding = { ticker: string; shares: number };
-
-/** One paper trade as office_twin reads it: the action word, its size as a share of Falcon Duo, Falcon's reason. */
-export type TwinTradeIn = Pick<TwinTrade, "day" | "at" | "ticker" | "side" | "docId"> & { reason?: string | null; action?: string | null; sizePct?: number | null; weightAfterPct?: number | null };
-
-const ACTION_WORDS: Record<string, string> = { buy: "bought", add: "added to", trim: "trimmed", exit: "sold all of" };
-
-/** A twin_trade document's action and size (its before and after weights in the copy, fractions). Pure. */
-export function twinTradeFacts(d: Pick<OfficeDoc, "facts" | "body">): { action: string | null; sizePct: number | null; weightAfterPct: number | null } {
-  const w = (end: string) => {
-    const f = d.facts.find((x) => x.unit === "pct" && typeof x.value === "number" && x.label.endsWith(end));
-    return f ? (f.value as number) : null;
-  };
-  const before = w("before the trade");
-  const after = w("after the trade");
-  const action = typeof d.body.action === "string" ? d.body.action : null;
-  return { action, sizePct: before !== null && after !== null ? round(Math.abs(after - before) * 100, 1) : null, weightAfterPct: after !== null ? round(after * 100, 1) : null };
-}
-
-/** office_twin's result: the copy (the book, or the member's holdings when no book exists yet) as weights, trades and the comparison; never a dollar amount or share count. Pure. */
-export function twinResult(
-  book: Pick<TwinBook, "status" | "enabledAt" | "seededAt" | "startValue" | "cash" | "positions" | "currency"> | null,
-  trades: TwinTradeIn[],
-  h: OfficeHoldings | null,
-  prices: Record<string, number>,
-) {
-  const yours = new Map<string, { shares: number; weight: number | null }>();
-  for (const p of h?.positions ?? []) {
-    if (!p.ticker || p.kind === "option" || p.shares === null) continue;
-    const cur = yours.get(p.ticker) ?? { shares: 0, weight: 0 };
-    cur.shares += p.shares;
-    cur.weight = cur.weight === null || p.weightPct === null ? null : cur.weight + p.weightPct;
-    yours.set(p.ticker, cur);
-  }
-  const copy: TwinHolding[] = book ? book.positions.map((p) => ({ ticker: p.ticker, shares: p.shares })) : [...yours].map(([ticker, y]) => ({ ticker, shares: y.shares }));
-  const price = (t: string) => prices[t] ?? null;
-  let twinValue: number | null = null;
-  if (book) {
-    twinValue = book.cash;
-    for (const r of copy) {
-      const p = price(r.ticker);
-      if (p === null) {
-        twinValue = null;
-        break;
-      }
-      twinValue += r.shares * p;
-    }
-  }
-  const twinWeight = (t: string): number | null => {
-    if (!book) return round(yours.get(t)?.weight ?? 0, 1);
-    const c = copy.find((x) => x.ticker === t);
-    if (!c) return 0;
-    const p = price(t);
-    return p === null ? null : pctOf(c.shares * p, twinValue);
-  };
-  const tickers = [...new Set([...copy.map((c) => c.ticker), ...yours.keys()])].sort();
-  return {
-    label: PAPER_LABEL,
-    status: !book ? "copy" : book.enabledAt === null ? "off" : book.status,
-    ...(book
-      ? {
-          startedAt: book.seededAt,
-          ...(twinValue !== null ? { cashPct: pctOf(book.cash, twinValue) } : {}),
-          ...(twinValue !== null && book.startValue > 0 ? { twinChangePct: round(((twinValue - book.startValue) / book.startValue) * 100, 2) } : {}),
-        }
-      : { note: "Falcon Duo is off: the member has not started it. Once started it is a paper copy of their portfolio that Falcon improves in their style. The weights shown are the member's own." }),
-    ...(book && !trades.length
-      ? { note: book.enabledAt === null ? "Falcon Duo is off: the member has not started it (the Activate card on Today, or Start Duo on the Falcon vs Yours card)." : "Falcon has not made its first changes yet: Falcon Duo is still the paper copy of the member's portfolio." }
-      : {}),
-    holdings: tickers.slice(0, 60).map((t) => ({ ticker: t, twinWeightPct: twinWeight(t), yourWeightPct: yours.has(t) ? round(yours.get(t)!.weight, 1) : 0 })),
-    trades: trades.map((t) => ({
-      day: t.day,
-      at: t.at,
-      ticker: t.ticker,
-      action: (t.action && ACTION_WORDS[t.action]) || (t.side === "buy" ? "bought" : "sold"),
-      ...(t.sizePct !== undefined && t.sizePct !== null ? { sizePctOfDuo: t.sizePct } : {}),
-      ...(t.weightAfterPct !== undefined && t.weightAfterPct !== null ? { weightAfterPct: t.weightAfterPct } : {}),
-      reason: t.reason ?? null,
-      ...(t.docId ? { docId: t.docId } : {}),
-      label: PAPER_LABEL,
-    })),
-    money: "Weights and percent changes only. Falcon never shares dollar amounts or share counts of the member's portfolio or Falcon Duo with you; for what either is worth, point them to the Falcon vs Yours card.",
-    source: "Falcon Duo, Falcon's paper portfolio (twin_books, twin_trades), weighted with live quotes or the last close.",
   };
 }
 
@@ -595,28 +492,6 @@ async function dispatch(name: string, i: Input, ctx: OfficeToolContext): Promise
       ]);
       const [b] = brief.length ? await renderedHits(db, brief, viewer) : [];
       return { result: portfolioResult(h, b ?? null, theses, rules) };
-    }
-    case "office_twin": {
-      const userId = needMember(ctx);
-      const n = Math.max(0, Math.min(30, int(i.trades) ?? 10));
-      const [book, h] = await Promise.all([getBook(db, userId), ctx.holdings()]);
-      // The live book's trades only: a Reset leaves the old book's on record.
-      const trades = book && n ? await listTwinTrades(db, userId, n, book.id) : [];
-      // The reasons: each trade's twin_trade document (the member's own), rendered.
-      const ids = trades.map((t) => t.docId).filter((d): d is string => !!d);
-      const reasons = new Map<string, { reason: string } & ReturnType<typeof twinTradeFacts>>();
-      if (ids.length) {
-        const r = await db.query<{ r: Row }>("select to_jsonb(x) as r from public.office_doc_index x where id = any($1::text[])", [ids]);
-        for (const row of r.rows) {
-          const d = docFromRow(row.r);
-          if (visibleTo(d, viewer)) reasons.set(d.id, { reason: renderDoc(d).summary, ...twinTradeFacts(d) });
-        }
-      }
-      const prices: Record<string, number> = {};
-      for (const p of h?.positions ?? []) if (p.ticker && p.price !== null && p.kind !== "option") prices[p.ticker] = p.price;
-      const missing = (book?.positions ?? []).map((p) => p.ticker).filter((t) => prices[t] === undefined);
-      if (missing.length && ctx.prices) Object.assign(prices, await ctx.prices(missing).catch(() => ({})));
-      return { result: twinResult(book, trades.map((t) => ({ day: t.day, at: t.at, ticker: t.ticker, side: t.side, docId: t.docId, ...(t.docId ? reasons.get(t.docId) : undefined) })), h, prices) };
     }
     case "office_run": {
       const p = parseRunInput(i);

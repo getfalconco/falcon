@@ -1,8 +1,8 @@
 /**
  * The Integrations page's broker list (app/app/_components/integrations/).
  *
- * Exactly the brokerages the site lists for Falcon's SnapTrade import
- * (app/components/BrokerMarquee.tsx, public/brokers/README.txt), each with a
+ * Exactly the brokerages listed for Falcon's SnapTrade import
+ * (public/brokers/README.txt), each with a
  * local icon in public/brokers/. Connecting runs the one read-only SnapTrade
  * import (lib/portfolio-client.ts importBrokerHoldings), which opens
  * SnapTrade's Connection Portal straight at that broker's login.

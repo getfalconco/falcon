@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deskToolCommand } from "./command";
-import { OFFICE_TOOLS, docResult, isOfficeTool, memberBody, memberMoneyFact, officeToolLabel, parseRunInput, parseThesisInput, portfolioResult, runOfficeTool, twinResult, twinTradeFacts, type OfficeHoldings, type OfficeToolContext } from "./office";
+import { OFFICE_TOOLS, docResult, isOfficeTool, memberBody, memberMoneyFact, officeToolLabel, parseRunInput, parseThesisInput, portfolioResult, runOfficeTool, type OfficeHoldings, type OfficeToolContext } from "./office";
 import { aboutMinutes, cleanDocRef, cleanJobRef, isLiveJob, jobDoneMessage, jobNote, jobTitle } from "../../office/job-card";
 import { officeConfig } from "../../../../../packages/engine/src/office/budget.ts";
 import { PAPER_LABEL, type OfficeDoc, type Thesis, type TwinTrade } from "../../../../../packages/engine/src/office/types.ts";
@@ -94,7 +94,7 @@ function ctx(over: Partial<OfficeToolContext> = {}): OfficeToolContext {
 
 test("seven office tools with unique names and object schemas", () => {
   const names = OFFICE_TOOLS.map((t) => t.name);
-  assert.deepEqual(names, ["office_docs", "office_doc", "office_portfolio", "office_twin", "office_run", "office_job", "thesis_save"]);
+  assert.deepEqual(names, ["office_docs", "office_doc", "office_portfolio", "office_run", "office_job", "thesis_save"]);
   for (const t of OFFICE_TOOLS) {
     assert.equal(t.input_schema.type, "object");
     assert.ok(t.description.length > 80);
@@ -173,32 +173,7 @@ test("office_portfolio: positions, theses and rules of this member", () => {
   assert.equal(portfolioResult({ ...HOLDINGS, paper: true }, null, [], []).paper, true);
 });
 
-test("office_twin: without a book the weights are the member's own; every trade is on paper", () => {
-  const prices = { MP: 45.5, AAPL: 227.5, NVDA: 180 };
-  const copy = twinResult(null, [], HOLDINGS, prices);
-  assert.equal(copy.status, "copy");
-  assert.equal(copy.label, PAPER_LABEL);
-  assert.deepEqual(copy.holdings, [
-    { ticker: "AAPL", twinWeightPct: 59.9, yourWeightPct: 59.9 },
-    { ticker: "MP", twinWeightPct: 40.1, yourWeightPct: 40.1 },
-  ]);
-  const doc = { body: { action: "trim" }, facts: [{ id: "F1", label: "MP share of Falcon's copy before the trade", value: 0.4, unit: "pct" as const, source: "", asOf: "" }, { id: "F2", label: "MP share of Falcon's copy after the trade", value: 0.2, unit: "pct" as const, source: "", asOf: "" }] };
-  const tf = twinTradeFacts(doc);
-  assert.deepEqual(tf, { action: "trim", sizePct: 20, weightAfterPct: 20 });
-  const trade = { day: "2026-12-19", at: "2026-12-19T15:30:00Z", ticker: "MP", side: "sell" as const, docId: "od_x", reason: "Cut MP after the guidance", ...tf };
-  const book = { status: "active" as const, enabledAt: "2026-12-18T00:00:00Z", seededAt: "2026-12-18T00:00:00Z", startValue: 1100, cash: 227, currency: "USD", positions: [{ ticker: "MP", shares: 5, cost: 60 }, { ticker: "AAPL", shares: 3, cost: 150 }] };
-  const r = twinResult(book, [trade], HOLDINGS, prices);
-  assert.equal(r.trades[0]!.label, PAPER_LABEL);
-  assert.equal(r.trades[0]!.action, "trimmed");
-  assert.equal(r.trades[0]!.sizePctOfDuo, 20);
-  assert.equal(r.trades[0]!.reason, "Cut MP after the guidance");
-  assert.deepEqual(r.holdings.find((h) => h.ticker === "MP"), { ticker: "MP", twinWeightPct: 20, yourWeightPct: 40.1 });
-  assert.equal((r as { cashPct?: number }).cashPct, 20);
-  assert.equal((r as { twinChangePct?: number }).twinChangePct, 3.36);
-  assert.equal(twinResult(book, [{ ...trade, action: null, side: "buy" }], HOLDINGS, prices).trades[0]!.action, "bought");
-});
-
-test("office_portfolio and office_twin never carry the member's dollar amounts or share counts", async () => {
+test("office_portfolio never carries the member's dollar amounts or share counts", async () => {
   // Distinct amounts so any leak shows up in the JSON.
   const money: OfficeHoldings = {
     paper: false,
@@ -210,10 +185,8 @@ test("office_portfolio and office_twin never carry the member's dollar amounts o
     cash: 808.08,
     asOf: "2026-12-19T15:00:00Z",
   };
-  const book = { status: "active" as const, enabledAt: "2026-12-18T00:00:00Z", seededAt: "2026-12-18T00:00:00Z", startValue: 3700.06, cash: 911.19, currency: "USD", positions: [{ ticker: "MP", shares: 12.75, cost: 61.37 }, { ticker: "AAPL", shares: 9.5, cost: 151.11 }] };
-  const trade = { day: "2026-12-19", at: "2026-12-19T15:30:00Z", ticker: "MP", side: "sell" as const, docId: "od_x", reason: "In my copy I trimmed MP from 25.8% to 18.2% of the portfolio, because of the guidance.", action: "trim", sizePct: 7.6, weightAfterPct: 18.2 };
-  const outputs = [JSON.stringify(portfolioResult(money, null, [], [])), JSON.stringify(twinResult(book, [trade], money, { MP: 45.53, AAPL: 233.47 })), JSON.stringify(twinResult(null, [], money, { MP: 45.53, AAPL: 233.47 }))];
-  const amounts = ["17.25", "61.37", "1043.29", "45.53", "774.01", "269.28", "9.5", "151.11", "1435.55", "233.47", "2217.97", "782.42", "2991.98", "2478.84", "513.14", "808.08", "3700.06", "911.19", "12.75"];
+  const outputs = [JSON.stringify(portfolioResult(money, null, [], []))];
+  const amounts = ["17.25", "61.37", "1043.29", "45.53", "774.01", "269.28", "9.5", "151.11", "1435.55", "233.47", "2217.97", "782.42", "2991.98", "2478.84", "513.14", "808.08"];
   const moneyKey = /"(shares|twinShares|yourShares|avgCost|costBasis|cost|price|value|twinValue|yourValue|startValue|gain|cash|totals|notional|fillPrice|quotePrice|account\w*)"/i;
   for (const out of outputs) {
     assert.ok(!/\$\s?\d|USD\s?\d|\d\s?(USD|dollars?)\b/i.test(out), `no currency amount: ${out}`);
@@ -236,7 +209,7 @@ test("member tools need a member; no database is a plain error", async () => {
   assert.equal(noDb.ok, false);
   assert.match(noDb.content, /unavailable on this server/);
   const { db } = fakeDb(() => []);
-  for (const name of ["office_portfolio", "office_twin", "thesis_save"]) {
+  for (const name of ["office_portfolio", "thesis_save"]) {
     const r = await runOfficeTool(name, { ticker: "MP", thesis: "x" }, ctx({ db, userId: null }));
     assert.equal(r.ok, false, name);
     assert.match(r.content, /not signed in/);

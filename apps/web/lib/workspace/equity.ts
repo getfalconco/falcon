@@ -39,8 +39,8 @@ export type PriceSeries = { t: number[]; c: number[]; prev?: number };
 
 /* ------------------------------------------------------------------ snapshots */
 
-/** Stored sources, then the Twin's (lib/workspace/twin.ts twinSnapshots, never stored): its start, and a paper trade (a rebalance, not money in or out). */
-export type SnapshotSource = "broker" | "screenshot" | "csv" | "paper" | "clear" | "prune" | "initial" | "twin_seed" | "twin_trade";
+/** Where a stored snapshot came from. */
+export type SnapshotSource = "broker" | "screenshot" | "csv" | "paper" | "clear" | "prune" | "initial";
 
 /** One position as a snapshot keeps it: what was held, never what it cost. */
 export type SnapshotPosition = {

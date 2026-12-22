@@ -17,8 +17,6 @@ import {
   ownCardVisible,
   readDemoTickers,
   readOwnCardDismissed,
-  readSightingOpened,
-  markSightingOpened,
   scopeUser,
   setupProgress,
   withDemo,
@@ -29,22 +27,21 @@ import {
 
 const item = (ticker: string) => ({ ticker, name: "" });
 
-const none = { holdings: false, sighting: false, ask: false };
+const none = { holdings: false, ask: false };
 
 test("progress counts only tasks that are done and names the first open one", () => {
-  assert.deepEqual(setupProgress(none), { done: 0, total: 3, next: "holdings" });
-  assert.deepEqual(setupProgress({ ...none, holdings: true }), { done: 1, total: 3, next: "sighting" });
-  assert.deepEqual(setupProgress({ holdings: false, sighting: true, ask: true }), { done: 0, total: 3, next: "holdings" }, "steps count in order");
-  assert.deepEqual(setupProgress({ holdings: true, sighting: true, ask: false }), { done: 2, total: 3, next: "ask" });
-  assert.deepEqual(setupProgress({ holdings: true, sighting: true, ask: true }), { done: 3, total: 3, next: null });
-  assert.deepEqual(SETUP_TASKS.map((t) => t.id), ["holdings", "sighting", "ask"]);
+  assert.deepEqual(setupProgress(none), { done: 0, total: 2, next: "holdings" });
+  assert.deepEqual(setupProgress({ ...none, holdings: true }), { done: 1, total: 2, next: "ask" });
+  assert.deepEqual(setupProgress({ holdings: false, ask: true }), { done: 0, total: 2, next: "holdings" }, "steps count in order");
+  assert.deepEqual(setupProgress({ holdings: true, ask: true }), { done: 2, total: 2, next: null });
+  assert.deepEqual(SETUP_TASKS.map((t) => t.id), ["holdings", "ask"]);
 });
 
 test("the card shows once the list has loaded, until every task is done or it is dismissed", () => {
   assert.equal(ownCardVisible({ portfolioLoaded: true, dismissed: false, state: none }), true);
   assert.equal(ownCardVisible({ portfolioLoaded: false, dismissed: false, state: none }), false, "no flash while loading");
   assert.equal(ownCardVisible({ portfolioLoaded: true, dismissed: false, state: { ...none, holdings: true } }), true, "holdings alone do not hide it");
-  assert.equal(ownCardVisible({ portfolioLoaded: true, dismissed: false, state: { holdings: true, sighting: true, ask: true } }), false, "hidden once every task is done");
+  assert.equal(ownCardVisible({ portfolioLoaded: true, dismissed: false, state: { holdings: true, ask: true } }), false, "hidden once every task is done");
   assert.equal(ownCardVisible({ portfolioLoaded: true, dismissed: true, state: none }), false);
 });
 
@@ -109,11 +106,6 @@ test("dismissal and the Sighting mark are per person; the demo mark is per works
   writeOwnCardDismissed("u1", false);
   assert.equal(readOwnCardDismissed("u1"), false);
 
-  assert.equal(readSightingOpened("u1"), false);
-  markSightingOpened("u1:w-abc");
-  assert.equal(readSightingOpened("u1"), true, "a Sighting opened in any workspace counts for the person");
-  assert.equal(readSightingOpened("u2"), false);
-
   writeDemoTickers("u1", ["AAPL", "MSFT"]);
   assert.deepEqual(readDemoTickers("u1"), ["AAPL", "MSFT"]);
   assert.equal(readDemoTickers("u1:w-abc"), null);
@@ -151,5 +143,5 @@ test("Clear portfolio opens the holdings task again, whatever added the holdings
   markHoldingsAdded("h3", "demo");
   clearHoldingsAdded("h3:w-abc");
   assert.equal(readHoldingsAdded("h3"), false);
-  assert.equal(setupProgress({ holdings: readHoldingsAdded("h3"), sighting: true, ask: true }).done, 0, "back to 0 of 3 while the first task is open");
+  assert.equal(setupProgress({ holdings: readHoldingsAdded("h3"), ask: true }).done, 0, "back to 0 of 2 while the first task is open");
 });
