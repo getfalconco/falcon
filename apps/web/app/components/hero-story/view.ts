@@ -1,6 +1,6 @@
 /**
  * What the landing page's scroll story shows, read from public/hero/story.json
- * (written by scripts/hero-story.ts). Every number on screen is formatted
+ * (generated once from a real event). Every number on screen is formatted
  * here from that file; nothing is typed in by hand. Pure, server-safe.
  */
 

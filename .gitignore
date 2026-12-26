@@ -1,11 +1,10 @@
 # dependencies
 node_modules/
-.pnp
-.pnp.js
 
 # next.js
 **/.next/
 **/out/
+next-env.d.ts
 
 # production
 **/build/
@@ -20,6 +19,7 @@ node_modules/
 # misc
 .DS_Store
 *.pem
+*.blend
 
 # debug
 npm-debug.log*
@@ -29,10 +29,8 @@ dev.log
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 
-
-# Environment / secrets — never commit real values. Only *.example files are
+# Environment / secrets: never commit real values. Only *.example files are
 # allowed (they carry placeholders). This covers .env, .env.local, .env.discord,
 .env
 .env.*
@@ -46,46 +44,9 @@ next-env.d.ts
 
 apps/web/app/fonts/tiempos/
 
-# runtime-generated data (news events + propagation signals). graph.json + the
-
-# that opts out (FALCON_ENGINE_URL=) still writes these; they are that run's
-# scratch state, never the seed, so they must not come back as repo churn.
-# The handover briefing caches one report per user and session here. It holds
-# a reader's positions, so unlike data/insight it must never be tracked.
-# Profile photos (main/profile) — a reader's own picture, never tracked.
-# Settings → System / Notifications (main/system, main/notifications) — this machine's own choices.
-# Development diagnostics (main/diagnostics/model-selftest.ts) write here; per run, never shared.
-# stale artifact of the old double-path bug — never commit this
-
-
-# Packaged build output. `--config.directories.output=release-new` and the
-# release-t* verification builds land beside the default dir, so match the
-# prefix: these are 100MB-1GB each and must never reach the remote.
-
-# Quant Lab backfilled price series — regenerable via
-# `pnpm --filter @meridian/research exec tsx scripts/quantlab-backfill.ts series`
-# (~9 MB, one file per ticker). Config, strategies and the live ledger DO stay in git.
-# Full backtest reports carry every signal (megabytes, and one more per run).
-# The committed index.json keeps the variant history the guards read.
-
-# stray scratch output
-y.err.txt
-
-# Extraction eval dataset — rebuilt from the step1 cache with 'pnpm dataset:build'.
-# ~11MB of filing text that already lives in the cache; derived, not source.
-data/dataset/
-
-*.blend
-
-# Licensed options market data for engine tests: never commit
-packages/engine/test/fixtures/options/
-
-# per-ticker graph files, generated from packages/engine/data/graph.json (apps/web/scripts/graph-shards.mjs)
-apps/web/data/graph/
+# collector output: market data licenses do not allow publishing it
+*.ndjson
 
 # Local design notes and agent worktrees: never committed
 /docs/
 .claude/worktrees/
-
-# Falcon Fund local store (used when the fund tables are not applied)
-.falcon-fund/

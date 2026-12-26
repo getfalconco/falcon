@@ -1,31 +1,22 @@
 /**
- * The product sign-in lives on its own host (app.getfalcon.co), served by this
- * same Next.js site: middleware.ts rewrites `/` there to the login screen.
+ * The site's hosts, all served by this one Next.js site. app.getfalcon.co
+ * held the old web app and admin.getfalcon.co the old admin; both are gone
+ * (middleware.ts answers for them).
  */
 
-/** Marketing site origin, where non-auth pages on the app host are sent. */
+/** The site's origin, where the app host and the old app and auth pages are sent. */
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://getfalcon.co").replace(/\/$/, "");
 
-/**
- * Where "Get started" goes: the sign-up page on the app host. In development
- * it stays on the local server (`/sign-up`) unless NEXT_PUBLIC_APP_URL is set,
- * e.g. http://app.localhost:3000.
- */
-export const SIGNUP_URL = `${(
-  process.env.NEXT_PUBLIC_APP_URL ||
-  (process.env.NODE_ENV === "development" ? "" : "https://app.getfalcon.co")
-).replace(/\/$/, "")}/sign-up`;
+const hostName = (host: string | null | undefined) => (host ?? "").split(":")[0].toLowerCase();
 
 /** True for app.getfalcon.co and app.localhost (any port). */
 export function isAppHost(host: string | null | undefined): boolean {
-  if (!host) return false;
-  const name = host.split(":")[0].toLowerCase();
+  const name = hostName(host);
   return name === "app.getfalcon.co" || name === "app.localhost";
 }
 
-/** True for admin.getfalcon.co and admin.localhost (any port): the admin (app/admin), see middleware.ts. */
+/** True for admin.getfalcon.co and admin.localhost (any port). */
 export function isAdminHost(host: string | null | undefined): boolean {
-  if (!host) return false;
-  const name = host.split(":")[0].toLowerCase();
+  const name = hostName(host);
   return name === "admin.getfalcon.co" || name === "admin.localhost";
 }

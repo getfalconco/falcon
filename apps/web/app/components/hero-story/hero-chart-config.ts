@@ -1,7 +1,5 @@
 /**
  * Step 1's chart settings (see hero-chart-schema.ts for what each one does).
- * In development, the home page with ?tune=1 edits these live; its Save
- * button rewrites this file (app/api/dev/hero-chart).
  */
 
 import type { HeroChartConfig } from "./hero-chart-schema";

@@ -5,62 +5,20 @@
   "packageManager": "pnpm@10.33.0",
   "pnpm": {
     "onlyBuiltDependencies": [
-      "esbuild",
-      "sharp"
-    ],
-    "packageExtensions": {
-      "next@14": {
-        "peerDependencies": {
-          "@types/react": "*"
-        },
-        "peerDependenciesMeta": {
-          "@types/react": {
-            "optional": true
-          }
-        }
-      },
-      "lucide-react": {
-        "peerDependencies": {
-          "@types/react": "*"
-        },
-        "peerDependenciesMeta": {
-          "@types/react": {
-            "optional": true
-          }
-        }
-      },
-      "framer-motion": {
-        "peerDependencies": {
-          "@types/react": "*"
-        },
-        "peerDependenciesMeta": {
-          "@types/react": {
-            "optional": true
-          }
-        }
-      },
-      "@react-three/fiber": {
-        "peerDependencies": {
-          "@types/react": "*"
-        },
-        "peerDependenciesMeta": {
-          "@types/react": {
-            "optional": true
-          }
-        }
-      }
-    }
+      "esbuild"
+    ]
   },
   "scripts": {
     "postinstall": "node scripts/install-git-hooks.mjs",
     "dev": "turbo run dev",
     "build": "turbo run build",
     "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "collect": "pnpm --silent --filter @falcon/collectors collect",
     "dev:web": "turbo run dev --filter=web",
     "build:web": "turbo run build --filter=web",
-    "start:web": "pnpm --filter web start",
-    "dev:mobile": "pnpm --filter mobile web",
-    "mobile": "pnpm --filter mobile"
+    "start:web": "pnpm --filter web start"
   },
   "devDependencies": {
     "turbo": "^2.9.16"

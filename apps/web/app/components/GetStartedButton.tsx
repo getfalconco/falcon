@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { SIGNUP_URL } from "@/lib/app-host";
 
 function PixelGrid() {
   const COLS = 9;
@@ -85,14 +84,10 @@ export const PRIMARY_BUTTON_CLASS =
   "rounded-lg bg-[#1c1917] transition-colors hover:bg-[#0f0d0b] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[#1c1917]";
 export const PRIMARY_BUTTON_TEXT_COLOR = "rgb(231, 231, 231)";
 
-/** The light secondary button: the navbar menu's rounded grey hover, outlined. */
-export const SECONDARY_BUTTON_CLASS =
-  "rounded-lg border border-black/10 bg-transparent text-[#1d1b1b] transition-colors hover:bg-[#efefec]";
-
 export default function GetStartedButton({
   className = "h-[45px] w-[260px] pl-4 pr-3.5",
   label = "Get started",
-  href = SIGNUP_URL,
+  href = "/waitlist",
   onClick,
   type,
   disabled,

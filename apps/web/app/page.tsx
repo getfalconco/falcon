@@ -8,7 +8,7 @@ import Founder from "./components/Founder";
 import SiteFooter from "./components/SiteFooter";
 import story from "@/public/hero/story.json";
 
-// The scroll story's data, written by scripts/hero-story.ts.
+// The scroll story's data: one real event, generated once (public/hero/story.json).
 const view = storyView(story);
 const placeholder = heroPlaceholderPaths();
 

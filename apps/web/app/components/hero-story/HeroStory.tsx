@@ -14,12 +14,10 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import { motion, useReducedMotion } from "framer-motion";
 import GetStartedButton from "../GetStartedButton";
 import { DOTS, STEPS, buildFrames, mulberry32, type Anchors, type Frame } from "./frames";
 import { HERO_CHART } from "./hero-chart-config";
-import type { HeroChartConfig } from "./hero-chart-schema";
 import type { StoryView } from "./view";
 import { TAIL, TAIL_COLORS, pickTravellers, placeTail, transfer, travelT } from "./transfer";
 
@@ -28,11 +26,9 @@ const SANS = "var(--font-inter), sans-serif";
 const INK = "rgb(38, 52, 86)";
 const ORANGE = "rgb(232, 93, 36)";
 /** Dot colors by index: 0 ink, 1 the top line (orange elsewhere in the story), 2 faint ink, 3.. step 1's chart lines (hero-chart-config.ts). */
-const fillFor = (chart: HeroChartConfig) => ["rgba(38, 52, 86, 0.88)", chart.topColor, "rgba(38, 52, 86, 0.2)", ...chart.lineColors];
+const FILL = ["rgba(38, 52, 86, 0.88)", HERO_CHART.topColor, "rgba(38, 52, 86, 0.2)", ...HERO_CHART.lineColors];
 /** Faint first, the top line last. */
 const drawOrder = (n: number) => [2, 0, ...Array.from({ length: n - 3 }, (_, i) => 3 + i), 1];
-/** Step 1's live tuner: development only, with ?tune=1; never part of the production bundle. */
-const HeroTuner = process.env.NODE_ENV !== "production" ? dynamic(() => import("./HeroTuner"), { ssr: false }) : null;
 const TAU = Math.PI * 2;
 
 /** Step 1's lead-in along the separator (TAIL in transfer.ts) as one SVG path per color of zero-length round strokes. */
@@ -86,14 +82,6 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
   const [layout, setLayout] = useState<{ W: number; H: number; frames: Frame[]; anchors: Anchors[] } | null>(null);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
-  const [chart, setChart] = useState<HeroChartConfig>(HERO_CHART);
-  const [tune, setTune] = useState(false);
-  const fill = useMemo(() => fillFor(chart), [chart]);
-  const fillRef = useRef(fill);
-  fillRef.current = fill;
-  useEffect(() => {
-    if (HeroTuner && new URLSearchParams(window.location.search).get("tune") === "1") setTune(true);
-  }, []);
 
   // Per-dot stagger and drift phase, seeded.
   const jitter = useMemo(() => {
@@ -119,7 +107,7 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
-      const { frames, anchors } = buildFrames(view, W, H, chart);
+      const { frames, anchors } = buildFrames(view, W, H);
       // Step 1 rests a little way into its morph toward step 2: the loose, scattered
       // look the chart has about 400px into the scroll on a 900px screen.
       {
@@ -145,7 +133,7 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [view, chart, jitter]);
+  }, [view, jitter]);
 
   // Draw while the section is on screen.
   useEffect(() => {
@@ -178,7 +166,6 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
       // Step 1 drifts a little; the drift fades out as the story starts, so the later frames stay crisp.
       const drift = reduced ? 0 : Math.max(0, 1 - f * 1.5);
       const time = now / 1000;
-      const FILL = fillRef.current;
       const paths = FILL.map(() => new Path2D());
       // Entrance: the chart appears left to right; the front is ragged, not a straight edge.
       // One sweep, measured along the rule, so the rule, its lead-in and the chart arrive together.
@@ -355,7 +342,7 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
       <div className="sticky top-0 h-[100svh] overflow-hidden pt-[60px] sm:pt-[72px]">
         <div
           className="relative mx-auto flex h-full max-w-[1440px] flex-col px-6 sm:px-8 md:flex-row md:items-center md:gap-6 lg:px-10"
-          style={{ "--hero-box-h": `${chart.boxHeight}svh`, "--hero-box-mb": `${chart.boxBottom}svh` } as React.CSSProperties}
+          style={{ "--hero-box-h": `${HERO_CHART.boxHeight}svh`, "--hero-box-mb": `${HERO_CHART.boxBottom}svh` } as React.CSSProperties}
         >
           {/* The separator under step 1's chart: the canvas box's bottom edge, across the header's width. */}
           <div
@@ -407,8 +394,8 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
                 className="motion-safe:!opacity-0 absolute inset-x-0 top-0 h-[calc(100%-2px)] w-full overflow-visible"
                 style={{ opacity: drawn ? 0 : 1 }}
               >
-                {drawOrder(fill.length).map((c) => (
-                  <path key={c} d={placeholder[c]} stroke={fill[c]} strokeWidth={2.2} strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
+                {drawOrder(FILL.length).map((c) => (
+                  <path key={c} d={placeholder[c]} stroke={FILL[c]} strokeWidth={2.2} strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
                 ))}
               </svg>
               <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
@@ -521,7 +508,6 @@ export default function HeroStory({ view, placeholder }: { view: StoryView; plac
           </div>
         </div>
       </div>
-      {HeroTuner && tune ? <HeroTuner chart={chart} saved={HERO_CHART} onChange={setChart} /> : null}
     </section>
   );
 }

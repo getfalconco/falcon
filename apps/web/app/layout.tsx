@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { interLatin, interLatinExt, playfair, playfairLatinExt, libreBaskerville, carlito, carlitoLatinExt } from "./fonts";
+import { interLatin, interLatinExt, libreBaskerville } from "./fonts";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 import { SEO } from "@/lib/marketing-copy";
-import AppHostPwa from "./components/AppHostPwa";
 
 export const metadata: Metadata = {
   // Browser tabs get the bare name; the full line still goes to search and
@@ -37,12 +36,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      // /app sets its theme on <html> before hydration (app/app/layout.tsx).
-      suppressHydrationWarning
-      className={`${interLatin.variable} ${interLatinExt.variable} ${playfair.variable} ${playfairLatinExt.variable} ${libreBaskerville.variable} ${carlito.variable} ${carlitoLatinExt.variable} ${GeistMono.variable}`}>
+      className={`${interLatin.variable} ${interLatinExt.variable} ${libreBaskerville.variable} ${GeistMono.variable}`}>
       <body className="min-h-screen bg-[#fdfdfd] font-sans text-[#111111] antialiased">
         {children}
-        <AppHostPwa />
       </body>
     </html>
   );

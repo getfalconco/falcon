@@ -9,17 +9,7 @@ on:
     branches: [main]
     paths:
       - "apps/web/**"
-      - "packages/ui/**"
       - "packages/tailwind-config/**"
-      # GET /api/graph serves this file, split per ticker at build time.
-      - "packages/engine/data/graph.json"
-      # Point-in-time links and SIC codes, also read at build time (scripts/graph-shards.mjs, Falcon AI).
-      - "packages/engine/data/graph-pit.json"
-      - "packages/engine/data/company-sic.json"
-      # Engine sources the site bundles (options, study, edgar-time) and the workspace packages it depends on.
-      - "packages/engine/src/**"
-      - "packages/ripple/**"
-      - "packages/backtest/**"
       - "netlify.toml"
       - "pnpm-lock.yaml"
       - ".github/workflows/deploy-web.yml"
@@ -36,7 +26,6 @@ jobs:
     env:
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
       NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -48,25 +37,14 @@ jobs:
           cache: pnpm
 
       - name: Install site dependencies
-        # The engine's too: the site imports engine sources (news/measure.ts and the
-        # modules it type-checks, classify.ts and store.ts) that resolve
-        # @anthropic-ai/sdk and pg from packages/engine/node_modules.
-        run: pnpm install --frozen-lockfile --filter web... --filter "@falcon/engine..."
-
-      - name: Office switches
-        # The Analyst Office's switches on the site (apps/web/lib/office/README.md, Env), set before the deploy so
-        # its functions start with them. OFFICE_SCHEDULES: morning notes and alerts.
-        run: |
-          for kv in OFFICE_SCHEDULES=1; do
-            npx -y netlify-cli@26.2.0 env:set "${kv%%=*}" "${kv#*=}" --filter web --force
-          done
+        run: pnpm install --frozen-lockfile --filter web...
 
       - name: Build and deploy to production
         run: npx -y netlify-cli@26.2.0 deploy --build --prod --filter web --message "GitHub Actions ${{ github.sha }}"
 
       - name: Check the live site
         run: |
-          for p in / /faq /sign-in /privacy /terms; do
+          for p in / /research /waitlist; do
             code=$(curl -s -o /dev/null -w "%{http_code}" "https://getfalcon.co$p")
             echo "$p $code"
             test "$code" = "200"

@@ -1,24 +1,32 @@
 # Falcon
 
-The Falcon website (getfalcon.co). Managed with [pnpm workspaces](https://pnpm.io/workspaces) and [Turborepo](https://turbo.build/).
+The Falcon website (getfalcon.co) and Falcon's data collectors. The member app
+is being rebuilt as a desktop app; it is not in this repo yet. Managed with
+[pnpm workspaces](https://pnpm.io/workspaces) and [Turborepo](https://turbo.build/).
 
 ## Structure
 
 ```
 apps/
-  web/                 Marketing site + auth/waitlist + admin panel (Next.js 14)
+  web/                 Home, research and waitlist pages (Next.js 14)
 packages/
-  ui/                  Shared React components + design tokens (@meridian/ui)
-  tailwind-config/     Shared Tailwind preset (@meridian/tailwind-config)
-emails/supabase/       Supabase auth email templates
+  collectors/          Data collectors and news analysis (@falcon/collectors): functions and a CLI, no storage
+  tailwind-config/     The site's Tailwind preset (@meridian/tailwind-config)
+research/              Finished studies: reports, data and the scripts that made them
+scripts/               Git hooks, Discord notes, the Windows deploy fallback
 ```
+
+The website and the collectors do not import each other.
 
 ## Getting started
 
 ```bash
-pnpm install        # install all workspace deps
-pnpm dev:web        # run the site (http://localhost:3000)
-pnpm build:web      # production build of the site
+pnpm install
+pnpm dev:web                                       # the site, http://localhost:3000
+pnpm build:web                                     # its production build
+pnpm typecheck && pnpm lint && pnpm test
+pnpm -s collect --help                             # the collectors (packages/collectors/README.md)
+pnpm -s collect filings --limit 5
 ```
 
 ## Deploy
@@ -26,10 +34,6 @@ pnpm build:web      # production build of the site
 Pushes to `main` that touch the site build it on Linux in GitHub Actions
 (`.github/workflows/deploy-web.yml`) and publish it to Netlify. Don't deploy
 from a Windows build; `scripts/netlify-windows/` is the fallback only.
-
-## Supabase auth emails
-
-Paste the token-only templates from `emails/supabase/` into **Authentication → Email Templates** in the Supabase dashboard.
 
 ## Discord git notes
 

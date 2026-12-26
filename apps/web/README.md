@@ -1,45 +1,20 @@
 # Falcon website
 
-Marketing site, sign-up and sign-in, the app (`/app`) and the admin for
-**Falcon**, a market research desk for individual investors.
-
-## Stack
-
-- [Next.js 14](https://nextjs.org/) (App Router) + TypeScript
-- [Tailwind CSS](https://tailwindcss.com/)
-- [Framer Motion](https://www.framer.com/motion/) for subtle animation
-- [lucide-react](https://lucide.dev/) icons
-- `Inter` via `next/font`
-
-## Getting started
+Next.js 14 (App Router), TypeScript, Tailwind CSS and Framer Motion. Static
+pages; no database and no API routes.
 
 ```bash
-npm install
-npm run dev
+pnpm install
+pnpm dev:web                  # http://localhost:3000
+pnpm --filter web test        # which address each host answers
 ```
-
-Open [http://localhost:3000](http://localhost:3000).
-
-## Things to wire up
-
-- **Product screenshot** — drop `meridian-preview.png` into [`public/`](public).
-  The path is the `PREVIEW_SRC` constant at the top of
-  [`app/components/MacbookMockup.tsx`](app/components/MacbookMockup.tsx). A faux
-  dashboard placeholder renders until the file exists.
-
-## Structure
 
 ```
 app/
-  layout.tsx            Root layout, Inter font, metadata
-  page.tsx              Assembles all sections
-  globals.css           Tailwind layers + base theme
-  components/
-    Navbar.tsx           Transparent -> blurred on scroll
-    Hero.tsx             Badge, headline, Get started button
-    MacbookMockup.tsx    CSS MacBook frame + glow + parallax
-    HowItWorks.tsx       3 feature cards
-    Footer.tsx           Wordmark, socials, copyright
-    Wordmark.tsx         Brand mark
-    Reveal.tsx           Scroll reveal wrapper
+  page.tsx              Home (components/)
+  research/             Research list and the Kestrel, Lanner and Saker pages
+  waitlist/             Join the waitlist (the form does not send or store anything yet)
+lib/                    Hosts, page titles and descriptions
+middleware.ts           Redirects for the old app's and admin's addresses
+public/hero/story.json  The home page chart's data, generated once; its generator is in git history
 ```
