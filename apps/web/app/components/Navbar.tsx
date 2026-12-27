@@ -7,6 +7,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import GetStartedButton from "./GetStartedButton";
 
+const SERIF = "var(--font-libre-baskerville), Georgia, serif";
+
 const FEATURE_MENU: { title: string; href: string }[] = [
   {
     title: "Falcon Duo",
@@ -106,23 +108,10 @@ export default function Navbar({
         <Link
           href="/"
           aria-label="Falcon home"
-          className="relative z-10 shrink-0"
+          className="relative z-10 shrink-0 text-[20px] leading-6"
+          style={{ fontFamily: SERIF, letterSpacing: "-0.01em", color: logoColor }}
         >
-          <span
-            aria-hidden
-            className="block h-6 w-6"
-            style={{
-              backgroundColor: logoColor,
-              WebkitMaskImage: "url(/brand/falcon-icon-on-light.png)",
-              maskImage: "url(/brand/falcon-icon-on-light.png)",
-              WebkitMaskSize: "contain",
-              maskSize: "contain",
-              WebkitMaskRepeat: "no-repeat",
-              maskRepeat: "no-repeat",
-              WebkitMaskPosition: "center",
-              maskPosition: "center",
-            }}
-          />
+          Falcon
         </Link>
 
         <div className="relative z-10 ml-auto hidden items-center gap-6 md:flex">

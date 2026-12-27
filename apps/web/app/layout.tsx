@@ -9,10 +9,13 @@ export const metadata: Metadata = {
   // social cards below.
   title: "Falcon",
   description: SEO.description,
+  // The dark wing in a light browser, the white one in a dark browser.
   icons: {
-    icon: "/brand/logo-black-glass.png",
-    shortcut: "/brand/logo-black-glass.png",
-    apple: "/brand/logo-black-glass.png",
+    icon: [16, 32, 48, 192].flatMap((n) => [
+      { url: `/brand/wing-dark-${n}.png`, type: "image/png", sizes: `${n}x${n}`, media: "(prefers-color-scheme: light)" },
+      { url: `/brand/wing-white-${n}.png`, type: "image/png", sizes: `${n}x${n}`, media: "(prefers-color-scheme: dark)" },
+    ]),
+    apple: { url: "/brand/wing-apple-180.png", type: "image/png", sizes: "180x180" },
   },
   openGraph: {
     title: SEO.title,

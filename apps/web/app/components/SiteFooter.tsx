@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Logo from "./Logo";
 
 const SANS = "var(--font-inter), sans-serif";
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
@@ -15,21 +16,7 @@ export default function SiteFooter({ background = "#fdfdfd" }: { background?: st
       <div className="mx-auto max-w-7xl px-6 sm:px-10">
         <div className="flex items-start justify-end">
           <Link href="/" aria-label="Falcon home" className="hidden shrink-0 sm:block">
-            <span
-              aria-hidden
-              className="block h-7 w-7"
-              style={{
-                backgroundColor: "rgb(29, 27, 27)",
-                WebkitMaskImage: "url(/brand/falcon-icon-on-light.png)",
-                maskImage: "url(/brand/falcon-icon-on-light.png)",
-                WebkitMaskSize: "contain",
-                maskSize: "contain",
-                WebkitMaskRepeat: "no-repeat",
-                maskRepeat: "no-repeat",
-                WebkitMaskPosition: "center",
-                maskPosition: "center",
-              }}
-            />
+            <Logo size={28} />
           </Link>
         </div>
 
