@@ -5,7 +5,8 @@
  */
 
 import fs from "node:fs";
-import { get, Stop } from "./sec-list.ts";
+import { addDays } from "./calendar.ts";
+import { get, Stop, why } from "./sec-list.ts";
 
 export type Bar = { date: string; open: number; close: number; volume: number; split: number | null };
 /**
@@ -166,7 +167,7 @@ export function factorsIn(text: string, date: string): Factor[] {
  * The ratio a filing gives for the jump, or null. Without the day in the text it has to fit closely. Where the jump
  * could as well be news, a fall or a rise with much trade, the day has to be named close to the ratio. Pure.
  */
-export function ratioFor(text: string, s: Pick<Suspect, "date" | "before" | "gap" | "dollars">): { ratio: number; quote: string } | null {
+export function ratioFor(text: string, s: Pick<Suspect, "date" | "before" | "gap" | "dollars">): { ratio: number; quote: string; /** Put together from two ratios in the text. */ two?: true } | null {
   const days = [...spelled(s.date), ...spelled(s.before)];
   const dated = days.some((d) => text.includes(d));
   const news = s.gap < 1 ? s.dollars > 2 : s.gap < 5 && s.dollars > 10;
@@ -184,7 +185,7 @@ export function ratioFor(text: string, s: Pick<Suspect, "date" | "before" | "gap
     // A 1-for-10 and a 5-for-1 right after it, to pay out the smallest holders: 1 for 2 in all.
     for (const a of dated ? all.filter((f) => f.way === "up") : [])
       for (const b of all.filter((f) => f.way === "down"))
-        if (a.k !== b.k && Math.abs(Math.log(a.k / b.k) - Math.log(s.gap)) < 0.12) return { ratio: b.k / a.k, quote: `${b.k} for 1 after 1 for ${a.k}: ${text.slice(Math.max(0, a.at[0]! - 90), a.at[0]! + 110).trim()}` };
+        if (a.k !== b.k && Math.abs(Math.log(a.k / b.k) - Math.log(s.gap)) < 0.12) return { two: true, ratio: b.k / a.k, quote: `${b.k} for 1 after 1 for ${a.k}: ${text.slice(Math.max(0, a.at[0]! - 90), a.at[0]! + 110).trim()}` };
     return null;
   }
   const { k, at: [at] } = fits.sort((a, b) => b.at.length - a.at.length || Math.abs(off(a)) - Math.abs(off(b)))[0]!;
@@ -233,8 +234,9 @@ export async function checkCompany(cik: number, suspects: readonly Suspect[]): P
       }
       const r = ratioFor(t, s);
       if (r) {
-        found = { ...s, ratio: r.ratio, proof: { accession: f.accession, form: f.form, at: f.at, quote: r.quote } };
-        break;
+        // Two ratios in a table of old warrants can fit by chance: one that a filing names itself goes first.
+        if (!r.two || !found.ratio) found = { ...s, ratio: r.ratio, proof: { accession: f.accession, form: f.form, at: f.at, quote: r.quote } };
+        if (!r.two) break;
       }
     }
     out.push(found);
@@ -244,31 +246,54 @@ export async function checkCompany(cik: number, suspects: readonly Suspect[]): P
   return out.map((c) => (c.ratio && out.some((o) => o !== c && o.proof?.accession === c.proof!.accession && miss(o) < miss(c)) ? { ...c, ratio: null, proof: null } : c));
 }
 
-/** Checks what `file` does not have yet, and returns all of it. A stopped run goes on where it was. */
-export async function checkSplits(suspects: readonly Suspect[], file: string, log: (line: string) => void): Promise<Check[]> {
-  const known = new Map<string, Check>();
+/** A filing up to so many days after the jump can still explain it. */
+const LATE_DAYS = 8;
+/** `asked`: the last day SEC was asked. Answers from before this field were given on 27 December 2026. */
+type Asked = Check & { asked?: string };
+
+/**
+ * Checks what `file` does not have yet, and returns all of it. A stopped run goes on where it was. A jump is asked
+ * about every day until no later filing can explain it, and again when its prices or its recorded split changed. What
+ * SEC did not answer counts as not explained, is not kept, and is told in `problem`.
+ */
+export async function checkSplits(suspects: readonly Suspect[], file: string, today: string, log: (line: string) => void): Promise<{ checks: Check[]; problem: string | null }> {
+  const known = new Map<string, Asked>();
   const key = (s: Suspect) => `${s.cik} ${s.date}`;
   for (const l of fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n") : []) {
     try {
-      const c = JSON.parse(l) as Check;
+      const c = JSON.parse(l) as Asked;
       known.set(key(c), c);
     } catch {
       continue;
     }
   }
   const byCik = new Map<number, Suspect[]>();
-  for (const s of suspects) if (!known.has(key(s))) byCik.set(s.cik, [...(byCik.get(s.cik) ?? []), s]);
+  const settled = (s: Suspect) => {
+    const c = known.get(key(s));
+    return !!c && c.recorded === s.recorded && Math.abs(c.gap / s.gap - 1) < 1e-6 && (c.asked ?? "2026-12-27") > addDays(s.date, LATE_DAYS);
+  };
+  const open = new Set(suspects.filter((s) => !settled(s)).map((s) => s.cik));
+  // All of a company's jumps around the open ones go together: one filing is the proof of one day only.
+  for (const s of suspects) if (open.has(s.cik) && (!settled(s) || suspects.some((o) => o.cik === s.cik && !settled(o) && Math.abs(away(o.date, s.date)) <= 53))) byCik.set(s.cik, [...(byCik.get(s.cik) ?? []), s]);
   log(`Splits: ${suspects.length} jumps, ${byCik.size} companies to ask about at SEC`);
   const queue = [...byCik];
   let done = 0;
+  let problem: string | null = null;
   const worker = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const checks = await checkCompany(next[0], next[1]);
+      let checks: Asked[];
+      try {
+        checks = (await checkCompany(next[0], next[1])).map((c) => ({ ...c, asked: today }));
+      } catch (err) {
+        problem ??= why(err);
+        if (err instanceof Stop) queue.length = 0;
+        continue;
+      }
       for (const c of checks) known.set(key(c), c);
       fs.appendFileSync(file, `\n${checks.map((c) => JSON.stringify(c)).join("\n")}\n`);
       if (++done % 100 === 0) log(`Splits: ${done} companies asked`);
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  return suspects.map((s) => known.get(key(s))!);
+  return { checks: suspects.map((s) => ({ ratio: null, proof: null, ...known.get(key(s)), ...s })), problem };
 }

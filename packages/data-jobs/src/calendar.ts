@@ -119,10 +119,13 @@ export function earningsReaction(date: string, time: EarningsTime): string | nul
   return time === "after_close" ? sessionOnOrAfter(addDays(date, 1)) : sessionOnOrAfter(date);
 }
 
+/** Weekdays on which SEC was closed by a special order: no index and no filing of anybody. */
+const SEC_CLOSED = ["2026-12-24"];
+
 /** Whether SEC accepts filings that day: weekdays but federal holidays (Good Friday is not one; Columbus and Veterans Day are). */
 export function isFilingDay(ymd: string): boolean {
   const w = weekday(ymd);
-  if (w === 0 || w === 6) return false;
+  if (w === 0 || w === 6 || SEC_CLOSED.includes(ymd)) return false;
   const y = Number(ymd.slice(0, 4));
   const federal = [observed(`${y}-01-01`), observed(`${y + 1}-01-01`), nth(y, 10, 1, 2), observed(`${y}-11-11`), ...common(y)];
   return !federal.includes(ymd);

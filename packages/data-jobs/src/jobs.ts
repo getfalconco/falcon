@@ -2,18 +2,24 @@
  * What runs when. Railway starts two services from the same image; each does what is due and exits.
  *
  *   events   every 15 minutes: only while SEC takes filings
- *   daily    every hour: prices, results and options of every session that is still open, then the overdue check
+ *   daily    every hour: prices, results and options of every session that is still open, the Workflows page's data
+ *            with the new day in it, then the overdue check
  *
  * Nothing depends on the hour a run starts in. A session stays open until it has a finished run, so a missed or
  * failed one is done by the next.
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { DatabentoClient } from "@falcon/collectors";
 import { alertBudget, alertFailures, alertMissed, type Send } from "./alerts.ts";
 import { addDays, filingsOpen, isFilingDay, lastClosedSession, newYork, nyInstant, sessions } from "./calendar.ts";
 import type { Db } from "./db.ts";
 import { eventsJob, type EventsDeps } from "./events.ts";
 import { lockForecasts, measureForecasts } from "./forecast.ts";
+import type { Built, PackOptions } from "./pack.ts";
+import { fetchCache, keepCache, publishPack, type PackStore } from "./pack-store.ts";
 import { buySnapshots, snapshotReady, type OptionsDeps } from "./options.ts";
 import { buySession, confirmSplits, markSplits, newestPrices } from "./prices.ts";
 import { assertKept, paidClient, type Purchases, type RawStore } from "./raw.ts";
@@ -39,6 +45,8 @@ export type Deps = {
   events?: Partial<EventsDeps>;
   options?: Partial<OptionsDeps>;
   askSplits?: Parameters<typeof confirmSplits>[3];
+  /** Without it no pack is made. */
+  pack?: { store: PackStore; build: (o: Pick<PackOptions, "out" | "nowMs" | "log">) => Promise<Built> };
 };
 
 /** An alert that cannot be sent never stops a job; it is tried again after the next run. */
@@ -148,8 +156,49 @@ export async function runDaily(d: Deps): Promise<void> {
     }, d.log);
   }
 
-  for (const job of ["prices", "options", "results"] as const) await tell(d, () => alertFailures(d.db, job, d.send));
+  // Last, for it takes the longest. A failure to begin is no reason to skip the messages.
+  await runPack(d).catch((err) => d.log(`pack: ${err instanceof Error ? err.message : String(err)}`));
+
+  for (const job of ["prices", "options", "results", "pack"] as const) await tell(d, () => alertFailures(d.db, job, d.send));
   await tell(d, () => alertOverdue(d, now));
+}
+
+/** Each try fetches some 150 MB: after so many for one day the next day's run does the rest. */
+const PACK_TRIES = 8;
+
+/**
+ * The Workflows page's data with the newest day in it. A pack with a kind that is behind is published too, as its files
+ * say how far they go; the run then counts as failed, so the next hour tries again and somebody hears of it.
+ */
+export async function runPack(d: Deps): Promise<void> {
+  if (!d.pack) return;
+  const day = (await d.db.query(`select max(date)::text as d from falcon.prices`))[0]!.d as string | null;
+  if (!day || !(await openDays(d.db, "pack", [day])).length) return;
+  if ((await d.db.query(`select count(*)::int as n from falcon.runs where job = 'pack' and due_for = $1 and status = 'failed'`, [day]))[0]!.n >= PACK_TRIES) return;
+  const { store, build } = d.pack;
+  await withRun(d.db, "pack", day, async ({ counts }) => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "pack-"));
+    try {
+      if (!(await fetchCache(store, path.join(out, "cache")))) throw new Error("nothing to build on: the first pack is made and sent by hand (pack-seed)");
+      let made: Built;
+      try {
+        made = await build({ out, nowMs: d.nowMs, log: d.log });
+      } finally {
+        // What SEC has answered is kept, also when the build failed later.
+        const kept = await keepCache(store, path.join(out, "cache"));
+        d.log(`pack: ${kept.files} changed files kept, ${Math.round(kept.bytes / 1e6)} MB`);
+      }
+      if (made.last !== day) throw new Error(`built up to ${made.last}, the prices go to ${day}`);
+      const behind = Object.entries(made.through).filter(([, t]) => t === null || t < day).map(([kind, t]) => `${kind} ${t === null ? "is missing" : `ends on ${t}`}`);
+      const last = (await d.db.query(`select last_day::text as day, through from falcon.packs order by built desc limit 1`))[0];
+      const same = last?.day === day && Object.entries(made.through).every(([k, t]) => last.through[k] === t);
+      if (!same) counts.note = `${Math.round((await publishPack(d.db, store, out, made)).bytes / 1e6)} MB sent`;
+      counts.rowsSaved = same ? 0 : 1;
+      if (behind.length || made.problems.length) throw new Error([...behind, ...made.problems].join("; "));
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true });
+    }
+  }, d.log);
 }
 
 /** Runs `work` and records it as a run of `job` only when it fails. */

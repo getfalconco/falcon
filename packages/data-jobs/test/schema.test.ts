@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { BUCKET, MIGRATIONS, addCompanies, database, migration, rollback } from "./helpers.ts";
 
-const TABLES = ["companies", "events", "lock_results", "locks", "option_snapshots", "prices", "runs"];
+const TABLES = ["companies", "events", "lock_results", "locks", "option_snapshots", "packs", "prices", "runs"];
 const lock = `insert into falcon.locks (kind, key, payload) values ('observation', $1, '{"a": 1.50}') returning seq, hash, prev_hash`;
 
 test("exactly these tables, each with row level security, and nobody public can read one", async () => {

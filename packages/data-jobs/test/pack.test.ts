@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eventsOf, layOut, typesOf, typicalDollars, BOXES, type PriceRow } from "../src/pack.ts";
-import { filersIn, filingsIn } from "../src/sec-list.ts";
+import { eventsOf, layOut, nextDay, typesOf, typicalDollars, BOXES, type PriceRow } from "../src/pack.ts";
+import { filersIn, filingsIn, knownUntil } from "../src/sec-list.ts";
 
 const co = (cik: number, ticker: string) => ({ cik, ticker, name: ticker, sector: null, benchmark: false });
 const NONE = new Set<string>();
@@ -46,7 +46,7 @@ test("events are by time, inside the covered days, and without a company's own l
   const f = (accession: string, at: string, form: string, items: string[] = []) => ({ accession, at, form, items });
   const { events, early, listing } = eventsOf(
     new Map([
-      [1, [f("late", "2026-01-31T12:00:00.000Z", "NT 10-K"), f("a", "2026-01-20T21:00:00.000Z", "8-K", ["2.02"])]],
+      [1, [f("late", "2026-01-31T12:00:00.000Z", "NT 10-K"), f("evening", "2026-01-30T22:31:00.000Z", "8-K", ["2.02"]), f("a", "2026-01-20T21:00:00.000Z", "8-K", ["2.02"])]],
       [2, [f("before", "2026-01-02T12:00:00.000Z", "8-K", ["5.02"]), f("own", "2026-01-07T12:00:00.000Z", "424B4"), f("b", "2026-01-18T12:00:00.000Z", "424B5")]],
     ]),
     companies, opens, "2026-01-30", { a: "early results" },
@@ -54,6 +54,17 @@ test("events are by time, inside the covered days, and without a company's own l
   assert.deepEqual(events.accession, ["b", "a"]);
   assert.deepEqual([early, listing], [1, 1]);
   assert.deepEqual(events.kind, { 1: "early results" });
+});
+
+test("known until 17:30 on the last day SEC took filings: what came later is in the next day's list", () => {
+  const at = Date.parse("2026-12-23T22:30:00Z") / 1000;
+  for (const day of ["2026-12-23", "2026-12-24", "2026-12-27"]) assert.equal(knownUntil(day), at, day);
+  assert.equal(knownUntil("2026-12-28"), Date.parse("2026-12-28T22:30:00Z") / 1000);
+});
+
+test("the next session and the night its prices are expected in", () => {
+  assert.deepEqual(nextDay("2026-12-24"), { day: "2026-12-28", by: Date.parse("2026-12-29T08:00:00Z") / 1000 });
+  assert.deepEqual(nextDay("2026-12-31"), { day: "2027-01-04", by: Date.parse("2027-01-05T08:00:00Z") / 1000 });
 });
 
 test("SEC's lists: only the forms asked for, with the item numbers", () => {

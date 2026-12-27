@@ -11,7 +11,8 @@ COPY packages/data-jobs packages/data-jobs
 # --ignore-scripts: the repo's own install script sets up git hooks, which are not here.
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter "@falcon/data-jobs..."
 WORKDIR /app/packages/data-jobs
-ENV NODE_ENV=production
+# The Workflows page's data needs about 2 GB while it is made; memory is paid by use, so Node may not take more.
+ENV NODE_ENV=production NODE_OPTIONS=--max-old-space-size=2048
 USER node
 # Without a start command nothing runs by accident: this only says how the locks and the budget stand.
 CMD ["node", "--import", "tsx", "src/main.ts", "check"]

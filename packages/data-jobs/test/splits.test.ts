@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { factorsIn, plain, ratioFor, suspectsIn, verdict, type Bar } from "../src/splits.ts";
+import { checkCompany, factorsIn, plain, ratioFor, suspectsIn, verdict, type Bar } from "../src/splits.ts";
 
 const day = { date: "2026-11-20", before: "2026-11-19" };
 const ratio = (html: string, gap: number, dollars = 1) => ratioFor(plain(html), { ...day, gap, dollars })?.ratio ?? null;
@@ -103,4 +103,27 @@ test("a jump without a filing: a break with ordinary trade, a real move with the
   assert.equal(of({ gap: 0.66, recorded: 1.5, last: 100 }), 1.5);
   assert.equal(of({ gap: 0.66, recorded: 1.5, last: 0.6 }), "break");
   assert.equal(of({ gap: 11, recorded: 0.1, ratio: 1 / 12 }), 1 / 12);
+});
+
+test("a ratio that a filing names goes before two that only fit together", async () => {
+  const filings = [
+    { accession: "0000000001-26-000002", at: "2026-11-20", text: "Warrants. 1 for 37.2 reverse split. Later 10-for-1 forward split. November 20, 2026" },
+    { accession: "0000000001-26-000001", at: "2026-11-17", text: "The board approved a 4 for 15 reverse share split. Trading starts on November 20, 2026" },
+  ];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    const f = filings.find((x) => String(url).includes(x.accession));
+    const recent = { accessionNumber: filings.map((x) => x.accession), filingDate: filings.map((x) => x.at), acceptanceDateTime: filings.map((x) => `${x.at}T13:00:00.000Z`), form: ["6-K", "6-K"], items: ["", ""] };
+    return new Response(f ? f.text : JSON.stringify({ filings: { recent } }));
+  }) as typeof fetch;
+  try {
+    const jump = { ...day, cik: 1, last: 0.26, gap: 4.118, dollars: 5, shares: 2, recorded: null };
+    const asked = async () => (await checkCompany(1, [jump]))[0]!;
+    assert.equal((await asked()).ratio, 4 / 15);
+    // Alone, the two count together.
+    filings.pop();
+    assert.equal((await asked()).ratio, 10 / 37.2);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

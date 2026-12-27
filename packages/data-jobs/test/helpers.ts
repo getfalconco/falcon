@@ -8,7 +8,7 @@ import type { Deps } from "../src/jobs.ts";
 import type { RawStore } from "../src/raw.ts";
 
 const sql = (dir: string, name: string) => fs.readFileSync(new URL(`../../../supabase/${dir}/${name}.sql`, import.meta.url), "utf8");
-export const MIGRATIONS = ["20261227000000_falcon_prices", "20261227000200_falcon_events", "20261227000300_falcon_forecasts"];
+export const MIGRATIONS = ["20261227000000_falcon_prices", "20261227000200_falcon_events", "20261227000300_falcon_forecasts", "20261227000400_falcon_packs"];
 export const BUCKET = "20261227000100_databento_raw_bucket";
 export const migration = (name: string) => sql("migrations", name);
 export const rollback = (name: string) => sql("rollbacks", name);

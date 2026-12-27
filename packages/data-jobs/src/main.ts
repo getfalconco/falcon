@@ -18,6 +18,10 @@
  * The Workflows page's data as files, with the read-only role; repeat it to add the new days:
  *
  *   ... pack [--out ../../apps/web/.data/workflows] [--full] [--prices-only]
+ *
+ * Once, before `daily` can go on with it: that folder with its cache into the private bucket, and the pack named for the pages.
+ *
+ *   ... pack-seed [--out ...]
  */
 
 import fs from "node:fs";
@@ -31,7 +35,8 @@ import { connect } from "./db.ts";
 import { backfill, companyList, copyPrices, copyReleases, dryRun, fillDays, priceGaps } from "./import.ts";
 import { runDaily, runEvents, type Deps } from "./jobs.ts";
 import { LOGINS, newLogin } from "./login.ts";
-import { buildPack } from "./pack.ts";
+import { buildPack, type Built } from "./pack.ts";
+import { keepCache, packStore, publishPack } from "./pack-store.ts";
 import { supabaseStore } from "./raw.ts";
 
 const log = (line: string) => console.log(line);
@@ -51,12 +56,13 @@ async function main(): Promise<void> {
   });
   if (values["env-file"]) loadEnvFile(values["env-file"]);
   const command = positionals[0] ?? "";
-  if (command === "pack") return buildPack({ databaseUrl: need("FALCON_READER_DATABASE_URL"), out: path.resolve(values.out ?? path.join(import.meta.dirname, "../../../apps/web/.data/workflows")), full: values.full, pricesOnly: values["prices-only"], log });
+  const folder = path.resolve(values.out ?? path.join(import.meta.dirname, "../../../apps/web/.data/workflows"));
+  if (command === "pack") return void (await buildPack({ databaseUrl: need("FALCON_READER_DATABASE_URL"), out: folder, keepPrices: !values.full, pricesOnly: values["prices-only"], log }));
   const byHand = BY_HAND.includes(command);
-  if (!byHand && !["events", "daily", "check"].includes(command)) throw new Error(`commands: events, daily, check, pack, ${BY_HAND.join(", ")}`);
+  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, pack-seed, ${BY_HAND.join(", ")}`);
 
   // Somebody is watching a command run by hand: its messages stay on the screen.
-  const send = byHand || command === "check" ? async (text: string) => log(text) : discord(need("ALERTS_DISCORD_WEBHOOK_URL"));
+  const send = byHand || command === "check" || command === "pack-seed" ? async (text: string) => log(text) : discord(need("ALERTS_DISCORD_WEBHOOK_URL"));
   let db;
   try {
     db = await connect(byHand ? need("DATABASE_URL") : need("FALCON_JOBS_DATABASE_URL"));
@@ -70,6 +76,14 @@ async function main(): Promise<void> {
       const v = (await db.query(`select checked::float8 as checked, broken_at::float8 as broken from falcon.verify_locks()`))[0]!;
       const m = (await db.query(`select spent_usd::float8 as spent, limit_usd::float8 as cap from falcon.databento_month()`))[0]!;
       return log(`locks: ${v.checked}, ${v.broken === null ? "chain intact" : `BROKEN at ${v.broken}`}; Databento this month: $${m.spent.toFixed(2)} of $${m.cap.toFixed(2)}`);
+    }
+    const storage = () => [need("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"), need("SUPABASE_SERVICE_ROLE_KEY")] as const;
+    if (command === "pack-seed") {
+      const { built, days, through } = JSON.parse(fs.readFileSync(path.join(folder, "pack.json"), "utf8")) as { built: string; days: string[]; through: Built["through"] };
+      const store = packStore(...storage());
+      const kept = await keepCache(store, path.join(folder, "cache"));
+      log(`${kept.files} files of the cache sent, ${Math.round(kept.bytes / 1e6)} MB`);
+      return log(`pack of ${days.at(-1)} sent, ${Math.round((await publishPack(db, store, folder, { built, last: days.at(-1)!, through, problems: [] })).bytes / 1e6)} MB`);
     }
     if (command === "reader-login" || command === "jobs-login") {
       const file = values["env-file"];
@@ -92,7 +106,7 @@ async function main(): Promise<void> {
       if (values.quote) await priceGaps(new DatabentoClient({ apiKey: need("DATABENTO_API_KEY") }), r, log);
       return;
     }
-    const deps: Deps = { db, send, databentoKey: need("DATABENTO_API_KEY"), finnhubKey: env("FINNHUB_API_KEY"), store: supabaseStore(need("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"), need("SUPABASE_SERVICE_ROLE_KEY")), log };
+    const deps: Deps = { db, send, databentoKey: need("DATABENTO_API_KEY"), finnhubKey: env("FINNHUB_API_KEY"), store: supabaseStore(...storage()), pack: { store: packStore(...storage()), build: (p) => buildPack({ ...p, databaseUrl: need("FALCON_JOBS_DATABASE_URL") }) }, log };
     if (command === "events") await runEvents(deps);
     else if (command === "daily") await runDaily(deps);
     else if (command === "fill-days") await fillDays(deps, Number(values["max-usd"] ?? 0));
