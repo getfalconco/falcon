@@ -1,0 +1,360 @@
+/**
+ * The event rules: what counts, how strongly, and why. This file is the one
+ * to edit; the code that applies it (judge.ts) holds no lists of its own.
+ *
+ * Item titles are copied from the SEC's Form 8-K instructions
+ * (https://www.sec.gov/files/form8-k.pdf, SEC 873 (02-25), read 2026-12-26).
+ *
+ * `strong` and `medium` say how unusual and serious the kind of event is.
+ * They say nothing about where the price goes: that is not tested here.
+ */
+
+/** `earnings` is its own group; `unsorted` means the rules cannot tell. */
+export type Strength = "strong" | "medium" | "earnings" | "unsorted";
+
+/* ------------------------------------------------------------------ 8-K items */
+
+/** What a rule's exception does to a match: another strength, or out. */
+export type Outcome = Strength | "drop";
+
+export type TextException = {
+  id: string;
+  /** Tested on the item's own text. */
+  when: RegExp;
+  /** The exception is off when this matches too, or when the filing also has one of these items. */
+  unless?: RegExp;
+  unlessItems?: readonly string[];
+  then: Outcome;
+  type?: string;
+  why: string;
+};
+
+export type ItemRule = {
+  item: string;
+  /** The item's title in the Form 8-K instructions. */
+  title: string;
+  /** Short event type of the output. */
+  type: string;
+  /** A fixed outcome, or what decides it: `officer` (officer.ts) or `phrases` (PHRASE_RULES). */
+  outcome: Outcome | "officer" | "phrases";
+  why: string;
+  /** Checked in order; the first that matches replaces the outcome. */
+  except?: readonly TextException[];
+  /** Words that mark the sentence worth quoting. */
+  quote?: RegExp;
+};
+
+/**
+ * A new, longer or repaid bank loan. Left out unless the text shows trouble,
+ * shares, or another deal, or the company also announced it itself (7.01, 8.01).
+ */
+const LOAN: TextException = {
+  id: "loan",
+  when: /\b(?:credit (?:agreement|facility)|loan (?:and security )?agreement|mortgage bonds|revolving|term loan|note purchase agreement|supplemental indenture|senior (?:secured |unsecured )?notes|receivables (?:purchase|financing))\b/i,
+  unless: /\b(?:forbear\w*|going concern|chapter 11|(?:notice of|existing|specified|acknowledged) (?:events? of )?defaults?|waive[rd]?\b.{0,80}\b(?:default|covenant|compliance)|convertible|warrants?|shares of (?:the company.s |its )?common stock|(?:asset|stock|share|equity|securities|membership interest) purchase agreement|purchase and sale agreement|(?:license|collaboration|supply|merger) agreement|plan of merger)\b/i,
+  unlessItems: ["7.01", "8.01"],
+  then: "drop",
+  type: "bank loan or notes",
+  why: "Ordinary borrowing.",
+};
+
+/** Item 1.01 is a mixed bag: what kind of agreement it is, by the agreement's name. */
+const AGREEMENTS: readonly TextException[] = [
+  LOAN,
+  { id: "merger", when: /\b(?:entered into|execut\w+|submitted|delivered)\b[\s\S]{0,400}?\b(?:plan of merger|merger agreement|business combination agreement|put option agreement|scheme of arrangement|arrangement agreement)\b/i, then: "medium", type: "takeover or merger", why: "The company signed a merger or takeover agreement, or changed one." },
+  { id: "at-the-market", when: /\b(?:at[- ]the[- ]market|equity distribution agreement|(?:open market |controlled equity )sale(?:s)? agreement)\b/i, unless: /\b(?:securities purchase agreement|underwriting agreement)\b/i, then: "drop", type: "at-the-market program", why: "Shares may be sold bit by bit, or not at all." },
+  { id: "offering", when: /\b(?:underwriting agreement|placement agency agreement|placement agent agreement|registered direct)\b/i, unless: /\b(?:senior|subordinated) (?:secured |unsecured )?notes\b/i, then: "medium", type: "share offering", why: "The company itself is selling new shares." },
+  { id: "private-sale", when: /\b(?:securities purchase agreement|subscription agreement|private placement)s?\b/i, then: "medium", type: "private share sale", why: "The company is selling shares, convertibles or warrants to chosen investors." },
+  { id: "business", when: /\b(?:(?:asset|stock|share|equity|equity interest|unit|membership interest)s? (?:sale and )?purchase|purchase and sale|share exchange|contribution) agreements?\b|\bpurchase agreement\b[\s\S]{0,1500}\b(?:acquire|sell|purchase)\b[\s\S]{0,200}\b(?:business|equity interests|assets)\b/i, then: "medium", type: "business bought or sold", why: "The company agreed to buy or sell a business or assets." },
+];
+
+export const ITEM_RULES: readonly ItemRule[] = [
+  { item: "1.01", title: "Entry into a Material Definitive Agreement", type: "material agreement", outcome: "medium", why: "The company signed or changed a material agreement outside its ordinary business.", quote: /\b(entered into|executed|amend(?:ed|ment)|agreed)\b/i, except: AGREEMENTS },
+  { item: "1.02", title: "Termination of a Material Definitive Agreement", type: "agreement terminated", outcome: "strong", why: "A material agreement ended early.", quote: /\bterminat/i, except: [LOAN] },
+  { item: "1.03", title: "Bankruptcy or Receivership", type: "bankruptcy", outcome: "strong", why: "The company or its parent is in bankruptcy or receivership.", quote: /\b(chapter (?:7|11|15)|bankruptcy|receiver|petition|plan)\b/i },
+  { item: "1.04", title: "Mine Safety - Reporting of Shutdowns and Patterns of Violations", type: "mine safety", outcome: "drop", why: "Mine safety report: not in the rules." },
+  { item: "1.05", title: "Material Cybersecurity Incidents", type: "cyber incident", outcome: "strong", why: "The company found a cybersecurity incident to be material.", quote: /\b(incident|unauthorized|ransomware|breach)\b/i },
+  { item: "2.01", title: "Completion of Acquisition or Disposition of Assets", type: "deal closed", outcome: "medium", why: "A significant acquisition or sale of assets closed.", quote: /\b(complet|consummat|clos(?:ed|ing)|acquir|sold|sale)/i },
+  { item: "2.02", title: "Results of Operations and Financial Condition", type: "earnings", outcome: "earnings", why: "The company published results for a finished quarter or year.", quote: /\b(results|press release|quarter|year ended)\b/i },
+  { item: "2.03", title: "Creation of a Direct Financial Obligation or an Obligation under an Off-Balance Sheet Arrangement of a Registrant", type: "new debt", outcome: "drop", why: "New debt: not in the rules." },
+  { item: "2.04", title: "Triggering Events That Accelerate or Increase a Direct Financial Obligation or an Obligation under an Off-Balance Sheet Arrangement", type: "debt accelerated", outcome: "strong", why: "An event made a debt due early or larger.", quote: /\b(default|accelerat|due and payable|triggering|redemption|repurchase)\b/i },
+  { item: "2.05", title: "Costs Associated with Exit or Disposal Activities", type: "restructuring", outcome: "strong", why: "The company committed to a restructuring, closure or layoffs with material charges.", quote: /\b(workforce|restructur|reduc|clos(?:e|ure|ing)|exit|plan)\b/i },
+  { item: "2.06", title: "Material Impairments", type: "impairment", outcome: "strong", why: "The company concluded it must take a material impairment charge.", quote: /\bimpairment/i },
+  { item: "3.01", title: "Notice of Delisting or Failure to Satisfy a Continued Listing Rule or Standard; Transfer of Listing", type: "listing notice", outcome: "strong", why: "The stock breaks a listing rule, may be delisted, or changes exchange.", quote: /\b(notice|notif|letter|not in compliance|delist|minimum|withdraw|transfer)/i, except: [
+    // Every such letter also explains what may come later (a second period, a hearings panel): `unless` lists facts only.
+    { id: "price", when: /\b(?:minimum (?:closing )?bid price|bid price requirement|average closing price)\b/i, unless: /\b(?:received (?:a|the) (?:nasdaq )?(?:staff|delist(?:ing)?) determination|determined to (?:delist|commence)|determined that,? unless|commence proceedings|(?:is|was) not eligible for|requested a hearing|suspended trading|will be (?:suspended|delisted)|(?:minimum )?(?:stockholders|shareholders).? equity (?:requirement|of)|market value of (?:the company.s )?listed securities|timely fil\w*|transferred (?:the|its) listing|approv\w+\b.{0,250}\btransfer (?:the|its) listing)\b|\b5[45]50\(b\)/i, then: "medium", type: "price under $1 notice", why: "The stock traded under $1 for 30 sessions. The company has time to fix it; anyone could see it coming." },
+  ] },
+  { item: "3.02", title: "Unregistered Sales of Equity Securities", type: "private share sale", outcome: "medium", why: "The company sold shares or convertibles outside a public offering.", quote: /\b(issued?|sold|sale|issuance|purchase)\b/i },
+  { item: "3.03", title: "Material Modification to Rights of Security Holders", type: "holder rights changed", outcome: "drop", why: "Change to security holders' rights: not in the rules." },
+  { item: "4.01", title: "Changes in Registrant's Certifying Accountant", type: "auditor change", outcome: "medium", why: "The auditor resigned, was dismissed or was replaced.", quote: /\b(dismiss|resign|engag|appoint|declin)/i },
+  { item: "4.02", title: "Non-Reliance on Previously Issued Financial Statements or a Related Audit Report or Completed Interim Review", type: "restatement", outcome: "strong", why: "Earlier financial statements should no longer be relied on.", quote: /\b(no longer be relied|restat|non-reliance|error)/i },
+  { item: "5.01", title: "Changes in Control of Registrant", type: "change of control", outcome: "medium", why: "Control of the company changed hands.", quote: /\b(control|merger|acquir)/i },
+  { item: "5.02", title: "Departure of Directors or Certain Officers; Election of Directors; Appointment of Certain Officers; Compensatory Arrangements of Certain Officers", type: "CEO or CFO change", outcome: "officer", why: "The chief executive or chief financial officer is leaving or was appointed." },
+  { item: "5.03", title: "Amendments to Articles of Incorporation or Bylaws; Change in Fiscal Year", type: "charter change", outcome: "drop", why: "Charter, bylaw or fiscal year change: routine." },
+  { item: "5.04", title: "Temporary Suspension of Trading Under Registrant's Employee Benefit Plans", type: "benefit plan blackout", outcome: "drop", why: "Employee plan blackout: routine." },
+  { item: "5.05", title: "Amendments to the Registrant's Code of Ethics, or Waiver of a Provision of the Code of Ethics", type: "code of ethics", outcome: "drop", why: "Code of ethics change: routine." },
+  { item: "5.06", title: "Change in Shell Company Status", type: "no longer a shell", outcome: "drop", why: "Shell status change: the deal itself is under item 2.01." },
+  { item: "5.07", title: "Submission of Matters to a Vote of Security Holders", type: "vote results", outcome: "drop", why: "Shareholder meeting results: routine." },
+  { item: "5.08", title: "Shareholder Director Nominations", type: "nominations", outcome: "drop", why: "Meeting date and nomination deadline: routine." },
+  { item: "6.01", title: "ABS Informational and Computational Material", type: "asset-backed", outcome: "drop", why: "Asset-backed securities." },
+  { item: "6.02", title: "Change of Servicer or Trustee", type: "asset-backed", outcome: "drop", why: "Asset-backed securities." },
+  { item: "6.03", title: "Change in Credit Enhancement or Other External Support", type: "asset-backed", outcome: "drop", why: "Asset-backed securities." },
+  { item: "6.04", title: "Failure to Make a Required Distribution", type: "asset-backed", outcome: "drop", why: "Asset-backed securities." },
+  { item: "6.05", title: "Securities Act Updating Disclosure", type: "asset-backed", outcome: "drop", why: "Asset-backed securities." },
+  { item: "6.06", title: "Static Pool", type: "asset-backed", outcome: "drop", why: "Asset-backed securities." },
+  { item: "7.01", title: "Regulation FD Disclosure", type: "company news", outcome: "phrases", why: "No phrase of the list is in the text." },
+  { item: "8.01", title: "Other Events", type: "company news", outcome: "phrases", why: "No phrase of the list is in the text.", except: [
+    { id: "merger-lawsuit", when: /\b(?:complaints?|demand letters?|demands)\b[\s\S]{0,4000}\b(?:supplement\w*|additional|moot)\b[\s\S]{0,200}\bdisclosures?\b/i, then: "drop", type: "extra disclosures on a known merger", why: "Extra disclosures to settle lawsuits on a known merger." },
+  ] },
+  { item: "9.01", title: "Financial Statements and Exhibits", type: "exhibits", outcome: "drop", why: "Exhibits only." },
+];
+
+/* ------------------------------------------------------------------ phrases for 7.01 and 8.01 */
+
+export type PhraseRule = {
+  id: string;
+  type: string;
+  strength: "strong" | "medium";
+  /** Tested sentence by sentence on the item's text, the press release's title and its first paragraphs. */
+  match: RegExp;
+  /** A sentence that also matches this does not count. */
+  not?: RegExp;
+  why: string;
+  /** Sentences that must match, and must not (test/events.test.ts checks both). */
+  yes: readonly string[];
+  no: readonly string[];
+};
+
+/** A sentence that repeats what was already announced, or lists what may happen, never counts. */
+export const OLD_NEWS = /\bpreviously (?:announced|disclosed|reported)\b|\bforward[- ]looking\b/i;
+
+export const PHRASE_RULES: readonly PhraseRule[] = [
+  {
+    id: "restatement", type: "restatement", strength: "strong",
+    match: /\bno longer be relied (?:up)?on\b/i,
+    why: "Earlier financial statements should no longer be relied on.",
+    yes: ["The committee concluded that the statements should no longer be relied upon."],
+    no: ["Investors relied on the statements."],
+  },
+  {
+    id: "default", type: "debt in default", strength: "strong",
+    match: /\b(?:notice of default|forbearance agreement|(?:is|are|remains?) in default|event of default (?:has )?occurred)\b/i,
+    not: /\b(?:if|could|may|would|forward-looking)\b/i,
+    why: "The company broke the terms of a debt.",
+    yes: ["The lender sent the company a notice of default."],
+    no: ["If an event of default occurred, the notes would be due."],
+  },
+  {
+    id: "fda-setback", type: "drug setback", strength: "strong",
+    match: /\bcomplete response letter\b|\b(?:placed|placing|imposed)\b.{0,60}\bclinical hold\b|\bdid not (?:meet|achieve)\b.{0,80}\bendpoints?\b|\bdiscontinu\w+\b.{0,60}\b(?:trial|study|development)\b/i,
+    why: "A drug candidate failed a trial, was refused or was put on hold.",
+    yes: ["The FDA issued a Complete Response Letter for the application.", "The trial did not meet its primary endpoint.", "The FDA has placed the IND on full clinical hold."],
+    no: ["The trial met its primary endpoint.", "The company held a call."],
+  },
+  {
+    id: "drug-result", type: "drug news", strength: "medium",
+    match: /\bmet (?:its|the|both|all)\b.{0,40}\b(?:primary|co-primary)\b|\b(?:FDA|Food and Drug Administration|European Commission)\b.{0,60}\b(?:approved|approval of|has granted|clears|cleared)\b|\b(?:topline|top-line) (?:results|data)\b|\b(?:positive|updated|interim|new)\b.{0,60}\b(?:data|results)\b.{0,120}\bphase (?:[1-4]|I{1,3}V?)\b/i,
+    not: /\b(?:FDA|EMA)-|\bcurrently conducting\b|\b(?:expect(?:s|ed)?|anticipat\w+|on track|plans?|will|planned|upcoming)\b.{0,60}\b(?:topline|top-line)\b/i,
+    why: "Trial results or a regulator's decision on a drug or device.",
+    yes: ["The Phase 3 trial met its primary endpoint.", "The FDA has approved the drug for adults.", "Company Announces Positive Topline Results from Phase 2 Study"],
+    no: ["The company expects to report topline data in 2027.", "The company held a call on its Phase 2 trial."],
+  },
+  {
+    id: "merger", type: "takeover or merger", strength: "medium",
+    match: /\b(?:merger agreement|agreement and plan of merger|definitive agreements? (?:to (?:acquire|be acquired|sell|merge)|under which|for the (?:sale|acquisition))|announc\w* (?:the )?(?:proposed )?(?:acquisition of|merger with|sale of (?:its|the))|agreed to (?:sell|acquire) (?:its|all|the|100%).{0,80}\b(?:business|division|segment|subsidiary|shares|company|stake)|to be acquired by|tender offer|take[- ]private|non-binding (?:proposal|offer|indication of interest)|unsolicited (?:proposal|offer))\b/i,
+    not: /\b(?:notes|debentures|forward-looking|no assurance|business combination agreement|clos(?:es|ing) of|complet(?:es|ed|ion)|pursuant to (?:that certain|the) (?:agreement|merger))\b/i,
+    why: "A takeover, merger or sale of the company or a large business.",
+    yes: ["Acme entered into a definitive agreement to acquire Beta Corp.", "The board received a non-binding proposal from its largest holder.", "Acme to be Acquired by Beta for $20 per Share", "The Company agreed to sell its water transfer business."],
+    no: ["The company began a tender offer for its 5% notes."],
+  },
+  {
+    id: "strategic-review", type: "strategic review", strength: "medium",
+    match: /\b(?:strategic alternatives|strategic review|review of strategic)\b/i,
+    not: /\bforward-looking\b/i,
+    why: "The company is looking at a sale, split or other strategic change.",
+    yes: ["The board has begun a review of strategic alternatives."],
+    no: ["The strategic plan was presented."],
+  },
+  {
+    id: "guidance", type: "guidance change", strength: "medium",
+    match: /\b(?:rais|lower|cut|reduc|increas|updat|revis|withdr[ae]w|suspend)\w*\b.{0,60}\b(?:guidance|outlook|forecast)\b|\bpreliminary\b.{0,60}\b(?:results|revenue|sales)\b/i,
+    not: /\b(?:reaffirm|reiterat|maintain|undertakes? no|obligation)\w*\b/i,
+    why: "The company changed its forecast or gave early results.",
+    yes: ["Acme lowers full-year 2026 revenue guidance.", "Acme Announces Preliminary Fourth Quarter Revenue"],
+    no: ["Acme reaffirms its full-year guidance.", "The company undertakes no obligation to update its outlook."],
+  },
+  {
+    id: "buyback", type: "buyback", strength: "medium",
+    match: /\b(?:authoriz|approv|increas|announc)\w*\b.{0,120}\b(?:repurchase (?:program|plan|of up to)|buyback|share repurchase|stock repurchase)\b|\brepurchase program\b.{0,60}\b(?:authoriz|approv|increas)\w*/i,
+    not: /\bannual (?:stock |share )?(?:repurchase|buyback)|\b(?:re)?purchased \d|\btransactions? in own shares\b/i,
+    why: "The board approved or raised a share buyback.",
+    yes: ["The board authorized a new $500 million share repurchase program."],
+    no: ["The company repurchased notes at maturity.", "The board approved its annual stock repurchase program."],
+  },
+  {
+    id: "permit", type: "permit", strength: "medium",
+    match: /\b(?:released from|receiv\w+|granted|issued|approv\w+|certif\w+)\b.{0,100}\b(?:mining permit|recovery permit|construction permit|environmental assessment|record of decision|operating permit)\b/i,
+    not: /\b(?:expect\w*|anticipat\w*|will|once)\b/i,
+    why: "An authority approved, or refused, a key project.",
+    yes: ["The project has been released from the provincial environmental assessment process."],
+    no: ["The company expects to receive its mining permit in 2027."],
+  },
+  {
+    id: "contract", type: "contract won", strength: "medium",
+    match: /\b(?:awarded|wins|won|signing of|secures?|receiv\w+)\b.{0,80}\b(?:contract|purchase order|coverage agreement|supply agreement|orders? (?:worth|valued))\b/i,
+    not: /\b(?:forward-looking|could|may|employment|previously)\b/i,
+    why: "A customer signed a contract the company chose to announce.",
+    yes: ["Acme was awarded a $40 million contract by the Navy."],
+    no: ["The employment contract was signed."],
+  },
+  {
+    id: "drilling", type: "drill results", strength: "medium",
+    match: /\b(?:drill\w*|intersect\w*|intercepts?|assays?)\b.{0,160}(?:\bg\/t\b|\b\d[\d.,]* ?(?:m|metres|meters|feet) ?(?:@|at|of|grading)|\bhigh[- ]grade\b|%)/i,
+    why: "A miner published drill results.",
+    yes: ["Drilling intersected 8.98m @ 1.19% WO3."],
+    no: ["Drilling starts in March."],
+  },
+  {
+    id: "dividend-change", type: "dividend change", strength: "medium",
+    match: /\b(?:suspend|eliminat|discontinu|reduc|cut)\w*\b.{0,60}\bdividends?\b|\bspecial (?:cash )?dividend\b/i,
+    why: "The dividend was cut, stopped, or a special one declared.",
+    yes: ["The board suspended the quarterly dividend.", "The board declared a special cash dividend of $2.00 per share."],
+    no: ["The board declared a regular quarterly dividend of $0.10 per share."],
+  },
+  {
+    id: "share-offering", type: "share offering", strength: "medium",
+    match: /\b(?:pric(?:ed|ing|es)|commenc\w+|launch\w*|proposed)\b.{0,100}\boffering\b.{0,120}\b(?:common (?:stock|shares)|ordinary shares|shares|ADSs|American depositary)\b|\b(?:registered direct offering|private placement|public offering of (?:common|ordinary))\b|\bunderwriting agreement\b.{0,500}\bshares of (?:its|the company.s|our) common stock\b/i,
+    not: /\b(?:notes|resale|preferred|will be (?:filed|available))\b/i,
+    why: "The company is selling new shares.",
+    yes: ["Acme Announces Pricing of $50 Million Public Offering of Common Stock", "Acme entered into a registered direct offering."],
+    no: ["Acme priced its offering of $500 million senior notes."],
+  },
+  {
+    id: "reverse-split", type: "reverse split", strength: "medium",
+    match: /\breverse (?:stock|share) split\b|\bshare consolidation\b/i,
+    why: "The company is combining its shares.",
+    yes: ["The 1-for-20 reverse stock split takes effect on Monday."],
+    no: ["The two-for-one stock split takes effect on Monday."],
+  },
+  {
+    id: "probe", type: "investigation", strength: "medium",
+    match: /\b(?:wells notice|subpoenas?|civil investigative demand|grand jury|short[- ]seller report)\b/i,
+    not: /\bforward-looking\b/i,
+    why: "An authority is investigating the company.",
+    yes: ["The company received a Wells Notice from the SEC staff."],
+    no: ["The company received a permit."],
+  },
+  {
+    id: "listing", type: "listing notice", strength: "strong",
+    match: /\b(?:not in compliance|noncompliance|delist\w*)\b.{0,160}\b(?:Nasdaq|NYSE|New York Stock Exchange|listing)\b|\b(?:Nasdaq|NYSE|New York Stock Exchange)\b.{0,160}\b(?:not in compliance|noncompliance|delist\w*)\b/i,
+    not: /\b(?:regain|voluntar)\w*\b|^(?!.*determin).*\b(?:minimum (?:closing )?bid price|average closing price)\b/i,
+    why: "The stock breaks a listing rule or may be delisted.",
+    yes: ["Nasdaq notified the company that it is not in compliance with the rule on timely reports.", "The NYSE determined to delist the shares because the average closing price was too low."],
+    no: ["The company regained compliance and Nasdaq closed the matter; delisting is no longer a risk."],
+  },
+  {
+    id: "price-notice", type: "price under $1 notice", strength: "medium",
+    match: /\b(?:notif\w+|notice|letter|not in compliance)\b.{0,400}\b(?:minimum (?:closing )?bid price|average closing price)\b/i,
+    not: /\b(?:regain|determin)\w*\b/i,
+    why: "The stock traded under $1 for 30 sessions. The company has time to fix it; anyone could see it coming.",
+    yes: ["Nasdaq notified the company that it is not in compliance with the minimum bid price rule."],
+    no: ["The company regained compliance with the minimum bid price rule after the notice."],
+  },
+  {
+    id: "cyber", type: "cyber incident", strength: "strong",
+    match: /\b(?:ransomware|cybersecurity incident|cyber ?attack|unauthorized (?:access|third party|activity))\b/i,
+    not: /\b(?:risks?|could|may)\b/i,
+    why: "The company reported a cyber incident.",
+    yes: ["On December 10 the company detected unauthorized access to its systems."],
+    no: ["A cybersecurity incident could harm the business."],
+  },
+];
+
+/* ------------------------------------------------------------------ share offerings and late filings */
+
+export const OFFERING = {
+  /** Priced or launched offerings, and first registrations of listed companies. */
+  forms: ["424B1", "424B3", "424B4", "424B5", "S-1", "F-1"],
+  type: "share offering",
+  strength: "medium" as const,
+  why: "The company itself is offering new shares.",
+};
+
+export const LATE = {
+  forms: ["NT 10-K", "NT 10-Q"],
+  type: "late filing",
+  strength: "strong" as const,
+  why: "The company says it cannot file its annual or quarterly report on time.",
+};
+
+/** Bought back shares worth less than this part of the company's market value are left out. */
+export const BUYBACK_MIN = 0.03;
+
+/**
+ * Foreign issuers' 6-K reports have no item numbers, so they stay only when a
+ * phrase above, a CEO or CFO change, or results is found in them.
+ */
+export const FOREIGN = {
+  form: /^6-K/,
+  results: /\b(?:first|second|third|fourth|[1-4]Q|Q[1-4]|H[12]|half|interim|annual|full[- ]year|fiscal|quarter\w*|(?:three|six|nine|twelve) months)\b.{0,90}\b(?:results|financial statements|earnings)\b|\b(?:results|financial statements|earnings)\b.{0,60}\b(?:quarter|half|(?:three|six|nine|twelve) months|fiscal|full year)\b/i,
+  notResults: /\b(?:to (?:report|announce|release|host|publish)|will (?:report|announce|release|host|be)|date of|conference call|annual (?:general )?meeting|results of (?:the )?(?:annual|extraordinary|general|agm|egm))\b/i,
+  dropped: "Foreign issuer report: no phrase of the list, officer change or results in its text.",
+};
+
+/** When several rules of one strength match, the type further up is the event. Types not listed come between the two groups. */
+export const FIRST_TYPES: readonly string[] = ["bankruptcy", "restatement", "change of control", "deal closed", "takeover or merger", "business bought or sold", "share offering", "private share sale", "drug setback", "drug news", "CEO or CFO change", "guidance change"];
+export const LAST_TYPES: readonly string[] = ["buyback", "auditor change", "contract won", "material agreement", "price under $1 notice"];
+
+/** Forms of `collect filings` that no rule covers, with the reason given for dropping them. */
+export const OTHER_FORMS: readonly (readonly [RegExp, string])[] = [
+  [/^(SC|SCHEDULE) 13D/, "Stake filing: not in the rules."],
+  [/^(SC TO-T|SC 14D9)/, "Tender offer document: not in the rules."],
+  [/^425$/, "Merger communication: not in the rules."],
+  [/^(S|F)-3/, "Shelf registration: no shares are offered yet."],
+  [/^(S|F)-1\/A$/, "Amended registration: the first one is the event."],
+  [/^424B7$/, "Resale by holders: the company sells no new shares."],
+];
+
+/* ------------------------------------------------------------------ who is left out */
+
+/** SEC industry codes (data/company-industry.json) of filers that are not operating companies. */
+export const DROP_SIC: Readonly<Record<number, string>> = {
+  6189: "Asset-backed trust.",
+  6221: "Commodity or currency fund.",
+  6726: "Fund.",
+  6770: "Shell company (blank check).",
+};
+
+export const DROP_NAMES: readonly (readonly [RegExp, string])[] = [
+  [/\bSPAC\b/i, "Shell company (blank check)."],
+  [/\b(ETF|ETN|index fund|municipal|closed[- ]end|income fund|opportunit(?:y|ies) fund|credit fund|bitcoin trust|ether(?:eum)? trust|gold trust|silver trust)\b/i, "Fund."],
+  [/\bfund(?:s)?\b(?!ing)|\bcommodity trust\b/i, "Fund."],
+  [/\b(auto (?:receivables|owner|lease)|receivables|card (?:master )?|mortgage|loan) trust\b/i, "Asset-backed trust."],
+];
+
+/** SEC file numbers of investment companies and business development companies, on the 8-K cover. */
+export const FUND_FILE_NUMBER = /\b81[14]-\d{5}\b/;
+
+/** A shell not in the industry file yet: its text has both of `text`, and its name or cover shows it is the blank-check company itself. */
+export const SHELL = {
+  text: [/\btrust account\b/i, /\bbusiness combination\b/i],
+  name: /\b(?:acquisition|merger|SPAC)\b|\b(?:corp(?:oration)?|co|company|capital|partners|holdings|growth)\.? (?:[IVX]+|\d)\b/i,
+  cover: /\bunits?, each consisting of\b/i,
+};
+
+/* ------------------------------------------------------------------ numbers */
+
+/** Market value in US$ billion: small below `mid`, large from `large` on. */
+export const SIZE = { mid: 2, large: 10 };
+
+export const PRICE = {
+  /** The move starts at the close this many sessions before the filing's session. */
+  sessionsBefore: 5,
+  /** Normal move: the median absolute move over `sessionsBefore` sessions, over windows ending in the last `normalWindow` sessions up to that close. */
+  normalWindow: 60,
+  /** Fewer windows than this: no normal move, so null. */
+  normalMin: 40,
+};
+
+/** Fresh needs a move smaller than this many normal moves. */
+export const FRESH_MAX_MOVES = 1.5;

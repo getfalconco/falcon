@@ -1,0 +1,24 @@
+{
+  "name": "@falcon/data-jobs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs the collectors on a schedule and saves what they return in the falcon schema.",
+  "scripts": {
+    "jobs": "node --import tsx src/main.ts",
+    "company-facts": "node --import tsx scripts/company-facts.ts",
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@falcon/collectors": "workspace:*",
+    "pg": "^8.23.1",
+    "tsx": "^4.22.4"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^20.14.0",
+    "@types/pg": "^8.15.0",
+    "typescript": "^5.5.4"
+  }
+}
