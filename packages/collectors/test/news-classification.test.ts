@@ -466,6 +466,7 @@ describe("ticker filtering and context", () => {
     const idx = indexNames(names, new Set(names.keys()));
     const text = "Astera Labs, Coherent and Applied Optoelectronics fell as Marvell (NASDAQ: MRVL) earnings hit networking stocks.";
     assert.deepEqual(namedTickers(text, idx), ["ALAB", "COHR", "AAOI", "MRVL"]);
+    assert.deepEqual(namedTickers("The pipeline (TXSE: ALAB) rose.", idx), ["ALAB"]);
     const graph = indexGraph({ names: { ALAB: "Astera Labs", MRVL: "Marvell" }, edges: [{ from: "ALAB", to: "MRVL", category: "competitor", tier: "marginal" }, { from: "FTNT", to: "MRVL", category: "supplier", tier: "critical" }] });
     const ctx = storyContext({ headline: "Marvell results", body: "", symbols: ["MRVL"], primary: "MRVL" }, graph, idx);
     // FTNT buys from MRVL (MRVL is FTNT's supplier): seen from MRVL, FTNT is a customer; critical first.

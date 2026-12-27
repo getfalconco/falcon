@@ -155,7 +155,7 @@ export const COMMANDS: Record<string, Command> = {
     keys: "none",
     stoppable: true,
     flags: {
-      symbols: { type: "string", help: "these tickers alone, comma separated (default: every NYSE, Nasdaq and Cboe listing)" },
+      symbols: { type: "string", help: "these tickers alone, comma separated (default: every NYSE, Nasdaq, Cboe and Texas Stock Exchange listing)" },
       since: { type: "string", help: "also read EDGAR's daily indexes back to this day" },
       limit: { type: "string", help: "most filings completed; the rest come back as pending" },
       previous: PREVIOUS,

@@ -22,7 +22,8 @@ const FORMS = new Set(["8-K", "8-K/A", "NT 10-K", "NT 10-Q", "NT 20-F", "424B1",
 /** Five requests a second at most, for all of them together. SEC allows ten to everybody at this address. SEC_SPACING_MS makes it slower when others share the address. */
 const SPACING_MS = Math.max(205, Number(process.env.SEC_SPACING_MS) || 0);
 const TRIES = 5;
-const UA = process.env.SEC_EDGAR_USER_AGENT?.trim() || "Falcon research@getfalcon.co";
+/** SEC asks for a contact. Read at each request: an env file is loaded after this module. */
+const agent = () => process.env.SEC_EDGAR_USER_AGENT?.trim() || "Falcon hello@getfalcon.co";
 
 export class Stop extends Error {}
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -36,7 +37,7 @@ export async function getBytes(url: string, most = Infinity): Promise<Buffer | n
     await wait(at - Date.now());
     let why: string;
     try {
-      const res = await fetch(url, { headers: { "User-Agent": UA, "Accept-Encoding": "gzip, deflate" }, signal: AbortSignal.timeout(60_000) });
+      const res = await fetch(url, { headers: { "User-Agent": agent(), "Accept-Encoding": "gzip, deflate" }, signal: AbortSignal.timeout(60_000) });
       if (res.ok) {
         const parts: Uint8Array[] = [];
         let size = 0;
@@ -64,7 +65,7 @@ export async function download(url: string, file: string): Promise<boolean> {
   const at = Math.max(Date.now(), nextAt);
   nextAt = at + SPACING_MS;
   await wait(at - Date.now());
-  const res = await fetch(url, { headers: { "User-Agent": UA } });
+  const res = await fetch(url, { headers: { "User-Agent": agent() } });
   if (res.status === 404) return false;
   if (res.status === 403 || res.status === 429) throw new Stop(`SEC refuses requests from here for now (${res.status})`);
   if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for ${url}`);

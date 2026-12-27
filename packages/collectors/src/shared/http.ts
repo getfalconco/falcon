@@ -10,7 +10,7 @@
  */
 
 /** SEC wants a descriptive User-Agent with a contact; SEC_EDGAR_USER_AGENT replaces the default. */
-export const secUserAgent = (): string => process.env.SEC_EDGAR_USER_AGENT?.trim() || "Falcon research@getfalcon.co";
+export const secUserAgent = (): string => process.env.SEC_EDGAR_USER_AGENT?.trim() || "Falcon hello@getfalcon.co";
 export const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 

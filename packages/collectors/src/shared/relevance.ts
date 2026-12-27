@@ -130,7 +130,7 @@ const FOREIGN_EXCHANGES = new Set(
 );
 
 /** US exchange codes: a ticker after one of them is the US listing. */
-const US_EXCHANGES = new Set("nasdaq nyse amex otc nysearca arca nasdaqgs nasdaqgm nasdaqcm cboe bats otcqx otcqb otcmkts american".split(" "));
+const US_EXCHANGES = new Set("nasdaq nyse amex otc nysearca arca nasdaqgs nasdaqgm nasdaqcm cboe bats txse otcqx otcqb otcmkts american".split(" "));
 
 /** Words in front of a ticker that say nothing about which company it is ("Stock", "Shares Of", "Investing In"). */
 const NAME_STOP = new Set(
