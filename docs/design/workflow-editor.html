@@ -57,9 +57,9 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
 <h2>Impairment</h2>
 <div class="in">
 <p class="say">When a company tells the SEC that something it owns <button type="button" class="v">lost its value</button></p>
-<div aria-hidden="true" style="display: flex; flex-wrap: wrap; gap: 3px; margin-top: 14px"><sc-for list="{{all}}" as="s" hint-placeholder-count="117"><span style="width: 9px; height: 9px; border-radius: 1.5px; background: {{s.c}}"></span></sc-for></div>
+<div aria-hidden="true" style="display: flex; flex-wrap: wrap; gap: 3px; margin-top: 14px"><sc-for list="{{all}}" as="s" hint-placeholder-count="117"><span style="width: 9px; height: 9px; border-radius: 1.5px; background: {{s.c}}; box-shadow: {{s.r}}"></span></sc-for></div>
 </div>
-<div class="foot"><span><b>117</b> since July 2024</span><span class="chip"><span style="width: 8px; height: 8px; border-radius: 1.5px; background: #E85D24"></span>AVTR, Dec 23</span></div>
+<div class="foot"><span><b>117</b> since July 2024</span><span class="chip"><span style="width: 8px; height: 8px; border-radius: 1.5px; background: #1C1C1C"></span>AVTR, Dec 23</span></div>
 </div>
 <span class="port on" style="right: -4px; top: 98px"></span>
 </section>
@@ -85,7 +85,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
 </div>
 <div class="in" style="position: relative; margin-top: 3px; display: flex; align-items: center; justify-content: space-between; gap: 18px">
 <span style="font-size: 14px; font-weight: 500">No</span>
-<span aria-hidden="true" style="flex: 1; display: flex; flex-wrap: wrap; gap: 3px"><sc-for list="{{no}}" as="s" hint-placeholder-count="95"><span style="width: 7px; height: 7px; border-radius: 1.5px; background: {{s.c}}"></span></sc-for></span>
+<span aria-hidden="true" style="flex: 1; display: flex; flex-wrap: wrap; gap: 3px"><sc-for list="{{no}}" as="s" hint-placeholder-count="95"><span style="width: 7px; height: 7px; border-radius: 1.5px; background: {{s.c}}; box-shadow: {{s.r}}"></span></sc-for></span>
 <span style="font-family: 'Geist Mono', monospace; font-size: 14px">95</span>
 <span class="port on" style="right: -8px; top: 34px"></span>
 </div>
@@ -128,7 +128,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
 renderVals() {
-const fill = (n, last) => Array.from({ length: n }, (_, i) => ({ c: i === n - 1 && last ? '#E85D24' : '#33436B' }));
+const fill = (n, last) => Array.from({ length: n }, (_, i) => ({ c: i === n - 1 && last ? '#1C1C1C' : '#33436B', r: i === n - 1 && last ? '0 0 0 1.5px #1C1C1C' : 'none' }));
 const bar = (v, open) => { const h = Math.max(2, Math.abs(v) * 1.3); return { h: h + 'px', top: (v >= 0 ? 28 - h : 29) + 'px', c: v >= 0 ? (open ? '#BBDCC1' : '#3C8A50') : (open ? '#EBC1BA' : '#BC5042') }; };
 return {
 all: fill(117, true), yes: fill(22, false), no: fill(95, true),

@@ -284,7 +284,7 @@
   --ink: #1c1c1c;
   --label: #62625d;
   --line-grey: #b4b4ae;
-  --newest: #e85d24;
+  --newest: #1c1c1c;
   --edge: 0 0 0 1px rgba(20, 20, 20, 0.09), 0 1px 2px rgba(20, 20, 20, 0.04);
 
   color: var(--ink);
@@ -951,6 +951,11 @@
 .squares .newestSquare,
 .chip .newestSquare {
   background: var(--newest);
+}
+
+/* Black among navy: 3px larger, painted over the gaps, so no other square moves. */
+.squares .newestSquare {
+  box-shadow: 0 0 0 1.5px var(--newest);
 }
 
 /* The ways out of a split */
