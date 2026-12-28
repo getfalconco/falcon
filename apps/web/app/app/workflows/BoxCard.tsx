@@ -1,426 +1,235 @@
 "use client";
 
+import ArrowDownRight01Icon from "@hugeicons/core-free-icons/ArrowDownRight01Icon";
+import ArrowUpRight01Icon from "@hugeicons/core-free-icons/ArrowUpRight01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
-import Coins01Icon from "@hugeicons/core-free-icons/Coins01Icon";
+import CancelCircleIcon from "@hugeicons/core-free-icons/CancelCircleIcon";
 import FilterIcon from "@hugeicons/core-free-icons/FilterIcon";
 import FlashIcon from "@hugeicons/core-free-icons/FlashIcon";
 import HourglassIcon from "@hugeicons/core-free-icons/HourglassIcon";
 import MergeIcon from "@hugeicons/core-free-icons/MergeIcon";
 import Note01Icon from "@hugeicons/core-free-icons/Note01Icon";
 import Notification02Icon from "@hugeicons/core-free-icons/Notification02Icon";
-import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
 import RankingIcon from "@hugeicons/core-free-icons/RankingIcon";
 import RepeatOffIcon from "@hugeicons/core-free-icons/RepeatOffIcon";
 import SplitIcon from "@hugeicons/core-free-icons/SplitIcon";
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { ReactNode } from "react";
-import { fullDate, money, percent, ratio } from "../portfolio";
-import shared from "../portfolio.module.css";
-import { NumberField, Select } from "./Fields";
-import { DISCLAIMER, NO_DATA, TOO_FEW, Tinted, judged, period, plural } from "./Numbers";
+import { memo, useEffect, useState, type ReactNode } from "react";
+import { direction, fullDate, money, percent } from "../portfolio";
+import { STILL, Select, Sentence, type Change } from "./Fields";
+import { NO_DATA, dayOf, judged, period, plural } from "./Numbers";
 import { useData, type DataState } from "./data";
 import { lightOf, useEditing } from "./editing";
-import type { BoxCount, Entry, Step } from "./evidence";
-import { RULES_OFFERED, eventsOffered, hasEvent, hasRanking, hasRule, lacks, newEvent, newRule } from "./flow";
-import { EVENTS, INSIDERS, NOTE_LENGTH, RANKINGS, SECTORS, SIZES, isTrade, type ActionBox, type Body, type Box, type ConditionBox, type EventBox, type EventType, type Insider, type LogicBox, type NoteBox, type Rule, type Sector, type TradeBox } from "./model";
+import type { BoxCount, Entry, Run, Step } from "./evidence";
+import { RULES_OFFERED, hasRule, lacks, newRule } from "./flow";
+import { NOTE_LENGTH, isTrade, type Body, type Box, type ConditionBox, type NoteBox, type Output } from "./model";
+import { CLIP, barsOf, newestAt, perSquare, wentAt, type Bar } from "./pictures";
+import { additions, hintOf, ruleChoice, sentenceOf, titleOf } from "./sentences";
 import styles from "./workflows.module.css";
 
-type Change = (body: Body, field: string) => void;
+/* Pictures. They are decoration: every number in them is in the words of the box as well. */
 
-const named = <T extends string>(names: Record<T, string>) => (Object.entries(names) as [T, string][]).map(([value, name]) => ({ value, name }));
-
-function InsiderFields({ box, onChange }: { box: EventBox; onChange: Change }) {
-  // What is not asked for is left out of the saved box, and the order is that of reading it, so that the same question always has the same mark.
-  const change = (field: "side" | "least" | "role" | "planned", value: EventBox[typeof field] | null) => {
-    const { side, least, role, planned }: Partial<EventBox> = { ...box, [field]: value ?? undefined };
-    onChange({ kind: "event", event: "insider", ...(side && { side }), ...(least !== undefined && { least }), ...(role && { role }), ...(planned !== undefined && { planned }) }, field);
-  };
+/** `faded`: after the others, for what did not go on. `newest`: the last of the dark ones is the newest event. */
+const Squares = memo(function Squares({ count, faded = 0, each, newest, light }: { count: number; faded?: number; each: number; newest?: boolean; /** All of them are light: the newest event went another way. */ light?: boolean }) {
+  const [dark, rest] = [Math.ceil(count / each), Math.ceil(faded / each)];
   return (
-    <>
-      <label className={styles.row}>
-        Counts when they
-        <Select label="Side" value={box.side ?? "both"} options={named({ both: "bought or sold", bought: "bought", sold: "sold" })} onChange={(side) => change("side", side === "both" ? null : side)} />
-      </label>
-      <label className={styles.row}>
-        Who
-        <Select label="Who" value={box.role ?? "anyone"} options={[{ value: "anyone", name: "anyone" }, ...named<Insider>(INSIDERS)]} onChange={(role) => change("role", role === "anyone" ? null : (role as Insider))} />
-      </label>
-      <div className={styles.row}>
-        At least
-        <NumberField label="At least" limit="thousands" unit="thousand dollars" optional value={box.least ?? null} onChange={(least) => change("least", least)} />
-      </div>
-      <label className={styles.row}>
-        Planned trades
-        <Select label="Planned trades" value={box.planned === false ? "out" : "in"} options={named({ in: "count", out: "do not count" })} onChange={(planned) => change("planned", planned === "out" ? false : null)} />
-      </label>
-    </>
-  );
-}
-
-function EventFields({ box, onChange }: { box: EventBox; onChange: Change }) {
-  const offer = useData()?.offer ?? null;
-  return (
-    <div className={styles.fields}>
-      <Select
-        label="Event"
-        value={box.event}
-        options={eventsOffered(box.event).map((value) => ({ value, name: EVENTS[value].name, off: !hasEvent(offer, value) }))}
-        onChange={(event) => onChange(newEvent(event), "event")}
-      />
-      {box.event === "insider" && <InsiderFields box={box} onChange={onChange} />}
-      {/* Filings do not tell who it was. Only workflows from the invented companies still ask. */}
-      {box.event === "officer" && box.who && (
-        <label className={styles.row}>
-          Counts for
-          <Select label="Who" value={box.who} options={[{ value: "any", name: "anyone" }, { value: box.who, name: `${box.who} only`, off: offer !== null && !offer.details }]} onChange={(who) => who === "any" && onChange({ kind: "event", event: "officer" }, "who")} />
-        </label>
-      )}
-      {box.event === "upcoming" && (
-        <>
-          <div className={styles.row}>
-            Expected in
-            <NumberField label="Expected in" limit="aheadDays" unit="trading days" value={box.days!} onChange={(days) => onChange({ ...box, days }, "days")} />
-          </div>
-          <p className={styles.hint}>Worked out from earlier releases, can be days off</p>
-        </>
-      )}
-      {box.event === "buyback" && hasEvent(offer, "buyback") && <p className={styles.hint}>Often announced together with earnings</p>}
-      {box.event === "jump" && (
-        <div className={styles.sentence}>
-          <Select
-            label="Direction"
-            value={box.way ?? "both"}
-            options={named({ both: "fell or rose", fell: "fell", rose: "rose" })}
-            onChange={(way) => onChange({ kind: "event", event: "jump", percent: box.percent, ...(way !== "both" && { way }) }, "way")}
-          />
-          at least
-          <NumberField label="Price move" limit="jumpPercent" unit="%" value={box.percent!} onChange={(percent) => onChange({ ...box, percent }, "percent")} />
-        </div>
-      )}
-      {box.event === "volume" && (
-        <div className={styles.sentence}>
-          At least
-          <NumberField label="At least" limit="volumeTimes" unit="times its 20-day average" value={box.times!} onChange={(times) => onChange({ ...box, times }, "times")} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-const POSITIONS = { any: "any position", bought: "bought positions", shorted: "shorted positions" };
-
-/** Those of real companies, and the one chosen when it is not among them. */
-const sectorsWith = (now: Sector): Sector[] => ((SECTORS as readonly Sector[]).includes(now) ? [...SECTORS] : [...SECTORS, now]);
-
-function RuleFields({ rule, onChange }: { rule: Rule; onChange: (rule: Rule) => void }) {
-  const offer = useData()?.offer ?? null;
-  switch (rule.rule) {
-    case "size":
-      return (
-        <>
-          <Select label="Dollars traded a day" value={rule.is} options={named(SIZES)} onChange={(is) => onChange({ ...rule, is })} />
-          a day
-        </>
-      );
-    case "sector":
-      return (
-        <>
-          is
-          <Select label="Sector" value={rule.is} options={sectorsWith(rule.is).map((value) => ({ value, name: value, off: offer !== null && !offer.sectors.includes(value) }))} onChange={(is) => onChange({ ...rule, is })} />
-        </>
-      );
-    case "held":
-      return (
-        <>
-          <Select label="In portfolio" value={rule.is ? "yes" : "no"} options={named({ yes: "yes", no: "no" })} onChange={(is) => onChange({ ...rule, is: is === "yes" })} />
-          counting
-          <Select label="Which positions" value={rule.of ?? "any"} options={named(POSITIONS)} onChange={(of) => onChange({ rule: "held", is: rule.is, ...(of !== "any" && { of }) })} />
-        </>
-      );
-    case "news":
-      return null;
-    case "move":
-      return (
-        <>
-          <Select label="Direction" value={rule.way} options={named({ fell: "fell", rose: "rose" })} onChange={(way) => onChange({ ...rule, way })} />
-          at least
-          <NumberField label="Price move" limit="movePercent" unit="%" value={rule.percent} onChange={(percent) => onChange({ ...rule, percent })} />
-          in
-          <NumberField label="Over" limit="moveDays" unit="trading days" value={rule.days} onChange={(days) => onChange({ ...rule, days })} />
-        </>
-      );
-    case "volume":
-      return (
-        <>
-          At least
-          <NumberField label="At least" limit="millions" unit="million dollars a day" value={rule.millions} onChange={(millions) => onChange({ ...rule, millions })} />
-        </>
-      );
-    case "trend":
-      return (
-        <>
-          S&amp;P 500
-          <Select label="Market trend" value={rule.is} options={named({ above: "above", below: "below" })} onChange={(is) => onChange({ ...rule, is })} />
-          its 200-day average
-        </>
-      );
-    case "debt":
-      return (
-        <>
-          Debt
-          <Select label="Debt is" value={rule.is} options={named({ more: "more than", less: "less than" })} onChange={(is) => onChange({ ...rule, is })} />
-          <NumberField label="Times the cash" limit="debtTimes" unit="times the cash" value={rule.times} onChange={(times) => onChange({ ...rule, times })} />
-        </>
-      );
-  }
-}
-
-/** Which rule, and its values. `children` stand beside it. */
-function RuleEditor({ rule, onRule, onValues, children }: { rule: Rule; onRule: (rule: Rule) => void; onValues: (rule: Rule) => void; children?: ReactNode }) {
-  const offer = useData()?.offer ?? null;
-  return (
-    <>
-      <div className={styles.rule}>
-        <Select label="Rule" value={rule.rule} options={RULES_OFFERED.map((r) => ({ value: r.rule, name: r.name, off: !hasRule(offer, r.rule) }))} onChange={(next) => onRule(newRule(next))} />
-        {children}
-      </div>
-      {rule.rule !== "news" && (
-        <div className={styles.sentence}>
-          <RuleFields rule={rule} onChange={onValues} />
-        </div>
-      )}
-    </>
-  );
-}
-
-function ConditionFields({ box, onChange }: { box: ConditionBox; onChange: Change }) {
-  const { join, rules } = box;
-  const offer = useData()?.offer ?? null;
-  const set = (rules: Rule[], field: string, joined = join) => onChange({ kind: "condition", join: joined, rules }, field);
-  return (
-    <div className={styles.fields}>
-      {rules.map((rule, i) => (
-        <div key={i} role="group" aria-label={`Rule ${i + 1}`}>
-          {i > 0 && (
-            <div className={styles.join}>
-              <div className={`${styles.joined} nodrag nopan`} role="group" aria-label="Rules joined by">
-                {(["and", "or"] as const).map((j) => (
-                  <button key={j} type="button" aria-pressed={join === j} onClick={() => set(rules, "join", j)}>
-                    {j}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <RuleEditor rule={rule} onRule={(next) => set(rules.with(i, next), `rule ${i}`)} onValues={(next) => set(rules.with(i, next), `values ${i}`)}>
-            <button type="button" className={`${shared.small} nodrag nopan`} aria-label={`Remove rule ${i + 1}`} onClick={() => set(rules.toSpliced(i, 1), "rules")}>
-              <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
-            </button>
-          </RuleEditor>
-        </div>
+    <span className={styles.squares} data-light={light || undefined} aria-hidden>
+      {Array.from({ length: dark + rest }, (_, i) => (
+        <i key={i} className={i >= dark ? styles.fadedSquare : newest && i === dark - 1 ? styles.newestSquare : undefined} />
       ))}
-      <button type="button" className={`${styles.addRule} nodrag nopan`} onClick={() => set([...rules, newRule(RULES_OFFERED.find((r) => hasRule(offer, r.rule) && !rules.some((x) => x.rule === r.rule))?.rule ?? "size")], "rules")}>
-        <HugeiconsIcon icon={PlusSignIcon} size={12} strokeWidth={2} />
-        Add a rule
-      </button>
-    </div>
+    </span>
   );
-}
+});
 
-function LogicFields({ box, onChange }: { box: LogicBox; onChange: Change }) {
-  const offer = useData()?.offer ?? null;
-  if (box.do === "split") {
-    return (
-      <div className={styles.fields}>
-        <div>
-          <RuleEditor rule={box.rule} onRule={(rule) => onChange({ ...box, rule }, "rule")} onValues={(rule) => onChange({ ...box, rule }, "values")} />
-        </div>
-      </div>
-    );
-  }
-  const name = { wait: "Wait for", both: "Within", top: "Over", once: "Once per company in" }[box.do];
-  const days = (
-    <div className={styles.row}>
-      {name}
-      <NumberField label={name} limit="logicDays" unit="trading days" value={box.days} onChange={(days) => onChange({ ...box, days }, "days")} />
-    </div>
-  );
-  if (box.do !== "top") return <div className={styles.fields}>{days}</div>;
-  return (
-    <div className={styles.fields}>
-      <div className={styles.row}>
-        Keep the best
-        <NumberField label="Keep the best" limit="keep" unit="a day" value={box.keep} onChange={(keep) => onChange({ ...box, keep }, "keep")} />
-      </div>
-      <label className={styles.row}>
-        By
-        <Select label="By" value={box.by} options={named(RANKINGS).map((o) => ({ ...o, off: !hasRanking(offer, o.value) }))} onChange={(by) => onChange({ ...box, by }, "by")} />
-      </label>
-      {days}
-    </div>
-  );
-}
-
-const NoteFields = ({ box, onChange }: { box: NoteBox; onChange: Change }) => (
-  <textarea className={`${styles.noteText} nodrag nopan nowheel`} aria-label="Note" placeholder="Write a note" rows={3} maxLength={NOTE_LENGTH} value={box.text} onChange={(e) => onChange({ kind: "note", text: e.target.value }, "text")} />
+/** From the middle line up for a gain and down for a loss. */
+const Bars = ({ bars }: { bars: Bar[] }) => (
+  <span className={styles.bars} aria-hidden>
+    {bars.map(({ result, open }, i) => (
+      <i key={i} data-way={result >= 0 ? "gain" : "loss"} data-open={open || undefined} style={{ height: Math.max(2, Math.min(CLIP, Math.abs(result)) * PER_WHOLE) }} />
+    ))}
+  </span>
 );
+/** One percent is 1.3 pixels. */
+const PER_WHOLE = 130;
 
-const ACTS = { buy: "Buy", short: "Short", close: "Close the position", notify: "Only notify me" };
-
-const CLOSES = {
-  any: "Ends an open position in this stock at the next open.",
-  bought: "Ends a bought position in this stock at the next open. A shorted one stays.",
-  shorted: "Ends a shorted position in this stock at the next open. A bought one stays.",
-};
-
-const withTarget = ({ profitTarget: _, ...box }: TradeBox, target: number | null): TradeBox => ({ ...box, ...(target !== null && { profitTarget: target }) });
-
-function ActionFields({ box, several, onChange }: { box: ActionBox; several: boolean; onChange: Change }) {
-  const change = (act: keyof typeof ACTS) => {
-    if (act === "close" || act === "notify") onChange({ kind: "action", do: act }, "do");
-    else onChange({ size: 5, days: 20, lossLimit: null, ...box, do: act }, "do");
-  };
-  return (
-    <div className={styles.fields}>
-      <div className={styles.rule}>
-        <Select label="Action" value={box.do} options={named(ACTS)} onChange={change} />
-        <span className={shared.note}>Virtual money</span>
-      </div>
-      {isTrade(box) ? (
-        <>
-          <div className={styles.row}>
-            Size
-            <NumberField label="Size" limit="size" unit="% of portfolio" value={box.size} onChange={(size) => onChange({ ...box, size }, "size")} />
-          </div>
-          <div className={styles.row}>
-            Hold for
-            <NumberField label="Hold for" limit="days" unit="trading days" value={box.days} onChange={(days) => onChange({ ...box, days }, "days")} />
-          </div>
-          <div className={styles.row}>
-            Loss limit
-            <NumberField label="Loss limit" limit="lossLimit" unit="% down" optional value={box.lossLimit} onChange={(lossLimit) => onChange({ ...box, lossLimit }, "lossLimit")} />
-          </div>
-          <div className={styles.row}>
-            Profit target
-            <NumberField label="Profit target" limit="profitTarget" unit="% gain" optional value={box.profitTarget ?? null} onChange={(target) => onChange(withTarget(box, target), "profitTarget")} />
-          </div>
-          {several && <p className={styles.hint}>All trades of a workflow have the same size.</p>}
-        </>
-      ) : (
-        <>
-          {box.do === "close" && (
-            <label className={styles.row}>
-              Closes
-              <Select label="Closes" value={box.of ?? "any"} options={named(POSITIONS)} onChange={(of) => onChange({ kind: "action", do: "close", ...(of !== "any" && { of }) }, "of")} />
-            </label>
-          )}
-          <p className={styles.hint}>{box.do === "close" ? CLOSES[box.of ?? "any"] : "Puts the event on the list below. Nothing is traded."}</p>
-        </>
-      )}
-    </div>
-  );
-}
-
-const Line = ({ name, children }: { name: string; children: ReactNode }) => (
-  <div className={styles.line}>
-    <span>{name}</span>
-    {children}
-  </div>
-);
-
-const Count = ({ children }: { children: ReactNode }) => <b className={styles.count}>{children}</b>;
-
+const Count = ({ children }: { children: ReactNode }) => <b>{children}</b>;
 const amount = (n: number) => n.toLocaleString("en-US");
+const each = (n: number) => n > 1 && <small>1 square is {amount(n)} events</small>;
+/** "July 2024". */
+const monthOf = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+const shortDay = (moment: string) => dayOf(moment).replace(/, \d{4}$/, "");
 
-/** What the past says about this box. All of it comes from the run. */
-function Evidence({ box, count, names, data }: { box: Exclude<Box, NoteBox>; count: BoxCount; names: Record<string, string>; data: DataState | null }) {
-  const { arrived, passed, trades, open, unknown, skipped, waiting, done, results, went, inputs, crowded } = count;
+/** What stands in the box under its sentence, and what at its lower end. */
+type Shown = { picture?: ReactNode; foot?: ReactNode };
+
+/** What the past says about a box that is no split. All of it comes from the run. */
+function shownOf(box: Exclude<Box, NoteBox>, count: BoxCount, run: Run, names: Record<string, string>, data: DataState | null): Shown {
+  const { arrived, passed, trades, open, unknown, skipped, waiting, done, results, inputs, crowded } = count;
+  const newest = newestAt(run, box.id);
   if (box.kind === "event") {
     const only = data?.periods[box.event];
-    return (
-      <p>
-        Happened <Count>{plural(arrived, "time")}</Count> {!only && "in this period"}
-        {only && <small>Data only from {period({ first: only.from, last: only.through })}</small>}
-      </p>
-    );
-  }
-  if (arrived === 0) return <p>No event has come here</p>;
-  const undecided = unknown > 0 && <small>{amount(unknown)} not decided, figures missing</small>;
-  if (box.kind === "condition") {
-    return (
-      <>
-        <p>
-          <Count>{`${amount(passed)} of ${amount(arrived)}`}</Count> passed
-          {undecided}
-        </p>
-        <span className={styles.bar} aria-hidden>
-          <span style={{ width: `${ratio(passed, arrived) * 100}%` }} />
-        </span>
-      </>
-    );
-  }
-  if (box.kind === "logic") {
-    if (went) {
-      return (
+    const n = perSquare(arrived);
+    return {
+      picture: arrived > 0 && <Squares count={arrived} each={n} newest={newest !== null} />,
+      foot: (
         <>
-          <Line name="Yes">
-            <Count>{amount(went.yes)}</Count>
-          </Line>
-          <Line name="No">
-            <Count>{amount(went.no)}</Count>
-          </Line>
-          {undecided && <p>{undecided}</p>}
-        </>
-      );
-    }
-    const why = [box.do === "once" && passed < arrived && plural(arrived - passed, "repeat"), !!crowded && `too many on ${plural(crowded, "day")}`, waiting > 0 && `${amount(waiting)} not decided when the prices end`].filter(Boolean);
-    return (
-      <>
-        <p>
-          <Count>{`${amount(passed)} of ${amount(arrived)}`}</Count> went on
-          {why.length > 0 && <small>{why.join(", ")}</small>}
-        </p>
-        {inputs?.map(({ from, output, arrived, matched }) => (
-          <Line key={from} name={output ? `${names[from]}, ${output}` : names[from]}>
-            <span>
-              <Count>{`${amount(matched)} of ${amount(arrived)}`}</Count> matched
+          <span title={only && `Data only from ${period({ first: only.from, last: only.through })}`}>
+            <Count>{amount(arrived)}</Count> since {monthOf(only && only.from > run.first ? only.from : run.first)}
+            {each(n)}
+          </span>
+          {newest && (
+            <span className={styles.chip}>
+              <i className={styles.newestSquare} aria-hidden />
+              {newest.event.ticker}, {shortDay(newest.event.lockedAt)}
             </span>
-          </Line>
-        ))}
-        {inputs?.some((i) => i.unknown > 0) && (
-          <p>
-            <small>{amount(inputs.reduce((sum, i) => sum + i.unknown, 0))} not known, for the other input has no data then</small>
-          </p>
-        )}
-      </>
-    );
+          )}
+        </>
+      ),
+    };
+  }
+  if (arrived === 0) return { foot: <span>No event has come here</span> };
+  if (box.kind !== "action") {
+    const n = perSquare(passed, arrived - passed);
+    const step = newest?.steps.find((s) => s.box === box.id);
+    const why = [
+      unknown > 0 && `${amount(unknown)} not decided, figures missing`,
+      box.kind === "logic" && box.do === "once" && passed < arrived && plural(arrived - passed, "repeat"),
+      !!crowded && `too many on ${plural(crowded, "day")}`,
+      waiting > 0 && `${amount(waiting)} not decided when the prices end`,
+    ].filter(Boolean);
+    const without = inputs?.reduce((sum, i) => sum + i.unknown, 0) ?? 0;
+    return {
+      picture: <Squares count={passed} faded={arrived - passed} each={n} newest={step?.passed} />,
+      foot: (
+        <span>
+          <Count>{amount(passed)}</Count> of {amount(arrived)} went on
+          {why.length > 0 && <small>{why.join(", ")}</small>}
+          {inputs?.map(({ from, output, arrived, matched }) => (
+            <small key={`${from} ${output}`}>
+              {names[from]}
+              {output && `, ${output}`}: {amount(matched)} of {amount(arrived)} matched
+            </small>
+          ))}
+          {without > 0 && <small>{amount(without)} not known, for the other input has no data then</small>}
+          {each(n)}
+        </span>
+      ),
+    };
   }
   const rest = [
-    [open, "still open"],
     [unknown, "with a result not known"],
     [skipped, "skipped"],
     [waiting, "waiting for the next open"],
-  ].filter(([n]) => n !== 0);
+  ].flatMap(([n, what]) => (n === 0 ? [] : [`${amount(n as number)} ${what}`]));
+  const bars = isTrade(box) ? barsOf(run, box.id, count) : [];
+  return {
+    picture: bars.length > 0 && <Bars bars={bars} />,
+    foot: (
+      <>
+        <span title={rest.join(", ") || undefined}>
+          {isTrade(box) ? (
+            <>
+              <Count>{amount(trades)}</Count> closed, <Count>{amount(open)}</Count> open
+            </>
+          ) : (
+            <>
+              <Count>{amount(done)}</Count> {box.do === "close" ? "closed" : done === 1 ? "notice" : "notices"}
+            </>
+          )}
+          {rest.length > 0 && <span className={styles.unseen}>, {rest.join(", ")}</span>}
+        </span>
+        {box.do !== "notify" && (
+          <span className={styles.chip}>
+            {judged(results) ? (
+              <>
+                <Average value={results.result!} /> average
+              </>
+            ) : (
+              "Too few to judge"
+            )}
+          </span>
+        )}
+      </>
+    ),
+  };
+}
+
+/** In its color, for enough trades stand behind it. */
+export function Average({ value }: { value: number }) {
+  const shown = percent(value, { plus: true });
+  return (
+    <span className={styles.average} data-way={direction(shown)}>
+      {shown}
+    </span>
+  );
+}
+
+const OUTPUTS: { output: Output; name: string }[] = [
+  { output: "yes", name: "Yes" },
+  { output: "no", name: "No" },
+];
+
+/** The two ways out of a split, each with what went it. `port` is the start of a line. */
+function Ways({ id, count, run, step, port }: { id: string; count?: BoxCount; run: Run | null; /** During a replay: what its event did here. */ step?: Step | null; port?: (output: Output) => ReactNode }) {
+  const newest = run && count ? newestAt(run, id) : null;
+  const went = count?.went;
+  const n = went ? perSquare(went.yes, went.no) : 1;
+  const taken = step === undefined ? wentAt(newest, id) : step?.output;
+  return OUTPUTS.map(({ output, name }) => (
+    <div key={output} className={`${styles.inside} ${styles.way}`} data-way={output}>
+      <span>{name}</span>
+      {went ? <Squares count={went[output]} each={n} newest={wentAt(newest, id) === output} light={taken !== output} /> : <span className={styles.squares} />}
+      <span className={styles.wayCount}>{went ? amount(went[output]) : "-"}</span>
+      {port?.(output)}
+    </div>
+  ));
+}
+
+/* What can be added, and which rules there are, only on the box one works on */
+
+function Additions({ box, onChange, onField }: { box: Box; onChange: Change; onField: (field: string) => void }) {
+  const offer = useData()?.offer ?? null;
+  const { flow } = useEditing();
+  const more = additions(box);
+  const several = isTrade(box) && flow.boxes.filter(isTrade).length > 1;
+  if (box.kind !== "condition" && more.length === 0 && !several) return null;
+  return (
+    <div className={`${styles.additions} ${STILL}`}>
+      {more.map(({ name, body, field }) => (
+        <button
+          key={field}
+          type="button"
+          onClick={() => {
+            onField(field);
+            onChange(body, field);
+          }}
+        >
+          {name}
+        </button>
+      ))}
+      {box.kind === "condition" && <Rules box={box} offer={offer} onChange={onChange} />}
+      {several && <p>All trades of a workflow have the same size</p>}
+    </div>
+  );
+}
+
+function Rules({ box, offer, onChange }: { box: ConditionBox; offer: DataState["offer"] | null; onChange: Change }) {
+  const { rules } = box;
   return (
     <>
-      <p>
-        <Count>{box.do === "notify" ? plural(done, "notice") : box.do === "close" ? `${plural(done, "position")} closed` : plural(trades, "closed trade")}</Count>
-        {rest.length > 0 && <small>{rest.map(([n, what]) => `${amount(n as number)} ${what}`).join(", ")}</small>}
-      </p>
-      {box.do !== "notify" &&
-        (judged(results) ? (
-          <div title={DISCLAIMER}>
-            <Line name="Average after costs">
-              <Tinted value={results.result} />
-            </Line>
-            <Line name="Against similar companies">
-              <Tinted value={results.against} />
-            </Line>
-          </div>
-        ) : (
-          <p className={styles.tooFew}>{TOO_FEW}</p>
+      {rules.length > 1 &&
+        rules.map((rule, i) => (
+          <span key={i} className={styles.ruleChip} role="group" aria-label={`Rule ${i + 1}`}>
+            <Select part={ruleChoice(rule, offer, `rule ${i}`, (next) => ({ ...box, rules: rules.with(i, next) }))} look={styles.ruleName} onChange={onChange} />
+            <button type="button" aria-label={`Remove rule ${i + 1}`} title="Remove" onClick={() => onChange({ ...box, rules: rules.toSpliced(i, 1) }, "rules")}>
+              <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} />
+            </button>
+          </span>
         ))}
+      <button type="button" onClick={() => onChange({ ...box, rules: [...rules, newRule(RULES_OFFERED.find((r) => hasRule(offer, r.rule) && !rules.some((x) => x.rule === r.rule))?.rule ?? "size")] }, "rules")}>
+        Add a rule
+      </button>
     </>
   );
 }
@@ -443,7 +252,7 @@ const settled = ({ checks }: Step, box: Box) => !checks.some((c) => c.unknown) |
 
 function Passage({ box, step }: { box: Box; step: Step }) {
   return (
-    <div className={styles.passage}>
+    <div className={`${styles.inside} ${styles.passage}`}>
       {(box.kind === "condition" || box.kind === "logic") && (
         <>
           <p className={styles.verdict}>{step.output ? { yes: "Yes", no: "No" }[step.output] : step.passed ? "Passed" : settled(step, box) ? "Stopped here" : "Not decided, stopped here"}</p>
@@ -468,52 +277,97 @@ function Passage({ box, step }: { box: Box; step: Step }) {
 const whyNot = (box: Body, data: DataState | null) =>
   data?.why[box.kind === "event" ? `event:${box.event}` : `rule:${(box.kind === "condition" ? box.rules : box.kind === "logic" && box.do === "split" ? [box.rule] : []).find((r) => !hasRule(data.offer, r.rule))?.rule}`];
 
-const ICONS = { event: FlashIcon, condition: FilterIcon, action: Coins01Icon, note: Note01Icon, wait: HourglassIcon, both: MergeIcon, split: SplitIcon, top: RankingIcon, once: RepeatOffIcon };
-const iconOf = (box: Body) => (box.kind === "logic" ? ICONS[box.do] : box.kind === "action" && box.do === "notify" ? Notification02Icon : ICONS[box.kind]);
+const ICONS = { event: FlashIcon, condition: FilterIcon, note: Note01Icon, wait: HourglassIcon, both: MergeIcon, split: SplitIcon, top: RankingIcon, once: RepeatOffIcon, buy: ArrowUpRight01Icon, short: ArrowDownRight01Icon, close: CancelCircleIcon, notify: Notification02Icon };
+const lookOf = (box: Body) => (box.kind === "logic" || box.kind === "action" ? box.do : box.kind);
 
-/** One box: its values to edit, and under them what the past says. `menu` and `children` are the canvas's or the list's own. */
-export default function BoxCard({ box, menu, children }: { box: Box; menu?: ReactNode; children?: ReactNode }) {
-  const { flow, names, run, counting, without, replay, onBody } = useEditing();
+type Props = {
+  box: Box;
+  /** The canvas's: what can be done with the box, and where its lines begin at a split. */
+  tools?: ReactNode;
+  port?: (output: Output) => ReactNode;
+  /** The list's own. */
+  children?: ReactNode;
+};
+
+/** One box: what it does as a sentence that can be changed, and what the past says about it. */
+export default function BoxCard({ box, tools, port, children }: Props) {
+  const { names, run, counting, without, replay, onBody } = useEditing();
   const data = useData();
+  /** What was just added, to be typed in at once. */
+  const [typing, setTyping] = useState<string | null>(null);
+  // Only then: an undo that brings the same part back must not take the focus.
+  useEffect(() => setTyping(null), [typing]);
   const { id } = box;
   const light = lightOf(replay, id);
   const step = light === "passed" || light === "stopped" ? replay!.way.steps.find((s) => s.box === id) : undefined;
   // A box added a moment ago is not in the run yet.
-  const count = run?.boxes[id];
+  const count = without.has(id) ? undefined : run?.boxes[id];
   const change: Change = (body, field) => onBody(id, body, field);
-  return (
-    <article className={styles.box} data-kind={box.kind} data-light={light} aria-label={names[id]}>
-      <header className={styles.boxHead}>
-        <HugeiconsIcon icon={iconOf(box)} size={14} strokeWidth={1.75} aria-hidden />
-        <h3>
-          {names[id]}
-          {box.kind === "action" && <span>Action</span>}
-          {box.kind === "logic" && <span>Logic</span>}
-        </h3>
-        {menu}
-      </header>
-      {box.kind === "event" && <EventFields box={box} onChange={change} />}
-      {box.kind === "condition" && <ConditionFields box={box} onChange={change} />}
-      {box.kind === "logic" && <LogicFields box={box} onChange={change} />}
-      {box.kind === "note" && <NoteFields box={box} onChange={change} />}
-      {box.kind === "action" && <ActionFields box={box} several={flow.boxes.filter(isTrade).length > 1} onChange={change} />}
-      {box.kind !== "note" && (
-        <div className={styles.evidence} data-counting={counting || undefined}>
-          {without.get(id) === "here" ? (
-            <p className={styles.tooFew} title={whyNot(box, data)}>
-              {NO_DATA}: {lacks(box, data?.offer ?? null)}
-            </p>
-          ) : without.has(id) ? (
-            <p>Not counted: a box before it has no real data yet</p>
-          ) : count ? (
-            <Evidence box={box} count={count} names={names} data={data} />
-          ) : (
-            <p>{data ? "Counting" : "Not counted"}</p>
-          )}
+  const look = lookOf(box);
+  const label = (
+    <div className={styles.over}>
+      <span className={styles.tag} data-look={look}>
+        <HugeiconsIcon icon={ICONS[look]} size={14} strokeWidth={1.9} aria-hidden />
+        {names[id]}
+      </span>
+      {tools}
+    </div>
+  );
+  if (box.kind === "note") {
+    return (
+      <article className={styles.box} data-light={light} aria-label={names[id]}>
+        {label}
+        <div className={styles.shell} data-note>
+          <textarea className={`${styles.noteText} ${STILL} nowheel`} aria-label="Note" placeholder="Write a note" rows={3} maxLength={NOTE_LENGTH} value={box.text} onChange={(e) => change({ kind: "note", text: e.target.value }, "text")} />
         </div>
-      )}
-      {step && <Passage box={box} step={step} />}
-      {children}
+      </article>
+    );
+  }
+  const offer = data?.offer ?? null;
+  const split = box.kind === "logic" && box.do === "split";
+  const title = titleOf(box, offer);
+  const hint = hintOf(box, { offer });
+  const { picture, foot }: Shown =
+    without.get(id) === "here"
+      ? {
+          foot: (
+            <span title={whyNot(box, data)}>
+              {NO_DATA}: {lacks(box, offer)}
+            </span>
+          ),
+        }
+      : without.has(id)
+        ? { foot: <span>Not counted: a box before it has no real data yet</span> }
+        : !count
+          ? { foot: <span>{data ? "Counting" : "Not counted"}</span> }
+          : !split
+            ? shownOf(box, count, run!, names, data)
+            : count.unknown > 0 || perSquare(count.went!.yes, count.went!.no) > 1
+              ? {
+                  foot: (
+                    <span>
+                      {count.unknown > 0 && `${amount(count.unknown)} not decided, figures missing`}
+                      {each(perSquare(count.went!.yes, count.went!.no))}
+                    </span>
+                  ),
+                }
+              : {};
+  return (
+    <article className={styles.box} data-light={light} data-counting={counting || undefined} aria-label={names[id]}>
+      {label}
+      <div className={styles.shell}>
+        <h3>{typeof title === "string" ? title : <Select part={title} look={styles.titleChoice} onChange={change} />}</h3>
+        <div className={styles.inside}>
+          <Sentence parts={sentenceOf(box, offer)} typing={typing} onChange={change} />
+          {hint && <p className={styles.hint}>{hint}</p>}
+          {picture}
+        </div>
+        {split && <Ways id={id} count={count} run={run} step={replay ? (step ?? null) : undefined} port={port} />}
+        {foot && <div className={styles.foot}>{foot}</div>}
+        {step && <Passage box={box} step={step} />}
+        {children}
+      </div>
+      <Additions box={box} onChange={change} onField={setTyping} />
     </article>
   );
 }

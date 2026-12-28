@@ -2,11 +2,18 @@
 import { fullDate, fullTime, percent } from "../portfolio";
 import { firstNewDay } from "./follow";
 import { judged } from "./limits";
-import type { Correction, Period, Seen, SeenTrade, Workflow } from "./model";
+import type { Correction, Period, Results, Seen, SeenTrade, Workflow } from "./model";
 
 export const TOO_FEW = "Too few cases to judge";
 export const DISCLAIMER = "Real end-of-day prices, dividends not included. Past results do not show what happens next.";
 export const NO_DATA = "No real data yet";
+
+/** One plain sentence on what came out, by the average after costs as it is shown, and only when enough trades stand behind it. */
+export function verdictOf(r: Results): string {
+  if (!judged(r)) return "Too few trades to judge.";
+  const shown = Number(r.result!.toFixed(4));
+  return shown === 0 ? "This idea broke even." : `This idea ${shown > 0 ? "made" : "lost"} money.`;
+}
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 export const period = (run: { first: string; last: string }) => `${fullDate(run.first)} to ${fullDate(run.last)}`;

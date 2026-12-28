@@ -1,7 +1,8 @@
 "use client";
 
 import { fullDate, fullTime } from "../portfolio";
-import { Fact, TOO_FEW, Tinted, corrected, dayOf, judged, signalsOf } from "./Numbers";
+import { Average } from "./BoxCard";
+import { Fact, TOO_FEW, Tinted, corrected, dayOf, judged, plural, signalsOf, verdictOf } from "./Numbers";
 import type { DataState } from "./data";
 import type { Run } from "./evidence";
 import { firstNewDay } from "./follow";
@@ -13,6 +14,37 @@ import styles from "./workflows.module.css";
 const expected = (since: string, data: DataState | null) => (data?.next && data.next.day === firstNewDay(since) ? data.next.by : null);
 
 type Props = { period: Period; run: Run | null; flow: Flow; data: DataState | null };
+
+const waitingOf = (run: Run, flow: Flow) => flow.boxes.reduce((n, b) => n + (b.kind === "action" ? (run.boxes[b.id]?.waiting ?? 0) : 0), 0);
+
+/** The same in one sentence, for the bar over the canvas. */
+export function SinceSaid({ period: { since, seen }, run, flow, data }: Props) {
+  if (!run) return <b>Counting.</b>;
+  const waiting = waitingOf(run, flow);
+  if (!seen) {
+    const day = firstNewDay(since);
+    const by = expected(since, data);
+    return (
+      <>
+        <b>No new day yet.</b> The first one is {day ? fullDate(day) : "the next trading day"}
+        {by !== null && Date.parse(timeNow()) > by && ", its data is late"}
+        {waiting > 0 && `, ${waiting.toLocaleString("en-US")} waiting for it`}
+      </>
+    );
+  }
+  const enough = judged(run.total);
+  return (
+    <>
+      <b>{verdictOf(run.total)}</b> {plural(signalsOf(seen), "signal")}
+      {waiting > 0 && `, ${waiting.toLocaleString("en-US")} waiting`}, {run.open.toLocaleString("en-US")} still open, {plural(run.total.trades, "closed trade")}
+      {enough && (
+        <>
+          , <Average value={run.total.result!} /> on average after costs
+        </>
+      )}
+    </>
+  );
+}
 
 /** The numbers since it was turned on. */
 export function SinceFacts({ period: { since, seen }, run, flow, data }: Props) {

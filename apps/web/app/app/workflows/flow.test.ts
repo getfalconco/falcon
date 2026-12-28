@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mulberry32 } from "../../components/hero-story/frames";
 import { EXAMPLES } from "./fixtures/examples";
-import { BOX_WIDTH, add, arrange, cannotConnect, connect, disconnect, duplicate, estimatedHeight, freeSpot, giveRoom, inOrder, markOf, missing, move, namesOf, remove, rounded, route, setBody } from "./flow";
+import { BOX_WIDTH, add, arrange, cannotConnect, connect, disconnect, duplicate, estimatedHeight, freeSpot, giveRoom, inOrder, markOf, missing, move, namesOf, remove, rounded, route, setBody, spread } from "./flow";
 import type { Body, Box, Flow } from "./model";
 
 const EVENT: Body = { kind: "event", event: "earnings" };
@@ -167,4 +167,13 @@ test("a box that grows moves those below it, and only those", () => {
   assert.equal(giveRoom(flow, ["a"], heights), flow);
   const y = Object.fromEntries(giveRoom(flow, ["a"], { ...heights, a: 200 }).boxes.map((b) => [b.id, b.at!.y]));
   assert.deepEqual(y, { a: 0, b: 236, c: 372, d: 136, e: 900 });
+});
+
+test("boxes placed when they were less wide move apart once, and only those", () => {
+  const at = (...x: number[]): Flow => ({ boxes: x.map((x, i) => ({ id: `b${i}`, at: { x, y: 0 }, kind: "event", event: "late" }) as Flow["boxes"][number]), lines: x.slice(1).map((_, i) => ({ from: `b${i}`, to: `b${i + 1}` })) });
+  const wider = spread(at(0, 390, 780));
+  assert.deepEqual(wider.boxes.map((b) => b.at!.x), [0, 472, 944]);
+  assert.equal(spread(wider), wider);
+  const own = at(0, 420, 10);
+  assert.equal(spread(own), own);
 });

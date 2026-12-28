@@ -1,9 +1,7 @@
 "use client";
 
-import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowLeft02Icon from "@hugeicons/core-free-icons/ArrowLeft02Icon";
-import PlayIcon from "@hugeicons/core-free-icons/PlayIcon";
 import Redo02Icon from "@hugeicons/core-free-icons/Redo02Icon";
 import Undo02Icon from "@hugeicons/core-free-icons/Undo02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -11,7 +9,6 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { fullDate, percent } from "../portfolio";
-import shared from "../portfolio.module.css";
 import type { Controls } from "./Canvas";
 import FlowList from "./FlowList";
 import Menu, { below, opens, type MenuState } from "./Menu";
@@ -264,6 +261,10 @@ export default function Editor({ start }: { start: Workflow }) {
     });
   };
 
+  // The way of the newest event, while nothing is replayed.
+  const newest = replay || counting ? undefined : viewedRun?.ways.at(-1);
+  const trail = replay ?? (newest ? { way: newest, shown: newest.steps.length } : null);
+
   const editing: Editing = {
     flow,
     names,
@@ -271,6 +272,7 @@ export default function Editor({ start }: { start: Workflow }) {
     counting,
     without,
     replay,
+    trail,
     openFrom: menu?.from,
     onBody: (id, body, field) => setFlow(setBody(flow, id, body), { tag: `${id} ${field}` }),
   };
@@ -279,59 +281,89 @@ export default function Editor({ start }: { start: Workflow }) {
     startReplay();
     controls.current?.fit(true);
   };
+  const canSwitch = on || (gaps.length === 0 && !counting);
+  const title = (
+    <div className={styles.title}>
+      <Link href="?" className={`${styles.button} ${styles.back}`} aria-label="All workflows" title="All workflows">
+        <HugeiconsIcon icon={ArrowLeft02Icon} size={17} strokeWidth={1.75} />
+      </Link>
+      <h1>
+        <input
+          aria-label="Workflow name"
+          value={workflow.name}
+          maxLength={NAME_LENGTH}
+          spellCheck={false}
+          autoComplete="off"
+          onFocus={(e) => e.target.value === "New workflow" && e.target.select()}
+          onChange={(e) => setWorkflow((w) => ({ ...w, name: e.target.value }))}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          onBlur={() => setWorkflow((w) => (w.name.trim() ? w : { ...w, name: "New workflow" }))}
+        />
+      </h1>
+      {gaps.length > 0 && (
+        <button type="button" className={styles.missing} {...opens("menu-missing", menu?.from)} onClick={(e) => showMissing(e.currentTarget)}>
+          {plural(gaps.length, "thing")} missing
+        </button>
+      )}
+    </div>
+  );
   const tools = (
-    <button type="button" className={shared.filter} aria-disabled={!possible || undefined} onClick={() => possible && replayAll()}>
-      <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.75} />
-      Replay
+    <>
+      <button type="button" className={styles.button} aria-disabled={!possible || undefined} onClick={() => possible && replayAll()}>
+        Replay
+      </button>
+      <button
+        type="button"
+        id="menu-switch"
+        className={`${styles.button} ${styles.dark}`}
+        aria-label={on ? "On. Turn off" : undefined}
+        aria-disabled={!canSwitch || undefined}
+        title={on ? "Turn off" : gaps.length > 0 ? "Something is still missing" : counting ? "Its results have to be counted first" : undefined}
+        onClick={(e) => toggle(e.currentTarget)}
+      >
+        {on ? "On" : "Turn on"}
+      </button>
+    </>
+  );
+  const versions = (
+    <button type="button" className={styles.version} {...opens("menu-versions", menu?.from)} onClick={(e) => showVersions(e.currentTarget)}>
+      Version {version}
+      <HugeiconsIcon icon={ArrowDown01Icon} size={10} strokeWidth={2} aria-hidden />
     </button>
   );
   const undoRedo = (
-    <div className={`${shared.joined} ${styles.tools}`} role="group" aria-label="History">
+    <div className={styles.quietGroup} role="group" aria-label="History">
       <ToolButton name="Undo" keys="Ctrl Z" icon={Undo02Icon} off={past.length === 0} onClick={undo} />
       <ToolButton name="Redo" keys="Ctrl Shift Z" icon={Redo02Icon} off={future.length === 0} onClick={redo} />
     </div>
   );
   const bar = replay && <ReplayBar run={viewedRun!} replay={replay} names={names} onPlay={play} onStop={stop} />;
+  const results = (
+    <ResultsBar
+      run={run}
+      valid={gaps.length === 0}
+      noData={without.size > 0}
+      counting={counting && !problem}
+      uncounted={problem !== null}
+      tested={tested.length}
+      events={[...new Set(flow.boxes.flatMap((b) => (b.kind === "event" ? [b.event] : [])))]}
+      names={names}
+      flow={flow}
+      view={viewed}
+      since={period && { period, run: sinceRun, flow }}
+      onView={(view) => period && setChosen({ since: period.since, view })}
+      onReplay={(way) => {
+        if (!viewedRun) return;
+        play(way);
+        controls.current?.fit(true);
+      }}
+    />
+  );
+  const parts = { controls, title, tools, version: versions, history: undoRedo, results };
 
   return (
     <EditingProvider value={editing}>
-      <div className={styles.page}>
-        <header className={`${shared.head} ${styles.head}`}>
-          <div className={styles.title}>
-            <Link href="?" className={shared.square} aria-label="All workflows" title="All workflows">
-              <HugeiconsIcon icon={ArrowLeft02Icon} size={15} strokeWidth={1.75} />
-            </Link>
-            <h1>
-              <input
-                aria-label="Workflow name"
-                value={workflow.name}
-                maxLength={NAME_LENGTH}
-                spellCheck={false}
-                autoComplete="off"
-                onFocus={(e) => e.target.value === "New workflow" && e.target.select()}
-                onChange={(e) => setWorkflow((w) => ({ ...w, name: e.target.value }))}
-                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                onBlur={() => setWorkflow((w) => (w.name.trim() ? w : { ...w, name: "New workflow" }))}
-              />
-            </h1>
-            <button type="button" className={`${shared.note} ${styles.version}`} {...opens("menu-versions", menu?.from)} onClick={(e) => showVersions(e.currentTarget)}>
-              Version {version}
-              <HugeiconsIcon icon={ArrowDown01Icon} size={10} strokeWidth={2} aria-hidden />
-            </button>
-          </div>
-          <div className={styles.switching}>
-            {gaps.length > 0 && (
-              <button type="button" className={shared.filter} {...opens("menu-missing", menu?.from)} onClick={(e) => showMissing(e.currentTarget)}>
-                <HugeiconsIcon icon={AlertCircleIcon} size={13} strokeWidth={1.75} style={{ transform: "none" }} />
-                {plural(gaps.length, "thing")} missing
-              </button>
-            )}
-            <button type="button" id="menu-switch" role="switch" aria-checked={on} aria-label="On" className={styles.switch} aria-disabled={(!on && (gaps.length > 0 || counting)) || undefined} title={on ? undefined : gaps.length > 0 ? "Something is still missing" : counting ? "Its results have to be counted first" : undefined} onClick={(e) => toggle(e.currentTarget)}>
-              <span aria-hidden>{on ? "On" : "Off"}</span>
-              <span className={styles.track} aria-hidden />
-            </button>
-          </div>
-        </header>
+      <div className={`${styles.page} ${styles.editor}`}>
         {trouble && (
           <p role="alert" className={styles.trouble}>
             {TROUBLES[trouble]}
@@ -339,34 +371,12 @@ export default function Editor({ start }: { start: Workflow }) {
         )}
         <Notice problem={problem && PROBLEMS[problem]} />
         {narrow ? (
-          <FlowList controls={controls} tools={tools} history={undoRedo}>
-            {bar}
-          </FlowList>
+          <FlowList {...parts}>{bar}</FlowList>
         ) : (
-          <Canvas controls={controls} arrangeFirst={start.flow.boxes.some((b) => !b.at)} onFlow={setFlow} onMenu={openMenu} tools={tools} history={undoRedo}>
+          <Canvas {...parts} arrangeFirst={start.flow.boxes.some((b) => !b.at)} onFlow={setFlow} onMenu={openMenu}>
             {bar}
           </Canvas>
         )}
-        <ResultsBar
-          run={run}
-          valid={gaps.length === 0}
-          noData={without.size > 0}
-          counting={counting && !problem}
-          uncounted={problem !== null}
-          tested={tested.length}
-          events={[...new Set(flow.boxes.flatMap((b) => (b.kind === "event" ? [b.event] : [])))]}
-          names={names}
-          view={viewed}
-          since={period && { period, run: sinceRun, flow }}
-          onView={(view) => period && setChosen({ since: period.since, view })}
-          onReplay={(way) => {
-            if (!viewedRun) return;
-            play(way);
-            // The trade list closes with it.
-            controls.current?.refit(true);
-          }}
-          onResize={() => controls.current?.refit(replay !== null)}
-        />
         {menu && <Menu key={`${menu.label} ${menu.at.x} ${menu.at.y}`} menu={menu} onClose={() => setMenu(null)} />}
       </div>
     </EditingProvider>

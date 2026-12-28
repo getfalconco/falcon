@@ -11,7 +11,7 @@ import type { Output } from "./model";
 import styles from "./workflows.module.css";
 
 /** The flow on a phone: its boxes from the first to the last, with where each one leads. Values can be edited, lines cannot. */
-export default function FlowList({ controls, tools, history, children }: { controls: MutableRefObject<Controls | null>; tools: ReactNode; history: ReactNode; children?: ReactNode }) {
+export default function FlowList({ controls, title, tools, version, history, results, children }: { controls: MutableRefObject<Controls | null>; title: ReactNode; tools: ReactNode; version: ReactNode; history: ReactNode; results: ReactNode; children?: ReactNode }) {
   const { flow, names, replay } = useEditing();
   const list = useRef<HTMLDivElement>(null);
   const show = (id: string, block: ScrollLogicalPosition) => {
@@ -20,7 +20,7 @@ export default function FlowList({ controls, tools, history, children }: { contr
     return box;
   };
   useEffect(() => {
-    controls.current = { jump: (id) => show(id, "center")?.focus({ preventScroll: true }), add: () => list.current?.querySelector<HTMLElement>("[data-larger]")?.focus(), fit: () => {}, refit: () => {} };
+    controls.current = { jump: (id) => show(id, "center")?.focus({ preventScroll: true }), add: () => list.current?.querySelector<HTMLElement>("[data-larger]")?.focus(), fit: () => {} };
     return () => {
       controls.current = null;
     };
@@ -33,9 +33,13 @@ export default function FlowList({ controls, tools, history, children }: { contr
 
   return (
     <div className={styles.phone}>
-      <div className={styles.toolbar} role="toolbar" aria-label="Workflow tools">
-        <div className={styles.toolGroup}>{tools}</div>
-        <div className={styles.toolGroup}>{history}</div>
+      <div className={styles.phoneTop}>
+        {title}
+        <div className={styles.phoneTools} role="toolbar" aria-label="Workflow tools">
+          {version}
+          {history}
+          <div className={styles.actions}>{tools}</div>
+        </div>
       </div>
       {children}
       <div className={styles.list} ref={list}>
@@ -62,6 +66,7 @@ export default function FlowList({ controls, tools, history, children }: { contr
           {flow.boxes.length === 0 ? "This workflow is empty. " : ""}Open it on a larger screen to add, connect or remove boxes.
         </p>
       </div>
+      {results}
     </div>
   );
 }

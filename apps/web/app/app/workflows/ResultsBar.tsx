@@ -1,17 +1,15 @@
 "use client";
 
-import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
-import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
 import { direction, fullDate, percent } from "../portfolio";
 import shared from "../portfolio.module.css";
+import { Average } from "./BoxCard";
 import Method from "./Method";
-import { DISCLAIMER, Fact, NO_DATA, SecLink, TOO_FEW, Tinted, dayOf, judged, leftOut, period, plural } from "./Numbers";
+import { DISCLAIMER, Fact, NO_DATA, SecLink, TOO_FEW, Tinted, dayOf, judged, leftOut, period, plural, verdictOf } from "./Numbers";
 import { useData } from "./data";
-import type { Entry, Run, Way } from "./evidence";
-import { SinceFacts, SinceNotes } from "./Following";
-import { EVENTS, type EventType, type Flow, type Period } from "./model";
+import type { BoxCount, Entry, Run, Way } from "./evidence";
+import { SinceFacts, SinceNotes, SinceSaid } from "./Following";
+import { EVENTS, type ActionBox, type Box, type EventType, type Flow, type Period } from "./model";
 import { MANY_TESTED } from "./versions";
 import styles from "./workflows.module.css";
 
@@ -73,7 +71,7 @@ function TradeList({ run: { entries, listed, reasons }, names, tinted, onReplay 
   const [shown, setShown] = useState(PAGE);
   const newest = entries.toReversed();
   return (
-    <div className={styles.trades}>
+    <>
       {(reasons.length > 0 || entries.length < listed.trades + listed.others) && (
         <div className={styles.summary}>
           {entries.length < listed.trades + listed.others && <p>The newest of {plural(listed.trades, "trade")} and {plural(listed.others, "other event")}. All of them are counted.</p>}
@@ -109,17 +107,30 @@ function TradeList({ run: { entries, listed, reasons }, names, tinted, onReplay 
           Show {Math.min(PAGE, newest.length - shown)} more of {newest.length}
         </button>
       )}
-    </div>
+    </>
   );
+}
+
+/** All that came to one action, in words. */
+function actionSaid(name: string, act: ActionBox["do"], { arrived, trades, open, unknown, skipped, waiting, done, results }: BoxCount): string {
+  const n = (count: number, what: string) => (count > 0 ? [`${count.toLocaleString("en-US")} ${what}`] : []);
+  const parts = [
+    ...(act === "notify" ? n(done, done === 1 ? "notice" : "notices") : act === "close" ? n(done, "closed") : [...n(trades, "closed"), ...n(open, "still open")]),
+    ...n(unknown, "with a result not known"),
+    ...n(skipped, "skipped"),
+    ...n(waiting, "waiting for the next open"),
+  ];
+  const compared = act !== "notify" && judged(results) ? `. Average after costs ${percent(results.result!, { plus: true })}${results.against === null ? "" : `, against similar companies ${percent(results.against, { plus: true })}`}` : "";
+  return `${name}: ${arrived === 0 ? "no event has come here" : parts.join(", ")}${compared}.`;
 }
 
 /** Which of the two parts is shown: what it did since it was turned on, or the test on the days before. */
 export type View = "since" | "past";
 
-type Props = { run: Run | null; view: View; /** The last time it was on. */ since?: { period: Period; run: Run | null; flow: Flow }; onView: (view: View) => void; valid: boolean; /** A box has no real data. */ noData: boolean; counting: boolean; /** The numbers will not come. */ uncounted: boolean; tested: number; names: Record<string, string>; /** The kinds of events it starts from. */ events: EventType[]; onReplay: (way: Way) => void; onResize: () => void };
+type Props = { run: Run | null; view: View; /** The last time it was on. */ since?: { period: Period; run: Run | null; flow: Flow }; onView: (view: View) => void; valid: boolean; /** A box has no real data. */ noData: boolean; counting: boolean; /** The numbers will not come. */ uncounted: boolean; tested: number; names: Record<string, string>; /** The kinds of events it starts from. */ events: EventType[]; flow: Flow; onReplay: (way: Way) => void };
 
-/** Always at the bottom of the editor. Opens into the list of trades. */
-export default function ResultsBar({ run: past, view, since, onView, valid, noData, counting, uncounted, tested, names, events, onReplay, onResize }: Props) {
+/** At the bottom of the editor: one sentence. Opens into all numbers and the list of trades, over the canvas. */
+export default function ResultsBar({ run: past, view, since, onView, valid, noData, counting, uncounted, tested, names, events, flow, onReplay }: Props) {
   const [open, setOpen] = useState(false);
   const [explained, setExplained] = useState(false);
   const data = useData();
@@ -159,11 +170,31 @@ export default function ResultsBar({ run: past, view, since, onView, valid, noDa
       )}
     </>
   );
+  const said = following ? (
+    <SinceSaid {...since} data={data} />
+  ) : uncounted ? (
+    <b>Not counted.</b>
+  ) : !valid ? (
+    <b>{noData ? `${NO_DATA}.` : "Not complete yet."}</b>
+  ) : counting || !run ? (
+    <b>Counting.</b>
+  ) : (
+    <>
+      <b>{verdictOf(run.total)}</b> {plural(run.total.trades, "closed trade")}
+      {enough && (
+        <>
+          , <Average value={run.total.result!} /> on average after costs
+        </>
+      )}
+    </>
+  );
+  /** What each action did, for the boxes themselves have room for the most important of it only. */
+  const actions = run && !noData ? flow.boxes.filter((b): b is Box & ActionBox => b.kind === "action" && run.boxes[b.id] !== undefined) : [];
   return (
     <section className={styles.results} aria-label="Results">
-      <div className={styles.resultsBar} data-counting={uncounted || (counting && !following) || undefined}>
+      <div className={styles.resultsBar}>
         {since && (
-          <div className={shared.joined} role="group" aria-label="Which results">
+          <div className={styles.views} role="group" aria-label="Which results">
             <button type="button" aria-pressed={following} onClick={() => onView("since")}>
               Since turned on
             </button>
@@ -172,51 +203,46 @@ export default function ResultsBar({ run: past, view, since, onView, valid, noDa
             </button>
           </div>
         )}
-        <button
-          type="button"
-          className={shared.filter}
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-            onResize();
-          }}
-        >
-          Trade list
-          <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowUp01Icon} size={11} strokeWidth={2} style={{ transform: "none" }} />
+        <p role="status">{said}</p>
+        <button type="button" className={styles.see} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide the trades" : "See the trades"}
         </button>
-        <div className={styles.metrics}>
-          {following ? <SinceFacts {...since} data={data} /> : pastFacts}
-          <Fact label="Versions tested">{count(tested)}</Fact>
-        </div>
-        <div className={styles.caution}>
-          <p>{DISCLAIMER}</p>
-          {run && run.left > 0 && !noData && <p className={styles.luck}>{leftOut(run.left, enough)}</p>}
-          {following && <SinceNotes period={since.period} data={data} />}
-          {tested >= MANY_TESTED && <p className={styles.luck}>The more versions you try, the more likely one looks good by luck.</p>}
-          <p>
-            {data && !following && <span className={styles.period}>{period(run ?? data)}. </span>}
-            {shorter.map(({ name, through }) => (
-              <span key={name} className={styles.period}>
-                {name}: data ends on {fullDate(through)}.{" "}
-              </span>
-            ))}
-            <button type="button" className={styles.link} aria-haspopup="dialog" onClick={() => setExplained(true)}>
-              How this is counted
-            </button>
-          </p>
-        </div>
       </div>
-      {open && run && (
-        <TradeList
-          run={run}
-          names={names}
-          tinted={enough}
-          onReplay={(e) => {
-            // The boxes need the room.
-            setOpen(false);
-            onReplay(run.ways.find((w) => w.event.id === e.event.id)!);
-          }}
-        />
+      {open && (
+        <div className={styles.trades} role="region" aria-label="Trades and numbers">
+          <div className={styles.metrics} data-counting={uncounted || (counting && !following) || undefined}>
+            {following ? <SinceFacts {...since} data={data} /> : pastFacts}
+            <Fact label="Versions tested">{count(tested)}</Fact>
+          </div>
+          <div className={styles.caution}>
+            <p>Virtual money. {DISCLAIMER}</p>
+            {run && run.left > 0 && !noData && <p className={styles.luck}>{leftOut(run.left, enough)}</p>}
+            {following && <SinceNotes period={since.period} data={data} />}
+            {tested >= MANY_TESTED && <p className={styles.luck}>The more versions you try, the more likely one looks good by luck.</p>}
+            <p>
+              {data && !following && `${period(run ?? data)}. `}
+              {shorter.map(({ name, through }) => `${name}: data ends on ${fullDate(through)}. `)}
+              <button type="button" className={styles.link} aria-haspopup="dialog" onClick={() => setExplained(true)}>
+                How this is counted
+              </button>
+            </p>
+            {actions.map((b) => (
+              <p key={b.id}>{actionSaid(names[b.id], b.do, run!.boxes[b.id])}</p>
+            ))}
+          </div>
+          {run && (
+            <TradeList
+              run={run}
+              names={names}
+              tinted={enough}
+              onReplay={(e) => {
+                // The boxes need the room.
+                setOpen(false);
+                onReplay(run.ways.find((w) => w.event.id === e.event.id)!);
+              }}
+            />
+          )}
+        </div>
       )}
       {explained && <Method onClose={() => setExplained(false)} />}
     </section>

@@ -15,6 +15,8 @@ export type Editing = {
   /** Boxes nothing can be counted for, and whether that is for themselves or for a box before them. */
   without: Map<string, "here" | "before">;
   replay: Replay | null;
+  /** What the lines follow: the replayed event, and without a replay the newest one, all the way. */
+  trail: Replay | null;
   /** The id of the button whose menu is open. */
   openFrom: string | undefined;
   /** `field` names what is being typed in, so that undo takes a whole number back and not a digit. */

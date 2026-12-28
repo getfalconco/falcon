@@ -1,10 +1,17 @@
 /** What a flow may look like, and every change to one. No drawing here. A change returns a new flow. */
 import { EVENTS, RANKINGS, isTrade, type Body, type Box, type EventBox, type EventType, type Flow, type Kind, type Offer, type Output, type Ranking, type Rule, type RuleType, type Spot } from "./model";
 
-/** A box is as wide as this; its height follows from what is in it. */
-export const BOX_WIDTH = 300;
-const ACROSS = 90;
+/** No box is wider than this, and only an event is less wide. The height follows from what is in it. */
+export const BOX_WIDTH = 348;
+export const widthOf = ({ kind }: { kind: Kind }) => (kind === "event" ? 320 : BOX_WIDTH);
+/** Where a line comes to a box, and leaves one that is no split, below its top. */
+export const PORT = 102.5;
+/** Between columns. Behind a split there is more, for its lines have words on them. */
+const ACROSS = 102;
+const ACROSS_WORDS = 124;
 const DOWN = 36;
+/** Between boxes that are arranged below each other. */
+const BELOW = 57;
 
 const COLUMN: Record<Kind, number> = { event: 0, condition: 1, logic: 1, action: 2, note: 3 };
 
@@ -200,19 +207,23 @@ export function duplicate(flow: Flow, ids: string[], heights: Heights): { flow: 
 /** Measured heights by box. Those not measured yet are estimated, rather too tall than too short. */
 export type Heights = Record<string, number>;
 
-const ruleHeight = ({ rule }: Rule) => (rule === "move" ? 104 : 68);
+const LINE = 27;
+/** Label, heading, what is around the sentence, and the counts under it. */
+const AROUND = 34 + 44 + 29 + 45;
+const PICTURE = 71;
+const ruleLines = ({ rule }: Rule) => (rule === "move" || rule === "held" || rule === "volume" ? 2 : 1.5);
 export function estimatedHeight(box: Body): number {
   switch (box.kind) {
     case "event":
-      return box.event === "insider" ? 290 : box.event === "upcoming" ? 190 : box.event === "buyback" ? 160 : ["jump", "volume"].includes(box.event) || box.who ? 170 : 134;
+      return AROUND + PICTURE + LINE * (box.event === "insider" ? 4 : 2) + (box.event === "buyback" || box.event === "upcoming" ? 20 : 0);
     case "condition":
-      return 130 + box.rules.reduce((sum, r) => sum + ruleHeight(r), 0);
+      return AROUND + PICTURE + LINE * Math.max(1, Math.ceil(box.rules.reduce((sum, r) => sum + ruleLines(r), 0)));
     case "logic":
-      return box.do === "split" ? 110 + ruleHeight(box.rule) : box.do === "both" ? 210 : box.do === "top" ? 215 : 125;
+      return box.do === "split" ? 290 : AROUND + PICTURE + LINE * (box.do === "both" ? 4 : 2);
     case "action":
-      return isTrade(box) ? 340 : box.do === "close" ? 226 : 190;
+      return isTrade(box) ? 290 : AROUND + LINE * 2;
     case "note":
-      return 130;
+      return 150;
   }
 }
 const heightOf = (heights: Heights, flow: Flow, id: string) => heights[id] ?? estimatedHeight(boxOf(flow, id)!);
@@ -246,6 +257,7 @@ export function arrange(flow: Flow, heights: Heights = {}): Flow {
 
   const middle = new Map<string, number>();
   const places: Record<string, Spot> = {};
+  let x = 0;
   for (let c = 0; c <= last; c++) {
     const boxes = order.filter((b) => column.get(b.id) === c);
     const wanted = new Map(
@@ -255,18 +267,21 @@ export function arrange(flow: Flow, heights: Heights = {}): Flow {
       }),
     );
     boxes.sort((a, b) => (wanted.get(a.id) ?? Infinity) - (wanted.get(b.id) ?? Infinity) || 0);
-    const total = boxes.reduce((sum, b) => sum + heightOf(heights, flow, b.id) + DOWN, -DOWN);
+    const total = boxes.reduce((sum, b) => sum + heightOf(heights, flow, b.id) + BELOW, -BELOW);
     const wants = boxes.flatMap((b) => wanted.get(b.id) ?? []);
     const center = wants.length > 0 ? wants.reduce((sum, y) => sum + y, 0) / wants.length : 0;
-    let y = Math.round(center - total / 2);
+    // One box behind another one stands level with it, so that the line between them is straight.
+    const alone = boxes.length === 1 ? flow.lines.filter((l) => l.to === boxes[0].id) : [];
+    let y = alone.length === 1 && places[alone[0].from] && !isSplit(boxOf(flow, alone[0].from)) ? places[alone[0].from].y : Math.round(center - total / 2);
     for (const { id } of boxes) {
       const height = heightOf(heights, flow, id);
-      places[id] = { x: c * (BOX_WIDTH + ACROSS), y };
+      places[id] = { x, y };
       middle.set(id, y + height / 2);
-      y += Math.ceil(height) + DOWN;
+      y += Math.ceil(height) + BELOW;
     }
+    if (boxes.length > 0) x += Math.max(...boxes.map(widthOf)) + (boxes.some(isSplit) ? ACROSS_WORDS : ACROSS);
   }
-  const below = Math.max(0, ...order.map(({ id }) => places[id].y + Math.ceil(heightOf(heights, flow, id)) + DOWN));
+  const below = Math.max(0, ...order.map(({ id }) => places[id].y + Math.ceil(heightOf(heights, flow, id)) + BELOW));
   all.filter((b) => b.kind === "note").forEach(({ id }, i) => (places[id] = { x: i * (BOX_WIDTH + ACROSS), y: below }));
   return move(flow, places);
 }
@@ -285,6 +300,16 @@ export function giveRoom(flow: Flow, grown: string[], heights: Heights): Flow {
     }
   }
   return flow.boxes.every((b) => at.get(b.id) === b.at) ? flow : { ...flow, boxes: flow.boxes.map((b) => (at.has(b.id) ? { ...b, at: at.get(b.id) } : b)) };
+}
+
+/** Where boxes stood when they were less wide: 90 apart. The lines between them now need more room, so all of them move apart. */
+export function spread(flow: Flow): Flow {
+  const x = (id: string) => boxOf(flow, id)?.at?.x ?? 0;
+  const tight = flow.lines.some(({ from, to }) => x(to) - x(from) >= 300 && x(to) - x(from) < BOX_WIDTH + 48);
+  if (!tight) return flow;
+  const left = Math.min(...flow.boxes.map((b) => b.at?.x ?? 0));
+  const wider = (BOX_WIDTH + ACROSS_WORDS) / 390;
+  return { ...flow, boxes: flow.boxes.map((b) => (b.at ? { ...b, at: { x: Math.round(left + (b.at.x - left) * wider), y: b.at.y } } : b)) };
 }
 
 type Around = Spot & { width: number; height: number };
@@ -321,6 +346,12 @@ export function rounded(corners: Spot[], radius: number): string {
     path += `L${toward(before)}Q${corner.x} ${corner.y} ${toward(after)}`;
   });
   return path;
+}
+
+/** The middle of such a line's middle part: where its words stand. */
+export function middleOf(corners: Spot[]): Spot {
+  const [a, b] = [corners[corners.length / 2 - 1], corners[corners.length / 2]];
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
 /** A flow whose boxes all have a place, for drawing. */

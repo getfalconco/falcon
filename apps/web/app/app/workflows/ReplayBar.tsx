@@ -60,7 +60,7 @@ export default function ReplayBar({ run, replay: { way, shown }, names, onPlay, 
   return (
     <section className={styles.replay} aria-label="Replay">
       <div className={styles.replayHead}>
-        <div className={shared.joined} role="group" aria-label="Which events">
+        <div className={styles.views} role="group" aria-label="Which events">
           <button type="button" aria-pressed={went} disabled={!went && !other} onClick={() => !went && onPlay(other!)}>
             Reached an action
           </button>

@@ -7,17 +7,17 @@ import FitToScreenIcon from "@hugeicons/core-free-icons/FitToScreenIcon";
 import MinusSignIcon from "@hugeicons/core-free-icons/MinusSignIcon";
 import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon";
 import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Background, BaseEdge, ConnectionLineType, Handle, Position, ReactFlow, ReactFlowProvider, useConnection, useReactFlow, useViewport, useViewportStore, type Edge, type EdgeProps, type Node, type NodeProps, type OnConnectEnd } from "@xyflow/react";
-import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import shared from "../portfolio.module.css";
+import { Background, BaseEdge, ConnectionLineType, EdgeLabelRenderer, Handle, Position, ReactFlow, ReactFlowProvider, useConnection, useReactFlow, useUpdateNodeInternals, useViewport, type Edge, type EdgeProps, type Node, type NodeProps, type OnConnectEnd } from "@xyflow/react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import BoxCard from "./BoxCard";
 import { below, opens, type MenuGroup, type MenuState } from "./Menu";
 import { NO_DATA, plural } from "./Numbers";
 import ToolButton from "./ToolButton";
 import { useData } from "./data";
 import { lineLit, useEditing } from "./editing";
-import { BOX_WIDTH, NEW_BOXES, add, arrange, boxOf, cannotConnect, connect, disconnect, duplicate, estimatedHeight, fits, freeSpot, giveRoom, hasRoom, isSplit, lacks, move, remove, rounded, route, type Heights } from "./flow";
+import { BOX_WIDTH, NEW_BOXES, PORT, add, arrange, boxOf, cannotConnect, connect, disconnect, duplicate, estimatedHeight, fits, freeSpot, giveRoom, hasRoom, isSplit, lacks, middleOf, move, remove, rounded, route, spread, widthOf, type Heights } from "./flow";
 import type { Body, Flow, Kind, Output, Spot } from "./model";
 import styles from "./workflows.module.css";
 
@@ -27,8 +27,6 @@ export type Controls = {
   add: (kind: Kind, from: Element) => void;
   /** Shows all boxes. A replay needs room for its panel and for what it adds to the boxes. */
   fit: (replaying?: boolean) => void;
-  /** The same, once the canvas has the new size it is about to get. */
-  refit: (replaying: boolean) => void;
 };
 
 type Props = {
@@ -37,63 +35,107 @@ type Props = {
   arrangeFirst: boolean;
   onFlow: (flow: Flow, options?: { tag?: string; quiet?: boolean }) => void;
   onMenu: (menu: MenuState) => void;
-  /** Buttons at the start and the end of the toolbar that do not belong to the canvas. */
+  /** What floats over the canvas and is not its own: at the top left and right, at the bottom left, and at the bottom in the middle. */
+  title: ReactNode;
   tools: ReactNode;
+  version: ReactNode;
   history: ReactNode;
+  results: ReactNode;
   children?: ReactNode;
 };
 
 const NOTHING = {};
-const FIT = { padding: "40px", maxZoom: 1 } as const;
+/** Clear of what floats over the canvas. */
+const FIT = { padding: { top: 72, right: 28, bottom: 92, left: 28 }, maxZoom: 1 } as const;
+/** A connection point is as wide as this. */
+const DOT = 9;
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Opens the menu of one box, from the button in it. */
-const BoxMenu = createContext<(id: string, from: Element) => void>(() => {});
+/** What can be done with one box, or with all selected ones when it is among them. */
+type Acts = { menu: (id: string, from: Element) => void; copy: (id: string) => void; drop: (id: string) => void; cut: (edge: string) => void };
+const BoxActs = createContext<Acts>({ menu: () => {}, copy: () => {}, drop: () => {}, cut: () => {} });
 
-const OUTPUTS: { output: Output; name: string; top: string }[] = [
-  { output: "yes", name: "Yes", top: "34%" },
-  { output: "no", name: "No", top: "66%" },
+const OUTPUTS: { output: Output; name: string }[] = [
+  { output: "yes", name: "Yes" },
+  { output: "no", name: "No" },
 ];
 
 function BoxNode({ id }: NodeProps) {
-  const { flow, names, openFrom } = useEditing();
-  const openMenu = useContext(BoxMenu);
+  const { flow, names, trail, openFrom } = useEditing();
+  const { menu, copy, drop } = useContext(BoxActs);
+  const node = useRef<HTMLDivElement>(null);
+  // A split's ways can move while the box keeps its height, and the canvas only looks at that.
+  const update = useUpdateNodeInternals();
+  useEffect(() => {
+    const ways = new ResizeObserver(() => update(id));
+    for (const part of node.current?.querySelectorAll("[data-way], p") ?? []) ways.observe(part);
+    return () => ways.disconnect();
+  }, [id, update]);
   // While a line is being drawn, boxes it cannot end at fade.
   const from = useConnection((c) => (c.inProgress ? c.fromNode.id : null));
   const backwards = useConnection((c) => c.inProgress && c.fromHandle.type === "target");
   const box = boxOf(flow, id);
   if (!box) return null;
   const faded = from !== null && from !== id && (backwards ? cannotConnect(flow, id, from) : cannotConnect(flow, from, id)) !== null;
+  /** Dark when the event that is followed came along here. */
+  const lit = (end: "source" | "target", output?: Output) => flow.lines.some((l) => (end === "source" ? l.from === id && l.output === output : l.to === id) && lineLit(trail, l.from, l.to, l.output));
+  const source = (output?: Output) => <Handle id={output} type="source" position={Position.Right} className={styles.handle} style={output ? undefined : { top: PORT }} data-lit={lit("source", output) || undefined} aria-hidden />;
+  const name = names[id];
   return (
-    <div className={styles.node} data-faded={faded || undefined}>
-      {box.kind !== "event" && box.kind !== "note" && <Handle type="target" position={Position.Left} className={styles.handle} aria-hidden />}
+    <div ref={node} className={styles.node} style={{ width: widthOf(box) }} data-faded={faded || undefined}>
       <BoxCard
         box={box}
-        menu={
-          <button type="button" className={`${shared.small} nodrag nopan`} aria-label={`${names[id]}: ${box.kind === "note" ? "copy" : "connect, copy"} or delete`} {...opens(`menu-${id}`, openFrom)} onClick={(e) => openMenu(id, e.currentTarget)}>
-            <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={2} />
-          </button>
+        port={source}
+        tools={
+          <span className={`${styles.boxTools} nodrag nopan`}>
+            <button type="button" className={styles.boxMenu} title="Connect, copy or delete" aria-label={`${name}: ${box.kind === "note" ? "copy" : "connect, copy"} or delete`} {...opens(`menu-${id}`, openFrom)} onClick={(e) => menu(id, e.currentTarget)}>
+              <HugeiconsIcon icon={MoreHorizontalIcon} size={14} strokeWidth={2} />
+            </button>
+            <button type="button" title="Duplicate (Ctrl D)" aria-label={`Duplicate ${name}`} onClick={() => copy(id)}>
+              <HugeiconsIcon icon={Copy01Icon} size={14} strokeWidth={1.6} />
+            </button>
+            <button type="button" title="Delete (Delete)" aria-label={`Delete ${name}`} onClick={() => drop(id)}>
+              <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.6} />
+            </button>
+          </span>
         }
       />
-      {isSplit(box)
-        ? OUTPUTS.map(({ output, name, top }) => (
-            <Fragment key={output}>
-              <Handle id={output} type="source" position={Position.Right} className={styles.handle} style={{ top }} aria-hidden />
-              <span className={styles.output} style={{ top }} aria-hidden>
-                {name}
-              </span>
-            </Fragment>
-          ))
-        : box.kind !== "action" && box.kind !== "note" && <Handle type="source" position={Position.Right} className={styles.handle} aria-hidden />}
+      {box.kind !== "event" && box.kind !== "note" && <Handle type="target" position={Position.Left} className={styles.handle} style={{ top: PORT }} data-lit={lit("target") || undefined} aria-hidden />}
+      {box.kind !== "action" && box.kind !== "note" && !isSplit(box) && source()}
     </div>
   );
 }
 
 const NODES = { box: BoxNode };
 
-/** Runs around the boxes in its way, wherever they are moved. */
-function LineEdge({ sourceX, sourceY, targetX, targetY, data }: EdgeProps<Edge<{ boxes: Parameters<typeof route>[2] }>>) {
-  return <BaseEdge path={rounded(route({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, data?.boxes ?? []), 16)} interactionWidth={18} />;
+/** From the middle of one connection point to that of the other, around the boxes in its way, wherever they are moved. Says which way it is, if it leaves a split. */
+function LineEdge({ id, selected, sourceX, sourceY, targetX, targetY, sourceHandleId, data }: EdgeProps<Edge<{ boxes: Parameters<typeof route>[2]; lit: boolean; name: string }>>) {
+  const { cut } = useContext(BoxActs);
+  // The canvas hands over the outer edge of the points.
+  const corners = route({ x: sourceX - DOT / 2, y: sourceY }, { x: targetX + DOT / 2, y: targetY }, data?.boxes ?? []);
+  const { x, y } = middleOf(corners);
+  const way = OUTPUTS.find((o) => o.output === sourceHandleId)?.name;
+  return (
+    <>
+      <BaseEdge path={rounded(corners, 14)} interactionWidth={18} />
+      <EdgeLabelRenderer>
+        {(way || selected) && (
+          <span className={styles.onLine} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
+            {way && (
+              <span className={styles.lineName} data-lit={data?.lit || undefined} aria-hidden>
+                {way}
+              </span>
+            )}
+            {selected && (
+              <button type="button" className={`${styles.cut} nodrag nopan`} title="Remove (Delete)" aria-label={`Remove the connection: ${data?.name}`} onClick={() => cut(id)}>
+                <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
+              </button>
+            )}
+          </span>
+        )}
+      </EdgeLabelRenderer>
+    </>
+  );
 }
 
 const EDGES = { line: LineEdge };
@@ -105,13 +147,11 @@ const ARIA = {
   "edge.a11yDescription.default": "Press Enter to select this connection, and Delete to remove it.",
 };
 
-const Icon = ({ icon }: { icon: typeof PlusSignIcon }) => <HugeiconsIcon icon={icon} size={14} strokeWidth={1.75} />;
-
 function Zoom({ onFit }: { onFit: () => void }) {
   const { zoom } = useViewport();
   const { zoomIn, zoomOut } = useReactFlow();
   return (
-    <div className={`${shared.joined} ${styles.tools}`} role="group" aria-label="Zoom">
+    <div className={styles.quietGroup} role="group" aria-label="Zoom">
       <ToolButton name="Zoom out" icon={MinusSignIcon} onClick={() => void zoomOut()} />
       <span className={styles.zoom} aria-live="polite">
         {Math.round(zoom * 100)}%
@@ -122,8 +162,8 @@ function Zoom({ onFit }: { onFit: () => void }) {
   );
 }
 
-function Board({ controls, arrangeFirst, onFlow, onMenu, tools, history, children }: Props) {
-  const { flow, names, run, replay, openFrom } = useEditing();
+function Board({ controls, arrangeFirst, onFlow, onMenu, title, tools, version, history, results, children }: Props) {
+  const { flow, names, run, replay, trail, openFrom } = useEditing();
   const { fitView, setCenter, getZoom, screenToFlowPosition } = useReactFlow();
   const board = useRef<HTMLDivElement>(null);
   /** Selected once they are there. */
@@ -150,12 +190,18 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, tools, history, childre
   const lines = edges.filter((e) => e.selected);
 
   // After the new places are drawn.
-  const fit = (replaying?: boolean) => setTimeout(() => void fitView({ ...FIT, ...(replaying && { padding: { top: 24, right: 24, bottom: 110, left: 344 } }), duration: calm() ? 0 : 250 }), 30);
+  const fit = (replaying?: boolean) => setTimeout(() => void fitView({ ...FIT, ...(replaying && { padding: { ...FIT.padding, left: 356 } }), duration: calm() ? 0 : 250 }), 30);
 
   const measured = flow.boxes.length > 0 && flow.boxes.every((b) => heights[b.id]);
   const toArrange = useRef(arrangeFirst);
   useEffect(() => {
-    if (!measured || !toArrange.current) return;
+    if (!measured) return;
+    if (!toArrange.current) {
+      // Boxes placed when they were less high or less wide make room.
+      const next = giveRoom(spread(flow), flow.boxes.map((b) => b.id), heights);
+      if (next !== flow) onFlow(next, { quiet: true });
+      return;
+    }
     toArrange.current = false;
     onFlow(arrange(flow, heights), { quiet: true });
     setTimeout(() => void fitView(FIT), 30);
@@ -176,28 +222,23 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, tools, history, childre
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tall, replay === null]);
 
+  const latest = useRef({ flow, heights });
+  latest.current = { flow, heights };
   // The first numbers make the boxes taller than they were when the canvas opened.
   const shown = useRef(false);
   useEffect(() => {
     if (!run || shown.current) return;
     shown.current = true;
-    if (!replay) setTimeout(() => void fitView(FIT), 80);
+    if (replay) return;
+    // The heights with the numbers are measured first.
+    const timer = setTimeout(() => {
+      if (arrangeFirst) onFlow(arrange(latest.current.flow, latest.current.heights), { quiet: true });
+      setTimeout(() => void fitView(FIT), 40);
+    }, 80);
+    return () => clearTimeout(timer);
     // Once, when they are there.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run]);
-
-  const room = useViewportStore((s) => s.height);
-  const awaiting = useRef<{ replaying: boolean } | null>(null);
-  useEffect(() => {
-    if (!awaiting.current) return;
-    fit(awaiting.current.replaying);
-    awaiting.current = null;
-    // Only when the canvas changes its size.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room]);
-  const refit = (replaying: boolean) => {
-    awaiting.current = { replaying };
-  };
 
   const put = (body: Body, at: Spot, line?: { from?: string; to?: string; output?: Output }) => {
     const { flow: next, id } = add(flow, body, freeSpot(flow, heights, at, estimatedHeight(body)));
@@ -318,7 +359,7 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, tools, history, childre
   };
 
   useEffect(() => {
-    controls.current = { jump, add: (kind, from) => addMenu(from, kind), fit, refit };
+    controls.current = { jump, add: (kind, from) => addMenu(from, kind), fit };
     return () => {
       controls.current = null;
     };
@@ -347,42 +388,35 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, tools, history, childre
       }),
     [nodes, run, flow, names],
   );
-  const areas = nodes.map((n) => ({ ...n.position, width: BOX_WIDTH, height: heights[n.id] ?? 0 }));
-  const shownEdges = edges.map((e): Edge => ({ ...e, data: { boxes: areas }, ariaLabel: `${names[e.source]}${e.sourceHandle ? `, ${e.sourceHandle},` : ""} leads to ${names[e.target]}`, className: lineLit(replay, e.source, e.target, e.sourceHandle) ? styles.lit : replay ? styles.unlit : undefined }));
+  const areas = nodes.flatMap((n) => {
+    const box = boxOf(flow, n.id);
+    return box ? [{ ...n.position, width: widthOf(box), height: heights[n.id] ?? 0 }] : [];
+  });
+  const shownEdges = edges.map((e): Edge => {
+    const lit = lineLit(trail, e.source, e.target, e.sourceHandle);
+    const name = `${names[e.source]}${e.sourceHandle ? `, ${e.sourceHandle},` : ""} leads to ${names[e.target]}`;
+    return { ...e, data: { boxes: areas, lit, name }, ariaLabel: name, className: `${lit ? styles.lit : styles.unlit} ${replay ? styles.drawn : ""}` };
+  });
+  const those = (id: string) => (chosen.includes(id) ? chosen : [id]);
+  const acts: Acts = {
+    menu: boxMenu,
+    copy: (id) => copy(those(id)),
+    drop: (id) => drop(those(id)),
+    cut: (id) => drop([], edges.filter((e) => e.id === id)),
+  };
 
   return (
-    <BoxMenu.Provider value={boxMenu}>
-      <div className={styles.toolbar} role="toolbar" aria-label="Workflow tools">
-        <div className={styles.toolGroup}>
-          <button type="button" className={shared.filter} {...opens("menu-add", openFrom)} onClick={(e) => addMenu(e.currentTarget)}>
-            <Icon icon={PlusSignIcon} />
-            Add box
-          </button>
-          <button
-            type="button"
-            className={shared.filter}
-            aria-disabled={flow.boxes.length === 0 || undefined}
-            onClick={() => {
-              if (flow.boxes.length === 0) return;
-              onFlow(arrange(flow, heights));
-              fit();
-            }}
-          >
-            <Icon icon={FlowConnectionIcon} />
-            Arrange
-          </button>
-          {tools}
-        </div>
-        <div className={styles.toolGroup}>
-          {history}
-          <div className={`${shared.joined} ${styles.tools}`} role="group" aria-label="Selected">
-            <ToolButton name="Duplicate" keys="Ctrl D" icon={Copy01Icon} off={chosen.length === 0} onClick={() => copy(chosen)} />
-            <ToolButton name="Delete" keys="Delete" icon={Delete02Icon} off={chosen.length + lines.length === 0} onClick={() => drop(chosen, lines)} />
-          </div>
-          <Zoom onFit={() => fit()} />
-        </div>
-      </div>
+    <BoxActs.Provider value={acts}>
       <div className={styles.board} ref={board}>
+        <div className={styles.top}>
+          {title}
+          <div className={styles.actions}>
+            <button type="button" className={styles.button} {...opens("menu-add", openFrom)} onClick={(e) => addMenu(e.currentTarget)}>
+              Add box
+            </button>
+            {tools}
+          </div>
+        </div>
         <ReactFlow
           nodes={shownNodes}
           edges={shownEdges}
@@ -415,20 +449,38 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, tools, history, childre
           forceColorMode="light"
           ariaLabelConfig={ARIA}
         >
-          <Background gap={22} size={1.4} color="#d3d3cf" />
+          <Background gap={16} size={2} color="#E0E0DB" />
         </ReactFlow>
         {flow.boxes.length === 0 && (
           <div className={styles.start}>
             <p>Start with an event, then say what should happen after it.</p>
-            <button type="button" className={shared.filter} {...opens("menu-start", openFrom)} onClick={(e) => addMenu(e.currentTarget, "event")}>
-              <Icon icon={PlusSignIcon} />
+            <button type="button" className={styles.button} {...opens("menu-start", openFrom)} onClick={(e) => addMenu(e.currentTarget, "event")}>
               Add an event
             </button>
           </div>
         )}
         {children}
+        <div className={styles.dock}>
+          <div className={styles.quiet} role="toolbar" aria-label="Workflow tools">
+            {version}
+            <div className={styles.quietGroup}>
+              <ToolButton
+                name="Arrange"
+                icon={FlowConnectionIcon}
+                off={flow.boxes.length === 0}
+                onClick={() => {
+                  onFlow(arrange(flow, heights));
+                  fit();
+                }}
+              />
+            </div>
+            {history}
+            <Zoom onFit={() => fit()} />
+          </div>
+          {results}
+        </div>
       </div>
-    </BoxMenu.Provider>
+    </BoxActs.Provider>
   );
 }
 
