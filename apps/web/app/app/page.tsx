@@ -6,6 +6,7 @@ import LoadFailed from "./LoadFailed";
 import PortfolioOverview from "./PortfolioOverview";
 import Rail from "./Rail";
 import TopBar from "./TopBar";
+import Analyst from "./analyst/Analyst";
 import styles from "./app.module.css";
 import { loadMyPortfolio } from "./my-portfolio";
 
@@ -27,6 +28,7 @@ export default async function AppPage() {
         <Rail />
         <TopBar />
         <main className={styles.canvas}>{portfolio ? <PortfolioOverview loaded={portfolio} /> : <LoadFailed />}</main>
+        <Analyst />
       </div>
     </Frame>
   );

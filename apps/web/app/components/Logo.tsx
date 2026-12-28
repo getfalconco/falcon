@@ -3,7 +3,7 @@
  * shading is part of the drawing. Its files are scaled for each place it stands in, one per screen density, so the
  * fine lines stay sharp: a new size needs its own files.
  */
-export default function Logo({ size }: { size: 20 | 28 }) {
+export default function Logo({ size }: { size: 20 | 28 | 34 }) {
   const file = (density: number) => `/brand/wing-dark-${size * density}.png`;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- already at its exact size

@@ -1,0 +1,398 @@
+/* The Analyst chat: the button at the bottom right of the page, and the sheet over it. */
+.opener {
+  position: absolute;
+  right: 32px;
+  bottom: 32px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 20px 0 17px;
+  border-radius: 999px;
+  background: #1c1c1c;
+  box-shadow: 0 12px 28px -10px rgba(20, 20, 20, 0.5);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.opener:hover,
+.dark:hover,
+.send:hover {
+  background: #333333;
+}
+
+/* The app's outline lies inside the button, where it does not show on black. The name twice, to win over it. */
+.opener.opener:focus-visible,
+.sheet :is(.dark, .send):focus-visible {
+  outline: 2px solid #1c1c1c;
+  outline-offset: 2px;
+}
+
+/* A dialog lies over the whole window by itself, so the page behind neither moves nor shrinks. */
+.sheet {
+  --grey: #6b6b66;
+
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(480px, 100%);
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 24px 0 0 24px;
+  background: #f4f4f2;
+  box-shadow: -30px 0 60px -30px rgba(0, 0, 0, 0.5);
+  color: #1c1c1c;
+  font-size: 15px;
+  line-height: normal;
+  cursor: var(--cursor-arrow);
+  transform: translateX(105%);
+  transition:
+    transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    overlay 380ms allow-discrete,
+    display 380ms allow-discrete;
+}
+
+.sheet[open] {
+  transform: none;
+}
+
+.sheet::backdrop {
+  background: rgba(12, 12, 12, 0.56);
+  opacity: 0;
+  transition:
+    opacity 300ms ease,
+    overlay 300ms allow-discrete,
+    display 300ms allow-discrete;
+}
+
+.sheet[open]::backdrop {
+  opacity: 1;
+}
+
+/* Where the slide begins. Browsers that do not know this show the sheet at once. */
+@starting-style {
+  .sheet[open] {
+    transform: translateX(105%);
+  }
+
+  .sheet[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.head {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 20px 14px;
+}
+
+.face {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.06),
+    0 6px 16px -8px rgba(20, 20, 20, 0.25);
+}
+
+.status {
+  position: relative;
+  margin-top: -11px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px #e4e4e0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.close {
+  position: absolute;
+  top: 22px;
+  right: 20px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.06);
+}
+
+.close:hover,
+.light:hover {
+  background: #f4f4f1;
+}
+
+/* The conversation */
+.talk {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 14px 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* What does not fit scrolls, instead of being pressed together. */
+.talk > * {
+  flex: none;
+}
+
+.talk:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: -4px;
+  border-radius: 12px;
+}
+
+.time {
+  margin-bottom: 10px;
+  color: var(--grey);
+  font-size: 13px;
+  text-align: center;
+}
+
+.theirs,
+.mine {
+  align-self: flex-start;
+  max-width: 82%;
+  padding: 11px 16px;
+  border-radius: 20px;
+  background: #e7e7e4;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.theirs b {
+  font-weight: 600;
+}
+
+.mine {
+  align-self: flex-end;
+  margin-top: 14px;
+  border-radius: 20px 20px 6px 20px;
+  background: #263456;
+  color: #ffffff;
+}
+
+.mine::selection {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.seen {
+  align-self: flex-end;
+  margin: 0 4px 8px;
+  color: var(--grey);
+  font-size: 12px;
+}
+
+.card {
+  margin-top: 8px;
+  padding: 18px;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.08);
+}
+
+.cardTitle {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.cardText {
+  margin-top: 5px;
+  color: #55554f;
+  line-height: 22px;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ticker {
+  min-width: 44px;
+  padding: 3px 0;
+  border-radius: 7px;
+  background: #f2f2ef;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  line-height: 16px;
+  text-align: center;
+}
+
+.change {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  row-gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #efefeb;
+}
+
+.change dt {
+  color: var(--grey);
+}
+
+.answer {
+  margin-top: 16px;
+  color: var(--grey);
+  font-size: 14px;
+}
+
+.choices {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.change + .choices {
+  margin-top: 18px;
+}
+
+.choices button {
+  flex: 1;
+  height: 44px;
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+.light {
+  box-shadow: inset 0 0 0 1px rgba(20, 20, 20, 0.16);
+}
+
+.dark {
+  background: #1c1c1c;
+  color: #ffffff;
+}
+
+.request {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.request .theirs {
+  margin-top: 8px;
+}
+
+.task {
+  display: flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.08);
+  font-size: 14px;
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #d8d8d2;
+  border-top-color: #263456;
+  border-radius: 50%;
+  animation: turn 900ms linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The message field */
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 54px;
+  margin: 0 16px 10px;
+  padding: 0 7px 0 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.07),
+    0 10px 24px -14px rgba(20, 20, 20, 0.25);
+  cursor: var(--cursor-text);
+}
+
+.field:has(input:focus-visible) {
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.35),
+    0 10px 24px -14px rgba(20, 20, 20, 0.25);
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  outline: none;
+  font-size: 16px;
+  cursor: inherit;
+}
+
+.field input::placeholder {
+  color: #4d4d4d;
+}
+
+.send {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #1c1c1c;
+  color: #ffffff;
+}
+
+.note {
+  margin-bottom: 14px;
+  color: var(--grey);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* Phones: the whole width, so there is no page beside it to round a corner against. */
+@media (max-width: 480px) {
+  .sheet {
+    border-radius: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .sheet::backdrop {
+    transition: none;
+  }
+
+  .spinner {
+    animation: none;
+  }
+}
