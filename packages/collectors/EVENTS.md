@@ -42,4 +42,15 @@
 4. COCH: "FDA onaylı değildir" cümlesi ilaç haberi sayıldı ve taze çıktı.
 5. BIYA: küçük şirketin 4,3 milyon dolarlık, hisseye dönüşen borcu elendi.
 
+**3. tur (28 Aralık): eski kurallar kaldı.** Koşul, sözleşme maddesi ve risk cümlelerini olay saymayan yeni kurallar denendi. Bu altı hatayı (yukarıdaki beşi ve SXTC) düzeltiyorlar. 1-8 Aralık'tan, önceki turlarda kullanılmamış 2.195 bildirim; kurallar örnek çekilmeden donduruldu, etiketler kararlar görülmeden yazıldı.
+
+| Aynı 100 bildirim | Eski | Yeni |
+|---|---|---|
+| Kalan ve önemli | 38 / 50 | 39 / 51 |
+| Kalan ama önemsiz | 12 / 50 | 12 / 51 |
+| Kaçan önemli | 7 / 45 | 6 / 45 |
+| Türü doğru | 44 / 50 | 45 / 51 |
+
+100 bildirimin yalnız biri değişti: daha iyi oldukları gösterilmedi. 2.195 bildirimde kararı değişen 41'ine ayrıca bakıldı: türü doğru 3 / 18'den 23 / 34'e çıktı, kaçan önemli 16'dan 3'e indi, kalan ama önemsiz 11'den 14'e çıktı. Kalma kararı 20'sinde düzeldi, 10'unda bozuldu (p = 0,10). Etiketleyen, kuralları da yazdı: sonuç yenilerden yana olabilir. Yeni bir hata da var: LOBO fiyat kuralına yeniden uymuş, yeni kurallar bunu "fiyat 1 doların altında" uyarısı sayıyor. Yeni kurallar yerel `event-rules-round3` dalında; `node research/event-catcher/round3.mjs` tabloları yazar.
+
 **Yapay zeka gerektirmeyen:** 8-K madde numaraları, geç kalma bildirimleri, bilanço, hisse satışı kapakları, saatler, fiyat, haber araması. **Sonra gerektirecek olan:** 7.01 ve 8.01'in "sınıflanamadı" kalanı (20 örnekten 6'sı önemliydi), yabancı şirketlerin 6-K'ları, 1.01 anlaşmasının büyüklüğü, haberin aynı olayla ilgili olup olmadığı.
