@@ -288,13 +288,15 @@ export function arrange(flow: Flow, heights: Heights = {}): Flow {
 
 /** Moves down what is under boxes that have grown, so that they still do not touch. */
 export function giveRoom(flow: Flow, grown: string[], heights: Heights): Flow {
-  const at = new Map(flow.boxes.flatMap((b) => (b.at ? [[b.id, b.at] as const] : [])));
+  // From the top. Two that come to stand at the same height keep this order.
+  const at = new Map(flow.boxes.flatMap((b) => (b.at ? [[b.id, b.at] as const] : [])).sort(([, a], [, b]) => a.y - b.y));
+  const order = [...at.keys()];
   const queue = grown.filter((id) => at.has(id));
   for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
     const a = at.get(id)!;
     const end = a.y + heightOf(heights, flow, id);
     for (const [other, b] of at) {
-      if (b.y <= a.y || b.y >= end + CLEAR || Math.abs(a.x - b.x) >= BOX_WIDTH) continue;
+      if (b.y < a.y || (b.y === a.y && order.indexOf(other) <= order.indexOf(id)) || b.y >= end + CLEAR || Math.abs(a.x - b.x) >= BOX_WIDTH) continue;
       at.set(other, { x: b.x, y: end + DOWN });
       queue.push(other);
     }

@@ -190,10 +190,8 @@ function Ways({ id, count, run, step, port }: { id: string; count?: BoxCount; ru
 
 function Additions({ box, onChange, onField }: { box: Box; onChange: Change; onField: (field: string) => void }) {
   const offer = useData()?.offer ?? null;
-  const { flow } = useEditing();
   const more = additions(box);
-  const several = isTrade(box) && flow.boxes.filter(isTrade).length > 1;
-  if (box.kind !== "condition" && more.length === 0 && !several) return null;
+  if (box.kind !== "condition" && more.length === 0) return null;
   return (
     <div className={`${styles.additions} ${STILL}`}>
       {more.map(({ name, body, field }) => (
@@ -209,7 +207,6 @@ function Additions({ box, onChange, onField }: { box: Box; onChange: Change; onF
         </button>
       ))}
       {box.kind === "condition" && <Rules box={box} offer={offer} onChange={onChange} />}
-      {several && <p>All trades of a workflow have the same size</p>}
     </div>
   );
 }
@@ -291,7 +288,7 @@ type Props = {
 
 /** One box: what it does as a sentence that can be changed, and what the past says about it. */
 export default function BoxCard({ box, tools, port, children }: Props) {
-  const { names, run, counting, without, replay, onBody } = useEditing();
+  const { flow, names, run, counting, without, replay, onBody } = useEditing();
   const data = useData();
   /** What was just added, to be typed in at once. */
   const [typing, setTyping] = useState<string | null>(null);
@@ -358,7 +355,7 @@ export default function BoxCard({ box, tools, port, children }: Props) {
       <div className={styles.shell}>
         <h3>{typeof title === "string" ? title : <Select part={title} look={styles.titleChoice} onChange={change} />}</h3>
         <div className={styles.inside}>
-          <Sentence parts={sentenceOf(box, offer)} typing={typing} onChange={change} />
+          <Sentence parts={sentenceOf(box, { offer, several: flow.boxes.filter(isTrade).length > 1 })} typing={typing} onChange={change} />
           {hint && <p className={styles.hint}>{hint}</p>}
           {picture}
         </div>

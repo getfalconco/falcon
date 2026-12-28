@@ -8,7 +8,7 @@ import { EVENTS, INSIDERS, RANKINGS, SECTORS, SIZES, isTrade, type ActionBox, ty
 /** `field` names what is changed, so that undo takes a whole number back and not a digit. */
 type Of = { label: string; field: string };
 export type Choice = Of & { kind: "choice"; /** As the sentence says it. */ text: string; value: string; options: { value: string; name: string; /** Shown, but it cannot be chosen. */ off?: boolean }[]; to: (value: string) => Body };
-export type Num = Of & { kind: "number"; limit: Limit; value: number; /** Around the number, while it is typed as well. */ before?: string; after: string; /** Can be emptied, and is gone then. */ optional?: true; to: (value: number | null) => Body };
+export type Num = Of & { kind: "number"; limit: Limit; value: number; /** Around the number, while it is typed as well. */ before?: string; after: string; /** Can be emptied, and is gone then. */ optional?: true; /** Said while it is typed. */ note?: string; to: (value: number | null) => Body };
 export type Part = string | Choice | Num;
 
 const thousands = (n: number) => n.toLocaleString("en-US");
@@ -63,7 +63,7 @@ function eventSentence(box: EventBox, offer: Offer | null): Part[] {
     case "insider":
       return [
         "When ",
-        choice("Who", "role", box.role ?? "anyone", { anyone: "an insider", ...INSIDERS }, (role) => insider(box, "role", role === "anyone" ? null : (role as Insider)), { anyone: "anyone", ...INSIDERS }),
+        choice("Who", "role", box.role ?? "anyone", { anyone: "an insider", ...INSIDERS, director: "a director who is no officer", owner: "an owner of 10% who is no officer or director" }, (role) => insider(box, "role", role === "anyone" ? null : (role as Insider)), { anyone: "anyone", ...INSIDERS }),
         " reports that they ",
         choice("Side", "side", box.side ?? "both", { both: "bought or sold", bought: "bought", sold: "sold" }, (side) => insider(box, "side", side === "both" ? null : (side as "bought"))),
         " shares",
@@ -192,14 +192,14 @@ const ACTS = { buy: "Buy the stock", short: "Short the stock", close: "Close the
 
 const withTarget = ({ profitTarget: _, ...box }: TradeBox, target: number | null): TradeBox => ({ ...box, ...(target !== null && { profitTarget: target }) });
 
-function actionSentence(box: ActionBox): Part[] {
+function actionSentence(box: ActionBox, several: boolean): Part[] {
   if (box.do === "notify") return ["Put the event on the list. Nothing is traded"];
   if (box.do === "close") return ["End ", choice("Closes", "of", box.of ?? "any", HELD, (of) => ({ kind: "action", do: "close", ...(of !== "any" && { of: of as PositionKind }) })), " in this stock at the next open"];
   const loss: Part[] = box.lossLimit === null ? [] : ["a loss of ", { kind: "number", label: "Loss limit", field: "lossLimit", limit: "lossLimit", value: box.lossLimit, after: "%", optional: true, to: (lossLimit) => ({ ...box, lossLimit }) }];
   const gain: Part[] = box.profitTarget === undefined ? [] : ["a gain of ", { kind: "number", label: "Profit target", field: "profitTarget", limit: "profitTarget", value: box.profitTarget, after: "%", optional: true, to: (target) => withTarget(box, target) }];
   return [
     "With ",
-    { kind: "number", label: "Size", field: "size", limit: "size", value: box.size, after: "%", to: (size) => ({ ...box, size: size! }) },
+    { kind: "number", label: "Size", field: "size", limit: "size", value: box.size, after: "%", ...(several && { note: "All trades of a workflow have the same size" }), to: (size) => ({ ...box, size: size! }) },
     " of the portfolio, for ",
     { kind: "number", label: "Hold for", field: "days", limit: "days", value: box.days, after: DAYS, to: (days) => ({ ...box, days: days! }) },
     ...(loss.length + gain.length > 0 ? [", or until "] : []),
@@ -211,10 +211,10 @@ function actionSentence(box: ActionBox): Part[] {
 
 /* A whole box */
 
-export function sentenceOf(box: Exclude<Body, { kind: "note" }>, offer: Offer | null = null): Part[] {
+export function sentenceOf(box: Exclude<Body, { kind: "note" }>, { offer = null, several = false }: { offer?: Offer | null; /** More than one box trades. */ several?: boolean } = {}): Part[] {
   if (box.kind === "event") return eventSentence(box, offer);
   if (box.kind === "logic") return logicSentence(box, offer);
-  if (box.kind === "action") return actionSentence(box);
+  if (box.kind === "action") return actionSentence(box, several);
   const { rules } = box;
   if (rules.length === 0) return ["It has no rule yet"];
   const all = rules.flatMap((rule, i): Part[] => [

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EVENT_TYPES_UNDER_TEST, body } from "./fixtures/bodies";
 import { LIMITS, type Body, type Rule } from "./model";
+import { verdictOf } from "./words";
 import { additions, hintOf, readOut, sentenceOf, titleOf, wordsOf, type Choice, type Num } from "./sentences";
 
 const say = (box: Body) => (box.kind === "note" ? "" : readOut(sentenceOf(box)));
@@ -126,4 +127,13 @@ test("what is off can be added, and is then in the sentence with the field to ty
   }
   assert.deepEqual(additions({ ...buy, lossLimit: 10, profitTarget: 20 }), []);
   assert.deepEqual(additions({ kind: "logic", do: "wait", days: 5 }), []);
+});
+
+test("made or lost money is only said when enough trades stand behind it", () => {
+  const verdict = (trades: number, result: number | null) => verdictOf({ trades, result, against: null, through: "2026-12-24" } as Parameters<typeof verdictOf>[0]);
+  assert.equal(verdict(0, null), "Too few trades to judge.");
+  assert.equal(verdict(29, 0.2), "Too few trades to judge.");
+  assert.equal(verdict(80, -0.0131), "This idea lost money.");
+  assert.equal(verdict(80, 0.0131), "This idea made money.");
+  assert.equal(verdict(80, 0.00001), "This idea broke even.");
 });

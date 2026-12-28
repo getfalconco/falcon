@@ -880,8 +880,9 @@
 }
 
 .numberField input {
-  height: 24px;
-  padding: 0 2px;
+  /* As high as the words it stands for. */
+  height: 29px;
+  padding: 0 2px 1px;
   border-bottom: 1px solid var(--ink);
   border-radius: 3px 3px 0 0;
   background: #f2f2ef;
@@ -1001,9 +1002,9 @@
 
 .bars i {
   position: relative;
-  flex: none;
+  /* All 24 fit on a phone as well. */
+  flex: 0 1 9px;
   align-self: flex-start;
-  width: 9px;
   border-radius: 1.5px;
 }
 
@@ -1118,12 +1119,6 @@
   color: var(--label);
   font-size: 13px;
   white-space: nowrap;
-}
-
-.additions > p {
-  width: 100%;
-  color: var(--label);
-  font-size: 12.5px;
 }
 
 .additions > button:hover {
@@ -1388,7 +1383,7 @@
 .caution {
   display: grid;
   gap: 3px;
-  margin-top: 16px;
+  margin: 16px 0 12px;
   color: var(--label);
   font-size: 13px;
   line-height: 19px;
@@ -1403,7 +1398,7 @@
 .summary {
   display: grid;
   gap: 4px;
-  padding: 12px 0 6px;
+  padding-bottom: 8px;
   color: var(--label);
   font-size: 13px;
   line-height: 19px;

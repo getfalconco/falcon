@@ -30,7 +30,7 @@ export function Select({ part: { label, value, text, options, field, to }, look 
  * A number typed in place. What is within the limits counts at once; anything else is only said to be wrong, and on
  * leaving the field it goes to the nearest limit or back to the last good number. So no flow ever holds a bad one.
  */
-function NumberField({ part: { label, limit, value, before, after, optional, field, to }, onChange, onDone }: { part: Num; onChange: Change; onDone: (byKey: boolean) => void }) {
+function NumberField({ part: { label, limit, value, before, after, optional, note, field, to }, onChange, onDone }: { part: Num; onChange: Change; onDone: (byKey: boolean) => void }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -55,7 +55,7 @@ function NumberField({ part: { label, limit, value, before, after, optional, fie
         style={{ width: `${Math.max(2, text.length) + 1}ch` }}
         aria-label={`${label}, ${`${before ?? ""}${after}`.trim() || "a number"}`}
         aria-invalid={wrong || undefined}
-        aria-describedby={wrong ? id : undefined}
+        aria-describedby={wrong || note ? id : undefined}
         value={text}
         onChange={(e) => {
           setDraft(e.target.value);
@@ -75,11 +75,17 @@ function NumberField({ part: { label, limit, value, before, after, optional, fie
         }}
       />
       <span aria-hidden>{after}</span>
-      {wrong && (
+      {wrong ? (
         <span id={id} role="alert" className={styles.wrong}>
           {whole ? "A whole number, " : ""}
           {min} to {max}
         </span>
+      ) : (
+        note && (
+          <span id={id} className={styles.wrong}>
+            {note}
+          </span>
+        )
       )}
     </span>
   );

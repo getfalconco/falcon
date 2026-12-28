@@ -261,8 +261,8 @@ export default function Editor({ start }: { start: Workflow }) {
     });
   };
 
-  // The way of the newest event, while nothing is replayed.
-  const newest = replay || counting ? undefined : viewedRun?.ways.at(-1);
+  // The way of the newest event in what the boxes show, while nothing is replayed.
+  const newest = replay || counting ? undefined : run?.ways.at(-1);
   const trail = replay ?? (newest ? { way: newest, shown: newest.steps.length } : null);
 
   const editing: Editing = {

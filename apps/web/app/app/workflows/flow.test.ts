@@ -177,3 +177,10 @@ test("boxes placed when they were less wide move apart once, and only those", ()
   const own = at(0, 420, 10);
   assert.equal(spread(own), own);
 });
+
+test("boxes that all grow at once end up below each other", () => {
+  const flow: Flow = { boxes: Array.from({ length: 8 }, (_, i) => ({ id: `b${i}`, at: { x: 0, y: i * 120 }, kind: "event", event: "late" }) as Flow["boxes"][number]), lines: [] };
+  const heights = Object.fromEntries(flow.boxes.map((b) => [b.id, 300]));
+  const y = giveRoom(flow, Object.keys(heights), heights).boxes.map((b) => b.at!.y);
+  assert.deepEqual(y, [0, 336, 672, 1008, 1344, 1680, 2016, 2352]);
+});

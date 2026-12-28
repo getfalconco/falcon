@@ -45,8 +45,9 @@ type Props = {
 };
 
 const NOTHING = {};
-/** Clear of what floats over the canvas. */
+/** Clear of what floats over the canvas. In a narrow one the result stands above the tools (workflows.module.css). */
 const FIT = { padding: { top: 72, right: 28, bottom: 92, left: 28 }, maxZoom: 1 } as const;
+const fitOf = (board: HTMLElement | null) => ((board?.clientWidth ?? Infinity) > 1032 ? FIT : { ...FIT, padding: { top: 72, right: 16, bottom: 130, left: 16 } });
 /** A connection point is as wide as this. */
 const DOT = 9;
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -190,7 +191,7 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, title, tools, version, 
   const lines = edges.filter((e) => e.selected);
 
   // After the new places are drawn.
-  const fit = (replaying?: boolean) => setTimeout(() => void fitView({ ...FIT, ...(replaying && { padding: { ...FIT.padding, left: 356 } }), duration: calm() ? 0 : 250 }), 30);
+  const fit = (replaying?: boolean) => setTimeout(() => void fitView({ ...fitOf(board.current), ...(replaying && { padding: { ...FIT.padding, left: 356 } }), duration: calm() ? 0 : 250 }), 30);
 
   const measured = flow.boxes.length > 0 && flow.boxes.every((b) => heights[b.id]);
   const toArrange = useRef(arrangeFirst);
@@ -204,7 +205,7 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, title, tools, version, 
     }
     toArrange.current = false;
     onFlow(arrange(flow, heights), { quiet: true });
-    setTimeout(() => void fitView(FIT), 30);
+    setTimeout(() => void fitView(fitOf(board.current)), 30);
     // Once, when the heights are there.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [measured]);
@@ -224,21 +225,21 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, title, tools, version, 
 
   const latest = useRef({ flow, heights });
   latest.current = { flow, heights };
-  // The first numbers make the boxes taller than they were when the canvas opened.
-  const shown = useRef(false);
+  // The first numbers make the boxes taller than they were when the canvas opened. For a moment after those the view follows.
+  const opening = useRef<number | null>(null);
+  const counted = run !== null;
   useEffect(() => {
-    if (!run || shown.current) return;
-    shown.current = true;
-    if (replay) return;
-    // The heights with the numbers are measured first.
+    if (!counted || !measured || replay) return;
+    opening.current ??= Date.now() + 1500;
+    if (Date.now() > opening.current) return;
     const timer = setTimeout(() => {
       if (arrangeFirst) onFlow(arrange(latest.current.flow, latest.current.heights), { quiet: true });
-      setTimeout(() => void fitView(FIT), 40);
-    }, 80);
+      setTimeout(() => void fitView(fitOf(board.current)), 60);
+    }, 60);
     return () => clearTimeout(timer);
-    // Once, when they are there.
+    // Only when the numbers or new heights are there.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run]);
+  }, [counted, measured, tall]);
 
   const put = (body: Body, at: Spot, line?: { from?: string; to?: string; output?: Output }) => {
     const { flow: next, id } = add(flow, body, freeSpot(flow, heights, at, estimatedHeight(body)));
