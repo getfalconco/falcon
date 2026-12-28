@@ -316,8 +316,9 @@ function keeper<T>(read: (folder: string) => Promise<T>) {
   };
 }
 
-// Kept in this module and not for the whole process: changed code then reads the files itself, and what the code before it
-// had read goes away with it. The page only asks for the state and the route only for the pack, so the prices are in
-// memory once.
-export const packNow = keeper((folder) => readPack(folder));
+// The company page and the Workflows route both ask for the pack and are built apart, so it is kept for the whole process:
+// the prices are in memory once. In development it is kept in this module: changed code then reads the files itself, and
+// what the code before it had read goes away with it.
+const kept = (process.env.NODE_ENV === "production" ? globalThis : {}) as { falconPack?: () => Promise<FilesPack | null> };
+export const packNow = (kept.falconPack ??= keeper((folder) => readPack(folder)));
 export const stateNow = keeper((folder) => readState(folder));
