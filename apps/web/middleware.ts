@@ -22,7 +22,17 @@ const APP_PAGES = new Map([
 /** One company, by its ticker. The page itself says when there is no such company. */
 const COMPANY = /^\/company\/[^/]{1,60}$/;
 
-const pageOf = (pathname: string) => APP_PAGES.get(pathname) ?? (COMPANY.test(pathname) ? `/app${pathname}` : undefined);
+/** Next answers a path that cannot be decoded with an error of its own, so the page gets a ticker that nobody has. */
+function companyPage(pathname: string) {
+  try {
+    decodeURIComponent(pathname);
+    return `/app${pathname}`;
+  } catch {
+    return "/app/company/%20";
+  }
+}
+
+const pageOf = (pathname: string) => APP_PAGES.get(pathname) ?? (COMPANY.test(pathname) ? companyPage(pathname) : undefined);
 
 /** getfalcon.co/app and everything below it, which belongs to the app host. */
 const APP_PATH = /^\/app(\/|$)/;

@@ -202,6 +202,7 @@ test("app host: events, a company and the search need an account too, and the si
     assert.equal(await outcome("getfalcon.co", `/app${path}`), APP_HOME, path);
     assert.equal(await outcome(ADMIN, path), "404", path);
   }
+  assert.equal((await visit(APP, "/company/%E0%A4%A", { cookie: signedIn() })).headers.get("x-middleware-rewrite"), `http://${APP}/app/company/%20`);
   for (const path of ["/company", "/company/", "/company/A/b", `/company/${"A".repeat(61)}`, "/events/x", "/search/x", "/app/events", "/app/company/A"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https", cookie: signedIn() }), APP_HOME, path);
 });
 

@@ -33,3 +33,9 @@ export const strengthOf = ({ events }: EventGroup): Strength => STRENGTHS.find((
 export const secPage = (url: string) => (url.startsWith("https://www.sec.gov/") ? url : null);
 
 export const companyPath = (ticker: string) => `/company/${encodeURIComponent(ticker)}`;
+
+/** The table's words are lowercase: "listing notice" is shown as "Listing notice". */
+export const sentence = (words: string) => words.slice(0, 1).toUpperCase() + words.slice(1);
+
+/** Whether a ticker is one of these symbols. Class shares have a dash there, and in some filings a dot. */
+export const isHeld = (ticker: string, held: string[]) => held.includes(ticker.toUpperCase().replace(/[./]/g, "-"));

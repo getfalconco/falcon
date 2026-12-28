@@ -19,6 +19,14 @@ export const NO_FILTERS: EventFilters = { q: "", from: "", to: "", type: "", str
 /** Without a choice only what the rules could place. Somebody who asks for one type gets all of it. */
 export const strengthsOf = (f: EventFilters): readonly Strength[] => f.strengths ?? (f.type ? STRENGTHS : ["strong", "medium"]);
 
+/** The filters with one strength switched on or off. What nobody would have to choose is no choice, and neither is nothing at all. */
+export function toggled(f: EventFilters, strength: Strength): EventFilters {
+  const now = strengthsOf(f);
+  const next = STRENGTHS.filter((s) => now.includes(s) !== (s === strength));
+  const unchosen = strengthsOf({ ...f, strengths: null });
+  return { ...f, strengths: next.length === 0 || next.join() === unchosen.join() ? null : next };
+}
+
 type Params = Record<string, string | string[] | undefined>;
 
 /** Reads an address. What makes no sense is left out, never passed on. */
