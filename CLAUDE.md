@@ -42,9 +42,9 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `lib/auth` holds the session. Access is checked in `middleware.ts`, in
   `app/app/layout.tsx` and by row level security: keep all three. Only the anon
   key is used, never the service role key.
-- `demo_portfolios` has one row per user. The Portfolio page's trades are
-  samples; its prices are real end-of-day prices, read on the server through
-  `FALCON_READER_DATABASE_URL`. Workflows are kept in the browser, not in the
+- `demo_portfolios` has one row per user. It starts empty: no money, no
+  trades. The Portfolio page's prices are real end-of-day prices, read on the
+  server through `FALCON_READER_DATABASE_URL`. Workflows are kept in the browser, not in the
   account, and are counted on the server on real end-of-day prices from
   `apps/web/.data/workflows` (git-ignored) by POST `/workflows/run`.
   Databento's licence is for internal use only: never send the price table to the

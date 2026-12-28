@@ -60,7 +60,7 @@ function readSignal(value: unknown, i: number, version: unknown): Signal {
 export function readDemoPortfolio(version: unknown, data: unknown): DemoPortfolio {
   if (version !== 1 && version !== SCHEMA_VERSION) fail("unknown schema version");
   const { startingCash, startDate, signals } = fields(data, ["startingCash", "startDate", "signals"], "it");
-  if (typeof startingCash !== "number" || !(startingCash >= 1 && startingCash <= 1e9)) return fail("startingCash is not an amount from 1 to 1,000,000,000");
+  if (typeof startingCash !== "number" || !(startingCash >= 0 && startingCash <= 1e9)) return fail("startingCash is not an amount from 0 to 1,000,000,000");
   if (typeof startDate !== "string" || !isDate(startDate)) return fail("startDate is not a date");
   if (!Array.isArray(signals) || signals.length > MAX_SIGNALS) return fail(`signals is not a list of at most ${MAX_SIGNALS}`);
   const read = signals.map((signal, i) => readSignal(signal, i, version));

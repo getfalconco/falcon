@@ -17,5 +17,5 @@ const prices = keepPrices(dailyPrices);
 export async function loadMyPortfolio(): Promise<Portfolio> {
   const { id } = await requireUser();
   const demo = await loadDemoPortfolio(serverClient(), id, firstDemoPortfolio);
-  return computePortfolio(demo, await prices(tickersOf(demo), demo.startDate), new Date());
+  return computePortfolio(demo, await prices(tickersOf(demo), demo.startDate));
 }

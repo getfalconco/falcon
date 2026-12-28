@@ -6,30 +6,32 @@ import { SCHEMA_VERSION, readDemoPortfolio, type DemoPortfolio } from "./demo-po
 import { loadDemoPortfolio } from "./demo-store";
 import { SAMPLE } from "./invented.fixture";
 import { firstDemoPortfolio } from "./sample-trades";
+import { secondSample } from "./sample-trades.fixture";
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 /** A row as the first version of this page saved it. */
 const firstSample = () => copy({ startingCash: 100_000, startDate: SAMPLE.days[0], signals: SAMPLE.signals });
 
-test("what a new user gets survives being saved", async () => {
+test("what a new user gets is nothing, and survives being saved", async () => {
   const first = await firstDemoPortfolio();
   const saved = readDemoPortfolio(SCHEMA_VERSION, copy(first));
   assert.deepEqual(saved, first);
-  assert.equal(saved.startingCash, 100_000);
+  assert.deepEqual([saved.startingCash, saved.signals], [0, []]);
   assert.deepEqual(Object.keys(first), ["startingCash", "startDate", "signals"], "inputs only");
+  assert.deepEqual(readDemoPortfolio(SCHEMA_VERSION, copy(secondSample())), secondSample());
 });
 
 test("version 1 is still read, and needs its source; in version 2 a signal may have one", async () => {
   assert.deepEqual(readDemoPortfolio(1, firstSample()), firstSample());
   assert.deepEqual(readDemoPortfolio(2, firstSample()), firstSample());
-  const second = copy(await firstDemoPortfolio());
+  const second = copy(secondSample());
   assert.throws(() => readDemoPortfolio(1, second), /signal 1 has no sourceUrl/);
   for (const sourceUrl of ["", "javascript:alert(1)", null]) assert.throws(() => readDemoPortfolio(2, { ...second, signals: [{ ...second.signals[0], sourceUrl }] }), /sourceUrl/);
 });
 
 test("a row that is not exactly right is refused, never repaired", async () => {
-  const good = copy(await firstDemoPortfolio());
+  const good = copy(secondSample());
   const refused = (change: (p: Record<string, any>) => void, version: unknown = SCHEMA_VERSION) => {
     const bad = copy(good) as Record<string, any>;
     change(bad);
@@ -40,7 +42,7 @@ test("a row that is not exactly right is refused, never repaired", async () => {
   refused((p) => delete p.signals);
   refused((p) => (p.value = 1));
   refused((p) => (p.startingCash = "100000"));
-  refused((p) => (p.startingCash = 0));
+  refused((p) => (p.startingCash = -1));
   refused((p) => (p.startingCash = null));
   refused((p) => (p.startDate = "2026-02-30"));
   refused((p) => (p.startDate = "yesterday"));
@@ -108,7 +110,7 @@ test("two tabs on the first visit make one row, and both show it", async () => {
 
 test("a row of another user, a broken one or none at all is an error, not a sample", async () => {
   const { db, rows } = table();
-  const data = copy(await firstDemoPortfolio());
+  const data = copy(secondSample());
   rows.set("u1", { user_id: "u2", schema_version: 1, data });
   await assert.rejects(loadDemoPortfolio(db, "u1", firstDemoPortfolio), /another user/);
   rows.set("u1", { user_id: "u1", schema_version: 1, data: { ...data, signals: "none" } });
@@ -118,10 +120,10 @@ test("a row of another user, a broken one or none at all is an error, not a samp
 
 const saved = (data: unknown, version = 1) => ({ user_id: "u1", schema_version: version, data, updated_at: "2026-12-26T21:00:00.654321+00:00" });
 
-test("the untouched first sample becomes the new one, once, also with two tabs", async () => {
+for (const [version, sample] of [[1, firstSample], [2, () => copy(secondSample())]] as const) test(`the untouched sample of version ${version} becomes the empty portfolio, once, also with two tabs`, async () => {
   const { db, rows, inserts, updates } = table();
-  const other = { ...saved(firstSample()), user_id: "u2" };
-  rows.set("u1", saved(firstSample())).set("u2", other);
+  const other = { ...saved(sample(), version), user_id: "u2" };
+  rows.set("u1", saved(sample(), version)).set("u2", other);
   const first = await firstDemoPortfolio();
   assert.deepEqual(await Promise.all([loadDemoPortfolio(db, "u1", firstDemoPortfolio), loadDemoPortfolio(db, "u1", firstDemoPortfolio)]), [first, first]);
   assert.deepEqual([rows.get("u1")!.schema_version, rows.get("u1")!.data], [2, copy(first)]);
@@ -130,24 +132,24 @@ test("the untouched first sample becomes the new one, once, also with two tabs",
   assert.equal(rows.get("u2"), other, "nobody else's row");
 });
 
-test("a first sample with any change in it is kept as it is", async () => {
-  const changes: ((p: ReturnType<typeof firstSample>) => void)[] = [
+test("a sample with any change in it is kept as it is", async () => {
+  const changes: ((p: DemoPortfolio) => void)[] = [
     (p) => (p.startingCash = 100_001),
     (p) => (p.startDate = "2026-06-23"),
     (p) => p.signals.pop(),
     (p) => p.signals.reverse(),
     (p) => (p.signals[3].horizonDays = 46),
-    (p) => (p.signals[15].reason += " "),
+    (p) => (p.signals.at(-1)!.reason += " "),
   ];
-  for (const change of changes) {
+  for (const [version, sample] of [[1, firstSample], [2, () => copy(secondSample())]] as const) for (const change of changes) {
     const { db, rows, updates } = table();
-    const data = firstSample();
+    const data = sample();
     change(data);
-    rows.set("u1", saved(data));
+    rows.set("u1", saved(data, version));
     assert.deepEqual(await loadDemoPortfolio(db, "u1", () => assert.fail("replaced")), data);
     assert.equal(updates(), 0, change.toString());
   }
-  // The same signals written by this version were somebody's choice.
+  // The first sample under a later version was somebody's choice.
   const { db, rows, updates } = table();
   rows.set("u1", saved(firstSample(), 2));
   await loadDemoPortfolio(db, "u1", () => assert.fail("replaced"));
@@ -156,10 +158,10 @@ test("a first sample with any change in it is kept as it is", async () => {
 
 test("a row changed between reading and replacing is kept", async () => {
   const { db, rows } = table();
-  rows.set("u1", saved(firstSample()));
-  const changed = { ...firstSample(), startingCash: 5_000 };
+  rows.set("u1", saved(copy(secondSample()), 2));
+  const changed = { ...copy(secondSample()), startingCash: 5_000 };
   const first = async () => {
-    rows.set("u1", { ...saved(changed), updated_at: "2026-12-27T11:00:00+00:00" });
+    rows.set("u1", { ...saved(changed, 2), updated_at: "2026-12-27T11:00:00+00:00" });
     return firstDemoPortfolio();
   };
   assert.deepEqual(await loadDemoPortfolio(db, "u1", first), changed);

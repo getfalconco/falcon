@@ -146,7 +146,7 @@ export default function Positions({ portfolio, choices, selected, onSelect, onOp
         </div>
       </div>
       {view === "Trade Log" ? (
-        <TradeLog trades={trades} onOpen={onOpenTrade} />
+        <TradeLog trades={trades} filtered={limited} onOpen={onOpenTrade} />
       ) : (
         <div className={styles.tableBox} tabIndex={0} role="group" aria-label="Positions table">
           <table className={styles.table}>

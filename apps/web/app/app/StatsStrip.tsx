@@ -122,10 +122,7 @@ export default function StatsStrip({ portfolio: p, account }: { portfolio: Portf
     <section className={styles.strip} aria-label="Portfolio summary">
       <div className={styles.total}>
         {account && <span className={styles.label}>{account}</span>}
-        <span className={`${styles.label} ${styles.valueLabel}`}>
-          Portfolio Value
-          <Notes texts={p.labels} />
-        </span>
+        <span className={styles.label}>Portfolio Value</span>
         <Value dollars={p.value} change={p.dayChange} share={dayReturn(p)} since={before && `Since the close on ${fullDate(before.date)}`} />
       </div>
       <Scroller name="Portfolio metrics">

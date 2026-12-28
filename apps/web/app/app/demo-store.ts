@@ -5,14 +5,18 @@ import { SCHEMA_VERSION, readDemoPortfolio, type DemoPortfolio } from "./demo-po
 const TABLE = "demo_portfolios";
 
 /**
- * The first sample had invented companies, which have no real prices. This is the SHA-256 of a row that still holds
- * exactly that sample: only such a row is replaced. invented.fixture.ts has the sample itself, for the tests.
+ * New portfolios once began with sample trades: by schema version, the SHA-256 of a row that still holds exactly the
+ * sample of its time. Only such a row is replaced. The samples themselves are in invented.fixture.ts and
+ * sample-trades.fixture.ts, for the tests.
  */
-const FIRST_SAMPLE = "aa4b35b11133562cccc9e367d37e0474d7751037e8fbbfa85d9e236b8ef996d8";
-const isFirstSample = (version: unknown, saved: DemoPortfolio) => version === 1 && createHash("sha256").update(JSON.stringify(saved)).digest("hex") === FIRST_SAMPLE;
+const SAMPLES = new Map<unknown, string>([
+  [1, "aa4b35b11133562cccc9e367d37e0474d7751037e8fbbfa85d9e236b8ef996d8"],
+  [2, "b22b6fb8d6cb5c44471b0953b407b79612c8020cc7f55cc6edd68a82a7d3dfc2"],
+]);
+const isSample = (version: unknown, saved: DemoPortfolio) => createHash("sha256").update(JSON.stringify(saved)).digest("hex") === SAMPLES.get(version);
 
 /**
- * The user's own row, created from `first` when there is none yet, and replaced by it when it is the untouched first
+ * The user's own row, created from `first` when there is none yet, and replaced by it when it is an untouched
  * sample. The database lets nobody read or write another user's row (supabase/migrations); asking for the user here
  * as well keeps a mistake there from showing one.
  */
@@ -29,9 +33,9 @@ export async function loadDemoPortfolio(db: SupabaseClient, userId: string, firs
     const { error } = await db.from(TABLE).upsert({ user_id: userId, schema_version: SCHEMA_VERSION, data: await first() }, { onConflict: "user_id", ignoreDuplicates: true });
     if (error) throw new Error(`Could not create the demo portfolio (${error.code})`);
     row = await read();
-  } else if (isFirstSample(row.schema_version, readDemoPortfolio(row.schema_version, row.data))) {
+  } else if (isSample(row.schema_version, readDemoPortfolio(row.schema_version, row.data))) {
     // Only as it was read: changed meanwhile, in another tab too, it stays, and is read again.
-    const { error } = await db.from(TABLE).update({ schema_version: SCHEMA_VERSION, data: await first() }).eq("user_id", userId).eq("schema_version", 1).eq("updated_at", row.updated_at);
+    const { error } = await db.from(TABLE).update({ schema_version: SCHEMA_VERSION, data: await first() }).eq("user_id", userId).eq("schema_version", row.schema_version).eq("updated_at", row.updated_at);
     if (error) throw new Error(`Could not renew the demo portfolio (${error.code})`);
     row = await read();
   }

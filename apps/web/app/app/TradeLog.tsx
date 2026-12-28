@@ -51,7 +51,7 @@ function Numbers({ all, of, tinted, trade }: { all: Trade[]; of: (t: Trade) => s
 }
 
 /** Every trade and every skipped signal, the newest first. */
-export default function TradeLog({ trades, onOpen }: { trades: Trade[]; onOpen: (key: string) => void }) {
+export default function TradeLog({ trades, filtered, onOpen }: { trades: Trade[]; filtered: boolean; onOpen: (key: string) => void }) {
   return (
     <div className={styles.tableBox} tabIndex={0} role="group" aria-label="Trade log table">
       <table className={`${styles.table} ${styles.log}`}>
@@ -98,7 +98,7 @@ export default function TradeLog({ trades, onOpen }: { trades: Trade[]; onOpen: 
             .reverse()}
         </tbody>
       </table>
-      {trades.length === 0 && <p className={styles.noRows}>No trades match these filters</p>}
+      {trades.length === 0 && <p className={styles.noRows}>{filtered ? "No trades match these filters" : "No trades yet"}</p>}
     </div>
   );
 }

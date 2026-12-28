@@ -210,10 +210,6 @@
   font-size: 11px;
 }
 
-.valueLabel .note:first-of-type {
-  margin-left: 4px;
-}
-
 .value {
   display: flex;
   align-items: baseline;
@@ -1460,19 +1456,6 @@
   .total {
     min-width: 0;
     margin-right: 0;
-  }
-
-  /* The labels under the name, and the plot gives up that room as well. */
-  .valueLabel {
-    flex-wrap: wrap;
-  }
-
-  .stock .stockName {
-    max-width: calc(100% - 52px);
-  }
-
-  .strip:has(.stock) + .chart .plot {
-    height: calc(clamp(260px, 27vw, 380px) - 20px);
   }
 
   .scroller {

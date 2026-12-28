@@ -118,7 +118,7 @@ export function useLoadingDots(canvas: RefObject<HTMLCanvasElement>, now: Now, {
       ctx.globalAlpha = alpha;
       paths.forEach((path, k) => {
         const start = COLORS[k >> 1];
-        const end = curve.ys.length < 2 ? flat : k % 2 ? loss : gain;
+        const end = curve.ys.every((y) => y === curve.zero) ? flat : k % 2 ? loss : gain;
         const mix = [0, 1, 2].map((c) => Math.round(start[c] + (end[c] - start[c]) * turned));
         ctx.fillStyle = `rgba(${mix}, ${start[3]})`;
         ctx.fill(path);

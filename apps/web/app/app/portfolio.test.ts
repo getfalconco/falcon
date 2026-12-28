@@ -9,7 +9,6 @@ const point = (date: string, time: string, value: number): Point => ({ date, tim
 /** A long, a short that lost and an option that did not move today. */
 const filled: Portfolio = {
   accounts: [{ id: "one", name: "First account" }],
-  labels: ["Virtual money"],
   value: 2250,
   dayChange: 50,
   cash: 1000,
@@ -54,7 +53,7 @@ test("zero, and whatever rounds to it, has no sign and no color", () => {
 
 test("the empty portfolio: zeros everywhere, never NaN", () => {
   const p = EMPTY_PORTFOLIO;
-  assert.deepEqual([p.accounts, p.labels, p.positions, p.points, p.trades, p.holdings, toRows(p)], [[], [], [], [], [], [], []]);
+  assert.deepEqual([p.accounts, p.positions, p.points, p.trades, p.holdings, toRows(p)], [[], [], [], [], [], []]);
   for (const n of [dayReturn(p), grossShare(p)]) assert.ok(Object.is(n, 0), String(n));
   for (const n of Object.values(p)) if (typeof n === "number") assert.ok(Object.is(n, 0));
 });

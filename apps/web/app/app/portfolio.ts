@@ -97,8 +97,6 @@ export type Holding = {
 export type Portfolio = {
   /** The connected accounts. */
   accounts: { id: string; name: string }[];
-  /** Shown beside the value, like "Virtual money". */
-  labels: string[];
   value: number;
   /** The last day's change in dollars. */
   dayChange: number;
@@ -130,7 +128,6 @@ export type Portfolio = {
 /** Before an account is connected. */
 export const EMPTY_PORTFOLIO: Portfolio = {
   accounts: [],
-  labels: [],
   value: 0,
   dayChange: 0,
   cash: 0,

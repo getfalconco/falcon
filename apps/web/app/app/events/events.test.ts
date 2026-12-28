@@ -3,6 +3,7 @@ import { mock, test } from "node:test";
 import type { Query } from "@/lib/falcon/db";
 import type { DemoPortfolio } from "../demo-portfolio";
 import { firstDemoPortfolio } from "../sample-trades";
+import { secondSample } from "../sample-trades.fixture";
 import { dayName, dayOf, newLabel, noneToday, timeOf } from "./days";
 import { NO_FILTERS, toggled, type EventFilters } from "./filters";
 import { heldSymbols } from "./held";
@@ -104,7 +105,8 @@ test("held is what is open on the last day with prices, under every symbol of th
   for (const sql of asked) assert.doesNotMatch(sql, /\b(open|close|high|low|volume)\b/);
   assert.deepEqual(await heldSymbols(database("2026-12-24", companies), demo), ["BRK-B", "BRK-A", "LATER"]);
   assert.deepEqual(await heldSymbols(database(null, companies), demo), []);
-  assert.deepEqual(await heldSymbols(database("2026-11-01", companies), await firstDemoPortfolio()), []);
+  assert.deepEqual(await heldSymbols(database("2026-11-01", companies), secondSample()), []);
+  assert.deepEqual(await heldSymbols(database("2026-12-24", companies), await firstDemoPortfolio()), []);
 });
 
 test("new events are asked for every two minutes, only while the tab is seen, and at once when it is seen again", () => {

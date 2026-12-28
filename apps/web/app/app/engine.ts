@@ -277,7 +277,6 @@ export function simulate({ signals, stocks, days: dates, rules = RULES }: Input)
   const open = [...holdings.values()];
   return {
     accounts: [],
-    labels: [],
     value: today.value,
     dayChange: days.length > 1 ? today.value - days[days.length - 2].value : 0,
     cash,

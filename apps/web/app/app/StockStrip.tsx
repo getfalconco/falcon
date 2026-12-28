@@ -6,7 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useState } from "react";
 import SignalDetail, { type Detail } from "./SignalDetail";
-import { Metric, Notes, Scroller, Value } from "./StatsStrip";
+import { Metric, Scroller, Value } from "./StatsStrip";
 import { companyPath } from "./events/types";
 import { tradingDayAfter } from "./market";
 import { closes, direction, fullDate, money, percent, ratio, shortDate, toRows, type Holding, type Portfolio, type Row } from "./portfolio";
@@ -57,7 +57,6 @@ export default function StockStrip({ portfolio, holding, onClose }: { portfolio:
           <button type="button" className={styles.small} aria-label="Back to the whole portfolio" onClick={onClose}>
             <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={2} />
           </button>
-          <Notes texts={portfolio.labels} />
         </span>
         {row.staleSince ? (
           <Value dollars={row.price}>
