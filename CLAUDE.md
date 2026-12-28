@@ -46,9 +46,14 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   samples; its prices are real end-of-day prices, read on the server through
   `FALCON_READER_DATABASE_URL`. Workflows are kept in the browser, not in the
   account, and are counted on the server on real end-of-day prices from
-  `apps/web/.data/workflows` (git-ignored) by the app's one route, POST
-  `/workflows/run`. Databento's licence is for internal use only: never send the
-  price table to the browser or pass prices on.
+  `apps/web/.data/workflows` (git-ignored) by POST `/workflows/run`.
+  Databento's licence is for internal use only: never send the price table to the
+  browser or pass prices on.
+- Events (`/events`, `/company/[ticker]`, the search at `/search`) are for every
+  account; closes on a company's page are read on the server for the owner only.
+  `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
+  never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
+  `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
 - Styles stay in `app.module.css`, under `.frame`: nothing may reach the
   marketing pages. The outer frame's color and sizes are variables at its top.
 - Icons: Hugeicons only, each imported from its own path
