@@ -49,13 +49,22 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `apps/web/.data/workflows` (git-ignored) by POST `/workflows/run`.
   Databento's licence is for internal use only: never send the price table to the
   browser or pass prices on.
+- `app/app/overview.ts` is all that the Portfolio page sends to the browser: what positions and
+  trades are worth, never a price or a number of shares. The small 90 day lines are SVG paths made
+  on the server (`chart-line.ts`), for the owner only; `overview.test.ts` watches this.
+- Workflows do not trade into the portfolio yet: no text may say that they do.
+- Analyst chat (`app/app/analyst`): only its look, with fixed samples in `samples.ts`; no model, no
+  network, nothing stored. Shown only when the server setting `FALCON_ANALYST_CHAT` is `on`. Server
+  code must never import `Chat.tsx`, also not with import(): only `LazyChat.tsx` does, so that the
+  page loads no chat code when it is off.
 - Events (`/events`, `/company/[ticker]`, the search at `/search`) are for every
   account; closes on a company's page are read on the server for the owner only.
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
-- Styles stay in `app.module.css`, under `.frame`: nothing may reach the
-  marketing pages. The outer frame's color and sizes are variables at its top.
+- Styles are CSS modules used inside `.frame` (`app.module.css`): nothing may reach the
+  marketing pages. `portfolio.module.css` is shared by the pages, `overview.module.css` is the Portfolio page's own.
+  The outer frame's color and sizes are variables at its top.
 - Icons: Hugeicons only, each imported from its own path
   (`@hugeicons/core-free-icons/<Name>Icon`). If one is missing, ask the owner for it.
 
