@@ -190,6 +190,21 @@ test("admin host: 404 for everything", async () => {
   }
 });
 
+test("app host: events, a company and the search need an account too, and the site does not have them", async () => {
+  const pages = ["/events?type=buyback&page=2", "/events/new?since=x", "/company/BRK-B", "/search?q=a"];
+  for (const path of pages) {
+    assert.equal(await outcome(APP, path), `307 https://${APP}/sign-in?next=${encodeURIComponent(path)}`, path);
+    assert.equal((await visit(APP, path, {}, "POST")).status, 401, path);
+    const res = await visit(APP, path, { cookie: signedIn() });
+    assert.equal(res.headers.get("x-middleware-rewrite"), `http://${APP}/app${path}`, path);
+    assert.equal(res.headers.get("cache-control"), "private, no-store", path);
+    assert.equal(await outcome("getfalcon.co", path), "next", path);
+    assert.equal(await outcome("getfalcon.co", `/app${path}`), APP_HOME, path);
+    assert.equal(await outcome(ADMIN, path), "404", path);
+  }
+  for (const path of ["/company", "/company/", "/company/A/b", `/company/${"A".repeat(61)}`, "/events/x", "/search/x", "/app/events", "/app/company/A"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https", cookie: signedIn() }), APP_HOME, path);
+});
+
 test("app host: /data needs an account too, and the site does not have it", async () => {
   assert.equal(await outcome(APP, "/data?table=locks"), `307 https://${APP}/sign-in?next=%2Fdata%3Ftable%3Dlocks`);
   assert.equal((await visit(APP, "/data", {}, "POST")).status, 401);

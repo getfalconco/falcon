@@ -2,6 +2,7 @@
 
 import Database01Icon from "@hugeicons/core-free-icons/Database01Icon";
 import MoneyBag02Icon from "@hugeicons/core-free-icons/MoneyBag02Icon";
+import News01Icon from "@hugeicons/core-free-icons/News01Icon";
 import PanelLeftCloseIcon from "@hugeicons/core-free-icons/PanelLeftCloseIcon";
 import PanelLeftOpenIcon from "@hugeicons/core-free-icons/PanelLeftOpenIcon";
 import WorkflowSquare03Icon from "@hugeicons/core-free-icons/WorkflowSquare03Icon";
@@ -15,11 +16,13 @@ import styles from "./app.module.css";
 /** Addresses as the app host has them (middleware.ts). */
 const PAGES = [
   { name: "Portfolio", href: "/", icon: MoneyBag02Icon },
+  { name: "Events", href: "/events", icon: News01Icon },
   { name: "Workflows", href: "/workflows", icon: WorkflowSquare03Icon },
   { name: "Data", href: "/data", icon: Database01Icon, ownerOnly: true },
 ] as const;
 
-export default function Rail({ page = "Portfolio" }: { page?: (typeof PAGES)[number]["name"] }) {
+/** `page`: the one that is open, or null when it is none of these. */
+export default function Rail({ page = "Portfolio" }: { page?: (typeof PAGES)[number]["name"] | null }) {
   const [open, setOpen] = useState(false);
   const { owner } = useAccount();
   return (

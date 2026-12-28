@@ -11,7 +11,7 @@ import path from "node:path";
 import { dateOf, money } from "./known";
 import type { DataState, Periods } from "./data";
 import { OLD_AFTER } from "./limits";
-import { EVENTS, ROLES, type EventType, type Offer } from "./model";
+import { EVENTS, ROLES, type EventType, type Offer, type Role } from "./model";
 import type { Ended, Filing, Pack, Report } from "./pack";
 import { packFolder } from "./pack-fetch";
 
@@ -43,7 +43,7 @@ type Extras = {
   /** For each release the day the next one was expected on, a place in `sessions`, or -1. */
   upcoming: (Own & { day: number[]; sessions: string[] }) | null;
   /** Each report's debt and cash, null when not known. `end`: the day of its balance sheet, `until`: the last day to use it. */
-  balance: (Own & { end: string[]; until: string[]; debt: (number | null)[]; cash: (number | null)[]; currency: number[]; currencies: string[] }) | null;
+  balance: (Own & { end: string[]; until: string[]; debt: (number | null)[]; cash: (number | null)[]; currency: number[]; currencies: string[]; accession?: string[] }) | null;
 };
 const EVENT_FILES = ["insider", "buyback", "upcoming"] as const;
 /** What each file is for. */
@@ -161,10 +161,27 @@ function reportsOf(f: NonNullable<Extras["balance"]>, days: string[]) {
 }
 
 const INSIDER = { CEO: "The CEO", CFO: "The CFO", Officer: "An officer", Director: "A director", "10% owner": "An owner of 10% or more" } as const;
+/**
+ * What the files have of one company, newest first, for its page. `through`: the last day a file is complete for, null
+ * when it is not there. `cik` is SEC's number. All of it is from filings: no price is in it.
+ */
+export type CompanyRecords = {
+  insider: { at: number; side: "bought" | "sold"; value: number; role: Role; planned: boolean; url: string }[];
+  /** `amount`: null when the size in dollars is not known. */
+  buybacks: { at: number; kind: "new" | "increased"; amount: number | null; url: string }[];
+  /** The newest report. Debt and cash are null when not known. `end`: the day of the balance sheet, `until`: the last day to use it. */
+  sheet: { at: number; end: string; until: string; debt: number | null; cash: number | null; currency: string; url: string | null } | null;
+  through: { insider: string | null; buybacks: string | null; sheet: string | null };
+};
 export type RealPack = Pack & { built: string };
+export type FilesPack = RealPack & {
+  /** A company's place in the lists by its SEC number, or -1. */
+  placeOf: (cik: string) => number;
+  recordsOf: (place: number) => CompanyRecords;
+};
 
 /** All of a set, or an error when it is not there or not as described. */
-export async function readPack(folder = PACK_FOLDER): Promise<RealPack> {
+export async function readPack(folder = PACK_FOLDER): Promise<FilesPack> {
   const m = await readManifest(folder);
   const [bytes, filings, extras] = await Promise.all([readFile(path.join(folder, "prices.bin")), readFilings(folder, m), readExtras(folder, m)]);
   must(bytes.byteLength === m.cells * 16, "size of the prices");
@@ -192,6 +209,17 @@ export async function readPack(folder = PACK_FOLDER): Promise<RealPack> {
     recorded.push({ type: "buyback", company, at: buyback.at[i] * 1000 });
     places.push(i);
   });
+  const page = (company: number, accession: string) => `https://www.sec.gov/Archives/edgar/data/${c.cik[company]}/${accession.replaceAll("-", "")}/${accession}-index.htm`;
+  const rowsOf = (own: Own | null, company: number) => (own?.company.flatMap((c, i) => (c === company ? [i] : [])) ?? []).reverse();
+  const recordsOf = (company: number): CompanyRecords => {
+    const [last] = rowsOf(balance, company);
+    return {
+      insider: rowsOf(insider, company).map((i) => ({ at: insider!.at[i] * 1000, side: insider!.side[i] === 0 ? "bought" : "sold", value: insider!.value[i], role: insider!.roles[insider!.role[i]] as Role, planned: insider!.planned[i] === 1, url: page(company, insider!.accession[i]) })),
+      buybacks: rowsOf(buyback, company).map((i) => ({ at: buyback!.at[i] * 1000, kind: buyback!.kind[i] === 0 ? "new" : "increased", amount: buyback!.amount[i], url: page(company, buyback!.accession[i]) })),
+      sheet: last === undefined ? null : { at: balance!.at[last] * 1000, end: balance!.end[last], until: balance!.until[last], debt: balance!.debt[last], cash: balance!.cash[last], currency: balance!.currencies[balance!.currency[last]], url: balance!.accession ? page(company, balance!.accession[last]) : null },
+      through: { insider: insider?.through ?? null, buybacks: buyback?.through ?? null, sheet: balance?.through ?? null },
+    };
+  };
   const filing = (n: number): Filing => {
     const { type, company, at, about } = recorded[n];
     const i = places[n];
@@ -205,12 +233,14 @@ export async function readPack(folder = PACK_FOLDER): Promise<RealPack> {
           : type === "buyback"
             ? `It announced ${buyback!.kind[i] === 0 ? "a new buyback" : "more money for its buyback"}${buyback!.amount[i] === null ? ". Its size in dollars is not known" : ` of ${money(buyback!.amount[i]!)}`}.`
             : wordsOf(type, filings!.forms[filings!.form[i]]),
-      url: `https://www.sec.gov/Archives/edgar/data/${c.cik[company]}/${accession.replaceAll("-", "")}/${accession}-index.htm`,
+      url: page(company, accession),
       ...(type === "insider" && { dayOnly: true as const }),
     };
   };
   return {
     built: m.built,
+    placeOf: (cik) => c.cik.indexOf(Number(cik)),
+    recordsOf,
     days: m.days,
     opens: m.opens.map((s) => s * 1000),
     closes: m.closes.map((s) => s * 1000),

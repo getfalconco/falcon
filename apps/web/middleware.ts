@@ -12,7 +12,17 @@ const APP_PAGES = new Map([
   ["/workflows", "/app/workflows"],
   // Not a page: counts a workflow on the server's price data. Only answers POST.
   ["/workflows/run", "/app/workflows/run"],
+  ["/events", "/app/events"],
+  // Not a page: how many events are newer than the ones on the page.
+  ["/events/new", "/app/events/new"],
+  // Not a page: the companies that the top bar's search finds.
+  ["/search", "/app/search"],
 ]);
+
+/** One company, by its ticker. The page itself says when there is no such company. */
+const COMPANY = /^\/company\/[^/]{1,60}$/;
+
+const pageOf = (pathname: string) => APP_PAGES.get(pathname) ?? (COMPANY.test(pathname) ? `/app${pathname}` : undefined);
 
 /** getfalcon.co/app and everything below it, which belongs to the app host. */
 const APP_PATH = /^\/app(\/|$)/;
@@ -47,7 +57,7 @@ export async function middleware(request: NextRequest) {
   // the old app's addresses lead to the first of them. Only this host does anything about sessions.
   if (isAppHost(host)) {
     if (APP_HOST_FILE.test(pathname)) return NextResponse.next();
-    const page = APP_PAGES.get(pathname);
+    const page = pageOf(pathname);
     if (page) return withSession(request, { page, open: false, origin: appOrigin(host) });
     if (Object.hasOwn(AUTH_PAGES, pathname)) return withSession(request, { page: AUTH_PAGES[pathname], open: true, origin: appOrigin(host) });
     // From the Host header: request.url names the server's own address, not the visitor's.

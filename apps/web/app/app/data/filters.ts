@@ -17,7 +17,7 @@ export const TYPES: Record<Exclude<Table, "events">, Record<string, string>> = {
 
 type Params = Record<string, string | string[] | undefined>;
 
-const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v > "1990" && v < "2100" && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+export const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v > "1990" && v < "2100" && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
 
 /** Reads an address. What makes no sense is left out, never passed on. `first` is shown when it names no table. */
 export function readFilters(params: Params, first: Table = "events"): Filters {

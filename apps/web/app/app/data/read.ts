@@ -74,11 +74,30 @@ export async function readHealth(query: Query, now: Date): Promise<Health> {
 /** The tab to open: the first one whose source has rows. */
 export const firstWithData = (health: Health): Table => TABLES.find((t) => health.sources.some((s) => s.table === t && s.latest)) ?? "events";
 
+/** A ticker as the tables have it. Class shares are stored with a dash: BRK-B. */
+export const symbolOf = (text: string) => text.toUpperCase().replace(/[./]/g, "-");
+/** For `like`: what somebody typed, with nothing in it that stands for other characters. */
+const literally = (text: string) => text.replace(/[\\%_]/g, "\\$&");
+
+export type CompanyRow = { cik: string; ticker: string; name: string; sector: string | null };
+const COMPANY = "select cik::text as cik, ticker, name, sector from falcon.companies";
+
+/** The company that has this ticker, or another paper with this symbol. */
+export const companyOf = async (query: Query, text: string): Promise<CompanyRow | null> =>
+  (await query<CompanyRow>(`${COMPANY} where ticker = $1 or $1 = any(symbols) order by ticker = $1 desc, cik limit 1`, [symbolOf(text)]))[0] ?? null;
+
+/** The first few companies for what somebody has typed so far: that ticker, tickers that begin with it, then names, first those with a word that begins with it. */
+export const searchCompanies = (query: Query, text: string, limit: number): Promise<CompanyRow[]> =>
+  query<CompanyRow>(
+    `${COMPANY} where not is_benchmark and ($1 = any(symbols) or ticker like $2 or name ilike $3)
+      order by case when ticker = $1 then 0 when $1 = any(symbols) then 1 when ticker like $2 then 2 when name ilike $4 then 3 when name ilike $5 then 4 else 5 end, length(ticker), ticker limit $6`,
+    [symbolOf(text), `${literally(symbolOf(text))}%`, `%${literally(text)}%`, `${literally(text)}%`, `% ${literally(text)}%`, limit],
+  );
+
 /** The companies a search means: those with the words in their name. For a ticker it is that one, and names that begin with it: GE is also GE Vernova. */
 async function companies(query: Query, q: string): Promise<string[]> {
-  const words = q.replace(/[\\%_]/g, "\\$&");
-  // Class shares are stored with a dash: BRK-B.
-  const exact = await query<{ cik: string }>(`select cik::text as cik from falcon.companies where ticker = $1 or $1 = any(symbols)`, [q.toUpperCase().replace(/[./]/g, "-")]);
+  const words = literally(q);
+  const exact = await query<{ cik: string }>(`select cik::text as cik from falcon.companies where ticker = $1 or $1 = any(symbols)`, [symbolOf(q)]);
   const named = await query<{ cik: string }>(`select cik::text as cik from falcon.companies where name ilike $1`, [exact.length > 0 ? `${words} %` : `%${words}%`]);
   return [...new Set([...exact, ...named].map((r) => r.cik))];
 }
@@ -90,6 +109,13 @@ export type LockRow = {
   report_date: string | null; forecast: number | null; lo80: number | null; hi80: number | null; status: string | null; realized: number | null;
 };
 export type Rows = { more: boolean } & ({ table: "events"; rows: EventRow[] } | { table: "prices"; rows: PriceRow[] } | { table: "locks"; rows: LockRow[] });
+
+type Put = (value: unknown) => string;
+/** The start of a New York day, or with " + 1" of the one after it. */
+export const midnight = (put: Put, day: string, more = "") => `(${put(day)}::date${more})::timestamp at time zone 'America/New_York'`;
+/** The events, called `t`, of the companies that a search means. Not every filing's company is in the list. */
+export const eventsOf = async (query: Query, q: string, put: Put) =>
+  `(t.cik = any(${put(await companies(query, q))}::bigint[]) or (t.cik is null and (t.ticker = ${put(q.toUpperCase())} or strpos(lower(t.company), ${put(q.toLowerCase())}) > 0)))`;
 
 const NUMBER = (field: string, from = "l") => `case when jsonb_typeof(${from}.payload->'${field}') = 'number' then (${from}.payload->>'${field}')::float8 end`;
 
@@ -118,14 +144,9 @@ export async function browse(query: Query, f: Filters): Promise<Rows> {
   const params: unknown[] = [];
   const put = (value: unknown) => `$${params.push(value)}`;
   const where: string[] = [];
-  if (f.q) {
-    const found = `t.cik = any(${put(await companies(query, f.q))}::bigint[])`;
-    // Not every filing's company is in the list.
-    where.push(f.table === "events" ? `(${found} or (t.cik is null and (t.ticker = ${put(f.q.toUpperCase())} or strpos(lower(t.company), ${put(f.q.toLowerCase())}) > 0)))` : found);
-  }
-  const midnight = (day: string, more = "") => `(${put(day)}::date${more})::timestamp at time zone 'America/New_York'`;
-  if (f.from) where.push(time ? `${time} >= ${midnight(f.from)}` : `t.date >= ${put(f.from)}`);
-  if (f.to) where.push(time ? `${time} < ${midnight(f.to, " + 1")}` : `t.date <= ${put(f.to)}`);
+  if (f.q) where.push(f.table === "events" ? await eventsOf(query, f.q, put) : `t.cik = any(${put(await companies(query, f.q))}::bigint[])`);
+  if (f.from) where.push(time ? `${time} >= ${midnight(put, f.from)}` : `t.date >= ${put(f.from)}`);
+  if (f.to) where.push(time ? `${time} < ${midnight(put, f.to, " + 1")}` : `t.date <= ${put(f.to)}`);
   if (f.type) where.push(type ? type + put(f.type) : "t.split_ratio is not null");
   const rows = await query(`${select}${where.length ? ` where ${where.join(" and ")}` : ""} order by ${order} limit ${PAGE_ROWS + 1} offset ${(f.page - 1) * PAGE_ROWS}`, params);
   return { table: f.table, rows: rows.slice(0, PAGE_ROWS), more: rows.length > PAGE_ROWS && f.page < LAST_PAGE } as Rows;
