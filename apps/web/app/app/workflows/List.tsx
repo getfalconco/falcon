@@ -14,6 +14,7 @@ import { DISCLAIMER, Fact, NO_DATA, TOO_FEW, Tinted, judged, period, plural, sin
 import Notice from "./Notice";
 import { useData } from "./data";
 import type { Run } from "./evidence";
+import { EXAMPLES } from "./examples";
 import { BOX_WIDTH, estimatedHeight, missing, placed, withoutData } from "./flow";
 import { pastOf, questionOf, runningOf, withShown } from "./follow";
 import { NAME_LENGTH, newWorkflow, type Flow, type Kind, type Workflow } from "./model";
@@ -230,10 +231,30 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
           </ul>
         )}
         {none && (
-          <div className={styles.empty}>
-            <p>No workflows yet.</p>
-            {start}
-          </div>
+          <>
+            <div className={styles.empty}>
+              <p>No workflows yet.</p>
+              {start}
+            </div>
+            <section className={styles.examples} aria-labelledby="examples">
+              <h2 id="examples">Or open a copy of one of these</h2>
+              <p>An example to learn from, not a recommendation.</p>
+              <ul className={styles.items}>
+                {EXAMPLES.map(({ name, about, flow }) => (
+                  <li key={name} className={`${styles.item} ${styles.example}`}>
+                    <Preview flow={flow} />
+                    <div className={styles.itemName}>
+                      <h3>{name}</h3>
+                      <p>{about}</p>
+                    </div>
+                    <button type="button" className={shared.filter} aria-label={`Open a copy: ${name}`} onClick={() => make(newWorkflow(nextId(), name, flow), true)}>
+                      Open a copy
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>
         )}
       </div>
       {deleting && (
