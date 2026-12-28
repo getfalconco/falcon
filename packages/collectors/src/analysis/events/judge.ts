@@ -4,7 +4,7 @@ import { htmlBlocks, pressRelease, type StoredDoc } from "../../shared/edgar.ts"
 import { officerChange } from "./officer.ts";
 import { judgeOffering, prospectusDate } from "./offering.ts";
 import { BUYBACK_MIN, DROP_NAMES, DROP_SIC, FIRST_TYPES, FOREIGN, FUND_FILE_NUMBER, ITEM_RULES, LAST_TYPES, LATE, OFFERING, OLD_NEWS, OTHER_FORMS, PHRASE_RULES, SHELL, type ItemRule, type Outcome, type Strength } from "./rules.ts";
-import { coverDate, evidence, firstDate, itemSections, itemText, sentencesOf } from "./text.ts";
+import { coverDate, evidence, firstDate, itemSections, itemText, reported, sentencesOf } from "./text.ts";
 
 /** A row of `collect filings` (its FilingRow), as far as the rules read it. */
 export type Filing = {
@@ -86,8 +86,10 @@ const smallBuyback = (m: Match, capUsdBn: number | null) => {
 type Verdict = Match | { routine: string } | null;
 
 function phraseMatch(item: string, sentences: readonly string[], capUsdBn: number | null): Verdict {
+  // A phrase counts only in the part of a sentence that says something happened; `not` and the quote see all of it.
+  const facts = sentences.map((full) => ({ full, said: reported(full) })).filter((x) => x.said && !OLD_NEWS.test(x.full));
   const hits = PHRASE_RULES.flatMap((p) => {
-    const said = sentences.filter((x) => p.match.test(x) && !p.not?.test(x) && !OLD_NEWS.test(x));
+    const said = facts.filter((x) => p.match.test(x.said) && !p.not?.test(x.full)).map((x) => x.full);
     const s = said.find((x) => x.length >= 40) ?? said[0];
     return s ? [{ rule: `${item} phrase: ${p.id}`, type: p.type, strength: p.strength as Strength, reason: p.why, evidence: s }] : [];
   });
@@ -97,7 +99,7 @@ function phraseMatch(item: string, sentences: readonly string[], capUsdBn: numbe
 
 function itemMatch(rule: ItemRule, f: Filing, paras: readonly string[], sentences: () => string[], capUsdBn: number | null): Verdict {
   const year = Number(f.publishedAt.slice(0, 4));
-  const text = paras.join("\n");
+  const text = sentencesOf(paras).map(reported).join("\n");
   const base = { rule: `item ${rule.item}`, type: rule.type, reason: rule.why };
   const of = (o: Outcome, m: Omit<Match, "strength">): Verdict => (o === "drop" ? { routine: m.type } : { ...m, strength: o });
   if (rule.outcome === "officer") {
@@ -148,7 +150,10 @@ function judgeForeign(f: Filing, blocks: readonly string[], release: string | nu
   if (!matches.length) return { kept: false, reason: FOREIGN.dropped };
   const sorted = strongest(matches);
   const near = (d: string | null) => (d && d <= dayOf(f.publishedAt, 1) && d >= dayOf(f.publishedAt, -30) ? d : null);
-  const date = near(firstDate(sorted[0]!.evidence ?? "")) ?? [...own, ...(exhibit ?? []).slice(0, 30)].map((b) => near(firstDate(b))).find((d) => d) ?? null;
+  // An agreement can be reported months later: the day its own sentence opens with stands, however old.
+  const told = /^on /i.test(sorted[0]!.evidence ?? "") ? firstDate(sorted[0]!.evidence!.slice(0, 30)) : null;
+  const opens = told && told <= dayOf(f.publishedAt) && told >= dayOf(f.publishedAt, -180) ? told : null;
+  const date = near(firstDate(sorted[0]!.evidence ?? "")) ?? opens ?? [...own, ...(exhibit ?? []).slice(0, 30)].map((b) => near(firstDate(b))).find((d) => d) ?? null;
   return { kept: true, matches: sorted, happened: date ? { date, basis: "first date in the report" } : NOT_FOUND };
 }
 

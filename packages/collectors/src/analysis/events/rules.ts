@@ -58,19 +58,30 @@ const LOAN: TextException = {
   why: "Ordinary borrowing.",
 };
 
+/** Item 1.02 is also used for a debt that was paid back: nothing was lost. */
+const REPAID: TextException = {
+  id: "repaid",
+  when: /\b(?:re|pre)?paid\b[^.]{0,60}\bin full\b|\b(?:repaid|prepaid|redeemed|repayment|prepayment|pay[- ]?off|satisfaction and discharge)\b[^.]{0,120}\b(?:notes?|debentures|loans?|borrowings|indebtedness|credit (?:agreement|facility)|indenture)\b|\b(?:notes?|debentures|loans?|borrowings|indebtedness|credit (?:agreement|facility)|indenture)\b[^.]{0,120}\b(?:repaid|prepaid|redeemed|paid off|satisfied and discharged)\b/i,
+  unless: /\b(?:forbear\w*|going concern|chapter 11|(?:notice of|existing|specified) (?:events? of )?defaults?|(?:license|collaboration|supply|merger|distribution|services|development) agreement|plan of merger|(?:terminat\w+|end\w*)\b[^.]{0,80}\b(?:joint venture|securities purchase agreement|lease))\b/i,
+  then: "drop",
+  type: "debt repaid",
+  why: "The agreement ended because its debt was paid back.",
+};
+
 /** Item 1.01 is a mixed bag: what kind of agreement it is, by the agreement's name. */
 const AGREEMENTS: readonly TextException[] = [
   LOAN,
   { id: "merger", when: /\b(?:entered into|execut\w+|submitted|delivered)\b[\s\S]{0,400}?\b(?:plan of merger|merger agreement|business combination agreement|put option agreement|scheme of arrangement|arrangement agreement)\b/i, then: "medium", type: "takeover or merger", why: "The company signed a merger or takeover agreement, or changed one." },
   { id: "at-the-market", when: /\b(?:at[- ]the[- ]market|equity distribution agreement|(?:open market |controlled equity )sale(?:s)? agreement)\b/i, unless: /\b(?:securities purchase agreement|underwriting agreement)\b/i, then: "drop", type: "at-the-market program", why: "Shares may be sold bit by bit, or not at all." },
   { id: "offering", when: /\b(?:underwriting agreement|placement agency agreement|placement agent agreement|registered direct)\b/i, unless: /\b(?:senior|subordinated) (?:secured |unsecured )?notes\b/i, then: "medium", type: "share offering", why: "The company itself is selling new shares." },
-  { id: "private-sale", when: /\b(?:securities purchase agreement|subscription agreement|private placement)s?\b/i, then: "medium", type: "private share sale", why: "The company is selling shares, convertibles or warrants to chosen investors." },
+  // "pursuant to the Securities Purchase Agreement, dated May 13, 2025" is where older notes came from, not a sale.
+  { id: "private-sale", when: /(?<!\b(?:pursuant to|under|of|to) (?:the|that certain) )\b(?:securities purchase agreement|subscription agreement)s?\b|\b(?:securities purchase agreement|subscription agreement)s?\b(?!,? \(?dated)|\bprivate placement\b/i, then: "medium", type: "private share sale", why: "The company is selling shares, convertibles or warrants to chosen investors." },
   { id: "business", when: /\b(?:(?:asset|stock|share|equity|equity interest|unit|membership interest)s? (?:sale and )?purchase|purchase and sale|share exchange|contribution) agreements?\b|\bpurchase agreement\b[\s\S]{0,1500}\b(?:acquire|sell|purchase)\b[\s\S]{0,200}\b(?:business|equity interests|assets)\b/i, then: "medium", type: "business bought or sold", why: "The company agreed to buy or sell a business or assets." },
 ];
 
 export const ITEM_RULES: readonly ItemRule[] = [
   { item: "1.01", title: "Entry into a Material Definitive Agreement", type: "material agreement", outcome: "medium", why: "The company signed or changed a material agreement outside its ordinary business.", quote: /\b(entered into|executed|amend(?:ed|ment)|agreed)\b/i, except: AGREEMENTS },
-  { item: "1.02", title: "Termination of a Material Definitive Agreement", type: "agreement terminated", outcome: "strong", why: "A material agreement ended early.", quote: /\bterminat/i, except: [LOAN] },
+  { item: "1.02", title: "Termination of a Material Definitive Agreement", type: "agreement terminated", outcome: "strong", why: "A material agreement ended early.", quote: /\bterminat/i, except: [LOAN, REPAID] },
   { item: "1.03", title: "Bankruptcy or Receivership", type: "bankruptcy", outcome: "strong", why: "The company or its parent is in bankruptcy or receivership.", quote: /\b(chapter (?:7|11|15)|bankruptcy|receiver|petition|plan)\b/i },
   { item: "1.04", title: "Mine Safety - Reporting of Shutdowns and Patterns of Violations", type: "mine safety", outcome: "drop", why: "Mine safety report: not in the rules." },
   { item: "1.05", title: "Material Cybersecurity Incidents", type: "cyber incident", outcome: "strong", why: "The company found a cybersecurity incident to be material.", quote: /\b(incident|unauthorized|ransomware|breach)\b/i },
@@ -81,6 +92,7 @@ export const ITEM_RULES: readonly ItemRule[] = [
   { item: "2.05", title: "Costs Associated with Exit or Disposal Activities", type: "restructuring", outcome: "strong", why: "The company committed to a restructuring, closure or layoffs with material charges.", quote: /\b(workforce|restructur|reduc|clos(?:e|ure|ing)|exit|plan)\b/i },
   { item: "2.06", title: "Material Impairments", type: "impairment", outcome: "strong", why: "The company concluded it must take a material impairment charge.", quote: /\bimpairment/i },
   { item: "3.01", title: "Notice of Delisting or Failure to Satisfy a Continued Listing Rule or Standard; Transfer of Listing", type: "listing notice", outcome: "strong", why: "The stock breaks a listing rule, may be delisted, or changes exchange.", quote: /\b(notice|notif|letter|not in compliance|delist|minimum|withdraw|transfer)/i, except: [
+    { id: "merged", when: /\b(?:consummation|completion|closing|effectiveness|effective time) of the (?:\w+ )?(?:merger|arrangement|acquisition|transactions?)\b|\bas a result of the merger\b/i, unless: /\bnot in compliance\b|\bdeficien\w+|\bfail\w* to (?:meet|comply|satisfy)\b|\breceived (?:a|the)\b.{0,40}\b(?:notice|letter|notification)\b/i, then: "medium", type: "deal closed", why: "The company was bought, so its shares leave the exchange." },
     // Every such letter also explains what may come later (a second period, a hearings panel): `unless` lists facts only.
     { id: "price", when: /\b(?:minimum (?:closing )?bid price|bid price requirement|average closing price)\b/i, unless: /\b(?:received (?:a|the) (?:nasdaq )?(?:staff|delist(?:ing)?) determination|determined to (?:delist|commence)|determined that,? unless|commence proceedings|(?:is|was) not eligible for|requested a hearing|suspended trading|will be (?:suspended|delisted)|(?:minimum )?(?:stockholders|shareholders).? equity (?:requirement|of)|market value of (?:the company.s )?listed securities|timely fil\w*|transferred (?:the|its) listing|approv\w+\b.{0,250}\btransfer (?:the|its) listing)\b|\b5[45]50\(b\)/i, then: "medium", type: "price under $1 notice", why: "The stock traded under $1 for 30 sessions. The company has time to fix it; anyone could see it coming." },
   ] },
@@ -154,18 +166,36 @@ export const PHRASE_RULES: readonly PhraseRule[] = [
   {
     id: "drug-result", type: "drug news", strength: "medium",
     match: /\bmet (?:its|the|both|all)\b.{0,40}\b(?:primary|co-primary)\b|\b(?:FDA|Food and Drug Administration|European Commission)\b.{0,60}\b(?:approved|approval of|has granted|clears|cleared)\b|\b(?:topline|top-line) (?:results|data)\b|\b(?:positive|updated|interim|new)\b.{0,60}\b(?:data|results)\b.{0,120}\bphase (?:[1-4]|I{1,3}V?)\b/i,
-    not: /\b(?:FDA|EMA)-|\bcurrently conducting\b|\b(?:expect(?:s|ed)?|anticipat\w+|on track|plans?|will|planned|upcoming)\b.{0,60}\b(?:topline|top-line)\b/i,
+    not: /\b(?:FDA|EMA)-|\b(?:not|never)\b.{0,30}\b(?:FDA|approv\w+|clear(?:ed|ance))\b|\bcurrently conducting\b|\b(?:expect(?:s|ed)?|anticipat\w+|on track|plans?|will|planned|upcoming)\b.{0,60}\b(?:topline|top-line)\b/i,
     why: "Trial results or a regulator's decision on a drug or device.",
     yes: ["The Phase 3 trial met its primary endpoint.", "The FDA has approved the drug for adults.", "Company Announces Positive Topline Results from Phase 2 Study"],
-    no: ["The company expects to report topline data in 2027.", "The company held a call on its Phase 2 trial."],
+    no: ["The company expects to report topline data in 2027.", "The company held a call on its Phase 2 trial.", "The device is investigational and is not FDA approved."],
   },
   {
     id: "merger", type: "takeover or merger", strength: "medium",
     match: /\b(?:merger agreement|agreement and plan of merger|definitive agreements? (?:to (?:acquire|be acquired|sell|merge)|under which|for the (?:sale|acquisition))|announc\w* (?:the )?(?:proposed )?(?:acquisition of|merger with|sale of (?:its|the))|agreed to (?:sell|acquire) (?:its|all|the|100%).{0,80}\b(?:business|division|segment|subsidiary|shares|company|stake)|to be acquired by|tender offer|take[- ]private|non-binding (?:proposal|offer|indication of interest)|unsolicited (?:proposal|offer))\b/i,
-    not: /\b(?:notes|debentures|forward-looking|no assurance|business combination agreement|clos(?:es|ing) of|complet(?:es|ed|ion)|pursuant to (?:that certain|the) (?:agreement|merger))\b/i,
+    not: /\bacquisition of (?:\w+ ){0,3}(?:shares|securities|right-of-use assets?)\b|\b(?:notes|debentures|forward-looking|no assurance|business combination agreement|clos(?:es|ing) of|complet(?:es|ed|ion)|pursuant to (?:that certain|the) (?:agreement|merger))\b/i,
     why: "A takeover, merger or sale of the company or a large business.",
     yes: ["Acme entered into a definitive agreement to acquire Beta Corp.", "The board received a non-binding proposal from its largest holder.", "Acme to be Acquired by Beta for $20 per Share", "The Company agreed to sell its water transfer business."],
-    no: ["The company began a tender offer for its 5% notes."],
+    no: ["The company began a tender offer for its 5% notes.", "Acme Announces Acquisition of Shares by Chief Executive Officer"],
+  },
+  {
+    // An 8-K has item 1.01 for this; a 6-K only its words.
+    id: "business", type: "business bought or sold", strength: "medium",
+    match: /\bentered into\b.{0,120}\b(?:asset|share|stock|(?:equity|membership) interests?) (?:sale and )?(?:purchase|transfer) agreement\b|\bagree(?:d|s) to (?:acquire|purchase|sell)\b.{0,60}\b(?:\d+(?:\.\d+)?%|all) of the\b.{0,60}\b(?:equity|shares?|share capital|assets)\b/i,
+    not: /\b(?:investors?|purchasers|subscribers?)\b/i,
+    why: "The company agreed to buy or sell a business or assets.",
+    yes: ["Acme entered into a Share Purchase Agreement with Mr. Doe.", "The Company agreed to acquire 100% of the issued and outstanding equity interests of Beta."],
+    no: ["Acme entered into a share purchase agreement with certain investors.", "Acme entered into an employment agreement with Mr. Doe."],
+  },
+  {
+    // The same for shares, warrants and convertible notes sold to chosen investors.
+    id: "private-sale", type: "private share sale", strength: "medium",
+    match: /\bentered into\b.{0,200}\b(?:(?:securities|note) purchase|subscription|(?:standby )?equity (?:line|purchase)) agreements?\b|\bentered into\b.{0,80}\bpurchase agreement\b.{0,300}\bsell\b.{0,120}\b(?:ordinary shares|common (?:stock|shares)|ADSs|American depositary)\b|\bentered into\b.{0,80}\b(?:share|stock) purchase agreements?\b.{0,80}\b(?:investors?|purchasers|subscribers?)\b/i,
+    not: /\bsenior (?:secured |unsecured )?notes\b|\bto acquire\b|\bwas filed\b/i,
+    why: "The company is selling shares, convertibles or warrants to chosen investors.",
+    yes: ["Acme entered into a Securities Purchase Agreement with an institutional investor.", "Acme entered into a purchase agreement under which it has the right to sell up to $30,000,000 of its ordinary shares."],
+    no: ["Acme entered into a purchase agreement for a new plant."],
   },
   {
     id: "strategic-review", type: "strategic review", strength: "medium",
@@ -178,10 +208,10 @@ export const PHRASE_RULES: readonly PhraseRule[] = [
   {
     id: "guidance", type: "guidance change", strength: "medium",
     match: /\b(?:rais|lower|cut|reduc|increas|updat|revis|withdr[ae]w|suspend)\w*\b.{0,60}\b(?:guidance|outlook|forecast)\b|\bpreliminary\b.{0,60}\b(?:results|revenue|sales)\b/i,
-    not: /\b(?:reaffirm|reiterat|maintain|undertakes? no|obligation)\w*\b/i,
+    not: /\b(?:ratings?|Moody.s|Fitch|S&P)\b.{0,60}\boutlook\b|\boutlook\b.{0,60}\b(?:ratings?|Moody.s|Fitch|S&P)\b|\bresults of (?:\w+ ){0,5}(?:offer(?:ing)?|tender|vot(?:e|ing)|meeting|trial|study)\b|\b(?:reaffirm|reiterat|maintain|undertakes? no|obligation)\w*\b/i,
     why: "The company changed its forecast or gave early results.",
     yes: ["Acme lowers full-year 2026 revenue guidance.", "Acme Announces Preliminary Fourth Quarter Revenue"],
-    no: ["Acme reaffirms its full-year guidance.", "The company undertakes no obligation to update its outlook."],
+    no: ["Acme reaffirms its full-year guidance.", "The company undertakes no obligation to update its outlook.", "Acme Announces Preliminary Results of Notes Offering", "The agency revised the company's rating outlook to stable."],
   },
   {
     id: "buyback", type: "buyback", strength: "medium",
@@ -223,18 +253,20 @@ export const PHRASE_RULES: readonly PhraseRule[] = [
   },
   {
     id: "share-offering", type: "share offering", strength: "medium",
-    match: /\b(?:pric(?:ed|ing|es)|commenc\w+|launch\w*|proposed)\b.{0,100}\boffering\b.{0,120}\b(?:common (?:stock|shares)|ordinary shares|shares|ADSs|American depositary)\b|\b(?:registered direct offering|private placement|public offering of (?:common|ordinary))\b|\bunderwriting agreement\b.{0,500}\bshares of (?:its|the company.s|our) common stock\b/i,
-    not: /\b(?:notes|resale|preferred|will be (?:filed|available))\b/i,
+    match: /\b(?:pric(?:ed|ing|es)|commenc\w+|launch\w*|proposed)\b.{0,100}\boffering\b.{0,120}\b(?:common (?:stock|shares)|ordinary shares|shares|ADSs|American depositary)\b|\b(?:registered direct offering|public offering of (?:common|ordinary))\b|\b(?:clos|complet|announc|pric|enter|upsiz|launch|commenc|conduct|sold|sell|sale|issu)\w*\b.{0,120}\bprivate placement\b|\bprivate placement\b.{0,120}\b(?:shares|units|warrants|common stock|ADSs|convertible)\b|\bunderwriting agreement\b.{0,500}\bshares of (?:its|the company.s|our) common stock\b/i,
+    not: /\b(?:notes|resale|preferred|will be (?:filed|available)|exempt\w*)\b/i,
     why: "The company is selling new shares.",
     yes: ["Acme Announces Pricing of $50 Million Public Offering of Common Stock", "Acme entered into a registered direct offering."],
-    no: ["Acme priced its offering of $500 million senior notes."],
+    no: ["Acme priced its offering of $500 million senior notes.", "Offered by private placement, the certificate can be bought through a bank.", "The shares were issued in a private placement in reliance on an exemption from registration."],
   },
   {
     id: "reverse-split", type: "reverse split", strength: "medium",
-    match: /\breverse (?:stock|share) split\b|\bshare consolidation\b/i,
+    match: /\breverse (?:stock|share) split\b|\bshare consolidation\b|\bshares\b.{0,120}\bbe consolidated\b/i,
+    // Share numbers "as adjusted to reflect" a known split, or a split as one way to cure a listing problem.
+    not: /\b(?:alternatives|options|actions?|such as|if necessary|intention)\b.{0,200}\breverse (?:stock |share )?split\b|\b(?:shares|numbers?|prices?|per[- ]share|amounts?|statements|warrants?|repurchases|retro\w+)\b.{0,200}\b(?:reflect\w*|g[ia]v(?:e|es|en|ing)|adjusted|restated)\b.{0,80}\b(?:split|consolidation)\b|\b(?:split|consolidation)\b.{0,200}\badjusted\b/i,
     why: "The company is combining its shares.",
     yes: ["The 1-for-20 reverse stock split takes effect on Monday."],
-    no: ["The two-for-one stock split takes effect on Monday."],
+    no: ["The two-for-one stock split takes effect on Monday.", "Share numbers do not give effect to the share consolidation approved in October.", "All share numbers reflect the 1-for-10 reverse stock split of October 26, 2026.", "The company is looking at all alternatives to regain compliance, including a reverse stock split."],
   },
   {
     id: "probe", type: "investigation", strength: "medium",
@@ -246,16 +278,16 @@ export const PHRASE_RULES: readonly PhraseRule[] = [
   },
   {
     id: "listing", type: "listing notice", strength: "strong",
-    match: /\b(?:not in compliance|noncompliance|delist\w*)\b.{0,160}\b(?:Nasdaq|NYSE|New York Stock Exchange|listing)\b|\b(?:Nasdaq|NYSE|New York Stock Exchange)\b.{0,160}\b(?:not in compliance|noncompliance|delist\w*)\b/i,
-    not: /\b(?:regain|voluntar)\w*\b|^(?!.*determin).*\b(?:minimum (?:closing )?bid price|average closing price)\b/i,
+    match: /\b(?:(?:not in|out of) compliance|noncompliance|delist\w*)\b.{0,160}\b(?:Nasdaq|NYSE|New York Stock Exchange|listing)\b|\b(?:Nasdaq|NYSE|New York Stock Exchange)\b.{0,160}\b(?:(?:not in|out of) compliance|noncompliance|delist\w*)\b|\breceived\b.{0,120}\b(?:letter|notice|notification)\b.{0,120}\b(?:Nasdaq|NYSE|New York Stock Exchange)\b.{0,300}\b(?:(?:did|does|do) not|no longer|fail\w* to) (?:satisf\w+|meets?|compl\w+)\b|\bHearings? Panel\b.{0,80}\b(?:extend|extension|exception)\b/i,
+    not: /(?<!\bnot )\bregained\b|\bvoluntar\w*\b|\bnot (?:result in|lead to|delist|be delisted|(?:a notice )?of imminent)\b|\bdelisting\b.{0,40}\b(?:could|would|may|might)\b|^(?!.*determin).*\b(?:minimum (?:closing )?bid price|average closing price)\b/i,
     why: "The stock breaks a listing rule or may be delisted.",
-    yes: ["Nasdaq notified the company that it is not in compliance with the rule on timely reports.", "The NYSE determined to delist the shares because the average closing price was too low."],
-    no: ["The company regained compliance and Nasdaq closed the matter; delisting is no longer a risk."],
+    yes: ["Nasdaq notified the company that it is not in compliance with the rule on timely reports.", "The NYSE determined to delist the shares because the average closing price was too low.", "On December 9, 2026, the company received a letter from Nasdaq indicating that its shareholders' equity did not satisfy the continued listing requirement."],
+    no: ["The company regained compliance and Nasdaq closed the matter; delisting is no longer a risk.", "The Notice does not result in the immediate delisting of the shares from the NYSE."],
   },
   {
     id: "price-notice", type: "price under $1 notice", strength: "medium",
     match: /\b(?:notif\w+|notice|letter|not in compliance)\b.{0,400}\b(?:minimum (?:closing )?bid price|average closing price)\b/i,
-    not: /\b(?:regain|determin)\w*\b/i,
+    not: /(?<!\bnot )\bregained\b|\bdetermin\w*\b/i,
     why: "The stock traded under $1 for 30 sessions. The company has time to fix it; anyone could see it coming.",
     yes: ["Nasdaq notified the company that it is not in compliance with the minimum bid price rule."],
     no: ["The company regained compliance with the minimum bid price rule after the notice."],

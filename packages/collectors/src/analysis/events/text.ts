@@ -82,15 +82,38 @@ export function splitSentences(para: string): string[] {
 
 export const sentencesOf = (paras: readonly string[]): string[] => paras.flatMap(splitSentences);
 
+/* ------------------------------------------------------------------ said, or only possible */
+
+/** The whole sentence is a condition, a definition or a disclaimer; "(ii) and" may stand before its first word. */
+const POSSIBLE = new RegExp(
+  String.raw`^(?:[(]?[a-z0-9]{1,4}[).]\s+|[•●▪]\s*)?(?:(?:and|or|but|however|accordingly|therefore|in addition|additionally),?\s+)?(?:if|unless|in the event|in case|should (?:the|we|any|our)|upon (?:the |an |any )?(?:occurrence|event|failure))\b` +
+    String.raw`|^["“][^"”]{2,80}["”] (?:means|shall mean|has the meaning|refers to)\b|^risk factors?\b|["“]risk factors|\brisk factors? (?:include|section|described|discussed|set forth|contained|identified)\b|\brisks and uncertainties\b|\bno assurances?\b|\bcannot (?:assure|guarantee|predict|be certain)\b|\bactual results\b.{0,80}\bdiffer\b`,
+  "i",
+);
+/** A contract's own terms, to the end of the sentence: when it may end, what a side may ask for. */
+const TERMS = /\b(?:may|can|shall|will) (?:also )?(?:be )?terminated?\b[^.]{0,80}\b(?:by|if|upon|prior to|at any time|in the event)\b[\s\S]*|\bterminates? (?:automatically )?(?:upon|if|on the earl)[\s\S]*|\b(?:has|have|had|with) the (?:right|option)\b[^.]{0,120}\bto (?:terminate|require|redeem|convert)\b[\s\S]*|\b(?:events? of default|termination events?|lapse events?) (?:include|means?)\b[\s\S]*/i;
+/** A clause that says what may happen, with its "(i) ...; (ii) ..." list. "If any" and "if thought fit, approve" are figures of speech. */
+const CONDITION = /(?<!\b(?:as|even) )\b(?:if(?! (?:any|applicable|necessary|required|thought fit|deemed)\b)|unless|in the event|in case|upon the occurrence|whether)\b(?:[^;]|;(?=\s*(?:and |or )?\())*/gi;
+/** Small letters only: "May 4" is a date. */
+const MODAL = /\b(?:may|might|could)\b[^,;]*/g;
+
+/** The part of a sentence that says something happened: conditions, contract terms, definitions and risks are cut. Empty when no statement is left. */
+export function reported(sentence: string): string {
+  if (POSSIBLE.test(sentence)) return "";
+  const said = sentence.replace(TERMS, " ").replace(CONDITION, " ").replace(MODAL, " ").trimEnd();
+  return said.length < sentence.length && said.length < 30 ? "" : said;
+}
+
 const POINTER = /^(?:the )?(?:information|disclosure|text)s? (?:set forth|contained|included|required|provided|in|under|regarding|disclosed|described|and)\b|^(?:reference is made|see item|to the extent required|as previously (?:disclosed|reported|announced))\b|\bis (?:hereby )?incorporated (?:herein )?by reference\b|\bshall not be deemed\b|\bnot (?:purport to be )?(?:complete|a complete)\b|\bforward[- ]looking\b|^\(?[a-z0-9]{1,3}[).]?$/i;
 
-/** One sentence copied from the text: the first that has `quote`'s words, else the first real one; history (only years before `year`) comes last. Null when there is none. */
+/** One sentence copied from the text: the first that has `quote`'s words, else the first real one; history (only years before `year`) and mere conditions come last. Null when there is none. */
 export function evidence(paras: readonly string[], quote?: RegExp, year = 0): string | null {
   const all = sentencesOf(paras).filter((s) => s.length >= 40);
   const old = (s: string) => { const ys = [...s.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) => Number(m[0])); return ys.length > 0 && Math.max(...ys) < year; };
   const plain = all.filter((s) => !POINTER.test(s));
   const recent = plain.filter((s) => !old(s));
-  const real = recent.length ? recent : plain;
+  const told = recent.filter((s) => reported(s));
+  const real = told.length ? told : recent.length ? recent : plain;
   return (quote && real.find((s) => quote.test(s))) ?? real[0] ?? all[0] ?? null;
 }
 
