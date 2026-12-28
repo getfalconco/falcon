@@ -1,0 +1,27 @@
+import "server-only";
+import pg from "pg";
+
+/** One read of the falcon schema. Values only ever go in `params`. */
+export type Query = <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]>;
+
+let pool: pg.Pool | null = null;
+
+/** Signs in as falcon_reader, which can read the falcon schema and nothing else. */
+function connection(): pg.Pool {
+  if (pool) return pool;
+  const url = process.env.FALCON_READER_DATABASE_URL;
+  if (!url) throw new Error("FALCON_READER_DATABASE_URL is not set");
+  const at = new URL(url);
+  const local = at.hostname === "localhost" || at.hostname === "127.0.0.1";
+  // pg takes sslmode in the address for a check against public CAs; Supabase signs with its own.
+  at.searchParams.delete("sslmode");
+  pool = new pg.Pool({ connectionString: at.toString(), ssl: local ? false : { rejectUnauthorized: false }, max: 2, connectionTimeoutMillis: 8_000, idleTimeoutMillis: 10_000, query_timeout: 10_000 });
+  // An idle connection that drops is replaced by the next query; without a listener it would end the process.
+  pool.on("error", () => undefined);
+  return pool;
+}
+
+export const isConnected = () => Boolean(process.env.FALCON_READER_DATABASE_URL);
+
+/** For the server only, and only for someone who is signed in: the data's licences do not allow passing it on. */
+export const read: Query = async (sql, params) => (await connection().query(sql, params)).rows;

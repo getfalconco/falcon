@@ -25,6 +25,8 @@ export type { CrossingRecord, RunRecord } from "./sources/chokepoints/types.ts";
 export { classifyNews, planClassification, type ClassifyOptions, type ClassifyState } from "./analysis/classify/run.ts";
 export type { ClassificationRecord } from "./analysis/classify/classify.ts";
 export type { Story } from "./analysis/classify/stories.ts";
+export { collectEvents, type DroppedRow, type EventRow, type EventsOptions, type EventsResult } from "./analysis/events/run.ts";
+export { finnhubNews } from "./analysis/events/news.ts";
 export { estimateProcessing, processStories, type ProcessInput, type ProcessOptions } from "./analysis/process/run.ts";
 export type { ProcessData, ProcessUniverse } from "./analysis/process/data.ts";
 export type { Analyzed } from "./analysis/process/dedupe.ts";

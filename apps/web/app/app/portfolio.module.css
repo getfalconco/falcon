@@ -1,0 +1,1529 @@
+/* The Portfolio Overview page. Its frame, rail and colors are in app.module.css. */
+
+/* Title row */
+.head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  min-height: 60px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.head h1 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.headControls {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.accounts,
+.square {
+  border: 1px solid var(--control-line);
+}
+
+.accounts {
+  display: flex;
+  height: 26px;
+  border-radius: 5px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.accounts button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px;
+  color: var(--label);
+  white-space: nowrap;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.accounts button + button {
+  border-left: 1px solid var(--control-line);
+}
+
+.accounts button[aria-pressed="true"] {
+  background: var(--control-on);
+  color: #262626;
+}
+
+.accounts button:not([aria-pressed="true"]):hover {
+  background: var(--control);
+  color: #262626;
+}
+
+.square {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 3px;
+  background: var(--control);
+  color: #262626;
+  transition: background 160ms ease;
+}
+
+.square:hover {
+  background: var(--control-on);
+}
+
+/* Turns, or dims for those who prefer less motion, until the end of the turn in which the load is done. */
+.refreshIcon {
+  display: block;
+}
+
+.refreshIcon[data-turning] {
+  animation: turn 700ms ease-in-out infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refreshIcon[data-turning] {
+    animation-name: dim;
+  }
+}
+
+@keyframes dim {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.refreshFailed {
+  color: var(--loss);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.head,
+.body {
+  --label: #6b6b6b;
+  --control: #f1f1f1;
+  --control-on: #e2e2e2;
+  --control-line: rgba(0, 0, 0, 0.13);
+  --gain: #2c7a34;
+  --gain-soft: #e4f1e2;
+  --gain-line: #4a8a4f;
+  --loss: #a8442f;
+  --loss-soft: #f4deda;
+  --loss-line: #a2503f;
+  --flat-line: #7a7a7a;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.gain {
+  color: var(--gain);
+}
+
+.loss {
+  color: var(--loss);
+}
+
+/* A ticker or contract, tinted by today's sign. */
+.ticker {
+  padding: 2px 5px;
+  border-radius: 3px;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ticker.gain,
+.percentChip.gain {
+  background: var(--gain-soft);
+}
+
+.ticker.loss,
+.percentChip.loss {
+  background: var(--loss-soft);
+}
+
+.ticker.flat,
+.percentChip.flat {
+  background: var(--control);
+}
+
+/* Stats strip */
+.strip {
+  display: flex;
+  align-items: flex-end;
+  padding: 10px 18px 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.total {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 352px;
+  margin-right: 14px;
+}
+
+.label {
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.total .label + .label {
+  margin-top: 6px;
+}
+
+.valueLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* What kind of portfolio this is. */
+.note {
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--control);
+  font-size: 11px;
+}
+
+.valueLabel .note:first-of-type {
+  margin-left: 4px;
+}
+
+.value {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-top: 6px;
+  color: var(--label);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 18px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.value strong {
+  color: #262626;
+  font-weight: 600;
+}
+
+.currency {
+  margin-right: 3px;
+}
+
+.change {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.period {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* The same strip for one selected position: as tall with a chip in it as with the change. */
+.stock .value {
+  min-height: 26px;
+}
+
+.stockName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stockName .ticker {
+  padding-block: 0;
+}
+
+.stockName strong {
+  overflow: hidden;
+  color: #262626;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.small {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-block: -2px;
+  border-radius: 4px;
+  color: #3a3a3a;
+}
+
+.small:hover {
+  background: var(--control-on);
+}
+
+.scroller {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  /* Not padding: the script compares this box's width with the metrics'. */
+  margin-left: 33px;
+}
+
+.scroller::before {
+  position: absolute;
+  left: -33px;
+  width: 1px;
+  height: 30px;
+  background: rgba(0, 0, 0, 0.14);
+  content: "";
+}
+
+.scrollView {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.scrollView::-webkit-scrollbar,
+.toolbarGroup::-webkit-scrollbar {
+  display: none;
+}
+
+.scrollView:focus-visible,
+.tableBox:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+.metrics {
+  display: flex;
+  gap: 32px;
+  width: max-content;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.metricValue {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #262626;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.metricValue .ticker {
+  line-height: 16px;
+}
+
+.arrows {
+  display: flex;
+  flex: none;
+  gap: 5px;
+}
+
+.arrows button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(0, 0, 0, 0.3);
+  border-radius: 50%;
+  color: #3a3a3a;
+  transition:
+    background 160ms ease,
+    opacity 160ms ease;
+}
+
+.arrows button:hover {
+  background: var(--control);
+}
+
+.arrows button[aria-disabled="true"] {
+  background: none;
+  opacity: 0.35;
+}
+
+/* Small bordered buttons, alone or joined */
+.filter,
+.calendar,
+.joined {
+  flex: none;
+  height: 25px;
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  background: var(--control);
+  color: #3a3a3a;
+  white-space: nowrap;
+  transition: background 160ms ease;
+}
+
+.filter svg {
+  color: var(--label);
+  transition: transform 160ms ease;
+}
+
+.filter[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.filter[data-on] {
+  background: var(--control-on);
+  color: #262626;
+}
+
+.filter:hover,
+.calendar:hover {
+  background: var(--control-on);
+}
+
+/* While its menu is open a button has the color of the card, also under the pointer or with something chosen. */
+.filter[aria-expanded="true"],
+.menu {
+  border-color: var(--control-line);
+  background: var(--control);
+}
+
+.joined {
+  display: flex;
+  overflow: hidden;
+}
+
+.joined button {
+  padding: 0 10px;
+  color: var(--label);
+  white-space: nowrap;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.joined button + button {
+  border-left: 1px solid var(--control-line);
+}
+
+.joined button[aria-pressed="true"] {
+  background: var(--control-on);
+  color: #262626;
+}
+
+.joined button:not(:disabled, [aria-pressed="true"]):hover {
+  background: var(--control);
+  color: #262626;
+}
+
+.joined button:disabled:not([aria-pressed="true"]) {
+  color: #9a9a9a;
+}
+
+.calendar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  color: var(--label);
+  transition: background 160ms ease;
+}
+
+.expand {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 4px;
+  color: #3a3a3a;
+}
+
+.expand:hover {
+  background: var(--hover);
+}
+
+.expand:disabled {
+  background: none;
+  opacity: 0.35;
+}
+
+/* Chart */
+.chart {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px 18px 16px;
+  background: var(--page);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+
+/* The menu of a button above the chart. It belongs to the toolbar, so the scrolling row of buttons does not cut it. */
+.toolbar {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  z-index: 5;
+  min-width: 190px;
+  max-width: 100%;
+  max-height: min(420px, 70dvh);
+  overflow-y: auto;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  color: #262626;
+  font-size: 12.5px;
+  font-weight: 500;
+  outline: none;
+}
+
+.menuGroup {
+  padding: 4px;
+}
+
+.menuGroup + *:not(.menuNote),
+.menuNote + .menuGroup {
+  border-top: 1px solid var(--line);
+}
+
+.menuGroup button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.menuGroup button:not([aria-disabled="true"]):hover,
+.menuGroup button:focus-visible {
+  background: var(--control-on);
+}
+
+/* The quiet texts need more contrast on it. */
+.menuGroup button:not([aria-disabled="true"]):hover :is(.aside, small),
+.menuGroup button:focus-visible :is(.aside, small) {
+  color: #505050;
+}
+
+.menuGroup button:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+.menuGroup button[aria-disabled="true"] {
+  color: var(--label);
+}
+
+.check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 3px;
+  background: #ffffff;
+  color: #ffffff;
+}
+
+.check[data-on] {
+  border-color: #3d3d3d;
+  background: #3d3d3d;
+}
+
+.some {
+  width: 7px;
+  height: 2px;
+  background: #3d3d3d;
+}
+
+.optionName {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.optionName small {
+  display: block;
+  color: var(--label);
+  font-size: 11px;
+}
+
+.aside {
+  display: flex;
+  gap: 4px;
+  margin-left: 12px;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+
+.menuNote {
+  padding: 6px 12px 9px;
+  color: var(--label);
+  font-size: 11.5px;
+}
+
+.menuNote:only-child {
+  padding: 12px;
+}
+
+.swatch {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+/* Money in is filled with a plus, money out open with a minus. */
+.sign {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid #3d3d3d;
+  border-radius: 50%;
+  background: #3d3d3d;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sign[data-money="out"] {
+  background: #ffffff;
+  color: #3d3d3d;
+}
+
+.sign[data-money="both"] {
+  background: linear-gradient(90deg, #3d3d3d 50%, #6f6f6f 50%);
+}
+
+/* The chart under it does the pointing. */
+.mark {
+  position: absolute;
+  box-shadow: 0 0 0 1.5px var(--page);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.mark:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+.view svg[data-near]:not([data-dragging]) {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.markCard {
+  position: absolute;
+  z-index: 2;
+  padding: 4px;
+  border-radius: 5px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 2px 8px rgba(0, 0, 0, 0.14);
+  color: #262626;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.markCard > * {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.markCard b {
+  font-weight: 700;
+}
+
+.markCard > * > span:last-child:not(.sign) {
+  margin-left: auto;
+  color: var(--label);
+}
+
+.markCard .sign {
+  flex: none;
+  transform: scale(0.85);
+}
+
+.markCard[data-opened] {
+  max-height: 210px;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.markCard button:is(:hover, :focus-visible) {
+  background: var(--control);
+}
+
+.markCard button:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+/* Lines to compare with, and their names at the right */
+.compared path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.compared text {
+  fill: currentColor;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.noMatch span {
+  padding: 4px 10px;
+  background: var(--page);
+}
+
+.noMatch {
+  position: absolute;
+  inset: 0 60px 30px 0;
+  display: grid;
+  place-items: center;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.toolbarGroup {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.plot {
+  position: relative;
+  height: clamp(260px, 27vw, 380px);
+}
+
+/* What the chart is limited to. The plot gives up the room for it, so nothing below moves. */
+.showing {
+  display: flex;
+  gap: 8px;
+  height: 24px;
+  margin-top: -4px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.showing span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.showing button {
+  flex: none;
+  align-self: flex-start;
+  color: #262626;
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-underline-offset: 3px;
+}
+
+.showing button:hover {
+  text-decoration-color: currentColor;
+}
+
+.showing + .plot {
+  height: calc(clamp(260px, 27vw, 380px) - 20px);
+}
+
+/* Drawn at the size of its box, which must not depend on it. */
+.view {
+  position: absolute;
+  inset: 0;
+  -webkit-user-select: none;
+  user-select: none;
+  /* Sideways drags pick a range, up and down still scrolls the page. */
+  touch-action: pan-y;
+}
+
+.view:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+.view svg {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The loading state (useLoadingDots.ts): the old chart goes, dots take its place, the new one comes where they land. */
+.dots {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.view:is([data-stage="out"], [data-stage="loading"]) :is(svg, .rangeBar, .mark, .markCard) {
+  opacity: 0;
+  transition: opacity 130ms ease;
+}
+
+.view[data-stage="in"] svg {
+  animation: appear 120ms ease;
+}
+
+/* The line first, then the rest. */
+.view[data-stage="in"] :is(svg text, .grid, .late, .zeroLine, .endLine, .endTag, .zeroTag, .rangeBar, .mark, .compared) {
+  animation: appear 320ms ease-in;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.chart:fullscreen {
+  padding: 24px;
+}
+
+.chart:fullscreen .plot {
+  flex: 1;
+  height: auto;
+}
+
+.grid line {
+  stroke: rgba(0, 0, 0, 0.16);
+  stroke-dasharray: 1.5 2.5;
+}
+
+.zeroLine {
+  stroke: #6b6b6b;
+  stroke-dasharray: 2.5 2;
+}
+
+.endLine {
+  stroke: #9a9a9a;
+  stroke-dasharray: 3 3;
+}
+
+.axisText {
+  fill: #4d4d4d;
+}
+
+.dateText {
+  fill: #262626;
+  font-weight: 700;
+}
+
+.gainText {
+  fill: var(--gain);
+}
+
+.lossText {
+  fill: var(--loss);
+}
+
+.flatText {
+  fill: var(--label);
+}
+
+.endTag rect,
+.timeTag rect {
+  fill: #3d3d3d;
+}
+
+.zeroTag rect {
+  fill: #6f6f6f;
+}
+
+.endTag text,
+.timeTag text,
+.zeroTag text {
+  fill: #ffffff;
+}
+
+.crosshair {
+  stroke: #3d3d3d;
+  shape-rendering: crispEdges;
+}
+
+.hoverDot {
+  stroke: var(--page);
+  stroke-width: 2;
+}
+
+/* A picked range */
+.rangeEdge,
+.view svg[data-dragging] {
+  cursor: var(--cursor-resize-left-or-right);
+}
+
+.reach {
+  fill: transparent;
+}
+
+.grip {
+  fill: #ffffff;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.35));
+}
+
+/* The pointer goes through it, to the chart. */
+.rangeBar {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 2px 8px rgba(0, 0, 0, 0.1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.rangeMain {
+  display: flex;
+  flex: 1;
+}
+
+.rangeBeside {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 21px;
+  padding: 0 10px;
+  border-top: 1px solid var(--line);
+  background: #ffffff;
+  color: #262626;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rangeEnd {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: var(--label);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.rangeEnd strong {
+  color: #262626;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 17px;
+}
+
+.rangeChange {
+  display: grid;
+  flex: 1;
+  /* Between the two ends, though it is read after them. */
+  order: 1;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rangeEnd:nth-child(2) {
+  order: 2;
+}
+
+.rangeChange.flat {
+  background: var(--control);
+  color: #262626;
+}
+
+.rangeChange.gain {
+  background: var(--gain-soft);
+}
+
+.rangeChange.loss {
+  background: var(--loss-soft);
+}
+
+/* For screen readers only. */
+.announced {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.interval {
+  margin-top: 16px;
+  padding-left: 6px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Positions */
+.positions {
+  padding: 4px 20px 24px;
+}
+
+.positionsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.facts h2 {
+  margin-right: 4px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.facts b {
+  color: #262626;
+  font-weight: 500;
+}
+
+.fact {
+  padding: 1px 8px;
+  border-radius: 3px;
+  background: var(--control);
+}
+
+.weight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 0 4px;
+}
+
+.weightBar {
+  width: 64px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--control-on);
+}
+
+.weightBar span {
+  display: block;
+  height: 100%;
+  background: #b33419;
+}
+
+.tableBox {
+  position: relative;
+  overflow-x: auto;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 12.5px;
+}
+
+.symbolColumn {
+  width: 204px;
+}
+
+.table th,
+.table td {
+  height: 36px;
+  padding: 0 6px;
+  border-right: 1px solid #e2e2e2;
+  border-bottom: 1px solid #e2e2e2;
+  text-align: center;
+}
+
+.table tr > :last-child {
+  border-right: 0;
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.table tbody tr > * {
+  background: #ffffff;
+}
+
+.table tbody tr:nth-child(even) > * {
+  background: #f7f7f7;
+}
+
+/* A row that opens the signal behind it. */
+.table .opens {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.table .opens > * {
+  transition: background 160ms ease;
+}
+
+.table tbody .opens:hover > * {
+  background: var(--control);
+}
+
+/* The selected position, as if marked with a highlighter. */
+.table tbody tr[data-selected] > * {
+  background: #fff3b8;
+}
+
+.table tbody .opens[data-selected]:hover > * {
+  background: #ffefa3;
+}
+
+.opens th button {
+  display: block;
+  max-width: 100%;
+  font-weight: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* The whole row, not the button in it, shows the keyboard focus. */
+.opens:has(button:focus-visible) {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+.table .opens button:focus-visible {
+  outline: none;
+}
+
+/* As wide as the box, not the table, so it stays in the middle when the table scrolls sideways. */
+.noRows {
+  position: sticky;
+  left: 0;
+  padding: 30px 12px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+}
+
+/* Header: short dividers instead of full ones. */
+.table thead th {
+  position: relative;
+  height: 40px;
+  border-right: 0;
+  background: var(--control);
+}
+
+.table thead th:not(:last-child)::after {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 1px;
+  height: 12px;
+  background: #bdbdbd;
+  content: "";
+  transform: translateY(-50%);
+}
+
+.columnHead {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.log .columnHead {
+  color: #262626;
+  font-weight: 600;
+}
+
+.columnHead button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  color: #262626;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.columnHead .info {
+  position: relative;
+  color: var(--label);
+  cursor: var(--cursor-help);
+}
+
+.info::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  z-index: 2;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #262626;
+  color: #ffffff;
+  content: attr(aria-label);
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 120ms ease;
+  visibility: hidden;
+}
+
+.info:is(:hover, :focus-visible)::after {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* The symbol stays in view while the rest scrolls sideways. */
+.table .symbol {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 0 10px 0 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.table .symbol .columnHead {
+  justify-content: flex-start;
+}
+
+.symbolContent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.symbolContent .ticker {
+  flex: none;
+  line-height: 17px;
+}
+
+.company {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.numbers {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.number {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.percentChip {
+  display: inline-block;
+  min-width: 46px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+}
+
+.table .words {
+  overflow: hidden;
+  padding: 0 12px;
+  color: #3a3a3a;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The signal behind a trade or a position */
+.detail {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 64px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--page);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+  color: var(--text);
+  font-size: 13px;
+  cursor: var(--cursor-arrow);
+}
+
+.detail::backdrop {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.detailPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 18px 18px;
+}
+
+.detailHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.detailHead h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.detailHead p {
+  margin-top: 4px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.detailText h4 {
+  margin-bottom: 3px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.detailText p {
+  color: #262626;
+  line-height: 1.5;
+}
+
+.detailFacts {
+  border-top: 1px solid var(--line);
+}
+
+.detailFacts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.detailFacts > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.detailFacts dt {
+  flex: none;
+  color: var(--label);
+}
+
+.detailFacts dd {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.detailFacts a {
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-underline-offset: 3px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.detailFacts a:hover {
+  text-decoration-color: currentColor;
+}
+
+.detailFacts a:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+.detailFacts a svg {
+  display: inline;
+  margin-left: 5px;
+  vertical-align: -2px;
+}
+
+/* Phones: the value on its own row, and a slim symbol column so the rest has room to scroll. */
+@media (max-width: 640px) {
+  .strip {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding-inline: 14px;
+  }
+
+  .total {
+    min-width: 0;
+    margin-right: 0;
+  }
+
+  /* The labels under the name, and the plot gives up that room as well. */
+  .valueLabel {
+    flex-wrap: wrap;
+  }
+
+  .stock .stockName {
+    max-width: calc(100% - 52px);
+  }
+
+  .strip:has(.stock) + .chart .plot {
+    height: calc(clamp(260px, 27vw, 380px) - 20px);
+  }
+
+  .scroller {
+    margin-left: 0;
+  }
+
+  .scroller::before {
+    display: none;
+  }
+
+  .head,
+  .positions {
+    padding-inline: 14px;
+  }
+
+  /* Under the buttons, in the space the title row already has. */
+  .headControls {
+    position: relative;
+  }
+
+  .refreshFailed {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    font-size: 10.5px;
+    line-height: 14px;
+  }
+
+  .chart {
+    padding-inline: 14px;
+  }
+
+  .symbolColumn {
+    width: 116px;
+  }
+
+  .table .symbol {
+    padding: 0 8px;
+  }
+
+  .value {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .table .symbol .company {
+    display: none;
+  }
+
+  .symbolContent .ticker {
+    flex: initial;
+    margin-block: 4px;
+  }
+}

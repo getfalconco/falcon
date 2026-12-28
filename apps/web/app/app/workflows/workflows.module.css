@@ -1,0 +1,1361 @@
+/* The Workflows page. Its frame and rail are in app.module.css, its chips, menus and tables in portfolio.module.css. */
+
+.page {
+  /* The same as the Portfolio page has on its own parts (portfolio.module.css, .head and .body). */
+  --label: #6b6b6b;
+  --control: #f1f1f1;
+  --control-on: #e2e2e2;
+  --control-line: rgba(0, 0, 0, 0.13);
+  --gain: #2c7a34;
+  --gain-soft: #e4f1e2;
+  --loss: #a8442f;
+  --loss-soft: #f4deda;
+  /* Ink for what is chosen or lit; the yellow marks the way of a replay, as it marks a selected position there. */
+  --ink: #262626;
+  --marker: #fff3b8;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.page a {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.page a:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+.number {
+  font-family: var(--font-geist-mono), monospace;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.words {
+  color: #4a4a4a;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.trouble {
+  flex: none;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--marker);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 72px 20px;
+  color: var(--label);
+  font-weight: 500;
+  text-align: center;
+}
+
+.link {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* List */
+.listBody {
+  padding: 16px 20px 24px;
+}
+
+.listBody > .trouble {
+  margin-bottom: 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  padding-inline: 12px;
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.about > span {
+  display: flex;
+  gap: 6px;
+}
+
+.items {
+  overflow: hidden;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 148px minmax(180px, 1fr) 56px 84px 340px auto;
+  align-items: center;
+  gap: 24px;
+  min-height: 92px;
+  padding: 12px 16px 12px 12px;
+  transition: background 160ms ease;
+}
+
+.item + .item {
+  border-top: 1px solid #e2e2e2;
+}
+
+.item:not(.broken):hover {
+  background: #f7f7f7;
+}
+
+.broken {
+  grid-template-columns: 1fr auto;
+}
+
+.itemName h2 {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The whole row opens the workflow. */
+.itemName a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.itemName a:focus-visible {
+  outline: none;
+}
+
+.item:has(.itemName a:focus-visible) {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+.itemName p {
+  margin-top: 3px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.itemName .since {
+  color: var(--ink);
+}
+
+.itemResult {
+  display: flex;
+  gap: 28px;
+}
+
+.itemTools {
+  z-index: 1;
+  display: flex;
+  gap: 6px;
+}
+
+.state {
+  padding: 0 7px;
+  border-radius: 3px;
+  background: var(--control);
+  color: var(--label);
+  font-size: 12px;
+}
+
+.state[data-on] {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.preview {
+  display: block;
+  height: 68px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--page) radial-gradient(circle at 1px 1px, #dcdcd8 0.8px, transparent 1px) 0 0 / 9px 9px;
+}
+
+.preview svg {
+  width: 100%;
+  height: 100%;
+}
+
+.preview path {
+  fill: none;
+  stroke: #9a9a9a;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.preview rect {
+  fill: #ffffff;
+  stroke: #8a8a8a;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.preview rect[data-kind="event"] {
+  fill: #3d3d3d;
+  stroke: #3d3d3d;
+}
+
+.preview rect[data-kind="action"] {
+  fill: #dcdcdc;
+}
+
+.preview rect[data-kind="note"] {
+  stroke: #bdbdbd;
+  stroke-dasharray: 2 2;
+}
+
+.answers {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.answers .strong {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.answers .strong:hover {
+  background: #000000;
+}
+
+/* Editor: title row */
+.title,
+.switching {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.title {
+  flex: 1;
+}
+
+.title h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.title input {
+  max-width: 100%;
+  /* As wide as the name, where the browser can. */
+  field-sizing: content;
+  height: 28px;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  outline: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-overflow: ellipsis;
+  cursor: var(--cursor-text);
+  transition: border-color 160ms ease;
+}
+
+.title input:hover {
+  border-color: var(--control-line);
+}
+
+.title input:focus {
+  border-color: var(--muted);
+  background: #ffffff;
+}
+
+.version {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  color: var(--label);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.version:hover {
+  background: var(--control-on);
+}
+
+.version[aria-expanded="true"] {
+  background: var(--control);
+}
+
+.version svg {
+  transition: transform 160ms ease;
+}
+
+.version[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.switch > span:first-child {
+  min-width: 20px;
+  text-align: right;
+}
+
+.track {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 9px;
+  background: #b9b9b9;
+  transition: background 160ms ease;
+}
+
+.track::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 200ms var(--ease);
+  content: "";
+}
+
+.switch[aria-checked="true"] .track {
+  background: var(--ink);
+}
+
+.switch[aria-checked="true"] .track::after {
+  transform: translateX(14px);
+}
+
+.switch[aria-disabled="true"] {
+  color: #8a8a8a;
+}
+
+.switch[aria-disabled="true"] .track {
+  background: #dadada;
+}
+
+/* Editor: tools */
+.toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.toolGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The portfolio's buttons turn their icon when their menu opens; these icons are no arrows. */
+.toolbar button[aria-expanded] svg,
+.toolbar button svg {
+  transform: none;
+}
+
+.toolbar button[aria-disabled="true"] {
+  color: #a0a0a0;
+}
+
+.toolbar button[aria-disabled="true"] svg {
+  color: inherit;
+}
+
+.tools button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  padding: 0;
+  color: #3a3a3a;
+}
+
+.tools > * + button {
+  border-left: 1px solid var(--control-line);
+}
+
+.zoom {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  border-left: 1px solid var(--control-line);
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Canvas */
+.board {
+  position: relative;
+  flex: 1;
+  min-height: 160px;
+  overflow: hidden;
+}
+
+.board :global(.react-flow) {
+  --xy-edge-stroke: #a9a9a5;
+  --xy-edge-stroke-width: 1.4;
+  --xy-edge-stroke-selected: #262626;
+  --xy-connectionline-stroke: #262626;
+  --xy-connectionline-stroke-width: 1.4;
+  --xy-attribution-background-color: transparent;
+
+  color: var(--text);
+}
+
+.board :global(.react-flow__pane)::before,
+.board :global(.react-flow__node.draggable) {
+  cursor: var(--cursor-open-hand);
+}
+
+.board :global(.react-flow__pane.dragging)::before,
+.board :global(.react-flow__node.dragging) {
+  cursor: var(--cursor-closed-hand);
+}
+
+.board :global(.react-flow__pane.selection),
+.board :global(.react-flow__pane.selection)::before {
+  cursor: var(--cursor-cross);
+}
+
+.board :global(.react-flow__edge.selectable) {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.board :global(.react-flow__node):focus-visible {
+  border-radius: 10px;
+  outline: 2px solid var(--muted);
+  outline-offset: 3px;
+}
+
+.board :global(.react-flow__node.selected) .box {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.board :global(.react-flow__edge.selected) path:first-of-type,
+.board :global(.react-flow__edge):focus-visible path:first-of-type {
+  stroke-width: 2.2;
+}
+
+.board :global(.react-flow__edge-path) {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 200ms ease;
+}
+
+/* A line of the replay is drawn from its start to its end. */
+.board .lit :global(.react-flow__edge-path) {
+  stroke: var(--ink);
+  stroke-width: 2.2;
+  animation: draw 500ms ease-out;
+}
+
+.board .unlit :global(.react-flow__edge-path) {
+  stroke: #d6d6d2;
+}
+
+@keyframes draw {
+  from {
+    stroke-dasharray: 700;
+    stroke-dashoffset: 700;
+  }
+
+  to {
+    stroke-dasharray: 700;
+    stroke-dashoffset: 0;
+  }
+}
+
+.board :global(.react-flow__attribution) {
+  margin: 0;
+  padding: 2px 6px;
+  color: #8a8a8a;
+  font-size: 10px;
+}
+
+.board .handle {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid #8a8a86;
+  border-radius: 50%;
+  background: #ffffff;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+/* A larger area to take hold of. */
+.board .handle::after {
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  content: "";
+}
+
+.board .handle:global(.connectionindicator) {
+  cursor: var(--cursor-cross);
+}
+
+.board .handle:is(:hover, :global(.connectingfrom), :global(.valid)) {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+/* The two ways out of a split, named above the start of their lines. */
+.output {
+  position: absolute;
+  left: calc(100% + 9px);
+  color: var(--label);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  transform: translateY(calc(-100% - 5px));
+  pointer-events: none;
+}
+
+.start {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  color: var(--label);
+  font-size: 13.5px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.start button {
+  pointer-events: auto;
+}
+
+.start button[aria-expanded] svg {
+  transform: none;
+}
+
+/* Box */
+.node {
+  width: 300px;
+  transition: opacity 160ms ease;
+}
+
+.node[data-faded] {
+  opacity: 0.3;
+}
+
+.box {
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition:
+    border-color 200ms ease,
+    opacity 200ms ease;
+}
+
+.boxHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 8px 0 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--control);
+  transition: background 200ms ease;
+}
+
+.boxHead h3 {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.boxHead h3 span {
+  color: var(--label);
+  font-weight: 500;
+}
+
+.box[data-kind="event"] .boxHead {
+  background: #3d3d3d;
+  color: #ffffff;
+}
+
+.box[data-kind="event"] .boxHead h3 span,
+.box[data-kind="event"] .boxHead button {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.box[data-kind="event"] .boxHead button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Paper, not a part of the flow */
+.box[data-kind="note"] {
+  border-style: dashed;
+}
+
+.box[data-kind="note"] .boxHead {
+  border-bottom: none;
+  background: none;
+}
+
+.noteText {
+  display: block;
+  width: 100%;
+  min-height: 66px;
+  max-height: 260px;
+  padding: 0 11px 10px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  outline: none;
+  resize: none;
+  /* As tall as the text, where the browser can. */
+  field-sizing: content;
+  line-height: 18px;
+  cursor: var(--cursor-text);
+}
+
+.box[data-kind="note"]:focus-within {
+  border-color: var(--muted);
+}
+
+/* With its menu open it has the color of the menu, on a dark or lit head too. */
+.box[data-kind] .boxHead button[aria-expanded="true"] {
+  background: var(--control);
+  color: var(--ink);
+}
+
+.fields {
+  display: grid;
+  gap: 8px;
+  padding: 10px 11px;
+}
+
+.row,
+.rule,
+.sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: #4a4a4a;
+}
+
+.row {
+  justify-content: space-between;
+}
+
+.rule {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+.sentence {
+  margin-top: 6px;
+}
+
+.fields > .select,
+.rule > .select {
+  min-width: 0;
+  flex: 1;
+}
+
+.select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.select select {
+  width: 100%;
+  height: 26px;
+  padding: 0 22px 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--ink);
+  appearance: none;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: var(--cursor-pointing-hand);
+  transition: background 160ms ease;
+}
+
+.select select:hover {
+  background: var(--control);
+}
+
+.select svg {
+  position: absolute;
+  right: 7px;
+  color: var(--label);
+  pointer-events: none;
+}
+
+.select select:focus-visible,
+.numberField input:focus {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+.numberField {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: #4a4a4a;
+}
+
+.numberField input {
+  width: 48px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-geist-mono), monospace;
+  font-weight: 500;
+  text-align: center;
+  cursor: var(--cursor-text);
+}
+
+.numberField input[aria-invalid] {
+  border-color: var(--ink);
+  background: var(--marker);
+}
+
+.wrong {
+  flex-basis: 100%;
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.join {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+}
+
+.join::before,
+.join::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+
+.joined {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--control-line);
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.joined button {
+  height: 18px;
+  padding: 0 9px;
+  color: var(--label);
+}
+
+.joined button[aria-pressed="true"] {
+  background: #3d3d3d;
+  color: #ffffff;
+}
+
+.addRule {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-self: start;
+  height: 22px;
+  color: var(--label);
+  font-size: 12px;
+}
+
+.addRule:hover {
+  color: var(--ink);
+}
+
+.hint {
+  color: var(--label);
+  font-size: 11.5px;
+}
+
+/* What the sample says about the box, set apart from what can be edited */
+.evidence {
+  display: grid;
+  gap: 5px;
+  padding: 9px 11px 10px;
+  border-top: 1px dashed rgba(0, 0, 0, 0.16);
+  background: var(--page);
+  color: #4a4a4a;
+  transition: opacity 160ms ease;
+}
+
+.evidence[data-counting],
+.resultsBar[data-counting] .metrics {
+  opacity: 0.45;
+}
+
+.evidence p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 5px;
+}
+
+.evidence small {
+  color: var(--label);
+  font-size: 11.5px;
+}
+
+.count {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.evidence .tooFew {
+  color: var(--label);
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--control-on);
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: #3d3d3d;
+  transition: width 300ms var(--ease);
+}
+
+/* Replay */
+.box[data-light="passed"],
+.box[data-light="stopped"] {
+  border-color: var(--ink);
+}
+
+.box:is([data-light="passed"], [data-light="stopped"]) .boxHead {
+  background: var(--marker);
+  color: var(--ink);
+}
+
+.box:is([data-light="passed"], [data-light="stopped"]) .boxHead :is(h3 span, button) {
+  color: #5c5636;
+}
+
+.box:is([data-light="waiting"], [data-light="missed"]) {
+  opacity: 0.45;
+}
+
+/* What a replay adds to a box lies over the faded one below it. */
+.board :global(.react-flow__node):has([data-light="passed"], [data-light="stopped"]) {
+  z-index: 5 !important;
+}
+
+.passage {
+  padding: 9px 11px 10px;
+  border-top: 1px solid var(--line);
+  background: #fffbe6;
+  animation: appear 260ms ease;
+}
+
+.box[data-light="stopped"] .passage {
+  background: #3d3d3d;
+  color: #ffffff;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.verdict {
+  font-weight: 600;
+}
+
+.passage li {
+  display: flex;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.passage li svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.replay {
+  position: absolute;
+  top: 12px;
+  left: 20px;
+  z-index: 6;
+  width: 300px;
+  padding: 10px 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.replayHead,
+.replayFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.replayHead button:disabled {
+  cursor: var(--cursor-unavailable);
+}
+
+.replayEvent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 5px;
+}
+
+.replayEvent strong {
+  font-weight: 600;
+}
+
+.replayTime,
+.replayCount {
+  color: var(--label);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.replayFoot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.replayFoot p {
+  flex: 1;
+  font-weight: 600;
+}
+
+.replayFoot button[aria-disabled="true"] {
+  opacity: 0.35;
+}
+
+/* Results */
+.results {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: 46%;
+  border-top: 1px solid var(--control-line);
+  background: var(--page);
+}
+
+.resultsBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 24px;
+  padding: 10px 20px;
+}
+
+.metrics {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  transition: opacity 160ms ease;
+}
+
+.caution {
+  flex: 0 1 340px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: right;
+}
+
+.luck {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.trades {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 2px 20px 16px;
+  overflow: auto;
+}
+
+/* What the list leaves out, and why trades were skipped */
+.summary {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--label);
+}
+
+.trades td {
+  color: #3a3a3a;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.more {
+  margin-top: 10px;
+}
+
+/* Menu */
+.menu {
+  z-index: 20;
+  min-width: 220px;
+  max-width: min(340px, calc(100vw - 24px));
+}
+
+.menuLabel,
+.menuNote {
+  padding: 5px 8px 3px;
+  color: var(--label);
+  font-size: 11.5px;
+}
+
+.menuNote {
+  color: var(--ink);
+  font-size: 12.5px;
+  white-space: pre-line;
+}
+
+/* Stays while the boxes under it scroll. */
+.search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--control);
+  color: var(--label);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  color: var(--ink);
+  outline: none;
+  font-weight: 500;
+  cursor: var(--cursor-text);
+}
+
+.unseen {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.menu button > span:last-child {
+  white-space: normal;
+}
+
+/* Phones: the flow as a list */
+.phone {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.listed {
+  scroll-margin: 12px;
+  outline: none;
+}
+
+.listed + .listed {
+  margin-top: 14px;
+}
+
+.listed:focus-visible .box,
+.listed:focus .box {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.next {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-top: 1px solid var(--line);
+  color: #4a4a4a;
+}
+
+.larger {
+  margin-top: 16px;
+  outline: none;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .item {
+    grid-template-columns: 120px minmax(150px, 1fr) 44px 84px auto;
+    gap: 10px 20px;
+  }
+
+  .itemResult {
+    grid-column: 2 / 5;
+    grid-row: 2;
+  }
+
+  .caution {
+    flex-basis: 260px;
+  }
+}
+
+@media (max-width: 640px) {
+  .listBody {
+    padding: 14px;
+  }
+
+  .item {
+    grid-template-columns: 1fr 1fr auto;
+    gap: 12px 16px;
+    padding: 12px;
+  }
+
+  .preview,
+  .itemName {
+    grid-column: 1 / -1;
+  }
+
+  .itemName h2 {
+    padding-right: 60px;
+  }
+
+  .itemResult {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .itemTools {
+    position: absolute;
+    top: 92px;
+    right: 12px;
+  }
+
+  .broken .itemTools {
+    top: 12px;
+  }
+
+  .head {
+    row-gap: 10px;
+  }
+
+  .title,
+  .switching {
+    flex: 1 1 100%;
+  }
+
+  .switching {
+    justify-content: space-between;
+    flex-direction: row-reverse;
+  }
+
+  .title h1 {
+    flex: 1;
+  }
+
+  .title input {
+    width: 100%;
+    field-sizing: fixed;
+  }
+
+  .toolbar {
+    padding-inline: 14px;
+  }
+
+  .replay {
+    position: static;
+    width: auto;
+    margin: 10px 14px 0;
+    box-shadow: none;
+  }
+
+  /* The fields have the 16px that keep iOS from zooming in. */
+  .select select,
+  .numberField input {
+    height: 32px;
+    font-weight: 500;
+  }
+
+  .numberField input {
+    width: 58px;
+  }
+
+  .results {
+    max-height: 64%;
+  }
+
+  .resultsBar {
+    position: relative;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 14px;
+  }
+
+  .metrics {
+    order: -1;
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+    gap: 22px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .caution {
+    flex: 1 0 100%;
+    order: -1;
+    font-size: 11.5px;
+    text-align: left;
+  }
+
+  .caution p:last-child {
+    margin-top: 6px;
+    line-height: 25px;
+  }
+
+  .period {
+    display: none;
+  }
+
+  .resultsBar > button {
+    position: absolute;
+    right: 14px;
+    bottom: 10px;
+  }
+
+  .trades {
+    padding: 2px 14px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page * {
+    animation: none !important;
+  }
+}
+
+/* In "How this is counted": a box and where its data comes from */
+.sources {
+  display: grid;
+  gap: 8px;
+}
+
+.sources dt {
+  font-weight: 500;
+}
+
+.sources dd {
+  margin: 0;
+  color: #262626;
+  line-height: 1.5;
+}

@@ -1,14 +1,14 @@
 # Falcon
 
-The Falcon website (getfalcon.co) and Falcon's data collectors. The member app
-is being rebuilt as a desktop app; it is not in this repo yet. Managed with
+The Falcon website (getfalcon.co), the web app (app.getfalcon.co) and Falcon's
+data collectors. Managed with
 [pnpm workspaces](https://pnpm.io/workspaces) and [Turborepo](https://turbo.build/).
 
 ## Structure
 
 ```
 apps/
-  web/                 Home, research and waitlist pages (Next.js 14)
+  web/                 Home, research and waitlist pages, and the web app (Next.js 14)
 packages/
   collectors/          Data collectors and news analysis (@falcon/collectors): functions and a CLI, no storage
   tailwind-config/     The site's Tailwind preset (@meridian/tailwind-config)

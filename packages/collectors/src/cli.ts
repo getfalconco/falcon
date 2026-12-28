@@ -10,9 +10,11 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { Rows } from "./rows.ts";
+import { parseLines, Rows } from "./rows.ts";
 import { loadUniverse } from "./universe.ts";
 import { databentoClient } from "./shared/databento.ts";
+import { buildCikMap } from "./shared/edgar.ts";
+import { secGet } from "./shared/http.ts";
 import { fetchEarningsCalendar } from "./shared/earnings-calendar-sources.ts";
 import { releasesForStraddles } from "./shared/earnings-calendar.ts";
 import { envValue, loadEnvFile, requireEnv, type Env } from "./shared/env.ts";
@@ -38,6 +40,8 @@ import type { ClassificationRecord } from "./analysis/classify/classify.ts";
 import { classifyNews, planClassification, type ClassifyState } from "./analysis/classify/run.ts";
 import type { Story } from "./analysis/classify/stories.ts";
 import type { EarningsReport } from "./analysis/classify/impact-rule.ts";
+import { finnhubNews } from "./analysis/events/news.ts";
+import { collectEvents, type EventRow } from "./analysis/events/run.ts";
 import type { Analyzed } from "./analysis/process/dedupe.ts";
 import { estimateProcessing, processStories } from "./analysis/process/run.ts";
 import { ALL_ETFS, fetchEtfBars, measureLabels } from "./analysis/score/measure.ts";
@@ -96,6 +100,14 @@ const PREVIOUS = { type: "string", multiple: true, help: "output of an earlier r
 const INPUT = (what: string) => ({ type: "string", multiple: true, help: `output of ${what}; repeatable` }) as const;
 const MAX_USD = { type: "string", help: "spend up to this many US dollars (without it: a dry run)" } as const;
 
+/** What is piped into the command; empty at a terminal. */
+async function stdin(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  const parts: Buffer[] = [];
+  for await (const c of process.stdin) parts.push(Buffer.from(c as Buffer));
+  return Buffer.concat(parts).toString("utf8");
+}
+
 /** Earnings events of the calendar command as report dates by dotted ticker. */
 function earningsOf(events: readonly MarketEvent[]): Array<EarningsReport & { ticker: string; time: string; status: string }> {
   return events.flatMap((e) => (e.type === "earnings" && e.ticker ? [{ ticker: e.ticker.replace(/-/g, "."), date: e.date, time: typeof e.details.time === "string" ? e.details.time : "unknown", status: e.status }] : []));
@@ -143,7 +155,7 @@ export const COMMANDS: Record<string, Command> = {
     keys: "none",
     stoppable: true,
     flags: {
-      symbols: { type: "string", help: "these tickers alone, comma separated (default: every NYSE, Nasdaq and Cboe listing)" },
+      symbols: { type: "string", help: "these tickers alone, comma separated (default: every NYSE, Nasdaq, Cboe and Texas Stock Exchange listing)" },
       since: { type: "string", help: "also read EDGAR's daily indexes back to this day" },
       limit: { type: "string", help: "most filings completed; the rest come back as pending" },
       previous: PREVIOUS,
@@ -370,6 +382,37 @@ export const COMMANDS: Record<string, Command> = {
       if (flags.daily) for (const d of await dailyNowcast([...before, ...r.crossings], [...previous.of<RunRecord>("run"), r.run], { gates })) io.row("chokepoint-day", d);
       io.row("next", { state: r.state });
       return `${r.crossings.length} crossings at ${gates.length} gates, ${r.run.calls} calls, ${r.errors.length} problems`;
+    },
+  },
+
+  events: {
+    what: "Filings that could move a stock, by fixed rules: event, evidence, times, price move, news found (EDGAR, Yahoo, Finnhub)",
+    keys: "none (FINNHUB_API_KEY optional; without it news is not checked and nothing is fresh)",
+    flags: {
+      in: INPUT("filings (default: read from stdin)"),
+      dropped: { type: "boolean", help: "also print the filings left out, with the reason" },
+      "as-known": { type: "string", help: "for past filings: judge price and news as they stood n hours after each filing (default: now)" },
+      "no-late": { type: "boolean", help: "leave out the late-filing notices (NT 10-K, NT 10-Q), which filings does not read" },
+      previous: PREVIOUS,
+    },
+    async run({ flags, previous, input, io }) {
+      const hours = int(flags, "as-known");
+      const filings = (flags.in ? input : new Rows(parseLines(await stdin()))).of<FilingRow>("filing");
+      if (!filings.length) throw new UsageError("no filings: give the output of filings as --in or on stdin");
+      const key = envValue(io.env, "FINNHUB_API_KEY");
+      const ciks = flags["no-late"] ? null : buildCikMap(JSON.parse(await secGet("https://www.sec.gov/files/company_tickers_exchange.json")) as { fields?: string[]; data?: unknown[][] }, new Set());
+      const r = await collectEvents({
+        filings,
+        seen: [...previous.of<EventRow>("filing-event"), ...previous.of<{ accession: string }>("filing-dropped")].map((e) => e.accession),
+        ...(ciks ? { ciks } : {}),
+        ...(key ? { news: finnhubNews(key) } : {}),
+        ...(hours ? { asKnownHours: hours } : {}),
+        onEvent: (e) => io.row("filing-event", e),
+        ...(flags.dropped ? { onDropped: (d) => io.row("filing-dropped", d) } : {}),
+        log: io.log,
+      });
+      const { events: n, ...c } = r.counts;
+      return `${c.filings} filings and ${c.late} late notices in; ${n.strong} strong, ${n.medium} medium, ${n.earnings} earnings, ${n.unsorted} unsorted, ${c.dropped} dropped; ${c.fresh} fresh; ${c.unread} documents not read`;
     },
   },
 

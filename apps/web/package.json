@@ -8,21 +8,28 @@
     "start": "next start -p 3000",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test middleware.test.ts"
+    "test": "node --import tsx --test middleware.test.ts app/app/portfolio.test.ts app/app/chart-range.test.ts app/app/market.test.ts app/app/engine.test.ts app/app/load.test.ts app/app/compute.test.ts app/app/choices.test.ts app/app/workflows/flow.test.ts app/app/workflows/evidence.test.ts app/app/workflows/versions.test.ts app/app/workflows/store.test.ts app/app/workflows/follow.test.ts app/app/workflows/pack-fetch.test.ts app/app/demo-portfolio.test.ts lib/auth/paths.test.ts lib/auth/messages.test.ts lib/prices/read.test.ts lib/auth/owner.test.ts app/app/data/data.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource/libre-baskerville": "^5.3.0",
+    "@hugeicons/core-free-icons": "^4.5.1",
+    "@hugeicons/react": "^1.1.11",
     "@meridian/tailwind-config": "workspace:*",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.121.0",
+    "@xyflow/react": "^13.1.0",
     "framer-motion": "^11.3.0",
     "geist": "^1.7.2",
     "lucide-react": "^0.427.0",
     "next": "^14.2.35",
+    "pg": "^8.23.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "autoprefixer": "^10.4.19",

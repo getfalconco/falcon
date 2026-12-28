@@ -1,0 +1,34 @@
+{
+ "at": "2026-12-17T14:35:52.261Z",
+ "day": "2026-12-17",
+ "model": "claude-haiku-5-5",
+ "promptVersion": "news-v1.1",
+ "counts": {
+  "rows": 602,
+  "stories": 601,
+  "exactDuplicates": 0,
+  "nearDuplicates": 1,
+  "byRule": {
+   "valuation_opinion": 45,
+   "buy_teaser": 13,
+   "listicle": 14,
+   "roundup": 4,
+   "hype": 3,
+   "personal_finance": 1,
+   "comparison": 1,
+   "income_teaser": 2
+  },
+  "toModel": 518
+ },
+ "stories": 601,
+ "toModel": 518,
+ "toModelNews": 387,
+ "toModelFilings": 131,
+ "sampled": 60,
+ "systemTokens": 3536,
+ "meanUserTokens": 601,
+ "assumedOutputTokens": 400,
+ "liveUsd": 0.15338292333333334,
+ "batchUsd": 0.07653234166666667,
+ "batchUsdNoCache": 0.15895650166666667
+}

@@ -1,0 +1,2 @@
+-- Undoes supabase/migrations/20261227000500_workflow_packs_bucket.sql, by hand: Supabase refuses to delete a bucket with
+-- SQL. Nothing in it was paid for: empty and delete `workflow-packs` under Storage in the dashboard.

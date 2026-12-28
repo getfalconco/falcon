@@ -9,7 +9,7 @@ from the rest of the repo; the folder can be copied out and used alone.
 
 ```
 src/sources/<name>/   one folder per source; collect.ts is its entry
-src/analysis/         classify, process, score, forecast: model and arithmetic steps, input as arguments
+src/analysis/         events, classify, process, score, forecast: rule, model and arithmetic steps, input as arguments
 src/shared/           http, env, spending, Databento client, calendars, stats
 src/universe.ts       the ticker list the analysis steps check against
 src/rows.ts           the NDJSON lines the CLI prints and reads
@@ -45,6 +45,7 @@ you type the command in.
 | `attention` | Wikimedia page views | none | free |
 | `calendar` | Nasdaq, Yahoo, BLS, BEA, the Fed, EDGAR | none (`FINNHUB_API_KEY` optional) | free |
 | `chokepoints` | Open Waters AIS, IMF PortWatch | none (`OPENWATERS_API_KEY`, `OPENWATERS_USER_AGENT` optional) | free |
+| `events` | `filings` output, SEC EDGAR, Yahoo closes, Finnhub company news; fixed rules, no model | none (`FINNHUB_API_KEY` for the news check) | free |
 | `classify` | Claude Haiku over `news` and `filings` output | `ANTHROPIC_API_KEY` | paid |
 | `process` | Claude Opus over `classify` output | `ANTHROPIC_API_KEY` | paid |
 | `score` | `classify` and `prices` output, Yahoo for the sector ETFs | none | free |
@@ -71,6 +72,44 @@ pnpm -s collect filings --limit 50 > filings.ndjson
 pnpm -s collect classify --in news.ndjson --in filings.ndjson                     # an estimate
 pnpm -s collect classify --in news.ndjson --in filings.ndjson --max-usd 0.50 > labels.ndjson
 ```
+
+### Events
+
+`events` keeps the filings that could move a stock and says why. The rules are
+one table, `src/analysis/events/rules.ts`; edit that file, and give every
+phrase an example that must match and one that must not.
+
+```bash
+pnpm -s collect filings --since 2026-12-22 > filings.ndjson
+pnpm -s collect events --in filings.ndjson --env-file apps/web/.env.local > events.ndjson
+pnpm -s collect filings | pnpm -s collect events --env-file apps/web/.env.local   # or on stdin
+```
+
+Rows are `filing-event`; `--dropped` adds `filing-dropped` with the reason.
+`strength` is `strong`, `medium`, `earnings` or `unsorted` (the rules cannot
+tell). It is about the kind of event, not about where the price goes.
+
+- Times: `happened` (from the filing, with its basis), `acceptedAt` (SEC),
+  `seenAt` with `seenBasis`. `filings` does not record when it saw a row, so
+  for past filings `seenAt` is the time of the run, not a detection speed.
+- `price.move`: the close 5 sessions before the filing's session to the last
+  close. `price.normalMove`: the median absolute 5-session move over the 60
+  sessions up to that first close. Null when a close is missing.
+- `news.status`: `found`, `not found in scanned sources` or `not checked`. Any
+  Finnhub article mainly about the company from the event date on counts, its
+  own press release included. Finnhub covers small companies thinly.
+- `fresh`: strong or medium, news not found, and a move under 1.5 normal
+  moves. Missing data is never fresh.
+- `--as-known <n>` judges price and news as they stood n hours after each
+  filing; use it for past filings.
+- Foreign issuers' 6-K reports have no item numbers: they stay only for a
+  phrase of the list, a CEO or CFO change, or results.
+- Left out by choice: ordinary bank loans, at-the-market programs, resales by
+  holders, debt, and buybacks under 3% of the company's value.
+- Late-filing notices (NT 10-K, NT 10-Q) are not in `filings`; `events` reads
+  them from EDGAR for the same days (`--no-late` leaves them out).
+
+What was measured on real filings: `EVENTS.md`.
 
 ### Money
 

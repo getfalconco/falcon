@@ -1,0 +1,33 @@
+import type { Metadata } from "next";
+import { GeistSans } from "geist/font/sans";
+import { requireUser } from "@/lib/auth/server";
+import Frame from "./Frame";
+import LoadFailed from "./LoadFailed";
+import PortfolioOverview from "./PortfolioOverview";
+import Rail from "./Rail";
+import TopBar from "./TopBar";
+import styles from "./app.module.css";
+import { loadMyPortfolio } from "./my-portfolio";
+
+/** The Falcon web app, served at app.getfalcon.co/ (middleware.ts). */
+export const metadata: Metadata = {
+  title: "Falcon",
+  robots: { index: false, follow: false },
+};
+
+export default async function AppPage() {
+  await requireUser();
+  const portfolio = await loadMyPortfolio().catch((error: Error) => {
+    console.error("portfolio:", error.message);
+    return null;
+  });
+  return (
+    <Frame className={GeistSans.className}>
+      <div className={styles.app}>
+        <Rail />
+        <TopBar />
+        <main className={styles.canvas}>{portfolio ? <PortfolioOverview loaded={portfolio} /> : <LoadFailed />}</main>
+      </div>
+    </Frame>
+  );
+}

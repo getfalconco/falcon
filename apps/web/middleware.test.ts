@@ -1,17 +1,45 @@
 // Run: pnpm --filter web test
-// Which address each host answers now that the web app and the admin are gone.
+// Which address each host answers.
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
 import { middleware } from "./middleware";
+
+// A sign-in service of our own, instead of the network.
+process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.invalid";
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
+const COOKIE = "sb-test-auth-token";
+const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const stranger = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const now = () => Math.floor(Date.now() / 1000);
+
+function token(claims: object, key: KeyObject = privateKey, seconds = 3600): string {
+  const text = `${part({ alg: "ES256", typ: "JWT", kid: "k" })}.${part({ exp: now() + seconds, role: "authenticated", ...claims })}`;
+  return `${text}.${sign("sha256", Buffer.from(text), { key, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
+}
+const session = (seconds = 3600) => ({ access_token: token({ sub: "u" }, privateKey, seconds), refresh_token: "r", token_type: "bearer", expires_in: seconds, expires_at: now() + seconds, user: { id: "u" } });
+const signedIn = (seconds?: number) => `${COOKIE}=base64-${part(session(seconds))}`;
+
+let service: "up" | "down" = "up";
+let calls = 0;
+globalThis.fetch = async (input) => {
+  calls++;
+  if (service === "down") throw new TypeError("fetch failed");
+  const path = new URL(String(input)).pathname;
+  if (path.endsWith("/jwks.json")) return Response.json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k", alg: "ES256", use: "sig", key_ops: ["verify"] }] });
+  return path.endsWith("/token") ? Response.json(session()) : Response.json({}, { status: 404 });
+};
+const visit = (host: string, path: string, headers: Record<string, string> = {}, method = "GET") => middleware(new NextRequest(`http://${host}${path}`, { method, headers: { host, ...headers } }));
 
 const APP = "app.getfalcon.co";
 const ADMIN = "admin.getfalcon.co";
 const SITES = ["getfalcon.co", "www.getfalcon.co", "deploy-preview-1--falcon.netlify.app", "localhost:3000"];
 
 /** "next", "404", or the status and address of a redirect. */
-function outcome(host: string, path: string): string {
-  const res = middleware(new NextRequest(`http://${host}${path}`, { headers: { host } }));
+async function outcome(host: string, path: string, headers: Record<string, string> = {}): Promise<string> {
+  const res = await middleware(new NextRequest(`http://${host}${path}`, { headers: { host, ...headers } }));
   const location = res.headers.get("location");
   if (location) return `${res.status} ${location}`;
   const rewrite = res.headers.get("x-middleware-rewrite");
@@ -21,33 +49,152 @@ function outcome(host: string, path: string): string {
 }
 
 const HOME = "307 https://getfalcon.co/";
+const APP_HOME = "307 https://app.getfalcon.co/";
 
-test("the site's pages, the news API and the functions pass", () => {
+test("the site's pages, the news API and the functions pass", async () => {
   for (const host of SITES) {
     for (const path of ["/", "/research", "/research/kestrel", "/research/lanner", "/research/saker", "/waitlist", "/api/news?limit=1", "/sw.js", "/.netlify/functions/news-process-background"]) {
-      assert.equal(outcome(host, path), "next", `${host}${path}`);
+      assert.equal(await outcome(host, path), "next", `${host}${path}`);
     }
   }
 });
 
-test("the old app's addresses go to the home page, query dropped", () => {
+test("sign-in and sign-up asked for on the site are on the app host, query dropped", async () => {
   for (const host of SITES) {
-    for (const path of ["/app", "/app/settings?tab=1", "/sign-in", "/sign-in?next=/app", "/sign-up", "/login", "/signup", "/welcome"]) {
-      assert.equal(outcome(host, path), HOME, `${host}${path}`);
+    const app = host === "localhost:3000" ? "http://app.localhost:3000" : "https://app.getfalcon.co";
+    for (const path of ["/sign-in", "/sign-up"]) assert.equal(await outcome(host, `${path}?next=/app`), `307 ${app}${path}`, `${host}${path}`);
+    for (const path of ["/account", "/account/sign-in", "/account/unavailable"]) assert.equal(await outcome(host, path), APP_HOME, `${host}${path}`);
+  }
+});
+
+test("the old web app's other addresses go to the home page, query dropped", async () => {
+  for (const host of SITES) {
+    for (const path of ["/sign-in/x", "/login?next=/app", "/signup", "/welcome"]) {
+      assert.equal(await outcome(host, path), HOME, `${host}${path}`);
     }
-    for (const path of ["/apple", "/application", "/loginx"]) assert.equal(outcome(host, path), "next", `${host}${path}`);
+    for (const path of ["/apple", "/application", "/loginx"]) assert.equal(await outcome(host, path), "next", `${host}${path}`);
   }
 });
 
-test("app host: everything goes to the home page except the worker that removes the old one", () => {
-  for (const path of ["/", "/app", "/sign-in", "/research", "/api/news"]) assert.equal(outcome(APP, path), HOME, path);
-  assert.equal(outcome("app.localhost:3000", "/"), HOME);
-  assert.equal(outcome(APP, "/sw.js"), "next");
+test("/app and everything below it go to the app host; a development server shows the page itself", async () => {
+  for (const host of SITES) {
+    for (const path of ["/app/settings?tab=1", "/app/sign-in"]) assert.equal(await outcome(host, path), APP_HOME, `${host}${path}`);
+    assert.equal(await outcome(host, "/app"), host === "localhost:3000" ? "next" : APP_HOME, host);
+  }
 });
 
-test("admin host: 404 for everything", () => {
+test("app host: signed out, the app leads to sign-in and back", async () => {
+  assert.equal(await outcome(APP, "/"), "307 https://app.getfalcon.co/sign-in");
+  assert.equal(await outcome(APP, "/?a=1"), "307 https://app.getfalcon.co/sign-in?next=%2F%3Fa%3D1");
+  assert.equal(await outcome("app.localhost:3000", "/"), "307 http://app.localhost:3000/sign-in");
+  // A cookie that was made up does not help.
+  const forged = `base64-${Buffer.from(JSON.stringify({ access_token: token({ sub: "x" }, stranger), refresh_token: "r", expires_at: 9e9, user: { id: "x" } })).toString("base64url")}`;
+  assert.equal(await outcome(APP, "/", { cookie: `${COOKIE}=${forged}` }), "307 https://app.getfalcon.co/sign-in");
+});
+
+test("app host: signed in, the app is its home page, and nothing keeps a copy", async () => {
+  const res = await visit(APP, "/?a=1", { cookie: signedIn() });
+  assert.equal(res.headers.get("x-middleware-rewrite"), `http://${APP}/app?a=1`);
+  assert.equal(res.headers.get("cache-control"), "private, no-store");
+  assert.equal(res.headers.get("x-middleware-request-x-falcon-path"), "/?a=1");
+});
+
+test("app host: a session that has run out is refreshed for the page and the browser", async () => {
+  const res = await visit(APP, "/", { cookie: signedIn(-60) });
+  assert.equal(res.headers.get("x-middleware-rewrite"), `http://${APP}/app`);
+  const set = res.headers.get("set-cookie") ?? "";
+  assert.match(set, /HttpOnly/i);
+  assert.match(set, /Secure/i);
+  assert.match(set, /SameSite=lax/i);
+  assert.doesNotMatch(set, /Domain/i);
+  // The page gets the new cookie, not the one the browser sent.
+  const value = /sb-test-auth-token=([^;]+)/.exec(set)![1];
+  assert.ok(res.headers.get("x-middleware-request-cookie")!.includes(value));
+});
+
+test("app host: while the service does not answer, pages stay closed and nobody is signed out", async () => {
+  service = "down";
+  const res = await visit(APP, "/", { cookie: signedIn(-60) });
+  service = "up";
+  assert.equal(new URL(res.headers.get("x-middleware-rewrite")!).pathname, "/account/unavailable");
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get("set-cookie"), null);
+});
+
+test("app host: signed out, anything but looking at a page is refused", async () => {
+  assert.equal((await visit(APP, "/", {}, "POST")).status, 401);
+});
+
+test("app host: the sign-in pages are open", async () => {
+  for (const [path, page] of [["/sign-in", "/account/sign-in"], ["/sign-up?next=%2F", "/account/sign-up?next=%2F"], ["/forgot-password", "/account/forgot-password"], ["/reset-password", "/account/reset-password"], ["/auth/confirm?code=1", "/account/confirm?code=1"], ["/auth/sign-out", "/account/sign-out"]]) {
+    assert.equal(await outcome(APP, path), `rewrite http://${APP}${page}`, path);
+  }
+});
+
+test("app host: /workflows needs an account too, comes back after signing in, and has nothing below it", async () => {
+  for (const [host, origin] of [[APP, "https://app.getfalcon.co"], ["app.localhost:3000", "http://app.localhost:3000"]]) {
+    assert.equal(await outcome(host, "/workflows?id=a1"), `307 ${origin}/sign-in?next=%2Fworkflows%3Fid%3Da1`);
+    assert.equal(await outcome(host, "/workflows?id=a1", { cookie: signedIn() }), `rewrite http://${host}/app/workflows?id=a1`);
+  }
+  for (const path of ["/workflows/a1", "/workflowsx", "/app/workflows"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https" }), APP_HOME, path);
+});
+
+test("app host: /workflows/run counts for those who are signed in, and nowhere else", async () => {
+  const post = (host: string, headers: Record<string, string> = {}) => visit(host, "/workflows/run", headers, "POST");
+  for (const host of [APP, "app.localhost:3000"]) {
+    assert.equal((await post(host)).status, 401, host);
+    const res = await post(host, { cookie: signedIn() });
+    assert.equal(res.headers.get("x-middleware-rewrite"), `http://${host}/app/workflows/run`);
+    assert.equal(res.headers.get("cache-control"), "private, no-store");
+  }
+  for (const path of ["/workflows/run/x", "/workflows/runs", "/app/workflows/run"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https", cookie: signedIn() }), APP_HOME, path);
+  // The site and the admin have no such address, signed in or not.
+  for (const host of SITES) {
+    const res = await post(host, { cookie: signedIn() });
+    assert.deepEqual([res.headers.get("x-middleware-next"), res.headers.get("x-middleware-rewrite")], ["1", null], host);
+    if (host !== "localhost:3000") assert.equal(await outcome(host, "/app/workflows/run"), APP_HOME, host);
+  }
+  assert.equal(await outcome(ADMIN, "/workflows/run"), "404");
+});
+
+test("the site has no /workflows: Next answers its 404 page there", async () => {
+  for (const host of SITES) {
+    assert.equal(await outcome(host, "/workflows"), "next", host);
+    assert.equal(await outcome(host, "/app/workflows"), host === "localhost:3000" ? "next" : APP_HOME, host);
+    assert.equal(await outcome(host, "/app/workflows/a1"), APP_HOME, host);
+  }
+  assert.equal(await outcome(ADMIN, "/workflows"), "404");
+});
+
+test("the site itself never looks at a session", async () => {
+  calls = 0;
+  for (const path of ["/", "/research", "/waitlist"]) assert.equal((await visit("getfalcon.co", path, { cookie: signedIn(-60) })).headers.get("set-cookie"), null);
+  assert.equal(calls, 0);
+});
+
+test("app host: every other address goes to its home page, on the same host and scheme", async () => {
+  for (const path of ["/app", "/app/settings?tab=1", "/account/sign-in", "/account/unavailable", "/constructor", "/login", "/research", "/waitlist", "/api/news", "/brandy", "/cursors", "/sw.js/x"]) {
+    assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https" }), APP_HOME, path);
+    assert.equal(await outcome("app.localhost:3000", path), "307 http://app.localhost:3000/", path);
+  }
+});
+
+test("app host: serves the tab icon, the cursors and the worker that removes the old one", async () => {
+  for (const path of ["/sw.js", "/brand/wing-dark-32.png", "/brand/wing-white-32.png", "/brand/wing-apple-180.png", "/cursors/arrow.png"]) assert.equal(await outcome(APP, path), "next", path);
+});
+
+test("admin host: 404 for everything", async () => {
   for (const path of ["/", "/login", "/news", "/api/news", "/app"]) {
-    assert.equal(outcome(ADMIN, path), "404", path);
-    assert.equal(outcome("admin.localhost:3000", path), "404", path);
+    assert.equal(await outcome(ADMIN, path), "404", path);
+    assert.equal(await outcome("admin.localhost:3000", path), "404", path);
   }
+});
+
+test("app host: /data needs an account too, and the site does not have it", async () => {
+  assert.equal(await outcome(APP, "/data?table=locks"), `307 https://${APP}/sign-in?next=%2Fdata%3Ftable%3Dlocks`);
+  assert.equal((await visit(APP, "/data", {}, "POST")).status, 401);
+  assert.equal(await outcome(APP, "/data", { cookie: signedIn() }), `rewrite http://${APP}/app/data`);
+  for (const path of ["/data/x", "/app/data"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https" }), APP_HOME, path);
+  assert.equal(await outcome("getfalcon.co", "/app/data"), APP_HOME);
+  assert.equal(await outcome("getfalcon.co", "/data"), "next");
 });

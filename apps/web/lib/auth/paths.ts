@@ -1,0 +1,51 @@
+/** Which addresses the app host has, and where sign-in may lead. */
+import { APP_URL, isAppHost } from "../app-host";
+
+/** Open without an account. The address, then the page behind it. */
+export const AUTH_PAGES: Record<string, string> = {
+  "/sign-in": "/account/sign-in",
+  "/sign-up": "/account/sign-up",
+  "/forgot-password": "/account/forgot-password",
+  "/reset-password": "/account/reset-password",
+  "/auth/confirm": "/account/confirm",
+  "/auth/sign-out": "/account/sign-out",
+};
+
+/** Shown instead of a page while it is not known who asks for it. */
+export const UNAVAILABLE_PAGE = "/account/unavailable";
+
+/** Set by the middleware on every request to the app: the address that was asked for. */
+export const PATH_HEADER = "x-falcon-path";
+
+/**
+ * Where to go after signing in: a path on this host, or the app's first page. Anything that a browser could read as
+ * another host is refused, and so are the sign-in pages themselves.
+ */
+export function safeNext(next: unknown): string {
+  if (typeof next !== "string" || !next.startsWith("/") || next.length > 1000) return "/";
+  let url: URL;
+  try {
+    url = new URL(next, APP_URL);
+  } catch {
+    return "/";
+  }
+  // Parsed like a browser would: "/\evil.com" and "/<tab>/evil.com" are other hosts, "/.//evil.com" becomes one.
+  if (url.origin !== APP_URL || url.pathname.startsWith("//") || Object.hasOwn(AUTH_PAGES, url.pathname)) return "/";
+  return url.pathname + url.search + url.hash;
+}
+
+export const signInPath = (next: unknown, page = "/sign-in") => {
+  const path = safeNext(next);
+  return path === "/" ? page : `${page}?next=${encodeURIComponent(path)}`;
+};
+
+/** The app's origin as this visitor sees it. The Host header only decides between the two known ones. */
+export function appOrigin(host: string | null | undefined): string {
+  return isAppHost(host) && isLocalApp(host) ? `http://${host!.toLowerCase()}` : APP_URL;
+}
+
+/** A development server: there is no https there. */
+export const isLocalApp = (host: string | null | undefined) => /^app\.localhost(:\d{1,5})?$/i.test(host ?? "");
+
+/** The host the visitor asked for, also behind Netlify's proxy. */
+export const hostOf = (headers: Pick<Headers, "get">) => headers.get("x-forwarded-host") ?? headers.get("host");

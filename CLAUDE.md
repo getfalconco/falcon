@@ -1,18 +1,20 @@
-# Falcon website and data collectors
+# Falcon website, web app and data collectors
 
-This repo holds the Falcon website (getfalcon.co) and the data collectors. The
+This repo holds the Falcon website (getfalcon.co), the web app
+(app.getfalcon.co) and the data collectors. The old
 member app, mobile app, admin, sign-in, Analyst Office, research engine and
 every scheduled job were removed in December 2026 for a fresh start; they
-remain in git history (last commit with all of them: 46e72c8). A desktop app
-comes next and is not started.
+remain in git history (last commit with all of them: 46e72c8). The web app is
+being built from zero.
 
 ## Layout (pnpm + Turborepo)
 
 ```
-apps/web                  Next.js 14 site: home, research, waitlist (Netlify). No database, no API routes
+apps/web                  Next.js 14 site: home, research, waitlist, and the web app in app/app with its sign-in pages in app/account (Netlify)
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
+supabase                  The web app's one table, demo_portfolios: migration and rollback
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -23,7 +25,7 @@ nothing outside their folder.
 
 ```bash
 pnpm install
-pnpm dev:web     # http://localhost:3000
+pnpm dev:web     # http://localhost:3000, the web app at http://app.localhost:3000
 pnpm build:web
 pnpm typecheck
 pnpm lint
@@ -31,6 +33,26 @@ pnpm test        # collectors (no network, no keys) and the site's middleware
 pnpm -s collect --help
 pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
 ```
+
+## Web app
+
+- Lives in `apps/web/app/app`. `middleware.ts` serves it at app.getfalcon.co/
+  (app.localhost:3000 in development). Every page needs an account; noindex.
+- Accounts: Supabase Auth, email and password, with 6-digit codes by email.
+  `lib/auth` holds the session. Access is checked in `middleware.ts`, in
+  `app/app/layout.tsx` and by row level security: keep all three. Only the anon
+  key is used, never the service role key.
+- `demo_portfolios` has one row per user. The Portfolio page's trades are
+  samples; its prices are real end-of-day prices, read on the server through
+  `FALCON_READER_DATABASE_URL`. Workflows are kept in the browser, not in the
+  account, and are counted on the server on real end-of-day prices from
+  `apps/web/.data/workflows` (git-ignored) by the app's one route, POST
+  `/workflows/run`. Databento's licence is for internal use only: never send the
+  price table to the browser or pass prices on.
+- Styles stay in `app.module.css`, under `.frame`: nothing may reach the
+  marketing pages. The outer frame's color and sizes are variables at its top.
+- Icons: Hugeicons only, each imported from its own path
+  (`@hugeicons/core-free-icons/<Name>Icon`). If one is missing, ask the owner for it.
 
 ## Collectors
 
@@ -52,8 +74,9 @@ to Netlify on pushes to main that touch the site. Never deploy from a Windows
 build (the Netlify Next.js handler breaks); `scripts/netlify-windows/` is the
 manual fallback. Nothing else runs on a schedule.
 
-`apps/web/middleware.ts` sends app.getfalcon.co and the old app and sign-in
-paths to the home page and answers 404 on admin.getfalcon.co. `public/sw.js`
+`apps/web/middleware.ts` serves the web app on app.getfalcon.co and sends every
+other path there to its `/`, sends getfalcon.co/app, /sign-in and /sign-up to it and
+the older sign-in paths to the home page, and answers 404 on admin.getfalcon.co. `public/sw.js`
 removes the old app's service worker; keep both.
 
 ## Conventions
