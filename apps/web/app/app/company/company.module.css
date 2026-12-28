@@ -1,0 +1,179 @@
+/* One company's page. Its tables, chips and buttons are the portfolio's and the Data page's. */
+.head h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.sector {
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.page {
+  padding: 18px 20px 28px;
+}
+
+.section + .section {
+  margin-top: 28px;
+}
+
+.section h2 {
+  margin-bottom: 10px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.note {
+  max-width: 860px;
+  margin-top: 8px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.section .all {
+  display: inline-flex;
+  margin-top: 10px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.all:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 1px;
+}
+
+/* The chart: the prices stand in the room on the right, the days below. */
+.chart {
+  position: relative;
+  padding: 8px 56px 0 0;
+}
+
+.plot {
+  position: relative;
+  height: 200px;
+  touch-action: pan-y;
+}
+
+.plot:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 4px;
+}
+
+.plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.plot path {
+  fill: none;
+  stroke: #3d3d3d;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.level {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed rgba(0, 0, 0, 0.13);
+}
+
+.level span {
+  position: absolute;
+  left: calc(100% + 8px);
+  color: var(--label);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  transform: translateY(-50%);
+}
+
+.dot,
+.here {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2f6db0;
+  box-shadow: 0 0 0 1.5px var(--page);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.dot[data-on] {
+  width: 11px;
+  height: 11px;
+}
+
+.here {
+  background: #3d3d3d;
+}
+
+.cross {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.tip {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 2px 8px rgba(0, 0, 0, 0.14);
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.tip b {
+  color: #262626;
+  font-weight: 600;
+}
+
+.event {
+  color: #262626;
+}
+
+.dates {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: var(--label);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding-inline: 14px;
+  }
+
+  .dates span:nth-child(even) {
+    display: none;
+  }
+}

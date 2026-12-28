@@ -1,8 +1,7 @@
 "use client";
 
-import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
+import Search from "./Search";
 import styles from "./app.module.css";
 
 const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -32,10 +31,7 @@ function Clock() {
 export default function TopBar() {
   return (
     <header className={styles.topbar}>
-      <label className={styles.search}>
-        <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.5} />
-        <input type="text" placeholder="Search companies" aria-label="Search companies" spellCheck={false} autoComplete="off" />
-      </label>
+      <Search />
       <Clock />
     </header>
   );

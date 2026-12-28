@@ -3,9 +3,11 @@
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
+import Link from "next/link";
 import { useState } from "react";
 import SignalDetail, { type Detail } from "./SignalDetail";
 import { Metric, Notes, Scroller, Value } from "./StatsStrip";
+import { companyPath } from "./events/types";
 import { tradingDayAfter } from "./market";
 import { closes, direction, fullDate, money, percent, ratio, shortDate, toRows, type Holding, type Portfolio, type Row } from "./portfolio";
 import styles from "./portfolio.module.css";
@@ -44,7 +46,9 @@ export default function StockStrip({ portfolio, holding, onClose }: { portfolio:
       <div className={`${styles.total} ${styles.stock}`}>
         <span className={`${styles.label} ${styles.valueLabel}`}>
           <span className={styles.stockName}>
-            <span className={`${styles.ticker} ${styles.flat}`}>{signal.ticker}</span>
+            <Link href={companyPath(signal.ticker)} prefetch={false} className={`${styles.ticker} ${styles.flat}`} style={{ cursor: "var(--cursor-pointing-hand)" }} title={`Open ${signal.company}`}>
+              {signal.ticker}
+            </Link>
             <strong>{signal.company}</strong>
           </span>
           <button type="button" className={styles.small} aria-label="Signal details" aria-haspopup="dialog" onClick={() => setDetailed(true)}>
