@@ -594,12 +594,12 @@
   border: none;
   border-radius: 50%;
   background: #fafaf8;
-  box-shadow: inset 0 0 0 1.5px var(--line-grey);
+  box-shadow: 0 0 0 1.5px var(--line-grey);
   transition: box-shadow 160ms ease;
 }
 
 .board .handle[data-lit] {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+  box-shadow: 0 0 0 1.5px var(--ink);
 }
 
 /* A larger area to take hold of. */
@@ -616,7 +616,7 @@
 
 .board .handle:is(:hover, :global(.connectingfrom), :global(.valid)) {
   background: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+  box-shadow: 0 0 0 1.5px var(--ink);
 }
 
 /* On the line: the way it is, and what takes it away */
