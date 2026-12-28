@@ -5,7 +5,7 @@
   bottom: 32px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   height: 48px;
   padding: 0 20px 0 17px;
   border-radius: 999px;
@@ -352,6 +352,7 @@
 .field input {
   flex: 1;
   min-width: 0;
+  padding: 0 2px;
   background: none;
   outline: none;
   font-size: 16px;

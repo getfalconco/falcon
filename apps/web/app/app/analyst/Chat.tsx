@@ -85,7 +85,9 @@ export default function Chat() {
   // The sheet closes by itself; nothing behind it may.
   useEscape(open, () => {});
 
-  const toNewest = () => talk.current!.scrollTo(0, talk.current!.scrollHeight);
+  const toNewest = () => {
+    talk.current!.scrollTop = talk.current!.scrollHeight;
+  };
   useEffect(toNewest, [requests]);
 
   const show = () => {
@@ -117,7 +119,7 @@ export default function Chat() {
   return (
     <>
       <button ref={opener} type="button" className={styles.opener} aria-haspopup="dialog" onClick={show}>
-        <HugeiconsIcon icon={MessageCircleIcon} size={18} strokeWidth={2} aria-hidden />
+        <HugeiconsIcon icon={MessageCircleIcon} size={17} strokeWidth={2.15} aria-hidden />
         Analyst
       </button>
       <dialog
