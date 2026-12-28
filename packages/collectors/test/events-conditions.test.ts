@@ -95,7 +95,7 @@ test("phrases of one meaning in another", () => {
   assert.deepEqual(go("At the same time, Moody's revised the Company's rating outlook from Negative to Stable."), []);
   assert.deepEqual(go("Acme Announces Acquisition of Shares by Chief Executive Officer"), []);
   assert.deepEqual(go("The shares to be issued to Beta will be issued in a private placement in reliance on an exemption from the registration requirements of the Securities Act of 1933."), []);
-  assert.deepEqual(go("Acme Closes Upsized C$19 Million Marketed Private Placement"), ["share offering"]);
+  assert.deepEqual(go("Acme Closes Upsized C$19 Million Marketed Private Placement"), ["private share sale"]);
   assert.deepEqual(go("Acme lowers its outlook for full-year 2026 revenue."), ["guidance change"]);
 });
 

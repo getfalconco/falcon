@@ -84,10 +84,10 @@ export const sentencesOf = (paras: readonly string[]): string[] => paras.flatMap
 
 /* ------------------------------------------------------------------ said, or only possible */
 
-/** The whole sentence is a condition, a definition or a disclaimer; "(ii) and" may stand before its first word. */
+/** The whole sentence is a condition, a definition, a contract's recital or a disclaimer; "(ii) and" may stand before its first word. */
 const POSSIBLE = new RegExp(
   String.raw`^(?:[(]?[a-z0-9]{1,4}[).]\s+|[•●▪]\s*)?(?:(?:and|or|but|however|accordingly|therefore|in addition|additionally),?\s+)?(?:if|unless|in the event|in case|should (?:the|we|any|our)|upon (?:the |an |any )?(?:occurrence|event|failure))\b` +
-    String.raw`|^["“][^"”]{2,80}["”] (?:means|shall mean|has the meaning|refers to)\b|^risk factors?\b|["“]risk factors|\brisk factors? (?:include|section|described|discussed|set forth|contained|identified)\b|\brisks and uncertainties\b|\bno assurances?\b|\bcannot (?:assure|guarantee|predict|be certain)\b|\bactual results\b.{0,80}\bdiffer\b`,
+    String.raw`|^["“][^"”]{2,80}["”] (?:means|shall mean|has the meaning|refers to)\b|^risk factors?\b|["“]risk factors|\brisk factors? (?:include|section|described|discussed|set forth|contained|identified)\b|\brisks and uncertainties\b|\bno assurances?\b|\bcannot (?:assure|guarantee|predict|be certain)\b|\bactual results\b.{0,80}\bdiffer\b|^whereas\b`,
   "i",
 );
 /** A contract's own terms, to the end of the sentence: when it may end, what a side may ask for. */
@@ -129,6 +129,19 @@ export function firstDate(text: string): string | null {
   const [y, mo, d] = m[1] ? [Number(m[3]), MONTHS.findIndex((x) => x.startsWith(m[1]!.toLowerCase().slice(0, 3))) + 1, Number(m[2])] : m[4] ? [Number(m[6]), Number(m[4]), Number(m[5])] : [Number(m[7]), Number(m[8]), Number(m[9])];
   const at = new Date(Date.UTC(y, mo - 1, d));
   return at.getUTCMonth() === mo - 1 && at.getUTCDate() === d ? at.toISOString().slice(0, 10) : null;
+}
+
+/** The dates of what a sentence tells ("On June 16, 2026, ..."), up to `day`; not its deadlines and record dates ("until", "as of"). */
+function toldDates(sentence: string, day: string): string[] {
+  return [...sentence.matchAll(/\bon (?=[A-Z][a-z]{2})/gi)].map((m) => firstDate(sentence.slice(m.index!, m.index! + 25))).filter((d): d is string => d !== null && d <= day);
+}
+/** The latest day a sentence tells about, or null. */
+export const toldDay = (sentence: string, day: string): string | null => toldDates(sentence, day).sort().at(-1) ?? null;
+/** The sentence opens with a day, and all it tells happened more than `days` before `day`: history. */
+export function toldLongAgo(sentence: string, day: string, days: number): boolean {
+  if (toldDay(sentence.slice(0, 160), day) === null) return false;
+  const last = toldDay(sentence, day);
+  return last !== null && Date.parse(day) - Date.parse(last) > days * 86_400_000;
 }
 
 /** An 8-K cover's "Date of Report (Date of earliest event reported)": the tagged value, else the cover's text. */

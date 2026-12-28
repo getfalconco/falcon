@@ -3,8 +3,8 @@
 import { htmlBlocks, pressRelease, type StoredDoc } from "../../shared/edgar.ts";
 import { officerChange } from "./officer.ts";
 import { judgeOffering, prospectusDate } from "./offering.ts";
-import { BUYBACK_MIN, DROP_NAMES, DROP_SIC, FIRST_TYPES, FOREIGN, FUND_FILE_NUMBER, ITEM_RULES, LAST_TYPES, LATE, OFFERING, OLD_NEWS, OTHER_FORMS, PHRASE_RULES, SHELL, type ItemRule, type Outcome, type Strength } from "./rules.ts";
-import { coverDate, evidence, firstDate, itemSections, itemText, reported, sentencesOf } from "./text.ts";
+import { BUYBACK_MIN, DROP_NAMES, DROP_SIC, FIRST_TYPES, FOREIGN, FUND_FILE_NUMBER, ITEM_RULES, LAST_TYPES, LATE, OFFERING, OLD_NEWS, OTHER_FORMS, OWN_STOCK, PHRASE_RULES, REGAINED, SHELL, SUBSIDIARY_NEWS, TOLD_DAYS, type ItemRule, type Outcome, type Strength } from "./rules.ts";
+import { coverDate, evidence, firstDate, itemSections, itemText, reported, sentencesOf, toldDay, toldLongAgo } from "./text.ts";
 
 /** A row of `collect filings` (its FilingRow), as far as the rules read it. */
 export type Filing = {
@@ -85,20 +85,46 @@ const smallBuyback = (m: Match, capUsdBn: number | null) => {
 /** What an item comes to: a match, nothing, or the kind of routine thing it is. */
 type Verdict = Match | { routine: string } | null;
 
-function phraseMatch(item: string, sentences: readonly string[], capUsdBn: number | null): Verdict {
+/**
+ * Sentences about a listing case that is over: the company says it meets the
+ * rule again. Only a notice of a later day than that is a new one.
+ */
+function settled(sentences: readonly string[], day: string): { covers: (sentence: string) => boolean; news: string | null } | null {
+  const again = sentences.filter((s) => REGAINED.said.test(reported(s)) && !REGAINED.not.test(s) && !OLD_NEWS.test(s) && !toldLongAgo(s, day, REGAINED.days));
+  if (!again.length) return null;
+  const closed = again.map((s) => toldDay(s, day)).filter((d): d is string => d !== null).sort().at(-1) ?? day;
+  const hadCase = sentences.some((s) => REGAINED.hadCase.test(reported(s)));
+  return { covers: (s) => (toldDay(s, day) ?? "") <= closed, news: hadCase ? (again.find((s) => s.length >= 40) ?? again[0]!) : null };
+}
+
+/** `foreign` says that a sentence's news on the stock itself is another company's. */
+function phraseMatch(item: string, sentences: readonly string[], f: Filing, capUsdBn: number | null, foreign: (sentence: string) => boolean = () => false): Verdict {
+  const day = dayOf(f.publishedAt);
+  const over = settled(sentences, day);
   // A phrase counts only in the part of a sentence that says something happened; `not` and the quote see all of it.
-  const facts = sentences.map((full) => ({ full, said: reported(full) })).filter((x) => x.said && !OLD_NEWS.test(x.full));
+  const facts = sentences.map((full) => ({ full, said: reported(full) })).filter((x) => x.said && !OLD_NEWS.test(x.full) && !toldLongAgo(x.full, day, TOLD_DAYS));
   const hits = PHRASE_RULES.flatMap((p) => {
-    const said = facts.filter((x) => p.match.test(x.said) && !p.not?.test(x.full)).map((x) => x.full);
+    const skip = (s: string) => (REGAINED.phrases.includes(p.id) && !!over?.covers(s)) || (OWN_STOCK.includes(p.type) && foreign(s));
+    const said = facts.filter((x) => p.match.test(x.said) && !p.not?.test(x.full) && !skip(x.full)).map((x) => x.full);
     const s = said.find((x) => x.length >= 40) ?? said[0];
     return s ? [{ rule: `${item} phrase: ${p.id}`, type: p.type, strength: p.strength as Strength, reason: p.why, evidence: s }] : [];
   });
+  // First: it often followed a reverse split, told in the same report.
+  if (over?.news) hits.unshift({ rule: `${item} phrase: regained`, type: REGAINED.type, strength: REGAINED.strength, reason: REGAINED.why, evidence: over.news });
   const kept = hits.filter((h) => !smallBuyback(h, capUsdBn));
   return strongest(kept)[0] ?? (hits.length ? { routine: "small buyback" } : null);
 }
 
 function itemMatch(rule: ItemRule, f: Filing, paras: readonly string[], sentences: () => string[], capUsdBn: number | null): Verdict {
   const year = Number(f.publishedAt.slice(0, 4));
+  if (rule.item === "3.01") {
+    // A case that is over: read what is new in the item, if anything.
+    const all = sentencesOf(paras);
+    const over = settled(all, dayOf(f.publishedAt));
+    const fresh = over ? all.findIndex((s) => !over.covers(s) && !REGAINED.said.test(s)) : 0;
+    if (fresh === -1) return phraseMatch("3.01", all, f, capUsdBn) ?? { routine: "listing rule met again" };
+    paras = fresh ? all.slice(fresh) : paras;
+  }
   const text = sentencesOf(paras).map(reported).join("\n");
   const base = { rule: `item ${rule.item}`, type: rule.type, reason: rule.why };
   const of = (o: Outcome, m: Omit<Match, "strength">): Verdict => (o === "drop" ? { routine: m.type } : { ...m, strength: o });
@@ -110,7 +136,7 @@ function itemMatch(rule: ItemRule, f: Filing, paras: readonly string[], sentence
   }
   const ex = rule.except?.find((e) => e.when.test(text) && !e.unless?.test(text) && !e.unlessItems?.some((i) => f.items.includes(i)));
   if (ex) return of(ex.then, { rule: `${base.rule} (${ex.id})`, type: ex.type ?? rule.type, reason: ex.why, evidence: evidence(paras, rule.quote ?? ex.when, year) });
-  if (rule.outcome === "phrases") return phraseMatch(rule.item, sentences(), capUsdBn) ?? { ...base, strength: "unsorted", evidence: evidence(paras, undefined, year) };
+  if (rule.outcome === "phrases") return phraseMatch(rule.item, sentences(), f, capUsdBn) ?? { ...base, strength: "unsorted", evidence: evidence(paras, undefined, year) };
   return of(rule.outcome, { ...base, evidence: evidence(paras, rule.quote, year) });
 }
 
@@ -141,7 +167,8 @@ function judgeForeign(f: Filing, blocks: readonly string[], release: string | nu
   const title = exhibit ? pressRelease([...exhibit]).title : null;
   const sentences = phraseText(own, exhibit).filter((s) => s.length < 1_500);
   const matches: Match[] = [];
-  const phrase = phraseMatch("6-K", sentences, capUsdBn);
+  const byParent = own.some((b) => SUBSIDIARY_NEWS.test(b)) ? sentencesOf(own) : null;
+  const phrase = phraseMatch("6-K", sentences, f, capUsdBn, (s) => !!byParent && !byParent.includes(s));
   if (phrase && "rule" in phrase) matches.push(phrase);
   const officer = officerChange(sentences.filter((s) => s.length < 600));
   if (officer.verdict === "change") matches.push({ rule: "6-K officer", type: RULE.get("5.02")!.type, strength: "medium", reason: RULE.get("5.02")!.why, evidence: officer.sentence });
