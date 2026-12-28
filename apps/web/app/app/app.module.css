@@ -162,13 +162,13 @@ html:has(.frame) {
   flex: none;
   align-items: center;
   height: var(--bar-height);
-  padding-left: 4px;
+  padding-left: 6px;
   margin-bottom: 8px;
 }
 
 .railToggle {
   position: relative;
-  width: 40px;
+  width: 36px;
   height: 36px;
   border-radius: 8px;
   color: var(--text);
@@ -214,10 +214,10 @@ html:has(.frame) {
   transition: color 160ms ease;
 }
 
-/* The background, lower than the area that takes the click. */
+/* The background, a square of 36px while the rail is closed: smaller than the area that takes the click, so two never touch. */
 .railItem::before {
   position: absolute;
-  inset: 4px 0;
+  inset: 2px;
   z-index: -1;
   border-radius: 8px;
   transition: background 160ms ease;
