@@ -3,13 +3,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DailyPrices } from "@/lib/prices/read";
-import { PERIODS, pointsOf } from "./chart-range";
-import { changeOf, portfolioSeries } from "./chart-series";
-import { NO_CHOICES, changesOf, filterOptions, keepExisting } from "./choices";
 import { computePortfolio, tickersOf } from "./compute";
 import type { DemoPortfolio } from "./demo-portfolio";
 import { tradingDays } from "./market";
-import { closes, dayReturn, grossShare, toRows, type Signal } from "./portfolio";
+import { closes, toRows, type Signal } from "./portfolio";
 import { keepPrices } from "./prices";
 import { COMPANIES, SIMILAR, firstDemoPortfolio } from "./sample-trades";
 import { secondSample } from "./sample-trades.fixture";
@@ -39,18 +36,13 @@ test("the empty portfolio: zeros at every point, nothing bought, and still somet
   const empty = await firstDemoPortfolio();
   const days = tradingDays(empty.startDate, "2026-12-24");
   const p = computePortfolio(empty, daily(tickersOf(empty), (_, i) => [100 + i, 101 + i], days));
-  for (const n of [p.value, p.dayChange, p.cash, p.buyingPower, p.portfolioReturn, p.bestAllTime, p.maxDrawdown, p.netExposure, dayReturn(p), grossShare(p)]) assert.ok(Object.is(n, 0), String(n));
+  for (const n of [p.value, p.dayChange, p.cash, p.buyingPower, p.portfolioReturn, p.bestAllTime, p.maxDrawdown, p.netExposure]) assert.ok(Object.is(n, 0), String(n));
   assert.equal(p.sharpe, null);
   assert.deepEqual([p.positions, p.trades, p.holdings, toRows(p)], [[], [], [], []]);
   assert.deepEqual(closes(p.points).map((x) => x.date), days);
   assert.equal(p.points.length, 2 * days.length);
   assert.ok(p.points.every((x) => [x.value, x.cash, x.longs, x.shorts].every((n) => Object.is(n, 0))));
-  const series = portfolioSeries(p.points);
-  for (const unit of ["usd", "percent"] as const) for (const i of series.keys()) assert.ok(Object.is(changeOf(series, unit, 0, i), 0));
-  assert.deepEqual(PERIODS.filter((name) => pointsOf(name, p.points)), ["1D", "7D", "1M", "6M", "YTD", "MAX"]);
-  for (const { values } of p.benchmarks) assert.ok(changesOf(values)!.at(-1)! > 0);
-  assert.deepEqual(filterOptions(p), { types: [], directions: [], sectors: [] });
-  assert.deepEqual(keepExisting({ ...NO_CHOICES, types: ["Stocks"], directions: ["short"], sectors: ["Energy"] }, p), NO_CHOICES);
+  for (const { values } of p.benchmarks) assert.ok(values.at(-1)! > values[0]!);
   assert.doesNotMatch(JSON.stringify(p, (_, v) => (typeof v === "number" && !Number.isFinite(v) ? "not a number" : v)), /not a number|ample trade/);
 });
 
@@ -70,7 +62,7 @@ test("trades are at the opens, points at every open and close, the start and the
   assert.equal(p.points.length, 2 * DAYS.length);
   assert.deepEqual([...new Set(p.points.map((x) => x.time))], ["09:30", "16:00", "13:00"]);
   assert.equal(p.points[3].value, 100_000 + 49 * 0.5 - 49 * 101 * 0.0025);
-  assert.deepEqual(pointsOf("1D", p.points)!.points.map((x) => x.time), ["16:00", "09:30", "13:00"]);
+  assert.deepEqual(p.points.slice(-3).map((x) => x.time), ["16:00", "09:30", "13:00"]);
 });
 
 test("a stock without prices is skipped, one that stops is stale, and a day without any is not drawn", () => {

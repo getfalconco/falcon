@@ -1,7 +1,7 @@
 // Run: pnpm --filter web test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openAt, sessionOf, tradingDayAfter, tradingDays } from "./market";
+import { openAt, sessionOf, tradingDays } from "./market";
 
 const utc = (at: number) => new Date(at).toISOString().slice(0, 16);
 
@@ -11,12 +11,6 @@ test("trading days: no weekends, no holidays, and no guesses for a year without 
   assert.equal(tradingDays("2026-01-01", "2026-12-31").length, 251);
   assert.equal(tradingDays("2027-01-01", "2027-12-31").length, 251);
   assert.throws(() => tradingDays("2028-01-03", "2028-01-04"), /2028/);
-});
-
-test("tradingDayAfter: counted from the day itself, over the new year, null beyond the list", () => {
-  assert.equal(tradingDayAfter("2026-11-25", 1), "2026-11-27");
-  assert.equal(tradingDayAfter("2026-12-24", 5), "2027-01-04");
-  assert.equal(tradingDayAfter("2027-12-20", 30), null);
 });
 
 test("the open is 9:30 in New York: another UTC hour in summer", () => {

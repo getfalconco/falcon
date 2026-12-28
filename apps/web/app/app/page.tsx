@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { requireUser } from "@/lib/auth/server";
+import EmptyPortfolio from "./EmptyPortfolio";
 import Frame from "./Frame";
 import LoadFailed from "./LoadFailed";
 import PortfolioOverview from "./PortfolioOverview";
@@ -9,6 +10,7 @@ import TopBar from "./TopBar";
 import Analyst from "./analyst/Analyst";
 import styles from "./app.module.css";
 import { loadMyPortfolio } from "./my-portfolio";
+import overview from "./overview.module.css";
 
 /** The Falcon web app, served at app.getfalcon.co/ (middleware.ts). */
 export const metadata: Metadata = {
@@ -27,7 +29,7 @@ export default async function AppPage() {
       <div className={styles.app}>
         <Rail />
         <TopBar />
-        <main className={styles.canvas}>{portfolio ? <PortfolioOverview loaded={portfolio} /> : <LoadFailed />}</main>
+        <main className={`${styles.canvas} ${overview.panel}`}>{!portfolio ? <LoadFailed /> : portfolio.trades.length > 0 ? <PortfolioOverview portfolio={portfolio} /> : <EmptyPortfolio value={portfolio.value} />}</main>
         <Analyst />
       </div>
     </Frame>

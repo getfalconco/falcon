@@ -1,4 +1,4 @@
-/** What the Portfolio Overview page needs, as raw numbers, and the sums and formats made from them. */
+/** A portfolio as raw numbers, as the engine makes it, and the sums and formats made from them. What of it reaches the browser: overview.ts. */
 
 export type Direction = "long" | "short";
 export type AssetType = "Stocks" | "ETFs" | "Options";
@@ -125,73 +125,21 @@ export type Portfolio = {
   benchmarkNote: string;
 };
 
-/** Before an account is connected. */
-export const EMPTY_PORTFOLIO: Portfolio = {
-  accounts: [],
-  value: 0,
-  dayChange: 0,
-  cash: 0,
-  buyingPower: 0,
-  portfolioReturn: 0,
-  bestAllTime: 0,
-  maxDrawdown: 0,
-  netExposure: 0,
-  sharpe: 0,
-  positions: [],
-  points: [],
-  trades: [],
-  holdings: [],
-  benchmarks: [],
-  benchmarkNote: "",
-};
-
 export type Row = Position & {
   marketValue: number;
-  today: number;
-  todayPct: number;
   unrealized: number;
   unrealizedPct: number;
-  /** Share of the portfolio's value. */
-  weight: number;
 };
 
 /** A share of nothing is zero. */
 export const ratio = (part: number, whole: number) => (whole ? part / whole : 0);
 
-export const dayReturn = (p: Portfolio) => ratio(p.dayChange, p.value - p.dayChange);
-
-export const grossExposure = (positions: Position[]) => positions.reduce((sum, p) => sum + Math.abs(p.quantity * (p.multiplier ?? 1) * p.price), 0);
-
-export const grossShare = (p: Portfolio) => ratio(grossExposure(p.positions), p.value);
-
-export function toRows({ positions, value }: Pick<Portfolio, "positions" | "value">): Row[] {
+export function toRows({ positions }: Pick<Portfolio, "positions">): Row[] {
   return positions.map((p) => {
     const units = p.quantity * (p.multiplier ?? 1);
-    const marketValue = units * p.price;
-    const today = units * (p.price - p.previousClose);
     const unrealized = units * (p.price - p.entry);
-    return {
-      ...p,
-      marketValue,
-      today,
-      todayPct: ratio(today, Math.abs(units * p.previousClose)),
-      unrealized,
-      unrealizedPct: ratio(unrealized, Math.abs(units * p.entry)),
-      weight: ratio(Math.abs(marketValue), value),
-    };
+    return { ...p, marketValue: units * p.price, unrealized, unrealizedPct: ratio(unrealized, Math.abs(units * p.entry)) };
   });
-}
-
-export type SortKey = "symbol" | "quantity" | "entry" | "price" | "marketValue" | "today" | "todayPct" | "unrealized" | "weight" | "sector" | "broker";
-
-/** Sorted copy. Equal rows stay in symbol order, whichever way the column runs. */
-export function sortRows(rows: Row[], key: SortKey, descending: boolean): Row[] {
-  const compare = (a: Row, b: Row) => {
-    const x = a[key];
-    const y = b[key];
-    return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "en");
-  };
-  return [...rows].sort((a, b) => (descending ? compare(b, a) : compare(a, b)) || a.symbol.localeCompare(b.symbol, "en"));
 }
 
 const format = (n: number, decimals: number, plus: boolean, before: string, after: string) => {
@@ -205,10 +153,7 @@ const format = (n: number, decimals: number, plus: boolean, before: string, afte
 export const money = (n: number, { plus = false, decimals = 2 } = {}) => format(n, decimals, plus, "$", "");
 
 /** Takes a fraction: 0.0428 is 4.28%; with plus, +4.28%. */
-export const percent = (n: number, { plus = false } = {}) => format(n * 100, 2, plus, "", "%");
-
-/** 1.25, -1.25. */
-export const decimal = (n: number) => format(n, 2, false, "", "");
+export const percent = (n: number, { plus = false, decimals = 2 } = {}) => format(n * 100, decimals, plus, "", "%");
 
 /** The last point of every trading day. */
 export const closes = (points: Point[]) => points.filter((p, i) => p.date !== points[i + 1]?.date);
@@ -223,13 +168,13 @@ const dateFormat = (locale: string, options: Intl.DateTimeFormatOptions) => {
 
 /** Nov 17 */
 export const shortDate = dateFormat("en-US", { month: "short", day: "numeric" });
+/** November 17 */
+export const longDate = dateFormat("en-US", { month: "long", day: "numeric" });
 /** Nov 17, 2026 */
 export const fullDate = dateFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 /** Every time of day on the page is New York's. */
 const CLOCK = { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
-/** Nov 17, 16:05 */
-export const shortTime = dateFormat("en-US", { ...CLOCK, month: "short", day: "numeric" });
 /** Nov 17, 2026, 16:05 */
 export const fullTime = dateFormat("en-US", { ...CLOCK, month: "short", day: "numeric", year: "numeric" });
 

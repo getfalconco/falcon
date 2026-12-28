@@ -1,10 +1,9 @@
 // Run: pnpm --filter web test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeOf, holdingSeries, profitAt } from "./chart-series";
 import { RULES, simulate, statistics, type Input, type Quote, type Rules, type Stock } from "./engine";
 import { openAt, sessionOf, tradingDays } from "./market";
-import { closes, toRows, type Direction, type Portfolio, type Signal } from "./portfolio";
+import { closes, toRows, type Direction, type Holding, type Portfolio, type Signal } from "./portfolio";
 import { SAMPLE } from "./invented.fixture";
 
 const DAYS = tradingDays("2026-06-01", "2026-06-12");
@@ -31,6 +30,8 @@ const signal = (ticker: string, day: number, direction: Direction = "long", hori
   sourceUrl: "https://example.com/sample/test",
   ...more,
 });
+/** A holding's profit at a point of the portfolio: none before it was opened, and what it ended with after that. */
+const profitAt = ({ from, profits }: Holding, at: number) => (at < from ? null : profits[Math.min(profits.length - 1, at - from)]);
 const log = (p: Portfolio) => p.trades.map((t) => `${t.date.slice(8)} ${t.action} ${t.signal.ticker} ${t.shares}${t.note && `: ${t.note}`}`);
 
 test("a long by hand: 5% of $100,000 at $100, out at $110", () => {
@@ -55,7 +56,7 @@ test("a short by hand: a small company, 0.5% each way and a borrow fee of 0.1% a
   assert.deepEqual([costs, Math.round(fees * 100) / 100, invested], [45, 9.25, 5000]);
 });
 
-test("a selected position by hand: a long that is trimmed", () => {
+test("a position by hand: a long that is trimmed", () => {
   const stocks = { AAA: stock([[100, 100], [100, 170], [160, 165]]) };
   const p = simulate({ signals: [signal("AAA", 0)], stocks, days: DAYS.slice(0, 3) });
   // At the close 8,500 of 103,487.50 is 8.2%. At the next open 5% of 102,987.50 is 32 shares at $160.
@@ -66,23 +67,17 @@ test("a selected position by hand: a long that is trimmed", () => {
   close(holding.profits.at(-1)!, 3140.3);
   close(holding.costs, 19.7);
   assert.deepEqual(holding.worth, [5000, 8500, 32 * 165]);
-  const series = holdingSeries(p.points, p.points, holding);
-  close(changeOf(series, "percent", 0, 2), 3140.3 / 5000);
-  // Over the last day against what it was worth the evening before.
-  close(changeOf(series, "percent", 1, 2), (3140.3 - 3487.5) / 8500);
   const [row] = toRows(p);
   assert.deepEqual([row.quantity, row.unrealized, row.marketValue], [32, 32 * 65, 32 * 165]);
 });
 
-test("a selected position by hand: a long and a short, from the day they were opened", () => {
+test("a position by hand: a long and a short, from the day they were opened", () => {
   const stocks = { AAA: stock([[100, 100], [100, 100], [100, 100], [100, 110]]), BBB: stock([[50, 50], [50, 50], [50, 45], [45, 40]]) };
   const p = simulate({ signals: [signal("AAA", 1), signal("BBB", 0, "short")], stocks, days: DAYS.slice(0, 4), rules: { ...RULES, borrowFee: 0 } });
-  const [short, long] = p.holdings.map((h) => holdingSeries(p.points, p.points, h));
+  const [short, long] = p.holdings.map((h) => p.points.map((_, i) => profitAt(h, i)));
   // The short of 100 shares at $50 costs 12.50 and gains as the price falls. The long begins at the close before it was bought.
-  assert.deepEqual(short.map((x) => x.profit), [0, -12.5, 487.5, 987.5]);
-  assert.deepEqual(long.map((x) => x.profit), [null, 0, -p.trades[1].cost, 10 * p.trades[1].shares - p.trades[1].cost]);
-  close(changeOf(short, "percent", 0, 3), 987.5 / 5000);
-  close(changeOf(short, "percent", 2, 3), 500 / 4500);
+  assert.deepEqual(short, [0, -12.5, 487.5, 987.5]);
+  assert.deepEqual(long, [null, 0, -p.trades[1].cost, 10 * p.trades[1].shares - p.trades[1].cost]);
 });
 
 test("the first open after the lock time, never one before or at it", () => {

@@ -21,12 +21,6 @@ export function tradingDays(first: string, last: string): string[] {
   return days;
 }
 
-/** The trading day so many trading days later, or null when it lies beyond the listed holidays. */
-export function tradingDayAfter(date: string, days: number): string | null {
-  const listed = Object.keys(HOLIDAYS).at(-1)!;
-  return tradingDays(date, `${listed}-12-31`)[days] ?? null;
-}
-
 const HOUR = 3_600_000;
 const NEW_YORK_HOUR = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" });
 
