@@ -71,9 +71,11 @@
   font-weight: 600;
 }
 
-/* Every day but the last ends with a line, as its rows do. */
-.box .events tbody:not(:last-child) tr:last-child > * {
-  border-bottom: 1px solid #e2e2e2;
+/* Every day but the last ends with a line, as its rows do. Narrow windows have it on the row. */
+@media (min-width: 861px) {
+  .box .events tbody:not(:last-child) tr:last-child > * {
+    border-bottom: 1px solid #e2e2e2;
+  }
 }
 
 .time {
