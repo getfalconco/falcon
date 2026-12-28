@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Portfolio, first day</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
+a{color:#1C1C1C;text-decoration:none}a:hover{color:#000}
+.nav{display:block;box-sizing:border-box;width:40px;height:40px;padding:4px 0;color:#4D4D4D}
+.nav>span{display:grid;place-items:center;height:32px;border-radius:8px}
+.nav:hover>span,.nav>.now{background:rgba(0,0,0,.06);color:#1C1C1C}
+.panel{background:#fff;border-radius:12px;box-shadow:0 0 0 1px rgba(20,20,20,.05),0 1px 2px rgba(20,20,20,.03)}
+.g{color:#6B6B66}
+.tk{display:inline-block;min-width:44px;padding:3px 0;border-radius:7px;background:#F2F2EF;font-size:12px;line-height:16px;font-weight:600;text-align:center;letter-spacing:.01em}
+.way{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 22px;border-radius:16px;background:#FAFAF8;box-shadow:0 0 0 1px rgba(20,20,20,.07)}
+.way:hover{background:#F4F4F1}
+input::placeholder{color:#4D4D4D}
+.shade{transition:opacity .3s ease}
+.sheet{transition:transform .38s cubic-bezier(.22,1,.36,1),visibility .38s}
+.spin{width:14px;height:14px;box-sizing:border-box;border:2px solid #D8D8D2;border-top-color:#263456;border-radius:50%;animation:turn .9s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.shade,.sheet{transition:none}.spin{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; min-height: 1152px; box-sizing: border-box; background: #141414; font-family: Geist, system-ui, sans-serif; color: #1C1C1C; display: flex; flex-direction: column; padding: 0 8px 8px">
+<div style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; color: #F5F5F5; font-size: 13px; font-weight: 500"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.4973 2V8.25401C14.4973 8.72617 14.7093 9.1734 15.0747 9.47239L15.7421 10.0184C18.4717 12.2518 20.2277 15.4577 20.6397 18.9604C20.8301 20.5784 19.5659 22 17.9368 22H6.05789C4.42876 22 3.16459 20.5784 3.35494 18.9604C3.76702 15.4577 5.52295 12.2518 8.25261 10.0184L8.91998 9.47239C9.28541 9.1734 9.49734 8.72617 9.49734 8.25401V2"></path><path d="M7.99707 2H15.9971"></path><path d="M5.49707 14.0183C5.74095 14.0063 5.99072 14 6.24707 14C9.99707 14 13.7471 17 17.4971 17C18.2729 17 18.9332 16.9384 19.4971 16.8334"></path></svg>Early Access Mode</div>
+<div style="flex: 1; display: flex; border-radius: 12px; overflow: hidden; background: #F1F1F1">
+<nav aria-label="Main" style="flex: none; display: flex; flex-direction: column; width: 48px; box-sizing: border-box; padding: 0 4px 4px">
+<button type="button" aria-label="Expand sidebar" style="display: grid; place-items: center; height: 48px; padding: 0; margin-bottom: 8px"><img src="/_blob/b13be1b4bdf02f972e10968e0a61023c" alt="" width="20" height="20" style="display: block"></button>
+<a class="nav" href="#" aria-label="Portfolio" aria-current="page"><span class="now"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.9991 22.001C18.9305 22.001 21.5916 19.9507 20.8914 15.001C20.3963 11.501 16.8106 8.00098 14.5001 7.00098H9.50012C7.18966 8.00098 3.60361 11.501 3.10851 15.001C2.40833 19.9507 5.06937 22.001 12.0008 22.001"></path><path d="M14.0001 6.99902C15.0001 6.49902 16.0001 5.00098 16.0001 3.50098C16.0001 2.67147 15.3277 1.99902 14.4982 1.99902H9.50208C8.67257 1.99902 8.00012 2.67147 8.00012 3.50098C8.00012 5.00098 9.00012 6.49902 10.0001 6.99902"></path><path d="M12.0001 17.501H12.5001C13.3285 17.501 14.0001 16.8294 14.0001 16.001C14.0001 15.1725 13.3285 14.501 12.5001 14.501H11.5001C10.6717 14.501 10.0001 13.8294 10.0001 13.001C10.0001 12.1725 10.6717 11.501 11.5001 11.501H12.0001M12.0001 17.501H10.0001M12.0001 17.501V18.501M14.0001 11.501H12.0001M12.0001 11.501V10.501"></path></svg></span></a>
+<a class="nav" href="#" aria-label="Events"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 8H18.5M10.5 12H13M18.5 12H16M10.5 16H13M18.5 16H16"></path><path d="M7 7.5H6C4.11438 7.5 3.17157 7.5 2.58579 8.08579C2 8.67157 2 9.61438 2 11.5V18C2 19.3807 3.11929 20.5 4.5 20.5C5.88071 20.5 7 19.3807 7 18V7.5Z"></path><path d="M16 3.5H11C10.07 3.5 9.60504 3.5 9.22354 3.60222C8.18827 3.87962 7.37962 4.68827 7.10222 5.72354C7 6.10504 7 6.57003 7 7.5V18C7 19.3807 5.88071 20.5 4.5 20.5H16C18.8284 20.5 20.2426 20.5 21.1213 19.6213C22 18.7426 22 17.3284 22 14.5V9.5C22 6.67157 22 5.25736 21.1213 4.37868C20.2426 3.5 18.8284 3.5 16 3.5Z"></path></svg></span></a>
+<a class="nav" href="#" aria-label="Workflows"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4C3 2.34533 3.34533 2 5 2H9C10.6547 2 11 2.34533 11 4C11 5.65467 10.6547 6 9 6H5C3.34533 6 3 5.65467 3 4Z"></path><path d="M13 13C13 11.3453 13.3453 11 15 11H19C20.6547 11 21 11.3453 21 13C21 14.6547 20.6547 15 19 15H15C13.3453 15 13 14.6547 13 13Z"></path><path d="M4 20C4 18.3453 4.34533 18 6 18H10C11.6547 18 12 18.3453 12 20C12 21.6547 11.6547 22 10 22H6C4.34533 22 4 21.6547 4 20Z"></path><path d="M17 11C17 10.5353 17 10.303 16.9616 10.1098C16.8038 9.31644 16.1836 8.69624 15.3902 8.53843C15.197 8.5 14.9647 8.5 14.5 8.5H9.5C9.03534 8.5 8.80302 8.5 8.60982 8.46157C7.81644 8.30376 7.19624 7.68356 7.03843 6.89018C7 6.69698 7 6.46466 7 6"></path><path d="M17 15V16C17 17.8856 17 18.8284 16.4142 19.4142C15.8284 20 14.8856 20 13 20H12"></path></svg></span></a>
+<a class="nav" href="#" aria-label="Data"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12C3 7.75736 3 5.63604 4.31802 4.31802C5.63604 3 7.75736 3 12 3C16.2426 3 18.364 3 19.682 4.31802C21 5.63604 21 7.75736 21 12C21 16.2426 21 18.364 19.682 19.682C18.364 21 16.2426 21 12 21C7.75736 21 5.63604 21 4.31802 19.682C3 18.364 3 16.2426 3 12Z"></path><path d="M3 12H21"></path><path d="M11 7.5L17 7.5"></path><path d="M7 7.5H7.1"></path><path d="M11 16.5L17 16.5"></path><path d="M7 16.5H7.1"></path></svg></span></a>
+<button type="button" class="nav" aria-label="Sign out" style="margin-top: auto; padding: 4px 0"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 18.5C15.5 18.9644 15.5 19.1966 15.4743 19.3916C15.2971 20.7378 14.2378 21.7971 12.8916 21.9743C12.6966 22 12.4644 22 12 22H8.5C5.67157 22 4.25736 22 3.37868 21.1213C2.5 20.2426 2.5 18.8284 2.5 16V8C2.5 5.17157 2.5 3.75736 3.37868 2.87868C4.25736 2 5.67157 2 8.5 2H12C12.4644 2 12.6966 2 12.8916 2.02567C14.2378 2.2029 15.2971 3.26222 15.4743 4.60842C15.5 4.80337 15.5 5.03558 15.5 5.5"></path><path d="M3.5 3L7.28886 4.89443C8.12141 5.43234 8.53769 5.7013 8.76885 6.18461C9 6.66791 9 7.26932 9 8.47214V14.8593C9 15.9072 9 16.4312 8.81686 16.8733C8.63372 17.3155 8.29634 17.6062 7.62158 18.1875L3.5 21"></path><path d="M21.2131 12H13.4987M18.6316 9C19.6036 9.76 21.5 11.3289 21.5 12.0008C21.5 12.6728 19.6036 14.2417 18.6316 15.0017"></path></svg></span></button>
+</nav>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0 8px 8px 0">
+<header style="display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 48px; padding: 0 8px; font-size: 13px">
+<label style="display: flex; align-items: center; gap: 8px; flex: 0 1 360px; padding: 0 10px; color: #636363"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 17L21 21"></path><path d="M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z"></path></svg><input type="text" aria-label="Search companies" placeholder="Search companies" style="flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: #1C1C1C"></label>
+<span>21:39 <span style="color: #636363">GMT+3</span></span>
+</header>
+<div style="flex: 1; display: flex; flex-wrap: wrap; gap: 8px">
+<main class="panel" style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 30px 34px 34px">
+<h1 class="g" style="margin: 0; font-size: 16px; font-weight: 400">Portfolio</h1>
+<p style="margin: 6px 0 0; font-size: 46px; line-height: 52px; font-weight: 500; letter-spacing: -0.035em">$0<span style="color: #8E8E88">.00</span></p>
+<p class="g" style="margin: 8px 0 0; font-size: 15px">Nothing in it yet.</p>
+<div aria-hidden="true" style="position: relative; margin-top: 22px; height: 268px; background-image: radial-gradient(#DADAD4 1px, transparent 1px); background-size: 12px 12px; background-position: -5px -5px"><span style="position: absolute; left: 0; right: 0; top: 163px; border-top: 1px dashed #B9B9B3"></span><span style="position: absolute; left: 0; top: 159px; width: 9px; height: 9px; border-radius: 2px; background: #1C1C1C; box-shadow: 0 0 0 4px #fff"></span></div>
+<h2 style="margin: 62px 0 0; max-width: 520px; font-size: 26px; line-height: 34px; font-weight: 500; letter-spacing: -0.02em">Your line starts with the first trade. It is virtual money, so try something.</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 26px">
+<a class="way" href="#"><span><b style="font-size: 17px; font-weight: 500">Turn on a workflow</b><br><span class="g" style="font-size: 15px; line-height: 24px">Say what Falcon should watch for and what to do.</span></span><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#1C1C1C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h12M11 5l5 5-5 5"></path></svg></a>
+<a class="way" href="#"><span><b style="font-size: 17px; font-weight: 500">Start from an example</b><br><span class="g" style="font-size: 15px; line-height: 24px">Three simple workflows you can open, change and turn on.</span></span><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#1C1C1C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h12M11 5l5 5-5 5"></path></svg></a>
+</div>
+</main>
+</div>
+</div>
+</div>
+<button type="button" onClick="{{show}}" style="position: absolute; right: 32px; bottom: 32px; display: flex; align-items: center; gap: 9px; height: 48px; padding: 0 20px 0 17px; border-radius: 999px; background: #1C1C1C; color: #fff; font-size: 15px; font-weight: 500; box-shadow: 0 12px 28px -10px rgba(20,20,20,.5)"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2c4.2 0 7.3 2.7 7.3 6.3s-3.1 6.3-7.3 6.3c-.9 0-1.8-.1-2.6-.4L3.6 17l1-3.1C3.400 12.800 2.700 11.200 2.700 9.500c0-3.600 3.100-6.300 7.300-6.300Z"></path></svg>Analyst</button>
+
+<button type="button" tabindex="-1" aria-label="Close the chat" onClick="{{hide}}" class="shade" style="position: absolute; inset: 0; width: 100%; padding: 0; background: rgba(12,12,12,.56); opacity: {{shade}}; pointer-events: {{hits}}"></button>
+<section class="sheet" role="dialog" aria-label="Analyst" style="position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 100%); box-sizing: border-box; display: flex; flex-direction: column; border-radius: 24px 0 0 24px; background: #F4F4F2; box-shadow: -30px 0 60px -30px rgba(0,0,0,.5); transform: {{slide}}; visibility: {{seen}}">
+<header style="position: relative; display: flex; justify-content: center; padding: 22px 20px 14px">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.06), 0 6px 16px -8px rgba(20,20,20,.25)"><img src="/_blob/b13be1b4bdf02f972e10968e0a61023c" alt="" width="34" height="34" style="display: block"></span><span style="position: relative; margin-top: -11px; padding: 3px 11px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 1px #E4E4E0; font-size: 13px; line-height: 18px; font-weight: 500">{{status}}</span></div>
+<button type="button" aria-label="Close" onClick="{{hide}}" style="position: absolute; top: 22px; right: 20px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.06)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3.500 3.500 9 9M12.500 3.500l-9 9"></path></svg></button>
+</header>
+<div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 14px 20px 20px">
+<p class="g" style="margin: 0 0 10px; text-align: center; font-size: 13px">Today 21:39</p>
+<p style="margin: 0; align-self: flex-start; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px; background: #E7E7E4; font-size: 15px; line-height: 22px">Hi Kuzey. Your portfolio is empty, so I have nothing to watch yet.</p>
+<p style="margin: 0; align-self: flex-start; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px; background: #E7E7E4; font-size: 15px; line-height: 22px">Tell me a company you follow, or something you want me to look out for. I will write here when it happens.</p>
+<sc-for list="{{sent}}" as="q" hint-placeholder-count="0"><p style="margin: 14px 0 0; align-self: flex-end; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px 20px 6px 20px; background: #263456; color: #fff; font-size: 15px; line-height: 22px">{{q.text}}</p>
+<p style="margin: 8px 0 0; align-self: flex-start; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px; background: #E7E7E4; font-size: 15px; line-height: 22px">On it.</p>
+<div style="align-self: flex-start; display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.08); font-size: 14px"><span class="spin" aria-hidden="true"></span>{{q.task}}</div></sc-for>
+</div>
+<form onSubmit="{{send}}" style="padding: 0 16px 10px"><label style="display: flex; align-items: center; gap: 10px; height: 54px; box-sizing: border-box; padding: 0 7px 0 20px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.07), 0 10px 24px -14px rgba(20,20,20,.25)"><input type="text" aria-label="Message Analyst" placeholder="Message Analyst" value="{{text}}" onChange="{{type}}" style="flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 16px; color: #1C1C1C"><button type="submit" aria-label="Send" style="display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: #1C1C1C; color: #fff"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14.500v-11M4.500 8 9 3.500 13.500 8"></path></svg></button></label></form>
+<p class="g" style="margin: 0 0 14px; text-align: center; font-size: 12px">Analyst is AI and can be wrong.</p>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1152}}'>
+class Component extends DCLogic {
+state = { open: false, t: null, idea: true, told: '', text: '', sent: [] };
+chat() {
+const { open, idea, told, text, sent } = this.state, add = (text, task) => this.setState({ sent: [...sent, { text, task }], text: '' });
+return { show: () => this.setState({ open: true }), hide: () => this.setState({ open: false }), shade: open ? 1 : 0, hits: open ? 'auto' : 'none', slide: open ? 'none' : 'translateX(105%)', seen: open ? 'visible' : 'hidden',
+status: sent.length ? 'Working' : 'Analyst', idea, ask: !told, told: !!told, answer: told, text, sent,
+hideIdea: () => this.setState({ idea: false }), startIdea: () => this.setState({ idea: false, sent: [...sent, { text: 'Start with JPMorgan.', task: "Reading JPMorgan's last four results" }] }),
+no: () => this.setState({ told: 'Left as it was. It closes on January 13.' }), yes: () => this.setState({ told: 'Done. It now closes on January 15.' }),
+type: (e) => this.setState({ text: e.target.value }), send: (e) => { e.preventDefault(); if (text.trim()) add(text.trim(), 'Looking into it'); } };
+}
+renderVals() { return this.chat(); }
+}
+</script>
+</body>
+</html>

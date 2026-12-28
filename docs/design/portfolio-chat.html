@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Portfolio, chat open</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1C1C1C;text-decoration:none}a:hover{color:#000}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
+.nav{display:block;box-sizing:border-box;width:40px;height:40px;padding:4px 0;color:#4D4D4D}
+.nav>span{display:grid;place-items:center;height:32px;border-radius:8px}
+.nav:hover>span,.nav>.now{background:rgba(0,0,0,.06);color:#1C1C1C}
+.panel{background:#fff;border-radius:12px;box-shadow:0 0 0 1px rgba(20,20,20,.05),0 1px 2px rgba(20,20,20,.03)}
+.g{color:#6B6B66}
+.up{color:#22753A}.down{color:#A83A2C}
+.pill{height:32px;padding:0 13px;border-radius:999px;font-size:13px;font-weight:500;color:#62625D}
+.pill:hover{background:#F4F4F1}
+.tk{display:inline-block;min-width:44px;padding:3px 0;border-radius:7px;background:#F2F2EF;font-size:12px;line-height:16px;font-weight:600;text-align:center;letter-spacing:.01em}
+th{padding:0 0 10px;font-size:13px;font-weight:400;color:#6B6B66;text-align:right}
+td{height:47px;border-top:1px solid #EFEFEB;font-size:15px;text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;padding-left:10px}th:last-child,td:last-child{padding-right:10px}
+tbody tr:hover{background:#FAFAF8}
+input::placeholder{color:#4D4D4D}
+.shade{transition:opacity .3s ease}
+.sheet{transition:transform .38s cubic-bezier(.22,1,.36,1),visibility .38s}
+.spin{width:14px;height:14px;box-sizing:border-box;border:2px solid #D8D8D2;border-top-color:#263456;border-radius:50%;animation:turn .9s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.shade,.sheet{transition:none}.spin{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; min-height: 1152px; box-sizing: border-box; background: #141414; font-family: Geist, system-ui, sans-serif; color: #1C1C1C; display: flex; flex-direction: column; padding: 0 8px 8px">
+<div style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; color: #F5F5F5; font-size: 13px; font-weight: 500"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.4973 2V8.25401C14.4973 8.72617 14.7093 9.1734 15.0747 9.47239L15.7421 10.0184C18.4717 12.2518 20.2277 15.4577 20.6397 18.9604C20.8301 20.5784 19.5659 22 17.9368 22H6.05789C4.42876 22 3.16459 20.5784 3.35494 18.9604C3.76702 15.4577 5.52295 12.2518 8.25261 10.0184L8.91998 9.47239C9.28541 9.1734 9.49734 8.72617 9.49734 8.25401V2"></path><path d="M7.99707 2H15.9971"></path><path d="M5.49707 14.0183C5.74095 14.0063 5.99072 14 6.24707 14C9.99707 14 13.7471 17 17.4971 17C18.2729 17 18.9332 16.9384 19.4971 16.8334"></path></svg>Early Access Mode</div>
+<div style="flex: 1; display: flex; border-radius: 12px; overflow: hidden; background: #F1F1F1">
+<nav aria-label="Main" style="flex: none; display: flex; flex-direction: column; width: 48px; box-sizing: border-box; padding: 0 4px 4px">
+<button type="button" aria-label="Expand sidebar" style="display: grid; place-items: center; height: 48px; padding: 0; margin-bottom: 8px"><img src="/_blob/b13be1b4bdf02f972e10968e0a61023c" alt="" width="20" height="20" style="display: block"></button>
+<a class="nav" href="#" aria-label="Portfolio" aria-current="page"><span class="now"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.9991 22.001C18.9305 22.001 21.5916 19.9507 20.8914 15.001C20.3963 11.501 16.8106 8.00098 14.5001 7.00098H9.50012C7.18966 8.00098 3.60361 11.501 3.10851 15.001C2.40833 19.9507 5.06937 22.001 12.0008 22.001"></path><path d="M14.0001 6.99902C15.0001 6.49902 16.0001 5.00098 16.0001 3.50098C16.0001 2.67147 15.3277 1.99902 14.4982 1.99902H9.50208C8.67257 1.99902 8.00012 2.67147 8.00012 3.50098C8.00012 5.00098 9.00012 6.49902 10.0001 6.99902"></path><path d="M12.0001 17.501H12.5001C13.3285 17.501 14.0001 16.8294 14.0001 16.001C14.0001 15.1725 13.3285 14.501 12.5001 14.501H11.5001C10.6717 14.501 10.0001 13.8294 10.0001 13.001C10.0001 12.1725 10.6717 11.501 11.5001 11.501H12.0001M12.0001 17.501H10.0001M12.0001 17.501V18.501M14.0001 11.501H12.0001M12.0001 11.501V10.501"></path></svg></span></a>
+<a class="nav" href="#" aria-label="Events"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 8H18.5M10.5 12H13M18.5 12H16M10.5 16H13M18.5 16H16"></path><path d="M7 7.5H6C4.11438 7.5 3.17157 7.5 2.58579 8.08579C2 8.67157 2 9.61438 2 11.5V18C2 19.3807 3.11929 20.5 4.5 20.5C5.88071 20.5 7 19.3807 7 18V7.5Z"></path><path d="M16 3.5H11C10.07 3.5 9.60504 3.5 9.22354 3.60222C8.18827 3.87962 7.37962 4.68827 7.10222 5.72354C7 6.10504 7 6.57003 7 7.5V18C7 19.3807 5.88071 20.5 4.5 20.5H16C18.8284 20.5 20.2426 20.5 21.1213 19.6213C22 18.7426 22 17.3284 22 14.5V9.5C22 6.67157 22 5.25736 21.1213 4.37868C20.2426 3.5 18.8284 3.5 16 3.5Z"></path></svg></span></a>
+<a class="nav" href="#" aria-label="Workflows"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4C3 2.34533 3.34533 2 5 2H9C10.6547 2 11 2.34533 11 4C11 5.65467 10.6547 6 9 6H5C3.34533 6 3 5.65467 3 4Z"></path><path d="M13 13C13 11.3453 13.3453 11 15 11H19C20.6547 11 21 11.3453 21 13C21 14.6547 20.6547 15 19 15H15C13.3453 15 13 14.6547 13 13Z"></path><path d="M4 20C4 18.3453 4.34533 18 6 18H10C11.6547 18 12 18.3453 12 20C12 21.6547 11.6547 22 10 22H6C4.34533 22 4 21.6547 4 20Z"></path><path d="M17 11C17 10.5353 17 10.303 16.9616 10.1098C16.8038 9.31644 16.1836 8.69624 15.3902 8.53843C15.197 8.5 14.9647 8.5 14.5 8.5H9.5C9.03534 8.5 8.80302 8.5 8.60982 8.46157C7.81644 8.30376 7.19624 7.68356 7.03843 6.89018C7 6.69698 7 6.46466 7 6"></path><path d="M17 15V16C17 17.8856 17 18.8284 16.4142 19.4142C15.8284 20 14.8856 20 13 20H12"></path></svg></span></a>
+<a class="nav" href="#" aria-label="Data"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12C3 7.75736 3 5.63604 4.31802 4.31802C5.63604 3 7.75736 3 12 3C16.2426 3 18.364 3 19.682 4.31802C21 5.63604 21 7.75736 21 12C21 16.2426 21 18.364 19.682 19.682C18.364 21 16.2426 21 12 21C7.75736 21 5.63604 21 4.31802 19.682C3 18.364 3 16.2426 3 12Z"></path><path d="M3 12H21"></path><path d="M11 7.5L17 7.5"></path><path d="M7 7.5H7.1"></path><path d="M11 16.5L17 16.5"></path><path d="M7 16.5H7.1"></path></svg></span></a>
+<button type="button" class="nav" aria-label="Sign out" style="margin-top: auto; padding: 4px 0"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 18.5C15.5 18.9644 15.5 19.1966 15.4743 19.3916C15.2971 20.7378 14.2378 21.7971 12.8916 21.9743C12.6966 22 12.4644 22 12 22H8.5C5.67157 22 4.25736 22 3.37868 21.1213C2.5 20.2426 2.5 18.8284 2.5 16V8C2.5 5.17157 2.5 3.75736 3.37868 2.87868C4.25736 2 5.67157 2 8.5 2H12C12.4644 2 12.6966 2 12.8916 2.02567C14.2378 2.2029 15.2971 3.26222 15.4743 4.60842C15.5 4.80337 15.5 5.03558 15.5 5.5"></path><path d="M3.5 3L7.28886 4.89443C8.12141 5.43234 8.53769 5.7013 8.76885 6.18461C9 6.66791 9 7.26932 9 8.47214V14.8593C9 15.9072 9 16.4312 8.81686 16.8733C8.63372 17.3155 8.29634 17.6062 7.62158 18.1875L3.5 21"></path><path d="M21.2131 12H13.4987M18.6316 9C19.6036 9.76 21.5 11.3289 21.5 12.0008C21.5 12.6728 19.6036 14.2417 18.6316 15.0017"></path></svg></span></button>
+</nav>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0 8px 8px 0">
+<header style="display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 48px; padding: 0 8px; font-size: 13px">
+<label style="display: flex; align-items: center; gap: 8px; flex: 0 1 360px; padding: 0 10px; color: #636363"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 17L21 21"></path><path d="M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z"></path></svg><input type="text" aria-label="Search companies" placeholder="Search companies" style="flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: #1C1C1C"></label>
+<span>21:39 <span style="color: #636363">GMT+3</span></span>
+</header>
+<div style="flex: 1; display: flex; flex-wrap: wrap; gap: 8px">
+<main class="panel" style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 30px 34px 92px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px">
+<div>
+<h1 class="g" style="margin: 0; font-size: 16px; font-weight: 400">Portfolio</h1>
+<p style="margin: 6px 0 0; font-size: 46px; line-height: 52px; font-weight: 500; letter-spacing: -0.035em; font-variant-numeric: tabular-nums">$101,210<span style="color: #8E8E88">.02</span></p>
+<p style="margin: 8px 0 0; font-size: 15px"><span class="up" style="font-weight: 500">Up 1.21%</span> <span class="g">since June 22. Last day</span> <span class="up">+$188.92</span></p>
+</div>
+<div role="group" aria-label="Range" style="display: flex; gap: 2px; margin-top: 4px"><button type="button" class="pill">1W</button><button type="button" class="pill">1M</button><button type="button" class="pill">6M</button><button type="button" class="pill" aria-pressed="true" style="background: #F0F0EC; color: #1C1C1C">All</button></div>
+</div>
+
+<div style="position: relative; margin-top: 22px; height: 268px; background-image: radial-gradient(#DADAD4 1px, transparent 1px); background-size: 12px 12px; background-position: -5px -5px">
+<svg role="img" aria-label="Portfolio return from June 22 to December 24: lowest -1.55% in late July, highest 2.8% on November 5, now 1.21%. Green above the starting value, red below it" viewBox="0 0 930 268" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<defs><linearGradient id="gain" gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="163.5"><stop offset="0" stop-color="#2C8A45" stop-opacity=".34"></stop><stop offset=".55" stop-color="#2C8A45" stop-opacity=".12"></stop><stop offset="1" stop-color="#2C8A45" stop-opacity="0"></stop></linearGradient><linearGradient id="loss" gradientUnits="userSpaceOnUse" x1="0" y1="250" x2="0" y2="163.5"><stop offset="0" stop-color="#C2432F" stop-opacity=".34"></stop><stop offset=".55" stop-color="#C2432F" stop-opacity=".12"></stop><stop offset="1" stop-color="#C2432F" stop-opacity="0"></stop></linearGradient><clipPath id="over"><rect x="0" y="0" width="930" height="163.5"></rect></clipPath><clipPath id="under"><rect x="0" y="163.5" width="930" height="104.5"></rect></clipPath></defs>
+<g clip-path="url(#over)"><path d="{{area}}" fill="url(#gain)"></path><path d="{{line}}" stroke="#2C8A45" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" fill="none"></path></g>
+<g clip-path="url(#under)"><path d="{{area}}" fill="url(#loss)"></path><path d="{{line}}" stroke="#C2432F" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" fill="none"></path></g>
+<path d="M0 163.5H930" stroke="#A9A9A3" stroke-width="1" stroke-dasharray="3 4" vector-effect="non-scaling-stroke" fill="none"></path>
+</svg>
+<sc-for list="{{marks}}" as="m" hint-placeholder-count="15"><button type="button" onMouseEnter="{{m.pick}}" onMouseLeave="{{drop}}" onFocus="{{m.pick}}" onBlur="{{drop}}" aria-label="{{m.name}}" style="position: absolute; left: {{m.x}}; top: {{m.y}}; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; display: grid; place-items: center"><span style="width: {{m.size}}; height: {{m.size}}; border-radius: 2px; background: {{m.fill}}; box-shadow: 0 0 0 1.5px {{m.ring}}, 0 0 0 4px #fff"></span></button></sc-for>
+<sc-if value="{{picked}}" hint-placeholder-val="{{ false }}"><span style="pointer-events: none; position: absolute; left: {{pick.x}}; top: 0; bottom: 0; border-left: 1px dashed #8E8E88"></span>
+<div style="pointer-events: none; position: absolute; left: {{pick.x}}; bottom: 12px; transform: {{pick.side}}; padding: 8px 12px; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.08), 0 12px 24px -14px rgba(20,20,20,.3); font-size: 13px; line-height: 18px; white-space: nowrap"><span class="g">{{pick.d}}</span> {{pick.w}}</div></sc-if>
+</div>
+<div class="g" style="display: flex; justify-content: space-between; margin-top: 10px; font-size: 13px"><span>Jun 22</span><span>Jul 29</span><span>Sep 4</span><span>Oct 13</span><span>Nov 18</span><span>Dec 24</span></div>
+
+<div style="display: flex; align-items: baseline; justify-content: space-between; margin-top: 34px"><h2 style="margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -0.01em">Positions <span style="margin-left: 4px; font-size: 15px; font-weight: 400; color: #6B6B66">8</span></h2><span class="g" style="font-size: 14px">$82,250 in cash</span></div>
+<div style="overflow-x: auto; margin: 14px -10px 0">
+<table style="width: 100%; min-width: 620px; border-collapse: collapse">
+<thead><tr><th>Stock</th><th style="text-align: left">Opened</th><th>Last 90 days</th><th>Value</th><th>Profit</th></tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="8"><tr onMouseEnter="{{r.pick}}" onMouseLeave="{{drop}}" style="cursor: pointer; background: {{r.bg}}">
+<td><button type="button" onFocus="{{r.pick}}" onBlur="{{drop}}" style="display: inline-flex; padding: 0; text-align: left; align-items: center; gap: 12px; font-weight: 500"><span class="tk">{{r.t}}</span>{{r.n}}</button></td>
+<td class="g" style="text-align: left; font-size: 14px">{{r.p}}</td>
+<td><svg width="92" height="26" viewBox="0 0 92 26" fill="none" style="display: inline-block; vertical-align: middle" aria-hidden="true"><path d="{{r.d}}" stroke="#7C7C76" stroke-width="1.3" stroke-linejoin="round"></path></svg></td>
+<td>{{r.v}}</td>
+<td style="color: {{r.c}}">{{r.g}}<span style="display: inline-block; width: 74px">{{r.pc}}</span></td>
+</tr></sc-for>
+</tbody>
+</table>
+</div>
+</main>
+
+</div>
+</div>
+</div>
+<button type="button" onClick="{{show}}" style="position: absolute; right: 32px; bottom: 32px; display: flex; align-items: center; gap: 9px; height: 48px; padding: 0 20px 0 17px; border-radius: 999px; background: #1C1C1C; color: #fff; font-size: 15px; font-weight: 500; box-shadow: 0 12px 28px -10px rgba(20,20,20,.5)"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2c4.2 0 7.3 2.7 7.3 6.3s-3.1 6.3-7.3 6.3c-.9 0-1.8-.1-2.6-.4L3.6 17l1-3.1C3.400 12.800 2.700 11.200 2.700 9.500c0-3.600 3.100-6.300 7.300-6.300Z"></path></svg>Analyst</button>
+
+<button type="button" tabindex="-1" aria-label="Close the chat" onClick="{{hide}}" class="shade" style="position: absolute; inset: 0; width: 100%; padding: 0; background: rgba(12,12,12,.56); opacity: {{shade}}; pointer-events: {{hits}}"></button>
+<section class="sheet" role="dialog" aria-label="Analyst" style="position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 100%); box-sizing: border-box; display: flex; flex-direction: column; border-radius: 24px 0 0 24px; background: #F4F4F2; box-shadow: -30px 0 60px -30px rgba(0,0,0,.5); transform: {{slide}}; visibility: {{seen}}">
+<header style="position: relative; display: flex; justify-content: center; padding: 22px 20px 14px">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.06), 0 6px 16px -8px rgba(20,20,20,.25)"><img src="/_blob/b13be1b4bdf02f972e10968e0a61023c" alt="" width="34" height="34" style="display: block"></span><span style="position: relative; margin-top: -11px; padding: 3px 11px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 1px #E4E4E0; font-size: 13px; line-height: 18px; font-weight: 500">{{status}}</span></div>
+<button type="button" aria-label="Close" onClick="{{hide}}" style="position: absolute; top: 22px; right: 20px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.06)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3.500 3.500 9 9M12.500 3.500l-9 9"></path></svg></button>
+</header>
+<div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 14px 20px 20px">
+<p class="g" style="margin: 0 0 10px; text-align: center; font-size: 13px">Today 21:39</p>
+<p style="margin: 0; align-self: flex-start; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px; background: #E7E7E4; font-size: 15px; line-height: 22px">Quiet day. Two things in January are worth knowing now.</p>
+<p style="margin: 0; align-self: flex-start; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px; background: #E7E7E4; font-size: 15px; line-height: 22px"><b style="font-weight: 600">UnitedHealth</b> closes on January 13. Its results come out on January 15, so this trade misses them by two days.</p>
+<p style="margin: 0; align-self: flex-start; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px; background: #E7E7E4; font-size: 15px; line-height: 22px"><b style="font-weight: 600">JPMorgan</b> publishes its results on January 14, while you still hold it. You are down $598 on it.</p>
+<sc-if value="{{idea}}" hint-placeholder-val="{{ true }}"><div style="align-self: stretch; box-sizing: border-box; padding: 18px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.08); margin-top: 8px">
+<p style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Read JPMorgan's last four results</p>
+<p style="margin: 5px 0 0; font-size: 15px; line-height: 22px; color: #55554F">I can go through what they said and tell you what to look for on January 14.</p>
+<div style="display: flex; gap: 8px; margin-top: 16px"><button type="button" onClick="{{hideIdea}}" style="flex: 1; height: 44px; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(20,20,20,.16); font-size: 15px; font-weight: 500">Hide</button><button type="button" onClick="{{startIdea}}" style="flex: 1; height: 44px; border-radius: 999px; background: #1C1C1C; color: #fff; font-size: 15px; font-weight: 500">Start</button></div>
+</div></sc-if>
+<p style="margin: 14px 0 0; align-self: flex-end; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px 20px 6px 20px; background: #263456; color: #fff; font-size: 15px; line-height: 22px">Can we keep UnitedHealth until the results?</p>
+<p class="g" style="margin: 0 4px 8px; align-self: flex-end; font-size: 12px">Seen</p>
+<p style="margin: 0; align-self: flex-start; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px; background: #E7E7E4; font-size: 15px; line-height: 22px">Yes. I can't tell you which way it goes, and you are already down $720. If you still want to be in it that day, I can move the closing day.</p>
+<div style="align-self: stretch; box-sizing: border-box; padding: 18px; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.08); margin-top: 8px">
+<div style="display: flex; align-items: center; gap: 10px"><span class="tk">UNH</span><span style="font-size: 16px; font-weight: 600">Move the closing day</span></div>
+<div style="display: grid; grid-template-columns: 56px 1fr; row-gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #EFEFEB; font-size: 15px"><span class="g">From</span><span>Wednesday, January 13</span><span class="g">To</span><span>Friday, January 15</span></div>
+<sc-if value="{{ask}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 8px; margin-top: 18px"><button type="button" onClick="{{no}}" style="flex: 1; height: 44px; border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(20,20,20,.16); font-size: 15px; font-weight: 500">Not now</button><button type="button" onClick="{{yes}}" style="flex: 1; height: 44px; border-radius: 999px; background: #1C1C1C; color: #fff; font-size: 15px; font-weight: 500">Move it</button></div></sc-if>
+<sc-if value="{{told}}" hint-placeholder-val="{{ false }}"><p class="g" style="margin: 16px 0 0; font-size: 14px">{{answer}}</p></sc-if>
+</div>
+<sc-for list="{{sent}}" as="q" hint-placeholder-count="0"><p style="margin: 14px 0 0; align-self: flex-end; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px 20px 6px 20px; background: #263456; color: #fff; font-size: 15px; line-height: 22px">{{q.text}}</p>
+<p style="margin: 8px 0 0; align-self: flex-start; max-width: 82%; box-sizing: border-box; padding: 11px 16px; border-radius: 20px; background: #E7E7E4; font-size: 15px; line-height: 22px">On it.</p>
+<div style="align-self: flex-start; display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.08); font-size: 14px"><span class="spin" aria-hidden="true"></span>{{q.task}}</div></sc-for>
+</div>
+<form onSubmit="{{send}}" style="padding: 0 16px 10px"><label style="display: flex; align-items: center; gap: 10px; height: 54px; box-sizing: border-box; padding: 0 7px 0 20px; border-radius: 999px; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.07), 0 10px 24px -14px rgba(20,20,20,.25)"><input type="text" aria-label="Message Analyst" placeholder="Message Analyst" value="{{text}}" onChange="{{type}}" style="flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 16px; color: #1C1C1C"><button type="submit" aria-label="Send" style="display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: #1C1C1C; color: #fff"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14.500v-11M4.500 8 9 3.500 13.500 8"></path></svg></button></label></form>
+<p class="g" style="margin: 0 0 14px; text-align: center; font-size: 12px">Analyst is AI and can be wrong.</p>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1152}}'>
+class Component extends DCLogic {
+state = { open: true, t: null, idea: true, told: '', text: '', sent: [] };
+chat() {
+const { open, idea, told, text, sent } = this.state, add = (text, task) => this.setState({ sent: [...sent, { text, task }], text: '' });
+return { show: () => this.setState({ open: true }), hide: () => this.setState({ open: false }), shade: open ? 1 : 0, hits: open ? 'auto' : 'none', slide: open ? 'none' : 'translateX(105%)', seen: open ? 'visible' : 'hidden',
+status: sent.length ? 'Working' : 'Analyst', idea, ask: !told, told: !!told, answer: told, text, sent,
+hideIdea: () => this.setState({ idea: false }), startIdea: () => this.setState({ idea: false, sent: [...sent, { text: 'Start with JPMorgan.', task: "Reading JPMorgan's last four results" }] }),
+no: () => this.setState({ told: 'Left as it was. It closes on January 13.' }), yes: () => this.setState({ told: 'Done. It now closes on January 15.' }),
+type: (e) => this.setState({ text: e.target.value }), send: (e) => { e.preventDefault(); if (text.trim()) add(text.trim(), 'Looking into it'); } };
+}
+renderVals() {
+const sel = this.state.t, pick = (t) => () => this.setState({ t }), drop = () => this.setState({ t: null });
+const W = 930, top = 3.05, per = 268 / 5;
+const v = [0,0,0,-.01,.04,-.01,.04,-.01,-.06,-.24,-.27,-.29,-.17,-.23,-.33,-.51,-.48,-.45,-.27,-.42,-.74,-.66,-.64,-.67,-.91,-1.01,-1.33,-1.48,-1.54,-1.37,-1.33,-1.21,-1.55,-1.07,-.49,-.74,-.61,-.22,-.02,-.12,-.53,-.44,-.34,-.56,-.6,-.39,-.57,-.48,-.36,-.38,-.25,-.47,-.64,-.62,-.7,-.59,-.51,-.66,-.57,-.49,-.41,-.61,-.91,-.51,-.64,-.73,-.7,-.45,-.24,-.3,-.12,-.03,.28,.42,.21,.32,.25,.37,.49,.37,.66,.99,.84,1.25,1.67,1.71,1.83,1.49,1.56,1.64,1.29,.77,.74,.98,.93,.81,1.01,.91,.79,1.06,.84,.65,1.19,1.07,1.23,1.21,1.26,1.15,1.3,1.13,.99,1.4,1.21,1.27,1.61,1.72,1.93,1.65,1.36,1.24,.98,1.1,1.16,1.06,1.13,1.35,1.34,1.56,1.53,1.78,1.71,2.01,2.48,2.82,2.2,1.67,1.81,1.91,1.68,1.5,1.61,1.52,1.74,1.94,1.83,1.53,1.41,1.17,.93,.69,.62,.48,.62,.92,.75,.82,.86,.95,.83,.63,.88,.85,.84,.81,.74,.73,.4,.37,.06,-.28,-.37,-.52,-.37,-.46,-.56,.04,.4,.53,.39,.59,.76,1.04,1.04,1.13,1.21];
+const x = (i) => (i / (v.length - 1)) * W, y = (n) => (top - n) * per;
+const line = v.map((n, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(n).toFixed(1)).join('');
+const at = (day) => { const p = (day / 130) * (v.length - 1), i = Math.floor(p); return v[i] + ((v[i + 1] ?? v[i]) - v[i]) * (p - i); };
+const opens = [[2, 'XOM', 0], [10, 'GOOGL', 0], [18, 'WELL', 0], [26, 'MU', 0], [34, 'NVDA', 0], [42, 'META', 0], [50, 'TSLA', 0], [58, 'JPM', 1], [66, 'RKLB', 1], [74, 'AMZN', 1], [82, 'UNH', 1], [90, 'LLY', 1], [98, 'LIN', 1], [106, 'WMT', 1], [114, 'CEG', 1]];
+const marks = opens.map(([d, t, held]) => { const on = t === sel; return { name: 'Opened ' + t, pick: held ? pick(t) : () => {}, x: (d / 130) * 100 + '%', y: (y(at(d)) / 268) * 100 + '%', size: on ? '13px' : '7px', fill: on ? '#1C1C1C' : held ? '#1C1C1C' : '#fff', ring: on ? '#1C1C1C' : held ? '#1C1C1C' : '#9A9A94' }; });
+const spark = (s) => s.split(',').map((n, i, a) => (i ? 'L' : 'M') + ((i / (a.length - 1)) * 90 + 1).toFixed(1) + ' ' + (2 + n * 0.22).toFixed(1)).join('');
+const row = (t, n, p, val, g, pc, up, s) => ({ t, n, p, v: val, g, pc, c: up ? '#22753A' : '#A83A2C', d: spark(s), pick: pick(t), on: t === sel, bg: t === sel ? '#F6F6F3' : 'transparent' });
+const held = { RKLB: ['Rocket Lab', 'Sep 24', 66], CEG: ['Constellation Energy', 'Dec 2', 114], AMZN: ['Amazon', 'Oct 6', 74], LLY: ['Eli Lilly', 'Oct 28', 90], WMT: ['Walmart', 'Nov 19', 106], LIN: ['Linde', 'Nov 9', 98], JPM: ['JPMorgan Chase', 'Sep 14', 58], UNH: ['UnitedHealth Group', 'Oct 16', 82] };
+const [n, since, first] = held[sel] ?? ['', '', 0];
+return { ...this.chat(), drop, picked: !!sel,
+line, area: line + 'L' + W + ' 163.5L0 163.5Z', marks, pick: { x: (first / 130) * 100 + '%', side: first > 95 ? 'translateX(calc(-100% - 12px))' : 'translateX(12px)', d: since, w: (sel === 'RKLB' || sel === 'WMT' ? 'Shorted ' : 'Bought ') + n },
+rows: [
+row('RKLB', 'Rocket Lab', 'Short since Sep 24', '$4,064', '+$960', '+19.1%', 1, '11,32,39,40,42,44,26,13,6,20,9,24,38,82,73,72,55,70,75,32,61,82,98,71,52,61,66,73,48,64'),
+row('CEG', 'Constellation Energy', 'Bought Dec 2', '$5,613', '+$583', '+11.6%', 1, '37,28,34,21,9,48,50,50,50,62,44,21,6,39,40,64,48,50,68,34,30,65,75,82,50,81,100,65,26,27'),
+row('AMZN', 'Amazon', 'Bought Oct 6', '$5,210', '+$395', '+8.2%', 1, '46,41,43,45,64,61,68,57,72,74,67,60,46,71,35,74,90,69,44,24,49,50,65,46,46,44,64,71,14,0'),
+row('LLY', 'Eli Lilly', 'Bought Oct 28', '$4,049', '+$244', '+6.4%', 1, '57,78,87,87,97,93,89,83,79,87,92,84,85,57,53,50,21,10,27,2,4,28,11,15,16,6,21,34,39,29'),
+row('WMT', 'Walmart', 'Short since Nov 19', '$4,988', '-$43', '-0.9%', 0, '96,94,93,81,90,79,86,75,82,96,92,74,68,47,50,42,39,27,25,24,15,23,3,10,23,22,29,45,38,28'),
+row('LIN', 'Linde', 'Bought Nov 9', '$4,574', '-$75', '-1.6%', 0, '60,56,57,67,88,91,99,90,83,77,67,68,54,46,43,33,39,28,23,8,12,30,21,3,6,20,37,60,43,32'),
+row('JPM', 'JPMorgan Chase', 'Bought Sep 14', '$4,361', '-$598', '-12.1%', 0, '15,8,8,0,10,17,18,31,27,44,41,43,43,31,37,39,26,34,38,26,33,58,63,55,57,71,83,98,78,71'),
+row('UNH', 'UnitedHealth Group', 'Bought Oct 16', '$4,204', '-$720', '-14.6%', 0, '37,25,38,25,34,44,53,55,51,61,49,57,50,25,8,15,15,22,33,23,14,100,88,74,66,67,88,91,81,79'),
+],
+};
+}
+}
+</script>
+</body>
+</html>
