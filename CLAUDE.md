@@ -38,6 +38,9 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
 
 - Lives in `apps/web/app/app`. `middleware.ts` serves it at app.getfalcon.co/
   (app.localhost:3000 in development). Every page needs an account; noindex.
+- The frame, rail and top bar are in `app/app/layout.tsx` and stay while the pages change; a page gives only its `<main>`. `Going.tsx`
+  answers every click at once and shows the next page's grey shapes: every new page needs its own in `Shapes.tsx`, its CSS in
+  `styles.ts`, its address in `dev.mjs`, and no `loading.tsx` (it holds pages back). What saves something calls `savedNow()`.
 - Accounts: Supabase Auth, email and password, with 6-digit codes by email.
   `lib/auth` holds the session. Access is checked in `middleware.ts`, in
   `app/app/layout.tsx` and by row level security: keep all three. Only the anon

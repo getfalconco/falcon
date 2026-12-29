@@ -3,8 +3,8 @@
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useGoing } from "../Going";
 import data from "../data/data.module.css";
 import shared from "../portfolio.module.css";
 import Menu, { below, opens, type MenuState } from "../workflows/Menu";
@@ -16,8 +16,7 @@ const WAIT = 500;
 
 /** What the list below shows. Every choice is a new address, so Back, Reload and a link work. */
 export default function FilterBar({ filters, types }: { filters: EventFilters; types: string[] }) {
-  const router = useRouter();
-  const [loading, startLoading] = useTransition();
+  const { go, going } = useGoing();
   /** What was asked for last, a moment ahead of what is shown: a second click builds on the first. */
   const [wanted, setWanted] = useState(filters);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -31,7 +30,7 @@ export default function FilterBar({ filters, types }: { filters: EventFilters; t
     for (const name of FIELDS) if (field(name).validity.valid) typed[name] = field(name).value.trim();
     const next = { ...wanted, ...typed, page: 1, ...change };
     setWanted(next);
-    startLoading(() => router.push(address(next), { scroll: false }));
+    go(address(next), form.current);
   };
 
   // Another view was opened, for example with Back: the fields follow, but not the one somebody types in.
@@ -54,7 +53,7 @@ export default function FilterBar({ filters, types }: { filters: EventFilters; t
     });
 
   return (
-    <div className={`${shared.positionsHead} ${data.controls}`} aria-busy={loading}>
+    <div className={`${shared.positionsHead} ${data.controls}`} aria-busy={going}>
       <div className={shared.joined} role="group" aria-label="Strength">
         {STRENGTHS.map((s) => (
           <button key={s} type="button" aria-pressed={on.includes(s)} onClick={() => show({ strengths: toggled(wanted, s).strengths })}>

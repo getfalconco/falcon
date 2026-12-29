@@ -1,12 +1,8 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
 import { isOwner } from "@/lib/auth/owner";
 import { requireUser } from "@/lib/auth/server";
 import { read as readAny } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
-import Frame from "../../Frame";
-import Rail from "../../Rail";
-import TopBar from "../../TopBar";
 import app from "../../app.module.css";
 import data from "../../data/data.module.css";
 import { guarded } from "../../data/read";
@@ -70,14 +66,8 @@ async function Content({ params, searchParams }: Props) {
 export default async function CompanyPage(props: Props) {
   await requireUser();
   return (
-    <Frame className={GeistSans.className}>
-      <div className={app.app}>
-        <Rail page={null} />
-        <TopBar />
-        <main className={app.canvas}>
-          <Content {...props} />
-        </main>
-      </div>
-    </Frame>
+    <main className={app.canvas}>
+      <Content {...props} />
+    </main>
   );
 }

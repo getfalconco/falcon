@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
 import Link from "next/link";
 import { requireOwner } from "@/lib/auth/server";
 import { isConnected, read as readAny } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
 import { shortVersion } from "@/lib/alerts";
-import Frame from "../../Frame";
-import Rail from "../../Rail";
-import TopBar from "../../TopBar";
 import app from "../../app.module.css";
 import { shortId } from "../../feedback/message";
 import { fullDate } from "../../portfolio";
@@ -111,22 +107,16 @@ async function Content() {
 export default async function TestersPage() {
   await requireOwner();
   return (
-    <Frame className={GeistSans.className}>
-      <div className={app.app}>
-        <Rail page="Data" />
-        <TopBar />
-        <main className={app.canvas}>
-          <div className={shared.head}>
-            <h1>Testers</h1>
-            <Link href="/data" prefetch={false} className={shared.filter}>
-              Data
-            </Link>
-          </div>
-          <div className={shared.body}>
-            <Content />
-          </div>
-        </main>
+    <main className={app.canvas}>
+      <div className={shared.head}>
+        <h1>Testers</h1>
+        <Link href="/data" prefetch={false} className={shared.filter}>
+          Data
+        </Link>
       </div>
-    </Frame>
+      <div className={shared.body}>
+        <Content />
+      </div>
+    </main>
   );
 }

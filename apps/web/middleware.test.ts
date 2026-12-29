@@ -84,7 +84,7 @@ test("the old web app's other addresses go to the home page, query dropped", asy
 test("/app and everything below it go to the app host; a development server shows the page itself", async () => {
   for (const host of SITES) {
     for (const path of ["/app/settings?tab=1", "/app/sign-in"]) assert.equal(await outcome(host, path), APP_HOME, `${host}${path}`);
-    assert.equal(await outcome(host, "/app"), host === "localhost:3000" ? "next" : APP_HOME, host);
+    for (const path of ["/app", "/app/data/testers", "/app/company/AAPL"]) assert.equal(await outcome(host, path), host === "localhost:3000" ? "next" : APP_HOME, `${host}${path}`);
   }
 });
 

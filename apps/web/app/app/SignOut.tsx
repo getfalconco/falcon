@@ -4,6 +4,7 @@ import Logout03Icon from "@hugeicons/core-free-icons/Logout03Icon";
 import UserCircleIcon from "@hugeicons/core-free-icons/UserCircleIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { createContext, useContext, type ReactNode } from "react";
+import { useGoing } from "./Going";
 import styles from "./SignOut.module.css";
 import app from "./app.module.css";
 
@@ -22,14 +23,15 @@ export function AccountProvider({ email, owner, isNew, children }: { email: stri
 /** The last items of the rail, below `children`. A plain form: signing out loads a new page, so nothing of the user stays in memory. */
 export function SignOut({ open, children }: { open: boolean; children?: ReactNode }) {
   const { email } = useAccount();
+  const { at } = useGoing();
   return (
     <div className={styles.account}>
       <p className={styles.email} title={email}>
         {email}
       </p>
       {children}
-      {/* A page of its own, outside the app's frame. */}
-      <a href="/account" className={app.railItem} style={{ cursor: "var(--cursor-pointing-hand)" }} aria-label="Account" title={open ? undefined : "Account"}>
+      {/* A page of its own, without the rail. */}
+      <a href="/account" className={app.railItem} style={{ cursor: "var(--cursor-pointing-hand)" }} aria-current={at === "/account" ? "page" : undefined} aria-label="Account" title={open ? undefined : "Account"}>
         <HugeiconsIcon icon={UserCircleIcon} size={20} strokeWidth={1.5} />
         <span className={app.railLabel}>Account</span>
       </a>
