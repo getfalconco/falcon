@@ -14,7 +14,7 @@ export const migration = (name: string) => sql("migrations", name);
 export const rollback = (name: string) => sql("rollbacks", name);
 
 /** `db` acts as the jobs' own limited role, `owner` as the database's owner. */
-export async function database(): Promise<{ pg: PGlite; db: Db; owner: (sql: string, params?: unknown[]) => Promise<any[]>; as: (role: string, sql: string) => Promise<unknown> }> {
+export async function database(): Promise<{ pg: PGlite; db: Db; owner: (sql: string, params?: unknown[]) => Promise<any[]>; as: (role: string, sql: string, params?: unknown[]) => Promise<unknown> }> {
   const pg = new PGlite();
   // The roles every Supabase project has.
   await pg.exec("create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;");
@@ -28,7 +28,7 @@ export async function database(): Promise<{ pg: PGlite; db: Db; owner: (sql: str
     return (await pg.query(text, params as any[])).rows as any[];
   };
   const one = serialDb((t, p) => run("falcon_jobs", t, p), async () => undefined);
-  return { pg, db: one, owner: (t, p) => run("", t, p), as: (who, t) => run(who, t) };
+  return { pg, db: one, owner: (t, p) => run("", t, p), as: (who, t, p) => run(who, t, p) };
 }
 
 /** Listed companies: AAA is cik 1, BBB is cik 2, ... SPY is the benchmark. */

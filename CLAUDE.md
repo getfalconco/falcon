@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage and demo_feedback: migrations and rollbacks
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback and demo_follows: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -40,7 +40,8 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   (app.localhost:3000 in development). Every page needs an account; noindex.
 - The frame, rail and top bar are in `app/app/layout.tsx` and stay while the pages change; a page gives only its `<main>`. `Going.tsx`
   answers every click at once and shows the next page's grey shapes: every new page needs its own in `Shapes.tsx`, its CSS in
-  `styles.ts`, its address in `dev.mjs`, and no `loading.tsx` (it holds pages back). What saves something calls `savedNow()`.
+  `styles.ts`, its address in `dev.mjs`, and no `loading.tsx` (it holds pages back). What saves something calls `savedNow()`,
+  with its own address if that page shows it already.
 - Accounts: Supabase Auth, email and password, with 6-digit codes by email.
   `lib/auth` holds the session. Access is checked in `middleware.ts`, in
   `app/app/layout.tsx` and by row level security: keep all three. Only the anon
@@ -83,10 +84,23 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   code must never import `Chat.tsx`, also not with import(): only `LazyChat.tsx` does, so that the
   page loads no chat code when it is off.
 - Events (`/events`, `/company/[ticker]`, the search at `/search`) are for every
-  account; closes on a company's page are read on the server for the owner only.
+  account; closes on a company's page are read on the server only for those `maySeePrices` lets in.
+- `lib/auth/price-views.ts` is the one place that decides who gets what is worked out from prices: `FALCON_PRICE_VIEWS`
+  is `owner` (default, also for an unknown value) or `testers`, only once Databento has allowed it. For anybody else it is
+  not in the answer. Portfolio and Workflows are outside of it by an earlier decision.
+- "After events like this one" (`app/app/after`): one workflow by the counting of `workflows/evidence.ts`, never a second
+  way of counting. `kinds.ts` is the one table from Falcon's types to those with years of data; checks are in
+  `research/after-events`.
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- Projections: the `daily` job locks them once a week for all stocks (`packages/data-jobs/src/projection-locks.ts`), both versions, and
+  measures them after 63 and 252 sessions. Pages show only what is locked, through `app/app/projection/read.ts`, which also has the switch
+  (`SHOWN`); never one counted now, never a change of a lock, never a missed week made up for. `/projection` is the record.
+- Followed companies (`app/app/follow`, table `demo_follows`): by SEC's number, never by ticker, 100 at most, which the
+  database counts. `<Follow>` is the one button; it needs `known` from `myFollows()`, which is null while the table is not
+  there: then nothing about following is shown. "Mine" on the Events page is what is followed and what `myHeldCiks` says.
+  Days of results come from `expected.ts` on every page, never from a second rule.
 - Usage (`lib/usage.ts`, table `demo_usage`): only the events of that fixed list, which is also in the table and on the
   privacy page: change all three together. Never what somebody typed, a ticker, a search or an IP address, and no
   service from outside. Pages call `track()`; nobody waits for it and it can fail nothing.

@@ -180,6 +180,7 @@ export type RealPack = Pack & { built: string };
 export type FilesPack = RealPack & {
   /** A company's place in the lists by its SEC number, or -1. */
   placeOf: (cik: string) => number;
+  cikOf: (place: number) => string;
   recordsOf: (place: number) => CompanyRecords;
 };
 
@@ -243,6 +244,7 @@ export async function readPack(folder = PACK_FOLDER): Promise<FilesPack> {
   return {
     built: m.built,
     placeOf: (cik) => c.cik.indexOf(Number(cik)),
+    cikOf: (place) => String(c.cik[place]),
     recordsOf,
     days: m.days,
     opens: m.opens.map((s) => s * 1000),

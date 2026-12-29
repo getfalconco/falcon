@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { isOwner } from "@/lib/auth/owner";
+import { maySeePrices } from "@/lib/auth/price-views";
 import { requireUser } from "@/lib/auth/server";
 import { read as readAny } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
@@ -7,6 +7,8 @@ import app from "../../app.module.css";
 import data from "../../data/data.module.css";
 import { guarded } from "../../data/read";
 import { myHeldSymbols } from "../../events/my-held";
+import Follow from "../../follow/Follow";
+import { followHere } from "../../follow/my-follows";
 import shared from "../../portfolio.module.css";
 import { SawError } from "../../usage/Usage";
 import { packNow } from "../../workflows/pack-files";
@@ -43,12 +45,13 @@ function Notice({ heading, title, text }: { heading: string; title: string; text
 type Props = { params: { ticker: string }; searchParams: Parameters<typeof readShown>[0] };
 
 async function Content({ params, searchParams }: Props) {
-  const owner = isOwner(await requireUser(), process.env);
+  const prices = maySeePrices(await requireUser(), process.env);
   const ticker = tickerIn(params.ticker);
   const shown = readShown(searchParams);
-  const [found, held] = await Promise.all([
-    ticker === null ? null : loadCompany({ ticker, page: shown.page, owner, query: read, pack: packNow, failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
+  const [found, held, here] = await Promise.all([
+    ticker === null ? null : loadCompany({ ticker, page: shown.page, prices, query: read, pack: packNow, failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
     ticker === null ? null : myHeldSymbols(read).catch(failed("open positions")),
+    ticker === null ? null : followHere(read, ticker).catch(failed("followed companies")),
   ]);
   if (found === "failed")
     return (
@@ -60,7 +63,7 @@ async function Content({ params, searchParams }: Props) {
   if (ticker === null) return <Notice heading="Company" title="This is not a ticker" text="Search for a ticker or a name at the top." />;
   if (!found) return <Notice heading="Company" title={`No company with the ticker ${ticker.toUpperCase()}`} text="It may have another ticker now, or Falcon does not follow it. Search for its name at the top." />;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  return <Company data={found} shown={shown} today={today} held={held ?? []} />;
+  return <Company data={found} shown={shown} today={today} held={held ?? []} follow={here && <Follow {...here} atEnd />} />;
 }
 
 export default async function CompanyPage(props: Props) {

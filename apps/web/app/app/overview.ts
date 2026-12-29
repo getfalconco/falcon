@@ -6,6 +6,7 @@
 import { lineOf } from "./chart-line";
 import type { DayValue, Range } from "./chart-range";
 import { RULES } from "./engine";
+import { expectedOf } from "./expected";
 import { companyName, shortName } from "./names";
 import { notesFor, type Note } from "./notes";
 import { RULE, cardsOf, partsOf, sentencesOf, withoutOf, type Card, type Facts, type Part, type Sale, type Sentence } from "./telling";
@@ -207,12 +208,6 @@ function smallLine(pack: Pack, company: number, last: number): string | undefine
   const closes: number[] = [];
   for (let day = first; day <= last; day++) if (known(closeOf(pack, company, day))) closes.push(closeOf(pack, company, day));
   return lineOf(closes);
-}
-
-/** By company, the place of the day its next results are expected on, when that is still to come. The newest estimate counts, also when it names no day. */
-function expectedOf({ announced = [] }: Pack, end: number): Map<number, number> {
-  const newest = new Map(announced.map((a) => [a.company, a.day]));
-  return new Map([...newest].filter(([, day]) => day >= end));
 }
 
 const OFFICERS: (Role | undefined)[] = ["CEO", "CFO", "Officer"];

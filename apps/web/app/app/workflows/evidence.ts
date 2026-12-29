@@ -496,17 +496,24 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
   return result;
 }
 
+/** The run, and for whoever wants more of it than the page: its positions, and the moves of the companies similar to one of them. */
+export type Counted = { run: Run<Priced>; positions: Position[]; movesOf: (p: Position) => number[] };
+
 /**
  * Does it all, one open after the other, and stops at each: whoever drives it can do something else in between, or
  * leave it at that.
  */
-export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}): Generator<void, { run: Run<Priced>; positions: Position[] }> {
+export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}): Generator<void, Counted> {
   const { days } = pack;
   const followed = part.after !== undefined;
   const { nodes, account, made, others, otherCount, reasons, acted, from, end, signals, coming } = yield* walk(flow, pack, new Set(), most.others, part);
   const { positions } = account;
 
-  const similarMove = moves(pack, end - 1);
+  const movesOf = moves(pack, end - 1);
+  const similarMove = (p: Position) => {
+    const all = movesOf(p);
+    return all.length > 0 ? (p.side * all.reduce((sum, move) => sum + move, 0)) / all.length : null;
+  };
   const against = new Map<Position, number | null>();
   for (const p of positions) {
     if (p.closed === null || p.lost) continue;
@@ -606,11 +613,11 @@ export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}):
     // There was an open after it was turned off, so nothing can be on its way any more either.
     ...(part.until !== undefined && end > 0 && pack.opens[end - 1] > part.until && open === 0 && { done: true as const }),
   };
-  return { run, positions };
+  return { run, positions, movesOf };
 }
 
 /** All of it at once, with every entry and every way. The positions are for whoever wants to check the counts. */
-export function evaluate(flow: Flow, pack: Pack, most = ALL, part: Part = {}): { run: Run<Priced>; positions: Position[] } {
+export function evaluate(flow: Flow, pack: Pack, most = ALL, part: Part = {}): Counted {
   const work = counting(flow, pack, most, part);
   for (;;) {
     const { done, value } = work.next();
@@ -618,11 +625,114 @@ export function evaluate(flow: Flow, pack: Pack, most = ALL, part: Part = {}): {
   }
 }
 
+/* The middle one, for "after events like this" (../after) */
+
+/**
+ * The middle one of many closed trades, after costs and against the middle one of its similar companies. Not against
+ * their average, which the results of a workflow go by: a few companies rise by a multiple, so most are behind the
+ * average of their group on any day, whatever happened to them. The trades and the similar companies are the same.
+ */
+export type Middle = {
+  /** Trades with similar companies to compare them with. */
+  cases: number;
+  middle: number;
+  /** Half of them ended between these. */
+  low: number;
+  high: number;
+  /** What buying and selling cost on average, as a fraction. It is taken off above. */
+  costs: number;
+  /** Null when chance could have done it, or the costs alone: ahead is ahead after costs, behind is behind also without them. */
+  clear: "ahead" | "behind" | null;
+};
+
+/** The value at this share of a list in order, between two of them where it falls between. */
+function quantile(ordered: ArrayLike<number>, share: number) {
+  const place = (ordered.length - 1) * share;
+  const [low, high] = [ordered[Math.floor(place)], ordered[Math.ceil(place)]];
+  return low + (high - low) * (place % 1);
+}
+const inSize = (values: number[]) => Float64Array.from(values).sort();
+
+const WEEK = 7;
+/** A Monday, for weeks that begin on one. */
+const MONDAY = Date.parse("2024-01-01");
+const weekOf = (day: string) => Math.floor((Date.parse(day) - MONDAY) / (WEEK * 86_400_000));
+
+/** One closed trade: the week it was opened in, its result less that of the middle similar company, and for how many days it was meant. */
+type Compared = { week: number; difference: number; costs: number; held: number };
+
+export function* middleOf({ positions, movesOf }: Pick<Counted, "positions" | "movesOf">, { days }: Pack): Generator<void, Middle | null> {
+  const compared: Compared[] = [];
+  for (const [i, p] of positions.entries()) {
+    if (i % 100 === 99) yield;
+    if (p.closed === null || p.lost) continue;
+    const all = movesOf(p);
+    if (all.length > 0) compared.push({ week: weekOf(days[p.opened]), difference: p.profit / p.invested - p.side * quantile(inSize(all), 0.5), costs: (p.costs + p.fees) / p.invested, held: p.box.days });
+  }
+  if (compared.length === 0) return null;
+  const differences = inSize(compared.map((c) => c.difference));
+  const enough = new Set(compared.map((c) => c.week)).size >= FEWEST_WEEKS;
+  const clear = !enough ? null : byChance(compared)[0] > 0 ? "ahead" : byChance(compared.map((c) => ({ ...c, difference: c.difference + c.costs })))[1] < 0 ? "behind" : null;
+  return { cases: compared.length, middle: quantile(differences, 0.5), low: quantile(differences, 0.25), high: quantile(differences, 0.75), costs: average(compared.map((c) => c.costs))!, clear };
+}
+
+/** How often the weeks are drawn, and the share of the draws that has to agree. */
+const DRAWS = 2_000;
+const SURE = 0.99;
+/** Trades from fewer different weeks than this are never clear: there is too little to draw from. */
+const FEWEST_WEEKS = 10;
+
+/**
+ * Between which two values the middle one would lie if other weeks had come. Companies announce in the same weeks and
+ * then move together, so whole weeks are drawn again and never single trades; and as a trade held for 60 days shares
+ * most of its days with one opened a week later, as many weeks in a row as a trade is held. The seed is fixed: the same
+ * data always gives the same answer.
+ */
+function byChance(cases: Compared[]): [number, number] {
+  const ordered = [...cases].sort((a, b) => a.difference - b.difference);
+  const first = Math.min(...cases.map((c) => c.week));
+  const weeks = Math.max(...cases.map((c) => c.week)) - first + 1;
+  const inARow = Math.ceil(Math.max(...cases.map((c) => c.held)) / 5);
+  const random = seeded(1);
+  const middles: number[] = [];
+  const drawn = new Uint16Array(weeks);
+  for (let draw = 0; draw < DRAWS; draw++) {
+    drawn.fill(0);
+    for (let n = 0; n < weeks; n += inARow) {
+      const from = Math.floor(random() * weeks);
+      for (let w = 0; w < Math.min(inARow, weeks - n); w++) drawn[(from + w) % weeks]++;
+    }
+    let half = 0;
+    for (const c of cases) half += drawn[c.week - first] / 2;
+    if (half === 0) continue;
+    for (const c of ordered) {
+      half -= drawn[c.week - first];
+      if (half <= 0) {
+        middles.push(c.difference);
+        break;
+      }
+    }
+  }
+  const all = inSize(middles);
+  return [quantile(all, (1 - SURE) / 2), quantile(all, (1 + SURE) / 2)];
+}
+
+/** Numbers from 0 to 1 that look like chance and are the same every time (mulberry32). */
+function seeded(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 const inWords = ({ ok, unknown, say }: Check): Reason => ({ ok, ...(unknown && { unknown }), text: say() });
 const kindOf = (p: Position | undefined) => (p ? (p.side === 1 ? "bought" : "shorted") : null);
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** The average move of the companies like the one of a trade, over the days of the trade and in its direction. */
+/** How far each of the companies like the one of a trade moved over the days of the trade, up or down. */
 function moves(pack: Pack, last: number) {
   const bySector = new Map<string, number[]>();
   pack.sectors.forEach((sector, company) => {
@@ -642,16 +752,15 @@ function moves(pack: Pack, last: number) {
     }
     return group;
   };
-  return ({ company, side, opened, closed }: Position): number | null => {
-    let [sum, n] = [0, 0];
+  return ({ company, opened, closed }: Position): number[] => {
+    const all: number[] = [];
     for (const other of groupOf(pack.sectors[company], sizeOf(pack, company, opened - 1)!, opened)) {
       if (other === company) continue;
       const left = hasLeft(pack, other, closed ?? last);
       const to = left ? leftWith(pack, other) : closed === null ? closeOf(pack, other, last) : openOf(pack, other, closed);
       if (to === null || !(left || known(to)) || !comparable(pack, other, opened, closed ?? last)) continue;
-      sum += to / openOf(pack, other, opened) - 1;
-      n++;
+      all.push(to / openOf(pack, other, opened) - 1);
     }
-    return n > 0 ? (side * sum) / n : null;
+    return all;
   };
 }

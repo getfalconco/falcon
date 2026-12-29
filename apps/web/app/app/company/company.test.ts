@@ -25,27 +25,28 @@ const records = {
   sheet: { at: Date.parse("2026-11-03T03:00:00Z"), end: "2026-09-30", until: "2027-04-18", debt: null, cash: 5_000_000, currency: "EUR", url: null },
   through: { insider: "2026-12-26", buybacks: "2026-12-26", sheet: "2026-12-26" },
 };
+const RECORDED = [{ type: "earnings", company: 0, at: Date.parse("2025-12-01T21:00:00Z") }, { type: "buyback", company: 0, at: Date.parse("2026-02-02T21:00:00Z") }, { type: "late", company: 1, at: Date.parse("2026-12-01T21:00:00Z") }, { type: "insider", company: 0, at: Date.parse("2026-12-24T03:00:00Z"), about: { side: "sold" } }];
 /** Without `prices` whoever touches one fails. */
 const pack = (prices: boolean, more = {}) => {
-  const files = { days: DAYS, first: Int32Array.of(0), length: Int32Array.of(5), start: Int32Array.of(0), breaks: [[3]], placeOf: (cik: string) => (cik === "1" ? 0 : -1), recordsOf: () => records, ...more };
+  const files = { days: DAYS, closes: DAYS.map((d) => Date.parse(`${d}T21:00:00Z`)), recorded: RECORDED, first: Int32Array.of(0), length: Int32Array.of(5), start: Int32Array.of(0), breaks: [[3]], placeOf: (cik: string) => (cik === "1" ? 0 : -1), recordsOf: () => records, ...more };
   for (const name of ["open", "close", "volume", "typical", "index"]) Object.defineProperty(files, name, { get: () => (prices ? Float32Array.from(CLOSES) : assert.fail("a price was read")) });
   return async () => files as unknown as FilesPack;
 };
 const filing = (day: string, type: string) => ({ day, who: "1", accession: day + type, cik: "1", ticker: "A", company: "A Co", form: "8-K", items: [], type, strength: "medium", evidence: "x", url: "https://www.sec.gov/a", happened_on: null, accepted_at: new Date(`${day}T15:00:00Z`), seen_at: null });
 const base = (sql: string): unknown[] =>
   sql.includes("falcon.companies") ? [{ cik: "1", ticker: "A", name: "A Co", sector: null }] : sql.includes("array_agg") ? [{ day: "2026-12-22", types: ["buyback"] }] : sql.includes("origin") ? [{ day: "2026-12-22" }] : [filing("2026-12-22", "buyback")];
-const asked = (owner: boolean, answers = base, files: () => Promise<FilesPack | null> = pack(owner)) => ({ ticker: "a", page: 1, owner, query: (async (sql: string) => answers(sql)) as unknown as Query, pack: files, failed: () => () => null });
+const asked = (prices: boolean, answers = base, files: () => Promise<FilesPack | null> = pack(prices)) => ({ ticker: "a", page: 1, prices, query: (async (sql: string) => answers(sql)) as unknown as Query, pack: files, failed: () => () => null });
 async function render(data: NonNullable<Awaited<ReturnType<typeof loadCompany>>>, today = "2026-12-28", all = false) {
   const { default: Company } = await import("./Company");
   return renderToStaticMarkup(createElement(Company, { data, shown: { page: 1, all }, today, held: [] }));
 }
 
-test("nobody but the owner gets a price: none is read, none is in the data or the page, and nothing says that one is missing", async () => {
+test("without the right to see prices nobody gets one: none is read, none is in the data or the page, and nothing says that one is missing", async () => {
   // Every price of this pack fails the test when it is read.
   const data = (await loadCompany(asked(false)))!;
-  assert.ok(!("closes" in data));
+  assert.ok(!("closes" in data) && !("after" in data));
   const html = await render(data);
-  for (const text of [JSON.stringify(data), html]) assert.doesNotMatch(text, /111\.25|122\.5|133\.75|144\.1|closes|chart|price|owner only/i);
+  for (const text of [JSON.stringify(data), html]) assert.doesNotMatch(text, /111\.25|122\.5|133\.75|144\.1|closes|chart|price|owner only|events like these/i);
 
   const mine = (await loadCompany(asked(true)))!;
   assert.deepEqual(mine.closes!.closes, [111.25, 122.5, null, 133.75, 144.125]);
@@ -53,7 +54,9 @@ test("nobody but the owner gets a price: none is read, none is in the data or th
   assert.match(page, /Daily closes/);
   assert.match(page, /Up to Dec 24, 2026, the last day with a price/);
   // Everything else is the same for both.
-  const { closes: _, ...rest } = mine;
+  assert.deepEqual(mine.after, { cik: "1", kinds: [{ kind: "sold", last: "Dec 23, 2026" }, { kind: "buyback", last: "Feb 2, 2026" }] }, "only its own of the last 12 months");
+  assert.match(page, /After events like these/);
+  const { closes: _, after: __, ...rest } = mine;
   assert.deepEqual(rest, data);
 });
 

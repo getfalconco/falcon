@@ -7,11 +7,18 @@ import { useGoing } from "./Going";
 import styles from "./app.module.css";
 import css from "./Search.module.css";
 import { companyPath } from "./events/types";
+import Follow, { useFollow } from "./follow/Follow";
+import type { Known } from "./follow/known";
 import shared from "./portfolio.module.css";
 import { asker, isSlash, tidy, type Answer, type Found } from "./search/lookup";
 import { useEscape } from "./useEscape";
 
-/** Finds a company by its ticker or name and opens its page: an ARIA combobox with a list. "/" leads to it. */
+const NOBODY: Known = { at: 0, ciks: [] };
+
+/**
+ * Finds a company by its ticker or name and opens its page, or follows it: an ARIA combobox with a grid of two columns.
+ * The focus stays in the field; the right arrow at its end leads to the Follow button. "/" leads to the field.
+ */
 export default function Search() {
   const { go: goTo } = useGoing();
   const id = useId();
@@ -21,6 +28,8 @@ export default function Search() {
   /** The newest answer. While a newer one is on its way the old list stays, so that it does not flicker. */
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [active, setActive] = useState(0);
+  /** The Follow button of the active company, and not the company itself. */
+  const [onFollow, setOnFollow] = useState(false);
   /** Enter was pressed before the answer was there: the first company opens when it comes. */
   const hurry = useRef(false);
 
@@ -38,6 +47,7 @@ export default function Search() {
     told.current = (next) => {
       setAnswer(next);
       setActive(0);
+      setOnFollow(false);
       if (hurry.current && next.companies?.length) go(next.companies[0]);
       hurry.current = false;
     };
@@ -59,7 +69,10 @@ export default function Search() {
   const q = tidy(text);
   const shown = open && q !== "" && answer !== null;
   const companies = (shown && answer.companies) || [];
+  const known = answer?.known ?? null;
   const current = answer?.text === q;
+  const chosen = companies[active];
+  const follow = useFollow(chosen?.cik ?? "", known ?? NOBODY);
   useEscape(open && q !== "", () => {
     hurry.current = false;
     setOpen(false);
@@ -69,6 +82,7 @@ export default function Search() {
     hurry.current = false;
     setText(value);
     setOpen(true);
+    setOnFollow(false);
     if (!tidy(value)) setAnswer(null);
     ask(value);
   };
@@ -78,7 +92,8 @@ export default function Search() {
       if (!q) return;
       setOpen(true);
       if (current && answer.companies) {
-        if (answer.companies.length > 0) go(answer.companies[active]);
+        if (onFollow && chosen) follow.click();
+        else if (answer.companies.length > 0) go(answer.companies[active]);
       } else {
         hurry.current = true;
         ask(text, true);
@@ -88,6 +103,15 @@ export default function Search() {
       e.preventDefault();
       if (!shown) return setOpen(true);
       if (companies.length > 0) setActive((active + (e.key === "ArrowDown" ? 1 : companies.length - 1)) % companies.length);
+    } else if (e.key === "ArrowRight" && !onFollow && !e.shiftKey && chosen && known) {
+      const { selectionStart, value } = input.current!;
+      // Before the end of the text the arrow moves the cursor.
+      if (selectionStart !== value.length) return;
+      e.preventDefault();
+      setOnFollow(true);
+    } else if (e.key === "ArrowLeft" && onFollow) {
+      e.preventDefault();
+      setOnFollow(false);
     } else if (e.key === "Escape" && !open) setText("");
   };
 
@@ -106,9 +130,10 @@ export default function Search() {
           maxLength={80}
           role="combobox"
           aria-autocomplete="list"
+          aria-haspopup="grid"
           aria-expanded={companies.length > 0}
           aria-controls={`${id}list`}
-          aria-activedescendant={companies.length > 0 ? `${id}${active}` : undefined}
+          aria-activedescendant={companies.length > 0 ? `${id}${active}${onFollow ? "follow" : ""}` : undefined}
           value={text}
           onChange={(e) => type(e.target.value)}
           onFocus={() => setOpen(true)}
@@ -117,22 +142,34 @@ export default function Search() {
         />
       </label>
       {/* A press here must not take the focus from the text. */}
-      <ul id={`${id}list`} role="listbox" aria-label="Companies" className={css.list} hidden={companies.length === 0} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+      <div id={`${id}list`} role="grid" aria-label="Companies" className={css.list} hidden={companies.length === 0} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
         {companies.map((c, i) => (
-          <li key={c.ticker} id={`${id}${i}`} role="option" aria-selected={i === active} onPointerMove={() => setActive(i)} onClick={() => go(c)}>
-            <span className={css.ticker}>{c.ticker}</span>
-            <span className={css.name}>{c.name}</span>
-            {c.sector && <span className={css.sector}>{c.sector}</span>}
-          </li>
+          <div key={c.cik} role="row" className={css.row} data-active={i === active || undefined} onPointerMove={() => (setActive(i), setOnFollow(false))}>
+            <div id={`${id}${i}`} role="gridcell" aria-selected={i === active && !onFollow} className={css.company} onClick={() => go(c)}>
+              <span className={css.ticker}>{c.ticker}</span>
+              <span className={css.name}>{c.name}</span>
+              {c.sector && <span className={css.sector}>{c.sector}</span>}
+            </div>
+            {known && (
+              <div role="gridcell" onClick={() => setActive(i)} data-active={(i === active && onFollow) || undefined}>
+                <Follow id={`${id}${i}follow`} inList cik={c.cik} name={c.name} known={known} />
+              </div>
+            )}
+          </div>
         ))}
-      </ul>
+        {follow.problem && (
+          <p className={css.problem} aria-hidden>
+            {follow.problem}
+          </p>
+        )}
+      </div>
       {problem && (
         <p className={`${css.list} ${css.problem}`} onMouseDown={(e) => e.preventDefault()}>
           {problem}
         </p>
       )}
       <span role="status" className={shared.announced}>
-        {problem || (companies.length > 0 && current ? `${companies.length} ${companies.length === 1 ? "company" : "companies"}` : "")}
+        {problem || follow.problem || (onFollow && chosen && `${follow.on ? "Following" : "Not following"} ${chosen.name}`) || (companies.length > 0 && current ? `${companies.length} ${companies.length === 1 ? "company" : "companies"}` : "")}
       </span>
     </div>
   );

@@ -37,7 +37,7 @@ test("a day without events is explained: not yet, a weekend or a holiday", () =>
   assert.match(none("2026-12-27")!, /weekend/);
   assert.match(none("2026-12-25")!, /holiday/);
   assert.equal(none("2026-12-28", {}, "2026-12-28"), null);
-  for (const f of [{ q: "MU" }, { page: 2 }, { to: "2026-12-01" }, { type: "buyback" }]) assert.equal(none("2026-12-28", f), null);
+  for (const f of [{ q: "MU" }, { page: 2 }, { to: "2026-12-01" }, { type: "buyback" }, { mine: true }]) assert.equal(none("2026-12-28", f), null);
   // Half past midnight in New York is a new day there, also for a server that is on another date.
   assert.match(noneToday(NO_FILTERS, "2026-12-28", new Date("2026-12-29T05:30:00Z"))!, /Tuesday, December 29/);
   assert.equal(noneToday(NO_FILTERS, "2026-12-28", new Date("2026-12-29T04:30:00Z")), null);

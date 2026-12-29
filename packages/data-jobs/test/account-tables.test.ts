@@ -105,6 +105,7 @@ async function lived(db: Db) {
   for (const who of [A, B]) {
     await agree(db, who);
     await db.as(who, "insert into demo_portfolios (schema_version, data) values (2, '{}')");
+    await db.as(who, "insert into demo_follows (cik) values (320193)");
     await db.as(who, "select note_demo_usage('page', 'events'), send_demo_feedback('It is slow', '/events', 'v1', null)");
     await db.owner("insert into desk_usage values ($1, '2026-12-01')", [who]);
     await db.owner("insert into twin_trades values (1, $1)", [who]);
@@ -147,7 +148,7 @@ test("deleting an account leaves nothing of it in any table, and everything of t
   const db = await database();
   await lived(db);
   const [mine, theirs] = [await traces(db, A), await traces(db, B)];
-  assert.deepEqual(Object.keys(mine), ["account_terms", "auth.audit_log_entries", "auth.flow_state", "auth.identities", "auth.one_time_tokens", "auth.refresh_tokens", "auth.sessions", "auth.users", "demo_feedback", "demo_portfolios", "demo_usage", "desk_usage", "twin_trades"]);
+  assert.deepEqual(Object.keys(mine), ["account_terms", "auth.audit_log_entries", "auth.flow_state", "auth.identities", "auth.one_time_tokens", "auth.refresh_tokens", "auth.sessions", "auth.users", "demo_feedback", "demo_follows", "demo_portfolios", "demo_usage", "desk_usage", "twin_trades"]);
   await erase(db, A);
   assert.deepEqual(await traces(db, A), {});
   assert.deepEqual(await traces(db, B), theirs);

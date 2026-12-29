@@ -15,13 +15,14 @@ const COLUMNS = `e.accession, e.cik::text as cik, e.ticker, e.company, e.form, e
 
 const DAY = "(t.accepted_at at time zone 'America/New_York')::date";
 
-/** The conditions for the events called `t`, or for all when there are none. */
-async function matching(query: Query, f: EventFilters, put: (value: unknown) => string): Promise<string> {
+/** The conditions for the events called `t`, or for all when there are none. `mine`: the companies that "Mine" stands for, by SEC's numbers. */
+async function matching(query: Query, f: EventFilters, mine: string[], put: (value: unknown) => string): Promise<string> {
   const where = [`t.strength = any(${put(strengthsOf(f))}::text[])`];
   if (f.q) where.push(await eventsOf(query, f.q, put));
   if (f.from) where.push(`t.accepted_at >= ${midnight(put, f.from)}`);
   if (f.to) where.push(`t.accepted_at < ${midnight(put, f.to, " + 1")}`);
   if (f.type) where.push(`t.type = ${put(f.type)}`);
+  if (f.mine) where.push(`t.cik = any(${put(mine)}::bigint[])`);
   return where.join(" and ");
 }
 
@@ -43,9 +44,9 @@ async function pageOf(query: Query, where: string, params: unknown[], page: numb
   return { groups: groups.slice(0, PAGE_ROWS), more: groups.length > PAGE_ROWS && page < LAST_PAGE };
 }
 
-export async function readEvents(query: Query, f: EventFilters) {
+export async function readEvents(query: Query, f: EventFilters, mine: string[] = []) {
   const params: unknown[] = [];
-  return pageOf(query, await matching(query, f, (value) => `$${params.push(value)}`), params, f.page);
+  return pageOf(query, await matching(query, f, mine, (value) => `$${params.push(value)}`), params, f.page);
 }
 
 /** Everything of one company, by SEC's number, also what the rules could not place. */
@@ -58,10 +59,10 @@ export const readMark = async (query: Query): Promise<string | null> => (await q
 export const isMark = (text: string) => /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,6})?[+-]\d\d(:\d\d)?$/.test(text);
 
 /** How many events that match have been written since. The page number does not count. */
-export async function countNew(query: Query, f: EventFilters, mark: string): Promise<number> {
+export async function countNew(query: Query, f: EventFilters, mark: string, mine: string[] = []): Promise<number> {
   const params: unknown[] = [];
   const put = (value: unknown) => `$${params.push(value)}`;
-  const where = await matching(query, f, put);
+  const where = await matching(query, f, mine, put);
   return (await query<{ n: number }>(`select count(*)::int as n from falcon.events t where ${where} and t.created_at > ${put(mark)}::timestamptz`, params))[0].n;
 }
 
