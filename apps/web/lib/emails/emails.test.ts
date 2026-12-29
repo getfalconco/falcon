@@ -2,6 +2,7 @@
 // What the emails say, when, to whom and how they are handed over. packages/data-jobs/test/emails.test.ts plays whole days with a database.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { endsAt } from "@/app/app/workflows/account";
 import { HOUR, at, flow, small } from "@/app/app/workflows/fixtures/small";
 import type { Workflow } from "@/app/app/workflows/model";
 import type { FilesPack } from "@/app/app/workflows/pack-files";
@@ -122,6 +123,16 @@ test("the letter says per workflow what it did, what it skipped and why, and wha
   assert.equal(letterOf(count([]), [], "2026-06-13", null), null);
 });
 
+test("a position that should have ended and had no opening price ends at the next open, in the letter as on the Portfolio page", () => {
+  // Bought on Thursday the 4th for 6 days. On the 12th there was no price.
+  const none = Array.from({ length: 10 }, (_, d): [number, number] => (d === 9 ? [NaN, NaN] : [100, 100]));
+  const counted = count([["AAA", at(2, 8)]], { prices: { AAA: none } }, 6);
+  const [{ position }] = counted.count.placed;
+  assert.deepEqual([position.closed, position.opened + position.box.days], [null, 9]);
+  assert.equal(counted.pack.sessions![endsAt(position, counted.count.end)], "2026-06-15");
+  assert.match(letterOf(counted, [], "2026-06-13", null)!.next[0].text, /^Planned to close at the open on Monday, June 15 \(Buys falls\)\.$/);
+});
+
 test("words: every note of the account has some, and none has a number", () => {
   assert.equal(closedBecause("Its horizon of 20 trading days ended"), "the days you gave it are over");
   assert.equal(closedBecause("Reached its limit of -10%"), "a limit that you set was reached");
@@ -215,4 +226,28 @@ test("who gets emails is who may open the app: the lists mean the same as in lib
     const mayOpen = people.filter((p) => isLetIn({ ...p, verified: true }, env) || isOwner({ ...p, verified: true }, env)).map((p) => p.id);
     assert.deepEqual(asked.sort(), mayOpen, JSON.stringify(env));
   }
+});
+
+test("trades by hand are in the letter only of those who may see prices", async () => {
+  const { pack } = count([]);
+  const now = utc("2026-06-13T08:30");
+  const decisions = [{ id: "d", cik: 900, side: "buy", size: 5, days: 3, decided_at: new Date(at(6, -1)).toISOString(), taken_back_at: null, closed_at: null }];
+  const lettersFor = async (env: Record<string, string>) => {
+    const letters: string[] = [];
+    const query = async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("to_regprocedure")) return [{ there: true }];
+      if (sql.includes("email_people")) return (params[0] as string[]).includes("ann@example.com") ? [{ id: "a", zone: "UTC", kinds: { letter: "2026-01-01" }, counted: null, held: {}, letter_on: null, letter_through: null }] : [];
+      if (sql.includes("email_rows")) return [{ r: { times: [], workflows: [], decisions, follows: [] } }];
+      if (sql.includes("falcon.packs")) return [{ built: pack.built }];
+      if (sql.includes("note_emails")) return letters.push(String(params[1])), [{ n: 0 }];
+      return [];
+    };
+    const ran = await runEmails({ query, env, now, log: () => {}, pack: async () => pack, sender: async () => assert.fail("sent") });
+    assert.deepEqual(ran!.failed, []);
+    return letters.join();
+  };
+  assert.match(await lettersFor({ ADMIN_EMAILS: "ann@example.com" }), /Your own trades.*Bought AAA/);
+  const tester = { FALCON_TESTERS: "ann@example.com" };
+  assert.doesNotMatch(await lettersFor(tester), /AAA|own trade/);
+  assert.match(await lettersFor({ ...tester, FALCON_PRICE_VIEWS: "testers" }), /Bought AAA/);
 });

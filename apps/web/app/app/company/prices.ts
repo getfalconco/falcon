@@ -66,7 +66,7 @@ export function lastCloseOf(all: Closes, newest: string): LastClose {
 /** What the rules of stands-out.ts look at besides the filings. */
 export function pricedFacts(pack: FilesPack, place: number, f: Financials | null, closes: Closes | null, releases: Release[]): NonNullable<Looked["prices"]> {
   const last = pack.days.length - 1;
-  const from = closes && closes.days[closes.days.length - 1] === pack.days[last] ? closes.days.findLastIndex((d) => d <= monthsBefore(pack.days[last], 12)) : -1;
+  const from = closes && closes.days[closes.days.length - 1] === pack.days[last] ? closes.days.findLastIndex((d, i) => d <= monthsBefore(pack.days[last], 12) && closes.closes[i] !== null) : -1;
   const year = from >= 0 ? closes!.closes.slice(from).filter((n): n is number => n !== null) : [];
   const whole = year.length > 1 && comparable(pack, place, pack.first[place] + from, last);
   const counted = f && !f.foreign ? known(f.rows, "shares", 0, pack.closes[last]) : [];

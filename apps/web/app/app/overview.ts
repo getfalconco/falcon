@@ -6,11 +6,12 @@
 import { lineOf } from "./chart-line";
 import type { DayValue, Range } from "./chart-range";
 import { RULES } from "./engine";
-import { expectedOf } from "./expected";
+import { dayOf } from "./events/days";
+import { resultsFrom } from "./expected";
 import { companyName, shortName } from "./names";
 import { notesFor, type Note } from "./notes";
 import { RULE, cardsOf, partsOf, sentencesOf, withoutOf, type Card, type Facts, type Part, type Proof, type Sale, type Sentence } from "./telling";
-import type { Position } from "./workflows/account";
+import { endsAt, type Position } from "./workflows/account";
 import { firstNewDay } from "./workflows/follow";
 import { plural } from "./workflows/words";
 import { isTrade, type Flow, type Role } from "./workflows/model";
@@ -132,8 +133,6 @@ export const worthOf = ({ shares, last, profit, invested }: Position) => ({ inve
 export const resultOf = ({ lost, profit, invested }: Position) => (lost ? { profit: null, share: null } : { profit: Math.round(profit), share: tenth(profit / invested) });
 /** The words of one that was bought up end with what a share got. */
 export const endOf = ({ note }: Position) => note.replace(/\. Counted at \$.*$/, "");
-/** The open at which it should end: sooner when something ends it, and at the next one when there was no opening price. */
-export const endsAt = ({ opened, box, due }: Position, end: number) => Math.max(end, Math.min(due, opened + box.days));
 
 export function overviewOf({ times, pack, count, rates, corrected, owner, now, proofs = new Map(), unanswered }: Counted): Overview {
   const { days, tickers, names } = pack;
@@ -147,17 +146,18 @@ export function overviewOf({ times, pack, count, rates, corrected, owner, now, p
     return { id, ticker: tickers[event.company], name: nameOf(event.company), short, by: { id: workflow, name, version, ...(deleted && { deleted }), ...(hand && { hand: true }) }, reason: event.type === "hand" ? { text: hand!.reason } : reasonOf(pack, event) };
   };
   const idOf = (p: Placed) => `trade ${count.placed.indexOf(p)}`;
-  const expected = expectedOf(pack, end);
+  const results = resultsFrom(pack, dayOf(new Date(now)));
   const held = (p: Placed): Held => {
     const { company, side, box, opened, due, why } = p.position;
     const stale = staleSince(pack, p.position, end);
     const line = owner ? smallLine(pack, company, last) : undefined;
+    const expected = results(company);
     return {
       ...of(p.time, p.event, side === -1, idOf(p)),
       ...{ opened: days[opened], ...worthOf(p.position) },
       ...{ ends: sessions[endsAt(p.position, end)] ?? null, day: Math.min(end - opened, box.days), days: box.days },
       ...(due < opened + box.days && { early: why }),
-      ...(expected.has(company) && { results: sessions[expected.get(company)!] }),
+      ...(expected !== null && { results: expected }),
       ...(stale !== null && { staleSince: stale }),
       ...(line && { line }),
     };

@@ -54,6 +54,8 @@ export type Position = {
   /** Its prices can no longer be compared, or its company left and nobody knows with what. What came of it is not known, and `profit` means nothing. */
   lost: boolean;
 };
+/** The open at which it should end: sooner when something ends it, and at the next one when there was no opening price. */
+export const endsAt = ({ opened, box, due }: Position, end: number) => Math.max(end, Math.min(due, opened + box.days));
 type Open = Position & {
   rate: number;
   /** Paid and not yet part of a result. */

@@ -78,6 +78,18 @@ describe("projection, version 1", () => {
     assert.deepEqual(answer(cutAt(m, DAYS[D]!)), before);
   });
 
+  it("does not know a split, a break or the end of a company from after the day", () => {
+    // The pack writes all closes in the shares of its last day, so a later split moves those before it too.
+    const later = marketOf([{ cik: 1, splits: { [D + 2]: 10 }, breaks: [D + 1], to: D + 3 }, ...others]);
+    later.firms.find((f) => f.cik === 1)!.left = D + 3;
+    const known = cutAt(later, DAYS[D]!);
+    const { splits, breaks, left } = known.firms.find((f) => f.cik === 1)!;
+    assert.deepEqual([splits, breaks, left], [[], [], null]);
+    assert.equal(printed(known, known.firms.find((f) => f.cik === 1)!, D), printed(m, m.firms.find((f) => f.cik === 1)!, D));
+    const [is, was] = [frozen(known), frozen(m)];
+    is.closes.forEach((c, i) => assert.ok(Math.abs(c! / was.closes[i]! - 1) < 1e-4, `${c} is not ${was.closes[i]}`));
+  });
+
   it("has the same hash whatever the order of the fields, and another one for another input", () => {
     const i = frozen(m);
     assert.equal(hashOf(i), hashOf(Object.fromEntries(Object.entries(i).reverse()) as Inputs));

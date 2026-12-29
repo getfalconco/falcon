@@ -4,8 +4,8 @@
  */
 import type { Financials } from "@/lib/falcon/financials";
 import { companyName } from "../names";
-import { endOf, endsAt, resultOf, tenth, worthOf } from "../overview";
-import type { Position } from "../workflows/account";
+import { endOf, resultOf, tenth, worthOf } from "../overview";
+import { endsAt, type Position } from "../workflows/account";
 import { moves, similarTo } from "../workflows/evidence";
 import { firstNewDay } from "../workflows/follow";
 import type { Pack } from "../workflows/pack";
