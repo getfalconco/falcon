@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { balanceFile } from "../src/pack.ts";
-import { amounts, balances, borrowed, cashOf, debtOf, reportsIn, sheetOnPage, type Line, type Sheet } from "../src/balance.ts";
+import { amounts, balances, borrowed, cashOf, debtOf, ofParties, reportsIn, settled, sheetOnPage, type Line, type Sheet } from "../src/balance.ts";
 
 const sheet = (more: Partial<Sheet> = {}): Sheet => ({ cik: 1, accession: "a", form: "10-Q", filed: "2025-05-08", end: "2025-03-31", sic: 3571, currency: "USD", lines: [["CashAndCashEquivalentsAtCarryingValue", "Cash and cash equivalents", 50], ["Assets", "Total assets", 500], ["LongTermDebtCurrent", "Current portion of long-term debt", 10], ["Liabilities", "Total liabilities", 300], ["LongTermDebtNoncurrent", "Long-term debt", 90], ["StockholdersEquity", "Equity", 200]], ...more });
 const owed = (...lines: Line[]): { lines: Line[] } => ({ lines: [["Assets", "Total assets", 1000], ...lines, ["Liabilities", "Total liabilities", null], ["StockholdersEquity", "Equity", 1]] });
@@ -26,6 +26,57 @@ test("no debt only when the sheet shows it", () => {
   assert.equal(debtOf(holed(0)).debt, 0);
   assert.equal(debtOf(holed(40_000)).debt, null, "the empty line has an amount somewhere");
   assert.equal(debtOf({ lines: [["Assets", "Total assets", 5]] }).debt, null);
+});
+
+test("borrowings that bear interest are borrowings, interest and deposits are not", () => {
+  for (const l of ["Interest-bearing loans and borrowings", "Interest bearing bank borrowings", "Interest-bearing loans and borrowings - Principal portion"]) assert.equal(borrowed("*Own", l), true, l);
+  for (const l of ["Interest payable", "Accrued interest", "Interest-bearing loans and borrowings - Interest accrued", "Interest-bearing deposits"]) assert.equal(borrowed("*Own", l), false, l);
+  // Tagged as borrowings they are; by the words alone they can hold leases.
+  assert.equal(borrowed("LongtermBorrowings", "Interest bearing liabilities"), true);
+  assert.equal(borrowed("*InterestBearingLiabilities", "Interest bearing liabilities"), null);
+  assert.equal(debtOf(owed(["ShorttermBorrowings", "Interest-bearing loans and borrowings", 30], ["*InterestbearingBorrowings", "Interest-bearing loans and borrowings", 70])).debt, 100);
+});
+
+test("PPP is a loan only where the words say so", () => {
+  assert.equal(borrowed("OtherLoansPayableCurrent", "PPP loan"), true);
+  assert.equal(borrowed("*Ppp", "Paycheck Protection Program"), true);
+  assert.equal(borrowed("*PublicPrivatePartnershipPpp", "Public-Private Partnership - PPP"), false);
+  assert.equal(borrowed("*Ppp", "PPP, current"), null);
+});
+
+test("a debt under another name is counted or unknown, never left out", () => {
+  for (const [t, l] of [["*A", "Accounts receivable securitization credit facility"], ["TransfersAccountedForAsSecuredBorrowingsAssociatedLiabilitiesCarryingAmount", "Securitized debt for receivables"], ["*A", "Related party note"], ["*RecourseDebt", "Recourse"], ["*LongTermDebtAndLeasesNet", "Long-term obligations, excluding current portion"], ["*A", "Debt securities and bank borrowings"], ["NotesPayableCurrent", "LIABILITIES: Notes payable"]] as const) assert.equal(borrowed(t, l), true, l);
+  for (const [t, l] of [["*A", "Borrowings and derivative financial instruments"], ["*A", "Convertible debt and conversion feature"], ["*A", "Liabilities for sales of future royalties"], ["CurrentFinancialLiabilities", "Financial obligations"], ["*LongTermLoansPayable", "Long-term payable, current"], ["*A", "Litigation financing"]] as const) assert.equal(borrowed(t, l), null, l);
+  for (const [t, l] of [["*LiabilitiesOtherThanLongTermDebt", "Total other credits"], ["*A", "Accounts receivable, net"], ["*DebtWithRelatedParties", "Related party payables"], ["*A", "Accounts payable-inventory financing"], ["*A", "Derivative liability, convertible notes"]] as const) assert.equal(borrowed(t, l), false, l);
+});
+
+test("no zero where the loans can stand under other financial liabilities, or a line has lost its amount", () => {
+  const other = (value: number) => debtOf(owed(["OtherNoncurrentFinancialLiabilities", "Other non-current financial liabilities", value])).debt;
+  assert.deepEqual([other(400), other(20)], [null, 0]);
+  const blank = (assets: number): { lines: Line[] } => ({ lines: [["Assets", "Total assets", assets], ["AccountsPayableCurrent", "Accounts payable", 60_000], ["LiabilitiesCurrent", "Total current liabilities", 60_000], ["LongTermDebtNoncurrent", "Long-term debt", null], ["CommonStockValue", "Common stock", 40_000], ["StockholdersEquity", "Equity", 40_000], ["LiabilitiesAndStockholdersEquity", "Total", assets]] });
+  assert.equal(debtOf(blank(100_000)).debt, 0, "what is owed is all there");
+  assert.equal(debtOf(blank(300_000)).debt, null);
+});
+
+test("a total counts once, above its parts or after its costs", () => {
+  assert.equal(debtOf(owed(["*T", "Bank borrowings and bonds", 100], ["*A", "Bank borrowings of projects", 70], ["*B", "Bonds", 30], ["*C", "Commercial paper", 5])).debt, 105);
+  // Near is not enough: two other loans can come close.
+  assert.equal(debtOf(owed(["*T", "Warehouse lines of credit", 1_432_000_000], ["*A", "Short-term borrowings", 1_362_000_000], ["*B", "Current maturities of long-term debt", 71_000_000])).debt, 2_865_000_000);
+  assert.equal(debtOf(owed(["LongTermDebtGross", "Debt", 1000], ["DebtIssuanceCosts", "Unamortized debt issuance costs", 40], ["LongTermDebt", "Debt less unamortized debt issuance costs", 960])).debt, 1000);
+});
+
+test("related parties: a sum and the names in it count once", () => {
+  const told = (o: Record<string, number>) => ofParties(new Map(Object.entries(o)));
+  assert.deepEqual(told({ RelatedParty: 10, NonrelatedParty: 90 }), { value: 100 });
+  assert.deepEqual(told({ Director: 40, ThirdParty: 60 }), { value: 100 });
+  assert.deepEqual(told({ RelatedParty: 30, Jones: 10, Smith: 20, NonrelatedParty: 70 }), { value: 100 });
+  assert.deepEqual(told({ RelatedParty: 30, Jones: 10 }), { value: 30, all: 40 });
+  // Only the sheet can say which: its own total does, or the line is not to be used.
+  const lines = (total: number): Line[] => [["Assets", "Total assets", 900_000], ["AccountsPayableCurrent", "Accounts payable", 50_001], ["LoansPayableCurrent", "Loans", 30_000], ["Liabilities", "Total liabilities", total]];
+  const open = [{ name: "LoansPayableCurrent", all: 40_000 }];
+  assert.equal(debtOf(settled(lines(80_001), open)).debt, 30_000);
+  assert.equal(debtOf(settled(lines(90_001), open)).debt, 40_000);
+  assert.equal(debtOf(settled(lines(120_001), open)).debt, null);
 });
 
 test("in bankruptcy the debt is inside one sum with the rest: unknown", () => {

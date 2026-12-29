@@ -15,7 +15,7 @@ import { dayIndex, download, get, why } from "./sec-list.ts";
 
 /** One line of a balance sheet at its own date: tag ("*" before it: the company's own), label, value. Null: a line without an amount, or with one that could not be read. */
 export type Line = readonly [tag: string, label: string, value: number | null];
-export type Sheet = { cik: number; accession: string; form: string; /** The day it was filed. */ filed: string; /** The sheet's date, to the nearest month end. */ end: string; sic: number | null; currency: string; lines: Line[] };
+export type Sheet = { cik: number; accession: string; form: string; /** The day it was filed. */ filed: string; /** The sheet's date, to the nearest month end. */ end: string; sic: number | null; currency: string; lines: Line[]; /** Tags of lines told by related parties that do not add up: the amount is not to be used. */ unclear?: string[] };
 
 /* ------------------------------------------------------------------ the files */
 
@@ -70,6 +70,30 @@ async function* rows(zip: string, entry: Entry): AsyncGenerator<Row> {
 export const REPORTS = /^(?:10-Q|10-K|10-QT|10-KT|20-F|40-F|6-K)(?:\/A)?$/;
 const day = (s: string) => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
 
+/**
+ * One figure told by who the other side is. The related parties in one sum with some of them by name beside it: the
+ * names are parts of the sum. `all` is what everything makes, when the names do not make that sum: then only the rest
+ * of the sheet can tell which of the two the line is.
+ */
+export function ofParties(parties: ReadonlyMap<string, number>): { value: number; all?: number } {
+  const all = [...parties];
+  const sum = (of: typeof all) => of.reduce((n, [, v]) => n + v, 0);
+  const general = parties.get("RelatedParty");
+  const strangers = all.filter(([p]) => /^(?:Nonrelated|Unrelated|Third)/.test(p));
+  const named = all.filter((p) => p[0] !== "RelatedParty" && !strangers.includes(p));
+  if (general === undefined || !sum(named)) return { value: sum(all) };
+  return { value: general + sum(strangers), ...(near(sum(named), general) ? {} : { all: sum(all) }) };
+}
+
+/** The lines with the amount that makes the sheet's own total, where parties left two to choose from. Pure. */
+export function settled(lines: Line[], open: ReadonlyArray<{ name: string; all: number }>): Pick<Sheet, "lines" | "unclear"> {
+  if (!open.length) return { lines };
+  const from = lines.findIndex(([t]) => ASSETS.test(t)) + 1;
+  const whole = lines.map((l): Line => [l[0], l[1], open.find((o) => o.name === l[0])?.all ?? l[2]]);
+  const right = from ? [lines, whole].find((l) => addsUp(l.slice(from))) : undefined;
+  return right ? { lines: right } : { lines, unclear: open.map((o) => o.name) };
+}
+
 /** The balance sheets in one of SEC's files. */
 export async function sheetsIn(zip: string, along?: Along): Promise<Sheet[]> {
   const files = entries(zip);
@@ -100,8 +124,7 @@ export async function sheetsIn(zip: string, along?: Along): Promise<Sheet[]> {
   // The monthly files keep what a figure is about in a file of its own.
   const about = new Map<string, string>();
   if (files.has("dim.tsv")) for await (const r of open("dim")) about.set(r("dimhash"), r("segments"));
-  const twice = new Set<string>();
-  const values = new Map<string, Map<string, { value: number; unit: string; parties?: boolean }>>();
+  const values = new Map<string, Map<string, { value: number; unit: string; parties?: Map<string, number> }>>();
   for await (const r of open("num")) {
     along?.figure(r, r("segments") || about.get(r("dimh")) || "");
     const sheet = subs.get(r("adsh"));
@@ -111,16 +134,18 @@ export async function sheetsIn(zip: string, along?: Along): Promise<Sheet[]> {
     // Only whole figures; and those of related and unrelated parties, which stand on lines of their own with one tag.
     const part = r("segments") || about.get(r("dimh")) || "";
     if (part && !/^RelatedPartyTransactionsByRelatedParty=[^;]+;?$/.test(part)) continue;
-    const mine = values.get(r("adsh")) ?? new Map<string, { value: number; unit: string; parties?: boolean }>();
+    const mine = values.get(r("adsh")) ?? new Map<string, { value: number; unit: string; parties?: Map<string, number> }>();
     values.set(r("adsh"), mine);
     const known = mine.get(key);
     const [value, unit] = [Number(r("value")), r("uom")];
     if (!part) {
       // A sheet with a second currency for the reader's convenience: the first one is the company's.
       if (!known || known.parties) mine.set(key, { value, unit });
-    } else if (!known) mine.set(key, { value, unit, parties: true });
-    else if (known.parties && known.unit === unit && !twice.has(`${r("adsh")}${key}${part}`)) known.value += value;
-    twice.add(`${r("adsh")}${key}${part}`);
+    } else {
+      const party = /=(\w+)/.exec(part)?.[1] ?? part;
+      if (!known) mine.set(key, { value, unit, parties: new Map([[party, value]]) });
+      else if (known.parties && known.unit === unit && !known.parties.has(party)) known.parties.set(party, value);
+    }
   }
   const out: Sheet[] = [];
   for (const [accession, sheet] of subs) {
@@ -128,13 +153,17 @@ export async function sheetsIn(zip: string, along?: Along): Promise<Sheet[]> {
     if (!where || !found) continue;
     const units = [...found.values()].reduce((m, v) => m.set(v.unit, (m.get(v.unit) ?? 0) + 1), new Map<string, number>());
     const currency = [...units].sort((a, b) => b[1] - a[1])[0]![0];
+    const open: Array<{ name: string; all: number }> = [];
     const all = [...where.at].sort((a, b) => a[1].line - b[1].line).flatMap(([key, { label }]): Line[] => {
       const v = found.get(key);
       const [tag, version] = key.split("|");
+      const name = version === accession ? `*${tag}` : tag!;
+      const told = v?.parties ? ofParties(v.parties) : null;
+      if (told?.all !== undefined) open.push({ name, all: told.all });
       // Headings have no amount and no one needs them.
-      return / \[(?:Abstract|Line Items|Table|Roll Forward|Axis|Domain|Member)\]$/.test(label) || /Abstract$/.test(tag!) ? [] : [[version === accession ? `*${tag}` : tag!, label, v && v.unit === currency ? v.value : null]];
+      return / \[(?:Abstract|Line Items|Table|Roll Forward|Axis|Domain|Member)\]$/.test(label) || /Abstract$/.test(tag!) ? [] : [[name, label, v && v.unit === currency ? (told?.value ?? v.value) : null]];
     });
-    out.push({ ...sheet, currency, lines: all });
+    out.push({ ...sheet, currency, ...settled(all, open) });
   }
   return out;
 }
@@ -149,6 +178,7 @@ const plain = (s: string) =>
     .toLowerCase()
     .replace(/[’`]/g, "'")
     .replace(/[‐-―−]/g, "-")
+    .replace(/interest[- ]bearing/g, "interest-bearing")
     // "(Note 16)", "(see Notes 8 and 18)", ", note 5": where to read more, not a note payable.
     .replace(/\([^)]*\bnotes? [\dA-Z(][^)]*\)?/gi, " ")
     .replace(/[-,;]?\s*\b(?:see )?notes? \d+[\w().]*(?:(?:,| and| &) \d+[\w().]*)*/g, " ")
@@ -157,28 +187,44 @@ const plain = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const OWED = /\b(?:debts?|indebtedness|borrowings?|loans?|notes|note payable|promissory note|convertible note|bonds?|debentures?|mortgages?|commercial paper|credit (?:facility|facilities|agreements?|lines?)|lines? of credit|revolv\w*|overdrafts?|term (?:facility|facilities)|floor ?plan|current maturities|bank advances|interest-bearing|eidl|ppp)\b/;
-const OWED_TAG = /(?:Debt|Borrowing|NotesPayable|LoansPayable|LoansFromBank|LineOfCredit|LinesOfCredit|CommercialPaper|Debentures|Mortgage|SeniorNotes|SeniorLongTermNotes|ConvertibleNotes|LongTermNotes|BankLoans|BankOverdrafts|NotesAndLoans|LoansReceived|BondsIssued)/;
-const NOT_OWED_TAG = /Receivable|Securities|Investment|HeldToMaturity|AvailableForSale|OtherThanLongtermDebt|Cost|Discount|Premium|Assets|Derivative|Interest(?!Bearing)|DebtAndEquity|Equity|FairValueOfWarrants|Advances|Deposits/;
+const OWED = /\b(?:debts?|indebtedness|borrowings?|loans?|notes|note payable|promissory note|convertible note|bonds?|debentures?|mortgages?|commercial paper|credit (?:facility|facilities|agreements?|lines?)|lines? of credit|revolv\w*|overdrafts?|term (?:facility|facilities)|floor ?plan|current maturities|bank advances|eidl|paycheck protection|participation facility|financing facilit(?:y|ies)|equipment financing(?! (?:obligation|payable|liabilit))|insurance financing|(?:convertibles|related party|term|working capital|subordinated|secured|senior|bridge) note(?! warrants)|^financing agreements?)\b/;
+const OWED_TAG = /(?:Debt|Borrowing|NotesPayable|LoansPayable|LoansFromBank|LineOfCredit|LinesOfCredit|CommercialPaper|Debentures|Mortgage|SeniorNotes|SeniorLongTermNotes|ConvertibleNotes|LongTermNotes|BankLoans|BankOverdrafts|NotesAndLoans|LoansReceived|BondsIssued|ConstructionLoan)/;
+const NOT_OWED_TAG = /Receivable|Securities|Investment|HeldToMaturity|AvailableForSale|OtherThanLongtermDebt|Cost|Discount|Premium|Assets|Derivative|Interest(?![Bb]earing)|DebtAndEquity|Equity|FairValueOfWarrants|Advances|Deposits/;
 /** Lines with one of the words that are not what a company owes to lenders. */
-const NOT_OWED = /receivable|holders'? equity|\bequity$|\bderivative|warrant liab|embedded|^(?:unamortized |deferred |debt |loan |less:? )*(?:issuance|financing) costs?|\bpreferred\b|\bpreference\b|deferred (?:tax|charge)|commitments|held[- ]for[- ]sale|discontinued|^(?:accrued |current )*interest\b|accrued interest (?:on|payable)|debt securities|reclamation bond|surety|credit card|^(?:total )?(?:current )?liabilities\b|before|commercial paper held|treasury (?:notes|bonds)|loans? to |loans? held|benefit|conversion|(?:un)?billed|customers? (?:loan|note)|advances? from customers?|customer advances?|(?:cash|book|checks?|cheques?)[^,]* overdrafts?/;
+const NOT_OWED = /receivable|accounts payable *-? *inventory financing|holders'? equity|\bequity$|\bderivative|warrant liab|embedded|^(?:less:? )?(?:unamortized |deferred |debt |loan )*(?:issuance|financing) costs?|\bpreferred\b|\bpreference\b|deferred (?:tax|charge)|commitments|held[- ]for[- ]sale|discontinued|^(?:accrued |current )*interest\b(?!-bearing)|accrued interest (?:on|payable)|interest accrued$|debt securities(?! and (?:bank )?borrowings)|reclamation bond|surety|credit card|^(?:total )?(?:current )?liabilities\b(?! (?:for|from|related to)(?: the)? (?:sales?|revenue))|before|commercial paper held|treasury (?:notes|bonds)|loans? to |loans? held|benefit|conversion|(?:un)?billed|customers? (?:loan|note)|advances? from customers?|customer advances?|(?:cash|book|checks?|cheques?)[^,]* overdrafts?/;
 /** Lines that could be, or that put borrowings together with something else. */
 const MIXED = /accounts payable|accounts and notes|(?:trade|accounts),? (?:and|&) (?:notes|loans)|long[- ]term (?:liabilities|payables?)\b|trade payable|trade and other|accrued (?:liabilit|expens)|\bother (?:current |non-?current |long-term |accrued )*(?:liabilit|payable)|customer|deferred (?:revenue|income)|taxes|provision|dividend|pension/;
-const UNSURE = /\bfinanc(?:ing|e) (?:obligation|liabilit|arrangement|payable)|failed sale|sale[- ]leaseback|future (?:royalt|revenue)|royalty (?:obligation|financ|liabilit)|revenue interest|premium financ|repurchase agreement|agreements? to repurchase|advances? from (?:related|director|shareholder|stockholder|parent|affiliate|officer|member|bank|third)|^(?:current |non-?current |long-term )*financial liabilit|liabilities at fair value|securitiz|\bdue to (?:banks?|lenders?)|forward purchase|sba\b|^borrowed/;
+const UNSURE = /\bfinanc(?:ing|e) (?:obligation|liabilit|arrangement|payable)|failed sale|sale[- ]leaseback|future (?:royalt|revenue)|sales? of (?:the )?future|revenue participation|royalty (?:interest )?(?:obligation|financ|liabilit)|revenue interest|litigation financ|premium financ|lease-back financ|funding from (?:related|director|shareholder|parent)|repurchase agreement|agreements? to repurchase|advances? from (?:related|director|shareholder|stockholder|parent|affiliate|officer|member|bank|third)|^(?:current |non-?current |long-term )*financial liabilit|liabilities at fair value|securitiz|\bdue to (?:banks?|lenders?)|forward purchase|sba\b|^borrowed/;
 const ASSETS = /^(?:Assets|AssetsNet)$/;
 const EQUITY = /^\*?(?:StockholdersEquity|StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest|Equity|EquityAttributableToOwnersOfParent|PartnersCapital|MembersEquity|LiabilitiesAndStockholdersEquity|EquityAndLiabilities)$/;
 
+/** Borrowings in one sum with something that is valued, not owed. */
+const TOGETHER = /\b(?:borrowings?|loans?|debts?|notes(?: payable)?|financing) and (?:\w+ )*(?:derivatives?|conversion)\b/;
+/** Money lent against what customers owe: the receivables are the pledge, not the line. */
+const AGAINST = /(?:\b(?:trade|accounts?|customer) )?\breceivables? (?=securitization|financing|credit facilit|facilit)|\b(?:for|on) (?:collateralized )?receivables\b|(?<=\bline of credit )(?:- )?accounts receivable\b/g;
+/** A company's own name of a line that has a word of debt for something else. */
+const OWN_NOT = /OtherThan|LessLongTermDebt|ExcludedFrom|HeldFor/i;
+
 /** Whether a liability line is something borrowed: yes, no, or null when the line does not say. */
 export function borrowed(tag: string, label: string): boolean | null {
-  const l = plain(label);
+  const l = plain(label).replace(/^liabilities: /, "").replace(AGAINST, "borrowing ");
+  if (TOGETHER.test(l)) return null;
+  // Under a heading of debt, by what the lender can take.
+  if (/^(?:full recourse|recourse|(?:limited and )?non-?recourse)\b/.test(l)) return true;
   const named = OWED.test(l) && !NOT_OWED.test(l);
   const tagged = !tag.startsWith("*") && OWED_TAG.test(tag) && !NOT_OWED_TAG.test(tag);
   // "Current maturities of finance leases": the words fit loans too.
   if (named && /\bleases?\b/.test(l) && !OWED.test(l.replace(/current maturities/g, ""))) return false;
   if (named) return MIXED.test(l) ? null : true;
-  if (NOT_OWED.test(l)) return false;
+  if (NOT_OWED.test(l)) return tagged && /^loans? to\b/.test(l) ? null : false;
   if (UNSURE.test(l)) return null;
-  if (!tagged) return false;
+  if (!tagged) {
+    // With leases at some, without at others; "PPP" is a loan of 2020 or a partnership with a state.
+    if (/interest-bearing (?:\w+ )*liabilit|^(?:current |non-?current |short-term |long-term )*financial obligations?\b/.test(l) || (/\bppp\b/.test(l) && !/\bpublic\b/.test(l))) return null;
+    // The company's own name of the line speaks of a debt that its words leave out.
+    if (!tag.startsWith("*") || !OWED_TAG.test(tag) || NOT_OWED_TAG.test(tag) || OWN_NOT.test(tag) || /\bleases?\b|payables?$/.test(l)) return false;
+    return /^(?:- ?)?related part(?:y|ies)$|^outstanding$|^principal amount$|long-term obligations|\bnotes?$/.test(l) ? true : null;
+  }
   // Tagged as debt, with a label that does not say so.
   if (/^(?:(?:current|non-?current|long-term|short-term|operating|finance|portion|of|and) )*lease (?:liabilit\w+|obligations?)(?:$|[ ,-])/.test(l) && !/financing|and other/.test(l)) return false;
   if (/^other (?:current )?payables?$/.test(l)) return false;
@@ -194,18 +240,25 @@ const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(2, Math.abs(b
 const unitOf = (a: number, b: number) => (a % 1e6 === 0 && b % 1e6 === 0 ? 1e6 : a % 1e3 === 0 && b % 1e3 === 0 ? 1e3 : 1);
 
 const SUMS = /^(?:Liabilities|LiabilitiesCurrent|CurrentLiabilities|LiabilitiesNoncurrent|NoncurrentLiabilities)$/;
-/** Whether the lines with an amount make the total by themselves, so that a line without one is really empty. Lines from the total assets on. True without a total to compare. */
-function addsUp(lines: readonly Line[]): boolean {
-  const end = lines.findIndex(([t]) => t === "Liabilities");
-  const total = lines[end]?.[2];
-  if (total === undefined || total === null) return true;
+/** Whether the lines with an amount make the total by themselves, so that a line without one is really empty. Lines from the total assets on. Null without a total to compare. */
+function addsUp(lines: readonly Line[]): boolean | null {
+  let end = lines.findIndex(([t, , v]) => t === "Liabilities" && v !== null);
+  let total = lines[end]?.[2] ?? null;
+  if (total === null) {
+    // No sum of what is owed: it is what the assets are more than the equity.
+    end = lines.findIndex(([t]) => EQUITY.test(t) || /^(?:CommonStock|CommonUnit|PreferredStock|AdditionalPaidIn|IssuedCapital|ShareCapital|SharePremium|RetainedEarnings|TreasuryStock)/.test(t));
+    const sum = lines.find(([t]) => /^(?:LiabilitiesAndStockholdersEquity|EquityAndLiabilities)$/.test(t))?.[2];
+    const own = (lines.find(([t]) => t === "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest") ?? lines.find(([t]) => /^(?:StockholdersEquity|Equity)$/.test(t)))?.[2];
+    if (!sum || own === undefined || own === null) return null;
+    total = sum - own;
+  }
   let sum = 0;
   for (const [t, l, v] of lines.slice(0, end)) if (v !== null && !SUMS.test(t) && !/^total\b/.test(plain(l))) sum += v;
   return Math.abs(sum - total) <= Math.abs(total) * 0.002 + 3 * unitOf(sum, total);
 }
 
 /** The company's borrowings on one sheet, short and long term. Null when a line leaves it open. */
-export function debtOf(sheet: Pick<Sheet, "lines">, notes: Notes = {}): { debt: number | null; why: string } {
+export function debtOf(sheet: Pick<Sheet, "lines" | "unclear">, notes: Notes = {}): { debt: number | null; why: string } {
   const { lines } = sheet;
   const total = lines.findIndex(([t]) => ASSETS.test(t));
   const first = lines.findIndex(([t]) => /^(?:Liabilities|LiabilitiesCurrent|CurrentLiabilities|LiabilitiesNoncurrent|NoncurrentLiabilities)$/.test(t));
@@ -232,6 +285,7 @@ export function debtOf(sheet: Pick<Sheet, "lines">, notes: Notes = {}): { debt: 
     const is = borrowed(tag, label);
     if (is === false && value && /\blease/.test(plain(label)) && !/^total\b/.test(plain(label))) owed.push({ value, label, lease: true });
     if (is === false || value === 0) continue;
+    if (sheet.unclear?.includes(tag)) return { debt: null, why: `related parties that do not make their sum: ${label}` };
     if (is === null) {
       if (value === null) continue;
       return { debt: null, why: `open: ${label}` };
@@ -249,6 +303,8 @@ export function debtOf(sheet: Pick<Sheet, "lines">, notes: Notes = {}): { debt: 
       else return { debt: null, why: `deducted: ${label}` };
       continue;
     }
+    // "Debt", what its costs were, "debt less unamortized costs": one debt.
+    if (before && /\bless (?:unamortized|deferred|debt issuance)\b/.test(l) && near(before.value - Math.abs(lines[i - 1]![2] ?? 0), value)) continue;
     // A total under its parts.
     const isTotal = (list: typeof owed) => {
       let sum = 0;
@@ -258,17 +314,30 @@ export function debtOf(sheet: Pick<Sheet, "lines">, notes: Notes = {}): { debt: 
     if (/^total\b/.test(l) && before) return { debt: null, why: `total that is not the sum: ${label}` };
     owed.push({ value, label, lease: false });
   }
-  if (blank && usual && !addsUp(lines.slice(from))) return { debt: null, why: "a borrowing without its amount" };
-  let debt = owed.reduce((n, o) => n + (o.lease ? 0 : o.value), 0);
+  const empty = !blank || !usual || addsUp(lines.slice(from));
+  if (empty === false && lines.some(([t, , v]) => t === "Liabilities" && v !== null)) return { debt: null, why: "a borrowing without its amount" };
+  const loans = owed.filter((o) => !o.lease);
+  // A total above its parts, to the last digit: in millions two loans can come near a third by chance.
+  for (let i = 0; i < loans.length; i++) {
+    let sum = 0;
+    const parts = loans.slice(i + 1).findIndex((o) => (sum += o.value) === loans[i]!.value) + 1;
+    if (parts > 1) loans.splice(i + 1, parts);
+  }
+  let debt = loans.reduce((n, o) => n + o.value, 0);
   // Some put the part due within a year into "accrued expenses and other": the notes give it.
   const due = notes.LongTermDebtCurrent ?? 0;
   const whole = notes.LongTermDebt || Infinity;
-  const loans = owed.filter((o) => !o.lease);
   const soon = (label: string) => /current|within|short|maturit|install|commercial paper/.test(plain(label).replace(/(?:net of|less|excluding|exclusive of|non-?)[ -]*(?:the )?(?:current|amounts? due within|short-term)(?: (?:portion|maturities|installments))?/g, ""));
   if (debt && due && !loans.some((o) => soon(o.label) || near(o.value, due)) && !near(debt, whole) && debt + due <= whole * 1.05) debt += due;
   // What the notes call the debt of the company must not be clearly more than what the sheet shows.
   const said = Math.max(0, ...["DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "DebtInstrumentCarryingAmount", "LineOfCredit", "LongTermLineOfCredit", "NotesPayable", "ConvertibleNotesPayable", "LoansPayable", "LongTermNotesPayable", "SecuredDebt", "ConvertibleDebt", "ShortTermBorrowings", "DebtCurrent", "LongTermDebtCurrent", "NotesPayableCurrent", "Borrowings"].map((t) => notes[t] ?? 0));
   if (said > debt * 1.15 + 1) return { debt: null, why: debt ? "the notes show more debt" : "debt in the notes only" };
+  if (!debt) {
+    // Some put their loans under this name alone. A small line is something else.
+    const other = lines.slice(from).filter(([, l]) => /^others? (?:current |non-?current |short-term |long-term )*financial liabilit/.test(plain(l))).reduce((n, l) => n + (l[2] ?? 0), 0);
+    if (other > 0.05 * (lines[total]?.[2] ?? 0)) return { debt: null, why: "other financial liabilities only" };
+    if (!empty) return { debt: null, why: "a borrowing without its amount" };
+  }
   return { debt, why: debt ? "" : "none on the sheet" };
 }
 
