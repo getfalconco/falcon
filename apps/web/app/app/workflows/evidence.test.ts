@@ -9,7 +9,7 @@ import { openAt, tradingDays } from "../market";
 import type { Signal } from "../portfolio";
 import { Account, type Ask } from "./account";
 import * as evidence from "./evidence";
-import type { Run } from "./evidence";
+import type { Priced, Run } from "./evidence";
 import { packOf, sampleData, type Data, type SampleEvent } from "./fixtures/invented";
 import { EXAMPLES } from "./fixtures/examples";
 import { markOf, newEvent } from "./flow";
@@ -209,7 +209,7 @@ test("nothing from after a moment changes what a box did then, or an earlier tra
     assert.deepEqual(did(a, true), did(b, true), `flow ${n}`);
     // What came later did matter later, or this would prove nothing.
     assert.notDeepEqual(did(a, false), did(b, false), `flow ${n}`);
-    const ended = (run: Run) => run.entries.filter((e) => e.trade?.closed && e.trade.closed < data.days[cut]).map((e) => [e.id, e.trade!.opened, e.trade!.closed, e.trade!.last, e.note]);
+    const ended = (run: Run<Priced>) => run.entries.filter((e) => e.trade?.closed && e.trade.closed < data.days[cut]).map((e) => [e.id, e.trade!.opened, e.trade!.closed, e.trade!.last, e.note]);
     assert.ok(ended(a).length > 0 || n === 1, `flow ${n}`);
     assert.deepEqual(ended(a), ended(b), `flow ${n}`);
   }
@@ -519,7 +519,7 @@ test("market trend: 200 closes up to the moment, or not enough history", () => {
   // Exactly at its average is neither above nor below.
   assert.deepEqual([check(49, 7).ok, check(49, 7, "below").ok], [false, false]);
   assert.deepEqual([check(55, 6.4).ok, check(55, 6.5).ok], [false, true]);
-  assert.equal(check(55, 6.5).text, "The S&P 500 was above its 200-day average, at 200 against 100.5");
+  assert.equal(check(55, 6.5).text, "The S&P 500 was above its 200-day average");
   assert.equal(check(56, 7, "below").ok, true);
 });
 

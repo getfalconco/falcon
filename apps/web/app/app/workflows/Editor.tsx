@@ -50,7 +50,7 @@ function step(h: History, s: Step): History {
   return { past: more ? h.past : [...h.past.slice(-99), h.flow], flow: s.flow, future: [], tag: s.tag, at: s.at };
 }
 
-const NARROW = "(max-width: 640px)";
+const NARROW = "(max-width: 640px), (max-height: 500px) and (pointer: coarse)";
 const useNarrow = () =>
   useSyncExternalStore(
     (changed) => {

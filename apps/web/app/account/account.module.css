@@ -280,3 +280,16 @@
     padding: 4px 0;
   }
 }
+
+/* A press around a link counts as well. */
+@media (pointer: coarse) {
+  .link {
+    position: relative;
+  }
+
+  .link::after {
+    position: absolute;
+    inset: -10px 0;
+    content: "";
+  }
+}

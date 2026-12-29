@@ -1168,3 +1168,20 @@
     display: none;
   }
 }
+
+/* As high as a finger needs, or nearly. */
+@media (pointer: coarse) {
+  .pill {
+    height: 38px;
+  }
+
+  .waiting a {
+    position: relative;
+  }
+
+  .waiting a::after {
+    position: absolute;
+    inset: -10px 0;
+    content: "";
+  }
+}

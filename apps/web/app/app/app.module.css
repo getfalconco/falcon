@@ -128,15 +128,7 @@ html:has(.frame) {
   white-space: nowrap;
 }
 
-/* Quieter, and as far right as it goes. */
-.test {
-  margin-left: auto;
-  color: #a6a6a6;
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.notice ::selection {
+.notice::selection {
   background: rgba(255, 255, 255, 0.24);
 }
 
@@ -361,17 +353,6 @@ html:has(.frame) {
     --frame-width: 4px;
   }
 
-  /* No room for both: the line says more. */
-  .mode {
-    display: none;
-  }
-
-  .test {
-    margin-left: 0;
-    line-height: 1.25;
-    white-space: normal;
-  }
-
   .rail {
     transition: none;
   }
@@ -388,5 +369,18 @@ html:has(.frame) {
 @media (prefers-reduced-motion: reduce) {
   .frame * {
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* A finger needs about 40px, more than the eye. */
+@media (pointer: coarse) {
+  .search {
+    height: 40px;
+  }
+
+  .railToggle::after {
+    position: absolute;
+    inset: -2px;
+    content: "";
   }
 }

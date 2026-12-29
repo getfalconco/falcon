@@ -5,6 +5,7 @@ import { requireUser, serverClient } from "@/lib/auth/server";
 import { report } from "@/lib/report";
 import { emptyOverview, overviewOf, type Overview } from "./overview";
 import { correctionsOf, loadShown, saveShown, withShown, type Kept } from "./shown-store";
+import { seenAsShown } from "./workflows/follow";
 import { packNow } from "./workflows/pack-files";
 import { loadTimes } from "./workflows/saved";
 import { countRates, countTogether } from "./workflows/together-count";
@@ -19,7 +20,7 @@ async function packOrFail() {
 const failed = (what: string) => (error: unknown) => report(`Portfolio, ${what}`, error);
 
 async function keep(db: SupabaseClient, userId: string, was: Kept, count: Parameters<typeof withShown>[1], now: string): Promise<Kept> {
-  const kept = withShown(was, count, now);
+  const kept = withShown(was, { ...(count.seen && { seen: seenAsShown(count.seen) }), ...(count.then && { then: seenAsShown(count.then) }) }, now);
   if (kept !== was) await saveShown(db, userId, kept).catch(failed("what was shown"));
   return kept;
 }

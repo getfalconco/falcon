@@ -21,5 +21,5 @@ app/
 lib/                    Hosts, page titles and descriptions
 lib/auth/               The session: checked in middleware.ts, in app/app/layout.tsx and by every load of a user's data
 middleware.ts           Which host serves what, and redirects for the old addresses
-public/hero/story.json  The home page chart's data, generated once; its generator is in git history
+components/hero-story/  The home page's chart: generated in frames.ts, never from market data
 ```

@@ -1,9 +1,10 @@
 /** What the route does once it knows who asks: reads the question strictly, and counts within limits. */
 import { isAppHost } from "@/lib/app-host";
 import { isLocalApp } from "@/lib/auth/paths";
-import { MOST, counting, settledDays, type Part, type Run } from "../evidence";
+import { MOST, counting, settledDays, type Entry, type Part, type Priced, type Run } from "../evidence";
 import { cannotConnect } from "../flow";
-import { isDay, isMoment, readFlowOnly, type Flow } from "../model";
+import { asShown, seenAsShown } from "../follow";
+import { isDay, isMoment, readFlowOnly, type Flow, type Results } from "../model";
 import type { RealPack } from "../pack-files";
 
 /** The largest flow anybody draws is far below these. Notes are the only long text in one. */
@@ -60,7 +61,7 @@ export class Stopped extends Error {
 const TURN = 12;
 
 /** Counts what was asked. All of it together has to be done in time. */
-export async function count({ flow, before, since, until, shown }: Question, pack: RealPack, signal: AbortSignal, longest = LONGEST): Promise<Run> {
+export async function count({ flow, before, since, until, shown }: Question, pack: RealPack, signal: AbortSignal, longest = LONGEST): Promise<Run<Priced>> {
   const started = performance.now();
   const counted = async (part: Part, most = MOST) => (await inTurns(counting(flow, pack, most, part), started, signal, longest)).run;
   if (since === undefined) return counted(before === undefined ? {} : { before: Date.parse(before) });
@@ -87,6 +88,27 @@ export async function inTurns<T>(work: Generator<void, T>, started: number, sign
   }
 }
 
+/**
+ * What of a count may leave the server: no price, no number of shares and no amount they follow from. Results go as exact
+ * as the page shows them, for the exact quotient of two prices tells both of them.
+ */
+export function sent(run: Run<Priced>): Run {
+  const entry = ({ trade: t, ...rest }: Entry<Priced>): Entry =>
+    t ? { ...rest, trade: { opened: t.opened, ...(t.closed && { closed: t.closed }), profit: Math.round(t.profit), result: asShown(t.result), similar: asShown(t.similar) } } : rest;
+  const results = (r: Results): Results => ({ ...r, result: asShown(r.result), against: asShown(r.against) });
+  return {
+    ...run,
+    boxes: Object.fromEntries(Object.entries(run.boxes).map(([id, count]) => [id, { ...count, results: results(count.results) }])),
+    entries: run.entries.map(entry),
+    total: results(run.total),
+    portfolioReturn: asShown(run.portfolioReturn),
+    maxDrawdown: asShown(run.maxDrawdown),
+    ways: run.ways.map((way) => ({ ...way, steps: way.steps.map(({ entry: e, ...step }) => (e ? { ...step, entry: entry(e) } : step)) })),
+    ...(run.seen && { seen: seenAsShown(run.seen) }),
+    ...(run.then && { then: seenAsShown(run.then) }),
+  };
+}
+
 /** The latest answers, as they were sent: the list asks for the same ones on every visit. They hold nothing of a person. */
 const answers = new Map<string, string>();
 const KEPT = 40;
@@ -95,7 +117,7 @@ const KEPT = 40;
 export async function answer({ flow, ...moments }: Question, pack: RealPack, signal: AbortSignal): Promise<string> {
   const what: Question = { flow: { boxes: flow.boxes.filter((b) => b.kind !== "note").map(({ at: _, ...box }) => box), lines: flow.lines }, ...moments };
   const key = `${pack.built} ${pack.recorded.length} ${JSON.stringify(what)}`;
-  const text = answers.get(key) ?? JSON.stringify(await count(what, pack, signal));
+  const text = answers.get(key) ?? JSON.stringify(sent(await count(what, pack, signal)));
   answers.delete(key);
   answers.set(key, text);
   if (answers.size > KEPT) answers.delete(answers.keys().next().value!);

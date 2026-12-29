@@ -4,17 +4,18 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { openAt, tradingDays } from "../market";
+import { money, percent } from "../portfolio";
 import { evaluate, settledDays, type Part, type Run } from "./evidence";
 import { EXAMPLES } from "./fixtures/examples";
 import { packAfter } from "./fixtures/cut";
 import { packOf, sampleData } from "./fixtures/invented";
 import { DAYS, HOUR, at, flow, small } from "./fixtures/small";
 import { cannotConnect, newEvent } from "./flow";
-import { changed, correctionOf, firstNewDay, openedBetween, pastOf, runningOf, shown, unfinished, withShown } from "./follow";
+import { changed, correctionOf, firstNewDay, openedBetween, pastOf, runningOf, seenAsShown, shown, unfinished, withShown } from "./follow";
 import { readWorkflow, type Body, type Flow, type Period, type Results, type Seen, type SeenTrade, type TradeBox, type Workflow } from "./model";
 import type { Ended, Pack } from "./pack";
 import { PACK_FOLDER, readPack } from "./pack-files";
-import { count, readQuestion } from "./run/answer";
+import { answer, count, readQuestion } from "./run/answer";
 import { turnOff, turnOn, withFlow, withResults } from "./versions";
 import { corrected, leftOut, saidOf, sinceOf } from "./words";
 
@@ -444,4 +445,24 @@ test("real prices: followed day by day and in one go", { skip }, async () => {
     all += before!.trades.length;
   }
   assert.ok(all > 30, String(all));
+});
+
+test("no price, no number of shares and no exact amount is in an answer, and what is there reads as before", async () => {
+  const pack = { ...YEAR, built: "sent" };
+  const since = new Date(MOMENTS[0]).toISOString();
+  for (const { name, flow: f } of EXAMPLES)
+    for (const question of [{ flow: f }, { flow: f, since, shown: YEAR.days[190] }]) {
+      const is = await count(question, pack, new AbortController().signal);
+      const text = await answer(question, pack, new AbortController().signal);
+      const told = JSON.parse(text) as Run;
+      const trades = [...told.entries, ...told.ways.flatMap((w) => w.steps.flatMap((s) => s.entry ?? []))].flatMap((e) => e.trade ?? []);
+      assert.deepEqual([...new Set(trades.flatMap(Object.keys))].filter((k) => !["opened", "closed", "profit", "result", "similar"].includes(k)), [], name);
+      assert.ok(trades.every((t) => Number.isInteger(t.profit)), name);
+      // No number of an answer has more than four places, so no quotient of two prices is told exactly.
+      assert.deepEqual(text.match(/\d\.\d{5,}|\de-\d/g), null, name);
+      const exact = is.entries.flatMap((e) => e.trade ?? []);
+      told.entries.flatMap((e) => e.trade ?? []).forEach((t, i) => assert.deepEqual([percent(t.result), money(t.profit, { decimals: 0 })], [percent(exact[i].result), money(exact[i].profit, { decimals: 0 })], name));
+      // Two looks at the same days are still the same, also when what is kept was exact.
+      if (is.seen) for (const was of [is.seen, seenAsShown(is.seen)]) assert.equal(correctionOf(was, told.seen!, since), null, name);
+    }
 });

@@ -1,7 +1,7 @@
 /**
  * Counts a workflow on the real data: POST { flow } to /workflows/run on the app host, answered with a Run
  * (evidence.ts). With moments beside it only a part of the time is counted, see Question in answer.ts. It is a route and not an action because a browser can take a request back, and then the counting
- * stops. The prices themselves never leave the server, see pack-files.ts.
+ * stops. The prices themselves never leave the server, see `sent` in answer.ts.
  */
 import { hostOf } from "@/lib/auth/paths";
 import { currentUser } from "@/lib/auth/server";
