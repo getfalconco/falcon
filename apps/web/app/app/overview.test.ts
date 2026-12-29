@@ -35,8 +35,8 @@ function count(times: Time[], pack: Pack): Together {
     if (done) return value;
   }
 }
-const viewOf = (times: Time[], pack: Pack, { owner = false, corrected = [], rate = { trades: 36, months: 12 } }: { owner?: boolean; corrected?: string[]; rate?: Rate } = {}) =>
-  overviewOf({ times, pack, count: count(times, pack), rates: new Map(times.map((t) => [t, rate])), corrected, owner, now: NOW });
+const viewOf = (times: Time[], pack: Pack, { owner = false, corrected = [], rate = { trades: 36, months: 12 }, now = NOW }: { owner?: boolean; corrected?: string[]; rate?: Rate; now?: string } = {}) =>
+  overviewOf({ times, pack, count: count(times, pack), rates: new Map(times.map((t) => [t, rate])), corrected, owner, now });
 
 /** Prices with cents that show up nowhere else: the invented ones moved a little. */
 const pack = packOf(sampleData());
@@ -185,7 +185,10 @@ test("results and officers' sales: on the chart while held, in the cards, and al
   market.recorded = market.recorded.map((e) => (e.type === "insider" ? { ...e, about: { ...officer, planned: e.at === at(5, 13.5) } } : e));
   const sessions = market.sessions!;
   market.announced = [{ company: 0, day: sessions.indexOf("2026-06-22"), at: 0 }, { company: 1, day: sessions.indexOf("2026-07-02"), at: 0 }, { company: 2, day: sessions.indexOf("2026-06-22"), at: 0 }];
-  const p = viewOf([time("one", flow({ e: E, a: { ...BUY, days: 20 } }, "ea"), at(0, 1))], market);
+  const on = (now: string) => viewOf([time("one", flow({ e: E, a: { ...BUY, days: 20 } }, "ea"), at(0, 1))], market, { now });
+  const p = on("2026-06-13T12:00:00.000Z");
+  // As the other pages count it: a day that is over in New York is no longer expected, also when its prices have not come.
+  assert.deepEqual(on("2026-06-23T12:00:00.000Z").positions.map((x) => x.results), [undefined, "2026-07-02"]);
   assert.deepEqual(p.positions.map((x) => [x.ticker, x.name, x.results, x.ends]), [["AAA", "Alpha Group", "2026-06-22", "2026-07-01"], ["BBB", "Beta", "2026-07-02", "2026-07-02"]]);
   // Not CCC, which was not held, and not the sale the filing calls planned.
   assert.deepEqual(p.notes.All, [{ date: "2026-06-04", text: "Alpha CFO sale filed" }, { date: "2026-06-09", text: "Alpha results" }]);
