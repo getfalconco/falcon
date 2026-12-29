@@ -58,7 +58,7 @@ const APP_HOME = "307 https://app.getfalcon.co/";
 
 test("the site's pages, the news API and the functions pass", async () => {
   for (const host of SITES) {
-    for (const path of ["/", "/research", "/research/kestrel", "/research/lanner", "/research/saker", "/waitlist", "/api/news?limit=1", "/sw.js", "/version", "/.netlify/functions/news-process-background"]) {
+    for (const path of ["/", "/research", "/research/kestrel", "/research/lanner", "/research/saker", "/waitlist", "/terms", "/privacy", "/api/news?limit=1", "/sw.js", "/version", "/.netlify/functions/news-process-background"]) {
       assert.equal(await outcome(host, path), "next", `${host}${path}`);
     }
   }
@@ -131,7 +131,7 @@ test("app host: signed out, anything but looking at a page is refused", async ()
 });
 
 test("app host: the sign-in pages are open", async () => {
-  for (const [path, page] of [["/sign-in", "/account/sign-in"], ["/sign-up?next=%2F", "/account/sign-up?next=%2F"], ["/forgot-password", "/account/forgot-password"], ["/reset-password", "/account/reset-password"], ["/auth/confirm?code=1", "/account/confirm?code=1"], ["/auth/sign-out", "/account/sign-out"]]) {
+  for (const [path, page] of [["/sign-in", "/account/sign-in"], ["/sign-up?next=%2F", "/account/sign-up?next=%2F"], ["/forgot-password", "/account/forgot-password"], ["/reset-password", "/account/reset-password"], ["/auth/confirm?code=1", "/account/confirm?code=1"], ["/auth/sign-out", "/account/sign-out"], ["/account", "/account/me"], ["/account-deleted", "/account/deleted"]]) {
     assert.equal(await outcome(APP, path), `rewrite http://${APP}${page}`, path);
   }
 });

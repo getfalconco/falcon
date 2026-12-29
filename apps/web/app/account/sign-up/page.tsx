@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signupsOf } from "@/lib/auth/access";
-import { hostOf, safeNext, signInPath, waitlistUrl } from "@/lib/auth/paths";
+import { hostOf, safeNext, signInPath, siteUrl, waitlistUrl } from "@/lib/auth/paths";
 import { accountUser } from "@/lib/auth/server";
 import Card from "../Card";
 import SignUpForm from "../SignUpForm";
@@ -13,7 +13,8 @@ export default async function SignUpPage({ searchParams }: { searchParams: { nex
   if (user && user !== "unknown") redirect(next);
   // Only what is shown: the actions refuse for themselves.
   if (signupsOf(process.env) === "closed") return <Closed signInHref={signInPath(next)} />;
-  return <SignUpForm next={next} signInHref={signInPath(next)} />;
+  const host = hostOf(headers());
+  return <SignUpForm next={next} signInHref={signInPath(next)} waitlistHref={waitlistUrl(host)} termsHref={siteUrl(host, "/terms")} privacyHref={siteUrl(host, "/privacy")} />;
 }
 
 function Closed({ signInHref }: { signInHref: string }) {

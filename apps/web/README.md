@@ -16,6 +16,7 @@ app/
   app/                  The web app, served at app.getfalcon.co/
   account/              Its sign-in pages: /sign-in, /sign-up, /forgot-password; /auth/confirm and /auth/sign-out
   research/             Research list and the Kestrel, Lanner and Saker pages
+  terms/, privacy/      The legal pages; their version is in lib/terms.ts
   waitlist/             Join the waitlist (the form does not send or store anything yet)
 lib/                    Hosts, page titles and descriptions
 lib/auth/               The session: checked in middleware.ts, in app/app/layout.tsx and by every load of a user's data

@@ -9,6 +9,9 @@ export const AUTH_PAGES: Record<string, string> = {
   "/reset-password": "/account/reset-password",
   "/auth/confirm": "/account/confirm",
   "/auth/sign-out": "/account/sign-out",
+  // For everybody with an account, let in or not, so that all can delete theirs. The page asks who it is.
+  "/account": "/account/me",
+  "/account-deleted": "/account/deleted",
 };
 
 /** Shown instead of a page while it is not known who asks for it. */
@@ -49,8 +52,10 @@ export function appOrigin(host: string | null | undefined): string {
 /** A development server: there is no https there. */
 export const isLocalApp = (host: string | null | undefined) => /^app\.localhost(:\d{1,5})?$/i.test(host ?? "");
 
-/** The waitlist is a page of the site. A development server has it on its own host. */
-export const waitlistUrl = (host: string | null | undefined) => `${isLocalApp(host) ? `http://${host!.toLowerCase().slice("app.".length)}` : SITE_URL}/waitlist`;
+/** A page of the site. A development server has it on its own host. */
+export const siteUrl = (host: string | null | undefined, path: string) => (isLocalApp(host) ? `http://${host!.toLowerCase().slice("app.".length)}` : SITE_URL) + path;
+
+export const waitlistUrl = (host: string | null | undefined) => siteUrl(host, "/waitlist");
 
 /** The host the visitor asked for, also behind Netlify's proxy. */
 export const hostOf = (headers: Pick<Headers, "get">) => headers.get("x-forwarded-host") ?? headers.get("host");

@@ -43,9 +43,16 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/layout.tsx` and by row level security: keep all three. Only the anon
   key is used, never the service role key.
 - Who gets in (`lib/auth/access.ts`): the owner (`ADMIN_USER_IDS`, else `ADMIN_EMAILS`) and the confirmed
-  addresses in `FALCON_TESTERS`. Any other account sees "Falcon is not open yet" (403) and can only sign out.
+  addresses in `FALCON_TESTERS`. Any other account sees "Falcon is not open yet" (403) and can only sign out or delete itself.
   `FALCON_SIGNUPS`: `closed` (default, also for an unknown value) or `invite` (addresses in `FALCON_TESTERS`
   may sign up). Pages and routes start with `requireUser` or `currentUser`, never with `accountUser`.
+- Nothing may tell who is invited or has an account: what depends on an address goes through `quietly` in
+  `app/account/actions.ts`, the same words after the same time, and what the sign-in service refuses is only logged.
+- `/terms` and `/privacy` (site) have one version, `TERMS_VERSION` in `lib/terms.ts`. Whoever changes what is kept, or
+  which service is used, changes the privacy page and the version: then everybody ticks again (`account_terms`,
+  one row for each account and version). `[CHECK]` marks what only the owner can decide: never fill one in.
+- "Delete my account" (`/account`) calls the database's `delete_my_account()`. A new table with a `user_id` needs a
+  foreign key to `auth.users` with `on delete cascade` (`packages/data-jobs/test/account-tables.test.ts` checks it).
 - `demo_portfolios` has one row per user. It starts empty: no money, no
   trades. The Portfolio page's prices are real end-of-day prices, read on the
   server through `FALCON_READER_DATABASE_URL`. Workflows are counted on the server on real end-of-day prices from

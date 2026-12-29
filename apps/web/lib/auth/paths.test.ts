@@ -1,7 +1,7 @@
 // Run: pnpm --filter web test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appOrigin, safeNext, signInPath, waitlistUrl } from "./paths";
+import { appOrigin, safeNext, signInPath, siteUrl, waitlistUrl } from "./paths";
 
 test("after signing in, only paths on our own host", () => {
   for (const next of ["/", "/workflows", "/workflows/a-1?tab=2#x", "/a//b"]) assert.equal(safeNext(next), next);
@@ -27,5 +27,6 @@ test("links in emails lead to a host we know, whatever the request claims", () =
 
 test("the waitlist is on the site, or on the development server", () => {
   assert.equal(waitlistUrl("app.localhost:3000"), "http://localhost:3000/waitlist");
+  assert.equal(siteUrl("app.getfalcon.co", "/terms"), "https://getfalcon.co/terms");
   for (const host of ["app.getfalcon.co", "evil.com", "app.localhost.evil.com", null]) assert.equal(waitlistUrl(host), "https://getfalcon.co/waitlist", String(host));
 });
