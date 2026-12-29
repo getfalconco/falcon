@@ -103,9 +103,10 @@ test("before the first day of the prices a split is only known from the number o
   assert.equal(inSharesOf(eps, LAST, company(), [count("2024-04-20", 100), count("2025-01-20", 1000)]), null);
 });
 
-test("all companies one after another, each as it is alone", async () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pack-"));
-  process.env.FALCON_WORKFLOW_DATA = folder;
+test("all companies one after another, each as it is alone", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  // The folder of the test before: it is found once. The file in it is broken.
+  const folder = process.env.FALCON_WORKFLOW_DATA!;
   const now = Date.parse("2026-12-29T12:00:00Z");
   assert.equal(await allFinancials(now), null);
   const name = file();
