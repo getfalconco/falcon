@@ -19,7 +19,7 @@ type What = {
 
 export const KINDS = {
   earnings: { box: { kind: "event", event: "earnings" }, name: "Results", said: (who) => `${who} published results`, note: "Early results and operating numbers are in this count as well." },
-  buyback: { box: { kind: "event", event: "buyback" }, name: "Buyback", said: (who) => `${who} announced a new or larger buyback`, note: "The buybacks were found by rules in form 8-K, so some are wrong. Small ones are left out. About half came together with results." },
+  buyback: { box: { kind: "event", event: "buyback" }, name: "Buyback", said: (who) => `${who} announced a new or larger buyback`, note: "The buybacks were found by rules in form 8-K, so some are wrong. Small ones are left out. An event on the Events page may only mention a buyback. About half came together with results." },
   officer: { box: { kind: "event", event: "officer" }, name: "Change of directors or officers", said: (who) => `${who} filed news about their directors or officers`, note: "This count has every filing of the kind, also about a single director or about pay." },
   offering: { box: { kind: "event", event: "offering" }, name: "Prospectus for shares or notes", said: (who) => `${who} filed a prospectus for new shares or notes`, note: "Some of these prospectuses sell notes and not shares, and one sale can have several." },
   contract: { box: { kind: "event", event: "contract" }, name: "End of an agreement", said: (who) => `${who} reported the end of an important agreement`, note: "Often that is a loan that was replaced or a merger that was called off." },
@@ -38,7 +38,7 @@ const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 type Filed = Pick<FiledEvent, "type" | "form" | "items">;
 /** Falcon's types that have such a kind, and what the filing itself has to be: the count knows only forms and item numbers. */
-const LIKE: Record<string, { kind: Kind; item?: string; form?: RegExp }> = {
+export const LIKE: Record<string, { kind: Kind; item?: string; form?: RegExp }> = {
   "earnings": { kind: "earnings", item: "2.02" },
   "buyback": { kind: "buyback" },
   "CEO or CFO change": { kind: "officer", item: "5.02" },
@@ -59,7 +59,7 @@ const NOT = {
   foreign: "Foreign companies report this on another form, and Falcon reads that form only since December 2026.",
   words: "Falcon found this by words in the filing. It has older filings of this kind only by their form and item number.",
 };
-const PARTS = ["early results", "operating numbers", "other results filing"];
+export const PARTS = ["early results", "operating numbers", "other results filing"];
 
 /** The kind to count for a filing, or in one sentence why there is none. */
 export function likeOf({ type, form, items }: Filed): { kind: Kind } | { not: string } {

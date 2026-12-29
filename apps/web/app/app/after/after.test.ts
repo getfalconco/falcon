@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { titleOf } from "../events/plain-words";
 import type { FiledEvent } from "../events/types";
 import { openAt, tradingDays } from "../market";
 import { evaluate, middleOf, type Counted, type Middle } from "../workflows/evidence";
@@ -17,7 +18,7 @@ import type { Pack } from "../workflows/pack";
 import type { FilesPack } from "../workflows/pack-files";
 import { sent } from "../workflows/run/answer";
 import { countAfter, flowOf } from "./count";
-import { KINDS, likeOf, type After, type Kind } from "./kinds";
+import { KINDS, LIKE, PARTS, likeOf, type After, type Kind } from "./kinds";
 import { howCounted, howOften, verdictOf, whatCame, whyWider } from "./say";
 
 // Next compiles the components otherwise: here they look for React, and every style is called by its own name.
@@ -155,6 +156,8 @@ test("which past filings are like one: by its form and item, else one sentence w
     ["earnings", "buyback", "officer", "offering", "contract", "delist", "delist", "impairment", "debt", "restate", "late"],
   );
   assert.match(like("takeover or merger", "8-K", "8.01"), /only since December 2026/);
+  // A type that is renamed on the events pages has to be renamed here: these pages have a title of their own for each.
+  for (const type of [...Object.keys(LIKE), ...PARTS]) assert.notEqual(titleOf({ ...filing(type, "8-K"), evidence: null }), titleOf({ ...filing("no such type", "8-K"), evidence: null }), type);
   assert.match(like("toString", "8-K"), /only since December 2026/);
   assert.match(like("early results", "8-K", "2.02"), /cannot be told apart/);
   assert.match(like("earnings", "8-K/A", "2.02"), /Corrections are not counted/);
