@@ -1,7 +1,7 @@
 // Run: pnpm --filter web test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BOX, LINE_BOX, drawLine, lineOf, piecesOf } from "./chart-line";
+import { BOX, drawLine, piecesOf } from "./chart-line";
 
 test("the line changes its side exactly where it crosses the start, not at the next day", () => {
   // Up 10, then 30 down in one day: a third of the way it is at the start again.
@@ -36,16 +36,4 @@ test("a portfolio that never moved is one straight line without any area", () =>
   assert.deepEqual(sides.map((s) => [s.side, s.area]), [["flat", null]]);
   assert.ok(start > 0 && start < BOX.height);
   assert.doesNotMatch(JSON.stringify([drawLine([0, 0]), drawLine([7])]), /null,null|NaN|Infinity/);
-});
-
-test("the small line: only its shape, so prices a hundred times as high give the same one", () => {
-  const closes = Array.from({ length: 63 }, (_, i) => 123.45 + 9 * Math.sin(i / 7) + i / 10);
-  const line = lineOf(closes)!;
-  assert.equal(lineOf(closes.map((n) => n * 100)), line);
-  assert.equal(lineOf(closes.map((n) => n + 1000)), line);
-  const spots = [...line.matchAll(/[ML](\S+?) (\S+?)(?=L|$)/g)].map((m) => [Number(m[1]), Number(m[2])]);
-  assert.equal(spots.length, 30);
-  assert.ok(spots.every(([x, y]) => x >= 0 && x <= LINE_BOX.width && y >= 0 && y <= LINE_BOX.height));
-  assert.match(line, /^M[\d.]+ [\d.]+(L\d+\.\d \d+\.\d)+$/);
-  assert.deepEqual([lineOf([]), lineOf([5]), lineOf([5, 5])], [undefined, undefined, "M1.0 13.0L91.0 13.0"]);
 });

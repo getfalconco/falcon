@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import styles from "./portfolio.module.css";
 import { companyPath } from "./events/types";
+import type { direction } from "./portfolio";
 import { useEscape } from "./useEscape";
 import type { Reason } from "./workflows/reasons";
 
@@ -18,7 +19,7 @@ export type Detail = {
   heading: string;
   /** Anything to say besides the reason for the trade. */
   note?: { title: string; text: string };
-  facts: { name: string; value: string; tone?: string }[];
+  facts: { name: string; value: string; tone?: ReturnType<typeof direction> }[];
 };
 
 /** For a table row that opens a detail or selects itself: a click anywhere on it counts, and the button inside serves the keyboard. */
@@ -57,8 +58,7 @@ export default function SignalDetail({ detail, onClose }: { detail: Detail; onCl
         <div className={styles.detailHead}>
           <div>
             <h3 id="signal-detail">
-              <span className={`${styles.ticker} ${styles.flat}`}>{ticker}</span>
-              {company}
+              {company} <span>{ticker}</span>
             </h3>
             <p>{heading}</p>
           </div>
@@ -81,7 +81,7 @@ export default function SignalDetail({ detail, onClose }: { detail: Detail; onCl
           {facts.map(({ name, value, tone }) => (
             <div key={name}>
               <dt>{name}</dt>
-              <dd className={tone}>{value}</dd>
+              <dd className={tone && styles[tone]}>{value}</dd>
             </div>
           ))}
           {reason.url && (

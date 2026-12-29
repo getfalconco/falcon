@@ -159,7 +159,7 @@ export const percent = (n: number, { plus = false, decimals = 2 } = {}) => forma
 export const closes = (points: Point[]) => points.filter((p, i) => p.date !== points[i + 1]?.date);
 
 /** The color of a number, from the text it is shown as: one that reads zero is neither up nor down. */
-export const direction = (shown: string) => (!/[1-9]/.test(shown) ? "flat" : shown.startsWith("-") ? "loss" : "gain");
+export const direction = (shown: string): "gain" | "loss" | "flat" => (!/[1-9]/.test(shown) ? "flat" : shown.startsWith("-") ? "loss" : "gain");
 
 const dateFormat = (locale: string, options: Intl.DateTimeFormatOptions) => {
   const format = new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...options });

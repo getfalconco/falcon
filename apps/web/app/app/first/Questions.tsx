@@ -12,7 +12,6 @@ import { fullDate } from "../portfolio";
 import { savedNow } from "../saved-now";
 import type { Found } from "../search/lookup";
 import css from "./first.module.css";
-import type { Start } from "./open";
 import { HOLDS, INTERESTS, holdOf, readyFor, type Answers, type Hold, type Interest, type Look } from "./ready";
 import { NOT_COUNTED, lastSaid, pastSaid } from "./say";
 import { turnOnReady } from "./turn-on";
@@ -22,7 +21,6 @@ const LONGEST = 12_000;
 
 type Event = { title: string; day: string };
 type Step = "intro" | "companies" | "interest" | "hold" | "ready" | "end";
-const FIRST: Record<Start, Step> = { begin: "intro", companies: "companies", ready: "ready" };
 const QUESTIONS: Step[] = ["companies", "interest", "hold"];
 
 const TITLES: Record<Exclude<Step, "ready" | "end">, string> = {
@@ -44,8 +42,8 @@ const keep = (answers: Answers) =>
       const response = await fetch("/first", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(answers), keepalive: true, signal: AbortSignal.timeout(LONGEST) });
       if (!response.ok) throw new Error("not kept");
     },
-    // Only the Portfolio page shows something of them.
-    window.location.pathname === "/" ? undefined : window.location.href,
+    // No page that they can stand over shows something of them.
+    window.location.href,
   ).catch(() => {});
 
 /** One company that was chosen. It is followed from the click on. */
@@ -92,9 +90,9 @@ function Choice<T extends string>({ label, all, value, onChange }: { label: stri
  * Three questions, each of which can be skipped, and all of them at once. From the answers one ready workflow, with what
  * it did in the past. It is made and turned on only by the button that says so.
  */
-export default function Questions({ start, onDone }: { start: Start; onDone: () => void }) {
+export default function Questions({ onDone }: { onDone: () => void }) {
   const { go } = useGoing();
-  const [step, setStep] = useState<Step>(FIRST[start]);
+  const [step, setStep] = useState<Step>("intro");
   /** Undefined: not known yet. Null: following does not work here, so there is no question about companies. */
   const [known, setKnown] = useState<Known | null>();
   const [before, setBefore] = useState<Answers | null>(null);
@@ -116,15 +114,13 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
     if (!dialog.current!.open) dialog.current!.showModal();
     void get<{ known: Known | null; answers: Answers | null }>("/first").then((there) => {
       setKnown(there?.known ?? null);
-      // A start that has nothing to begin with.
-      if ((start === "ready" && !there?.answers?.interest) || (start === "companies" && !there?.known)) setStep("interest");
       if (!there?.answers) return;
       setBefore(there.answers);
       // What was clicked meanwhile counts.
       setInterest((now) => now ?? there.answers!.interest);
       setHold((now) => now ?? there.answers!.hold);
     });
-  }, [start]);
+  }, []);
   // Each step is read out from its title.
   useEffect(() => title.current!.focus(), [step]);
 
@@ -268,7 +264,7 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
               {on ? (
                 <p>{on === "on" ? "From now on it waits for new events. " : ""}You see what it does on your Portfolio page. Under Workflows you can look at it, change it or turn it off.</p>
               ) : (
-                <p>Your Portfolio page shows what you can do first. {chosen.length > 0 ? "The companies you chose are there too." : "Under Events you see what companies reported."}</p>
+                <p>{chosen.length > 0 ? "Under Events you see what the companies you chose reported." : "Under Events you see what companies reported."} Under Workflows you say what Falcon should do then.</p>
               )}
               <p>Is something wrong, missing or hard to understand? Press Feedback at the bottom of the bar on the left and write it down.</p>
             </div>
@@ -278,7 +274,7 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
           {problem}
         </p>
         <div className={styles.buttons}>
-          {step !== "intro" && step !== "end" && step !== FIRST[start] && (
+          {step !== "intro" && step !== "end" && (
             <button type="button" className={styles.skip} disabled={turning} onClick={() => go1(-1)}>
               Back
             </button>

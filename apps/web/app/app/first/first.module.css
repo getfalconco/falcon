@@ -1,4 +1,4 @@
-/* The first questions, on top of Welcome.module.css, and what the empty Portfolio page has of them. */
+/* The first questions, on top of Welcome.module.css. */
 .questions {
   width: min(480px, calc(100vw - 32px));
 }
@@ -188,74 +188,5 @@
   .chosen button {
     width: 40px;
     height: 40px;
-  }
-}
-
-/* The Portfolio page before the first trade */
-.about {
-  max-width: 760px;
-  margin-top: 8px;
-}
-
-.newest {
-  margin-top: 12px;
-}
-
-.newest li {
-  border-top: 1px solid var(--row-line);
-}
-
-.newest a {
-  display: flex;
-  align-items: baseline;
-  gap: 4px 14px;
-  margin: 0 -10px;
-  padding: 13px 10px;
-  border-radius: 6px;
-  cursor: var(--cursor-pointing-hand);
-}
-
-.newest a:hover {
-  background: #fafaf8;
-}
-
-.newest a:focus-visible {
-  outline: 2px solid var(--muted);
-  outline-offset: -2px;
-}
-
-.newest a > span {
-  flex: none;
-  width: 60px;
-  color: var(--label);
-  font-size: 14px;
-}
-
-.newest b {
-  flex: 0 1 260px;
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.newest a > :last-child {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-}
-
-@media (max-width: 640px) {
-  .newest a {
-    flex-wrap: wrap;
-  }
-
-  .newest b {
-    flex: 1;
-  }
-
-  .newest a > :last-child {
-    flex: 1 0 100%;
   }
 }

@@ -10,6 +10,7 @@ import { useGoing } from "./Going";
 import styles from "./Shapes.module.css";
 import { useAccount } from "./SignOut";
 import app from "./app.module.css";
+import card from "./card/card.module.css";
 import company from "./company/company.module.css";
 import data from "./data/data.module.css";
 import decisions from "./decisions/decisions.module.css";
@@ -72,17 +73,27 @@ const Portfolio = () => (
       </div>
       <div className={styles.chart} />
     </section>
-    <div className={overview.first}>
-      <h2>
-        <Bar width={150} height={14} />
-      </h2>
-      <div>
-        {several(3).map((i) => (
-          <div key={i} className={`${overview.card} ${styles.card}`}>
-            <Bar width="45%" />
-            <Bar width="80%" height={16} />
-            <Bar width="95%" />
-            <Bar width="60%" />
+    <div className={`${card.card} ${styles.card}`}>
+      <div className={card.tabs}>
+        <Bar width={90} height={16} />
+        <Bar width={114} height={16} />
+      </div>
+      <p className={card.total}>
+        <Bar width={186} height={30} />
+      </p>
+      <div className={card.picture}>
+        <span />
+      </div>
+      <div className={card.tools}>
+        <Bar width={68} height={32} />
+        <Bar width={90} height={32} />
+      </div>
+      <div className={card.rows}>
+        {several(4).map((i) => (
+          <div key={i}>
+            <Bar width={12} />
+            <Bar width={[112, 146, 128, 100][i]} height={14} />
+            <Bar width={62} height={14} />
           </div>
         ))}
       </div>

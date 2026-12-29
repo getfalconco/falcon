@@ -6,6 +6,7 @@ import "./app.module.css";
 import "../account/account.module.css";
 import "./overview.module.css";
 import "./portfolio.module.css";
+import "./card/card.module.css";
 import "./company/company.module.css";
 import "./data/data.module.css";
 import "./events/events.module.css";

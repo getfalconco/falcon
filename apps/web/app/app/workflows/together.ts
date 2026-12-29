@@ -187,22 +187,6 @@ export function* together(times: On[], pack: Pack, shown?: string, stops?: Map<n
   return { ...result, ...account.parts(), maxDrawdown: account.maxDrawdown, skipped: newest(result.skipped, SKIPPED), ...(seen && { seen, ...(then === end - 1 && { then: seen }) }) };
 }
 
-/** Trading days in a year and in a month. */
-const [YEAR, MONTH] = [252, 21];
-
-/** How many trades a flow alone would have opened over the last year, or over as much of it as its events are known for. */
-export type Rate = { trades: number; /** Whole or part of one. */ months: number };
-
-export function* rateOf(flow: Flow, pack: Pack): Generator<void, Rate | null> {
-  const end = settledDays(flow, pack);
-  const covered = flow.boxes.flatMap((b) => (b.kind === "event" ? [coveredOpens(pack, b.event)[0]] : []));
-  // A stock needs a day before the first one to be known by.
-  const from = Math.max(1, end - YEAR, ...covered);
-  if (!flow.boxes.some(isTrade) || end - from < MONTH) return null;
-  const { placed } = yield* together([{ flow, since: new Date(pack.closes[from - 1]).toISOString() }], pack);
-  return { trades: placed.length, months: (end - from) / MONTH };
-}
-
 /** The last close of a position, for the day since which it has none: null when the last day has one. */
 export function staleSince(pack: Pack, { company }: Position, end: number): string | null {
   if (known(closeOf(pack, company, end - 1))) return null;

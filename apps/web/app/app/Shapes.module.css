@@ -54,14 +54,39 @@
   margin-top: 13px;
 }
 
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+/* The card of the Portfolio page: its tabs, the ring and the rows. */
+.shapes .card {
+  min-height: 0;
+  overflow: visible;
 }
 
-.shapes .card {
-  padding-bottom: 24px;
+.card > div:first-child {
+  align-items: center;
+  height: 42px;
+  padding-left: 3px;
+}
+
+.card p {
+  padding-top: 6px;
+}
+
+.card > div > span:only-child {
+  box-sizing: border-box;
+  width: 188px;
+  height: 188px;
+  border: 35px solid #e6e6e2;
+  border-radius: 50%;
+}
+
+.card > div:last-child > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+}
+
+.card > div:last-child .bar:last-child {
+  margin-left: auto;
 }
 
 .said {

@@ -1,29 +1,20 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import Cards from "./Cards";
-import Following, { Corrections } from "./Following";
-import InMarket from "./InMarket";
+import { useState } from "react";
 import PerformanceChart from "./PerformanceChart";
-import Positions, { detailOf } from "./Positions";
-import SignalDetail from "./SignalDetail";
-import Sources from "./Sources";
-import Unanswered from "./decisions/Unanswered";
-import TradeLog, { logOf } from "./TradeLog";
 import Value from "./Value";
+import Card from "./card/Card";
 import { RANGES, daysIn, summaryOf, type Range } from "./chart-range";
-import type { Held, Overview } from "./overview";
+import type { Overview } from "./overview";
 import styles from "./overview.module.css";
-import SkippedAll from "./skipped/SkippedAll";
 
-type Props = { portfolio: Overview; /** Whether the Analyst chat is on. */ analyst: boolean; /** The list of followed companies. */ following?: ReactNode };
+type Props = { portfolio: Overview; /** Whether the Analyst chat is on. */ analyst: boolean };
 
 /** What the page showed before anything else was asked for: the value, and why it is what it is. */
-export default function PortfolioOverview({ portfolio, analyst, following }: Props) {
+export default function PortfolioOverview({ portfolio, analyst }: Props) {
   const [range, setRange] = useState<Range>("All");
-  /** The trade that a square or a row of the table points at. */
+  /** What a square of the chart, a row or a piece of the ring points at. */
   const [picked, setPicked] = useState<string | null>(null);
-  const [open, setOpen] = useState<Held | null>(null);
   const days = daysIn(range, portfolio.days);
   const said = summaryOf(days, portfolio.lastDay);
   const { positions, closed } = portfolio;
@@ -58,50 +49,7 @@ export default function PortfolioOverview({ portfolio, analyst, following }: Pro
         </div>
         <PerformanceChart key={range} days={days} notes={portfolio.notes[range]} openings={openings} picked={picked} onPick={setPicked} />
       </section>
-      {portfolio.unanswered && <Unanswered count={portfolio.unanswered} />}
-      <Cards portfolio={portfolio} analyst={analyst} onOpen={setOpen} />
-      <Positions positions={positions} lines={portfolio.lines} picked={picked} onPick={setPicked} onOpen={setOpen} />
-      {following}
-      <div className={styles.halves}>
-        <Sources sources={portfolio.sources} />
-        <InMarket portfolio={portfolio} />
-      </div>
-      <Corrections texts={portfolio.corrected} />
-      <More portfolio={portfolio} />
-      {open && <SignalDetail detail={detailOf(open)} onClose={() => setOpen(null)} />}
+      <Card portfolio={portfolio} picked={picked} onPick={setPicked} />
     </div>
-  );
-}
-
-/** What else there is to know, quietly at the end: what is waited for, every trade, and the signals that led to none. */
-function More({ portfolio }: { portfolio: Overview }) {
-  const { positions, closedCount, waiting, coming, everOn } = portfolio;
-  const log = logOf(portfolio);
-  const views = [
-    { name: "Waiting for", count: null, listed: null, there: waiting.length + coming.signals.length > 0, body: <Following portfolio={portfolio} /> },
-    { name: "Trade log", count: positions.length + 2 * closedCount, listed: log.length, there: true, body: <TradeLog log={log} /> },
-    { name: "Signals without a trade", count: null, listed: null, there: everOn, body: <SkippedAll /> },
-  ].filter((v) => v.there);
-  const [at, setAt] = useState(views[0].name);
-  const { name, count, listed, body } = views.find((v) => v.name === at) ?? views[0];
-  return (
-    <section className={`${styles.panel} ${styles.more}`} aria-label={name}>
-      <div className={styles.title}>
-        <h2>
-          {name} {count !== null && <span>{count.toLocaleString("en-US")}</span>}
-        </h2>
-        {views.length > 1 && (
-          <div className={styles.views} role="group" aria-label="What to list">
-            {views.map((v) => (
-              <button key={v.name} type="button" className={styles.pill} aria-pressed={v.name === name} onClick={() => setAt(v.name)}>
-                {v.name}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      {body}
-      {listed !== null && listed < count! && <p className={styles.none}>The newest {listed.toLocaleString("en-US")} are listed.</p>}
-    </section>
   );
 }
