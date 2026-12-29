@@ -125,7 +125,7 @@ test("no price and no number of shares is sent to the browser, for the owner and
     assert.deepEqual(fields(p.positions).filter((k) => !["early", "results", "staleSince"].includes(k)), [...of, "day", "days", "ends", "invested", ...(owner ? ["line"] : []), "opened", "profit", "share", "value"].sort());
     assert.deepEqual(fields(p.closed), [...of, "closed", "costs", "invested", "note", "opened", "profit", "share"].sort());
     assert.deepEqual(fields(p.passed), [...of, "day", "note"].sort());
-    assert.deepEqual(fields([p]), ["cards", "cash", "closed", "closedCount", "coming", "corrected", "days", "invested", "lastDay", "lines", "next", "notes", "passed", "passedCount", "positions", "said", "sources", "value", "waiting"]);
+    assert.deepEqual(fields([p]), ["cards", "cash", "closed", "closedCount", "coming", "corrected", "days", "invested", "lastDay", "lines", "next", "notes", "passed", "passedCount", "positions", "said", "sources", "unanswered", "value", "waiting"]);
     // What is said in words has whole dollars, of positions that are on the page and of the filings' own amounts.
     assert.deepEqual([fields(p.said.flat()), fields(p.cards), fields(p.sources.parts), fields([p.sources]), fields(Object.values(p.notes).flat())].map((x) => x.join(" ")), ["text tone", "id text title", "amount id label name", "parts total without", "date text"]);
     assert.doesNotMatch(JSON.stringify([p.said, p.cards.map((c) => c.text.replace(/[\d.]+%/g, "")), p.sources]), /\d\.\d/);

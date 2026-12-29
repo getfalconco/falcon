@@ -8,6 +8,7 @@ import PerformanceChart from "./PerformanceChart";
 import Positions, { detailOf } from "./Positions";
 import SignalDetail from "./SignalDetail";
 import Sources from "./Sources";
+import Unanswered from "./decisions/Unanswered";
 import TradeLog, { logOf, passedLog } from "./TradeLog";
 import Value from "./Value";
 import { RANGES, daysIn, summaryOf, type Range } from "./chart-range";
@@ -56,6 +57,7 @@ export default function PortfolioOverview({ portfolio, analyst, following }: Pro
         </div>
         <PerformanceChart key={range} days={days} notes={portfolio.notes[range]} openings={openings} picked={picked} onPick={setPicked} />
       </section>
+      <Unanswered count={portfolio.unanswered} />
       <Cards portfolio={portfolio} analyst={analyst} onOpen={setOpen} />
       <Positions positions={positions} lines={portfolio.lines} picked={picked} onPick={setPicked} onOpen={setOpen} />
       {following}

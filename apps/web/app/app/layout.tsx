@@ -18,6 +18,7 @@ import Rail from "./Rail";
 import Shapes from "./Shapes";
 import { AccountProvider } from "./SignOut";
 import TopBar from "./TopBar";
+import { decisionsAreThere } from "./decisions/my-decisions";
 import Usage from "./usage/Usage";
 
 /** Personal pages are made for each request and never kept, whatever a page below says about itself. */
@@ -42,7 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <NotOpen email={user.email} />
       </Shell>
     );
-  const { agreed, since } = await agreementOf(user.id);
+  const [{ agreed, since }, decisions] = await Promise.all([agreementOf(user.id), decisionsAreThere()]);
   const host = hostOf(headers());
   if (!agreed)
     return (
@@ -54,7 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // The page says so itself, but by then its shapes are on their way, and with them that all is well.
   if (!owner && /^\/data(\/|\?|$)/.test(headers().get(PATH_HEADER) ?? "")) notFound();
   return (
-    <AccountProvider email={user.email} owner={owner} prices={maySeePrices(user, process.env)} isNew={since !== null && Date.now() - since.getTime() < NEW}>
+    <AccountProvider email={user.email} owner={owner} prices={maySeePrices(user, process.env)} decisions={decisions} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>
         <Going rail={<Rail />} topBar={<TopBar />}>
           {/* Not a loading.tsx: that one is new with every page, and React then holds the page back for up to half a second so that it does not flicker. */}

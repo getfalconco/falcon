@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import SignalDetail, { opens, type Detail } from "./SignalDetail";
+import ByYou, { whose } from "./decisions/ByYou";
 import type { By, Overview, Passed } from "./overview";
 import styles from "./overview.module.css";
 import { direction, fullDate, money, shortDate } from "./portfolio";
@@ -29,7 +30,7 @@ const detailOf = (t: Logged): Detail => ({
   note: t.note && { ...t.note, text: `${t.note.text}.` },
   reason: t.reason,
   facts: [
-    { name: "Workflow", value: `${t.by.name}, version ${t.by.version}${t.by.deleted ? ", deleted" : ""}` },
+    whose(t.by),
     ...(t.amount === null ? [] : [{ name: "Amount", value: money(t.amount, { decimals: 0 }) }]),
     ...(t.costs === undefined ? [] : [{ name: "Costs", value: money(t.costs, { decimals: 0 }) }]),
     ...(t.result === undefined ? [] : [{ name: "Result after costs", value: resultOf(t), tone: shared[direction(resultOf(t))] }]),
@@ -66,6 +67,7 @@ export default function TradeLog({ log }: { log: Logged[] }) {
                     <span className={styles.ticker}>{t.ticker}</span>
                     <span className={styles.name}>
                       {t.name}
+                      <ByYou by={t.by} />
                       <small aria-hidden>{done}</small>
                     </span>
                   </button>

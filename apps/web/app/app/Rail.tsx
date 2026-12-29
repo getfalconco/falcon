@@ -1,5 +1,6 @@
 "use client";
 
+import BalanceScaleIcon from "@hugeicons/core-free-icons/BalanceScaleIcon";
 import Database01Icon from "@hugeicons/core-free-icons/Database01Icon";
 import MoneyBag02Icon from "@hugeicons/core-free-icons/MoneyBag02Icon";
 import News01Icon from "@hugeicons/core-free-icons/News01Icon";
@@ -20,14 +21,16 @@ const PAGES = [
   { name: "Portfolio", href: "/", icon: MoneyBag02Icon },
   { name: "Events", href: "/events", icon: News01Icon },
   { name: "Workflows", href: "/workflows", icon: WorkflowSquare03Icon },
-  { name: "Data", href: "/data", icon: Database01Icon, ownerOnly: true },
+  // Only where the database has the tables for them.
+  { name: "Your decisions", href: "/decisions", icon: BalanceScaleIcon, needs: "decisions" },
+  { name: "Data", href: "/data", icon: Database01Icon, needs: "owner" },
 ] as const;
 
 /** Stays while the pages change. The page that is open is marked, or the one that was just clicked. */
 export default function Rail() {
   const [open, setOpen] = useState(false);
   const { at } = useGoing();
-  const { owner } = useAccount();
+  const account = useAccount();
   // On a phone the open rail covers the page (app.module.css).
   const close = () => window.matchMedia("(max-width: 640px)").matches && setOpen(false);
   return (
@@ -43,7 +46,7 @@ export default function Rail() {
           </span>
         </button>
       </div>
-      {PAGES.filter((p) => owner || !("ownerOnly" in p)).map(({ name, href, icon }) => (
+      {PAGES.filter((p) => !("needs" in p) || account[p.needs]).map(({ name, href, icon }) => (
         // Not loaded ahead: the click is answered without it (Going.tsx), and every page would ask the server for all the others.
         <Link key={name} href={href} prefetch={false} onClick={close} className={styles.railItem} style={{ cursor: "var(--cursor-pointing-hand)" }} aria-current={(href === "/" ? at === href : at === href || at.startsWith(`${href}/`)) ? "page" : undefined} aria-label={name} title={open ? undefined : name}>
           <HugeiconsIcon icon={icon} size={20} strokeWidth={1.5} />

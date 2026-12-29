@@ -9,20 +9,21 @@ import { RULES } from "./engine";
 import { expectedOf } from "./expected";
 import { companyName, shortName } from "./names";
 import { notesFor, type Note } from "./notes";
-import { RULE, cardsOf, partsOf, sentencesOf, withoutOf, type Card, type Facts, type Part, type Sale, type Sentence } from "./telling";
+import { RULE, cardsOf, partsOf, sentencesOf, withoutOf, type Card, type Facts, type Part, type Proof, type Sale, type Sentence } from "./telling";
+import type { Position } from "./workflows/account";
 import { firstNewDay } from "./workflows/follow";
 import { plural } from "./workflows/words";
 import { isTrade, type Flow, type Role } from "./workflows/model";
-import { closeOf, known, nextOpen, type Happening, type Pack } from "./workflows/pack";
+import { closeOf, known, nextOpen, type Pack } from "./workflows/pack";
 import { WHO, reasonOf, urlOf, type Reason } from "./workflows/reasons";
 import type { Time } from "./workflows/saved";
 import { readOut, sentenceOf } from "./workflows/sentences";
 import { staleSince, type Placed, type Rate, type Together } from "./workflows/together";
 
-/** The workflow behind a trade, as it is called now, and the version that made it. */
-export type By = { id: string; name: string; version: number; deleted?: true };
+/** The workflow behind a trade, as it is called now, and the version that made it. `hand`: no workflow, the user decided on it. */
+export type By = { id: string; name: string; version: number; deleted?: true; hand?: true };
 
-type Of = { id: string; ticker: string; name: string; short: boolean; by: By; /** The event itself, with its filing. */ reason: Reason };
+type Of = { id: string; ticker: string; name: string; short: boolean; by: By; /** The event itself, with its filing, or what the user wrote. */ reason: Reason };
 
 /** Money in whole dollars, and shares of what was paid to a tenth of a percent: as they are shown. */
 export type Held = Of & {
@@ -97,6 +98,8 @@ export type Overview = {
   next: string | null;
   /** What was shown before and is different now, in words, the newest first. */
   corrected: string[];
+  /** Trades by hand that have ended and still ask whether their reason held. */
+  unanswered: number;
 };
 
 const LINE_DAYS = 90;
@@ -104,13 +107,13 @@ const LINE_DAYS = 90;
 const MOST_CLOSED = 300;
 
 const cents = (n: number) => Math.round(n * 100) / 100;
-const tenth = (n: number) => Math.round(n * 1000) / 1000;
+export const tenth = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Before the first workflow is turned on: all the money, and nothing else. */
 export const emptyOverview = (now = new Date().toISOString()): Overview => ({
   ...{ value: RULES.startCash, lastDay: 0, cash: RULES.startCash, invested: { long: 0, short: 0 }, days: [], positions: [], lines: false },
   ...{ said: [], cards: [], notes: notesFor([], []), sources: { total: 0, parts: [], without: null } },
-  ...{ closed: [], closedCount: 0, passed: [], passedCount: 0, coming: { day: null, signals: [] }, waiting: [], next: firstNewDay(now), corrected: [] },
+  ...{ closed: [], closedCount: 0, passed: [], passedCount: 0, coming: { day: null, signals: [] }, waiting: [], next: firstNewDay(now), corrected: [], unanswered: 0 },
 });
 
 /** "It would have opened about 3 trades a month in the last year": from its own count on past days, never a promise. */
@@ -124,50 +127,56 @@ export function rateIn(flow: Flow, rate: Rate | null | undefined): string | null
   return trades === 0 ? `It would have opened no trade ${when}.` : often > 0 && months >= 2 ? `It would have opened about ${plural(often, "trade")} a month ${when}.` : `It would have opened ${plural(trades, "trade")} ${when}.`;
 }
 
-type Counted = { times: Time[]; pack: Pack; count: Together; rates: Map<Time, Rate | null | undefined>; corrected: string[]; owner: boolean; now: string };
+/** `proofs`: of trades by hand, by their decision, what their user said would prove them wrong and has happened. */
+type Counted = { times: Time[]; pack: Pack; count: Together; rates: Map<Time, Rate | null | undefined>; corrected: string[]; owner: boolean; now: string; proofs?: Map<string, Proof>; unanswered?: number };
 
-export function overviewOf({ times, pack, count, rates, corrected, owner, now }: Counted): Overview {
+/** What is told of a position and of a trade that has ended: whole dollars, and shares of what was paid to a tenth of a percent. */
+export const worthOf = ({ shares, last, profit, invested }: Position) => ({ invested: Math.round(invested), value: Math.round(shares * last), profit: Math.round(profit), share: tenth(profit / invested) });
+export const resultOf = ({ lost, profit, invested }: Position) => (lost ? { profit: null, share: null } : { profit: Math.round(profit), share: tenth(profit / invested) });
+/** The words of one that was bought up end with what a share got. */
+export const endOf = ({ note }: Position) => note.replace(/\. Counted at \$.*$/, "");
+/** The open at which it should end: sooner when something ends it, and at the next one when there was no opening price. */
+export const endsAt = ({ opened, box, due }: Position, end: number) => Math.max(end, Math.min(due, opened + box.days));
+
+export function overviewOf({ times, pack, count, rates, corrected, owner, now, proofs = new Map(), unanswered = 0 }: Counted): Overview {
   const { days, tickers, names } = pack;
   const sessions = pack.sessions ?? days;
   const { from, end, values } = count;
   const last = end - 1;
 
   const nameOf = (company: number) => companyName(names[company], tickers[company]);
-  const of = (time: number, event: Happening, short: boolean, id: string): Of => {
-    const { workflow, name, version, deleted } = times[time];
-    return { id, ticker: tickers[event.company], name: nameOf(event.company), short, by: { id: workflow, name, version, ...(deleted && { deleted }) }, reason: reasonOf(pack, event) };
+  const of = (time: number, event: Placed["event"], short: boolean, id: string): Of => {
+    const { workflow, name, version, deleted, hand } = times[time];
+    return { id, ticker: tickers[event.company], name: nameOf(event.company), short, by: { id: workflow, name, version, ...(deleted && { deleted }), ...(hand && { hand: true }) }, reason: event.type === "hand" ? { text: hand!.reason } : reasonOf(pack, event) };
   };
   const idOf = (p: Placed) => `trade ${count.placed.indexOf(p)}`;
   const expected = expectedOf(pack, end);
   const held = (p: Placed): Held => {
-    const { company, side, box, opened, shares, last: price, profit, invested, due, why } = p.position;
-    const planned = opened + box.days;
+    const { company, side, box, opened, due, why } = p.position;
     const stale = staleSince(pack, p.position, end);
     const line = owner ? smallLine(pack, company, last) : undefined;
     return {
       ...of(p.time, p.event, side === -1, idOf(p)),
-      ...{ opened: days[opened], invested: Math.round(invested), value: Math.round(shares * price), profit: Math.round(profit), share: tenth(profit / invested) },
-      // Without an opening price it is tried again at every open.
-      ...{ ends: sessions[Math.max(end, Math.min(due, planned))] ?? null, day: Math.min(end - opened, box.days), days: box.days },
-      ...(due < planned && { early: why }),
+      ...{ opened: days[opened], ...worthOf(p.position) },
+      ...{ ends: sessions[endsAt(p.position, end)] ?? null, day: Math.min(end - opened, box.days), days: box.days },
+      ...(due < opened + box.days && { early: why }),
       ...(expected.has(company) && { results: sessions[expected.get(company)!] }),
       ...(stale !== null && { staleSince: stale }),
       ...(line && { line }),
     };
   };
   const closed = (p: Placed): Closed => {
-    const { side, opened, closed, invested, profit, lost, costs, fees, note } = p.position;
+    const { side, opened, closed, invested, costs, fees } = p.position;
     return {
       ...of(p.time, p.event, side === -1, idOf(p)),
-      ...{ opened: days[opened], closed: days[closed!], invested: Math.round(invested), profit: lost ? null : Math.round(profit), share: lost ? null : tenth(profit / invested), costs: Math.round(costs + fees) },
-      // The words of one that was bought up end with what a share got.
-      note: note.replace(/\. Counted at \$.*$/, ""),
+      ...{ opened: days[opened], closed: days[closed!], invested: Math.round(invested), ...resultOf(p.position), costs: Math.round(costs + fees) },
+      note: endOf(p.position),
     };
   };
 
   const open = count.placed.filter((p) => p.position.closed === null);
   const ended = count.placed.filter((p) => p.position.closed !== null).sort((a, b) => b.position.closed! - a.position.closed!);
-  const on = times.filter((t) => t.until === undefined);
+  const on = times.filter((t) => t.until === undefined && !t.hand);
   const place = (day: string | null | undefined) => (day ? sessions.indexOf(day) : Infinity);
   const next = (p: Held) => Math.min(place(p.ends), place(p.results));
   const events = eventsOf(pack, count.placed);
@@ -175,7 +184,7 @@ export function overviewOf({ times, pack, count, rates, corrected, owner, now }:
   const positions = all.map((x) => x.held);
   const facts = all.map(({ p, held }): Facts => {
     const { id, name, short, profit, share, ends, results = null } = held;
-    return { id, name: shortName(name), short, profit, share, ends, results, endsAt: place(ends), resultsAt: place(results), sales: salesAt(pack, p, events) };
+    return { id, name: shortName(name), short, profit, share, ends, results, endsAt: place(ends), resultsAt: place(results), sales: salesAt(pack, p, events), proof: proofs.get(times[p.time].workflow) ?? null };
   });
   const total = Math.round(values.at(-1)! - RULES.startCash);
   const gone = ended.map((p) => ({ id: idOf(p), ticker: tickers[p.position.company], name: nameOf(p.position.company), profit: p.position.lost ? 0 : Math.round(p.position.profit) }));
@@ -191,12 +200,12 @@ export function overviewOf({ times, pack, count, rates, corrected, owner, now }:
     positions,
     lines: owner,
     ...{ closed: ended.slice(0, MOST_CLOSED).map(closed), closedCount: ended.length },
-    passed: count.skipped.map((s, i) => ({ ...of(s.time, s.event, s.short, `passed ${i}`), day: sessions[s.day], note: s.holder === undefined ? s.note : `${s.note}: ${times[s.holder].name} opened it` })).reverse(),
+    passed: count.skipped.map((s, i) => ({ ...of(s.time, s.event, s.short, `passed ${i}`), day: sessions[s.day], note: s.holder === undefined ? s.note : `${s.note}: ${times[s.holder].hand ? "you" : times[s.holder].name} opened it` })).reverse(),
     passedCount: count.skippedCount,
     coming: { day: sessions[end] ?? null, signals: count.coming.map((c, i) => of(c.time, c.event, c.short, `coming ${i}`)) },
     waiting: on.map((t) => ({ id: t.workflow, name: t.name, waits: t.flow.boxes.flatMap((b) => (b.kind === "event" ? [readOut(sentenceOf(b, { offer: pack.offer }))] : [])), rate: rateIn(t.flow, rates.get(t)) })),
     next: firstNewDay(now),
-    corrected,
+    ...{ corrected, unanswered },
   };
 }
 
@@ -210,7 +219,7 @@ function smallLine(pack: Pack, company: number, last: number): string | undefine
   return lineOf(closes);
 }
 
-const OFFICERS: (Role | undefined)[] = ["CEO", "CFO", "Officer"];
+export const OFFICERS: (Role | undefined)[] = ["CEO", "CFO", "Officer"];
 /** An officer's trade that is large and not marked as planned. The amount is the filing's own: its shares at its prices. */
 const isLarge = ({ type, about }: Pack["recorded"][number]) => type === "insider" && OFFICERS.includes(about?.role) && about!.value! >= RULE.sale && about!.planned === false;
 

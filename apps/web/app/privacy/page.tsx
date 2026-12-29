@@ -27,6 +27,7 @@ const PARTS: Part[] = [
           <li>Which version of the terms you agreed to and when, and that you said you are 18 or older.</li>
           <li>Your workflows, and the times when each was turned on, with its rules at that moment and the results you were shown. If you delete a workflow, the times it was on stay, because its past virtual trades do.</li>
           <li>The companies you follow, and since when. If you stop following one, this is deleted at once.</li>
+          <li>The trades you decide on yourself: the company, the filing if it was one, buy or short, the share and the days, your reason, what would prove you wrong, your answer at the end, your notes, and when each of these was. You cannot change or delete a single one, because the record is only worth something if nobody can. All of it is deleted with your account.</li>
           <li>What your virtual portfolio showed you last: its newest trades, with their days and results, and what was corrected in them. The portfolio itself is counted anew each time you open it.</li>
         </List>
         <p>For 90 days, then a job at night deletes it, or earlier with your account:</p>

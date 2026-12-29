@@ -39,7 +39,7 @@ const dataOf = (pack: RealPack) => `${pack.built} ${pack.recorded.length}`;
 
 /** `shown`: the day up to which it was shown last. */
 export function countTogether(person: string, times: On[], pack: RealPack, shown?: string, longest = LONGEST): Promise<Together> {
-  const key = `${dataOf(pack)} ${shown ?? ""} ${JSON.stringify(times.map(({ flow, since, until }) => [flow, since, until]))}`;
+  const key = `${dataOf(pack)} ${shown ?? ""} ${JSON.stringify(times.map(({ flow, since, until, hand }) => [flow, since, until, hand?.company]))}`;
   return once(key, () => whenFree(person, longest, (started) => inTurns(together(times, pack, shown), started, nobodyStops, longest)));
 }
 

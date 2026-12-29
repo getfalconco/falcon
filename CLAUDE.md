@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback and demo_follows: migrations and rollbacks
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback, demo_follows, demo_decisions and demo_decision_notes: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -94,6 +94,12 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- Trades by hand (`app/app/decisions`, page `/decisions`): `demo_decisions` keeps what was decided and why, `demo_decision_notes` what was
+  added later. Only the database writes the moments; nobody, also no program with every right, changes a reason, a time, a size or an answer:
+  never add an update or a delete. They are counted as one more `Time` with `hand` in the same `together()` as the workflows (`tradesOf` in
+  `my-portfolio.ts` is what every page counts from), so there is one set of rules, and each wish that was not carried out has one `StopCode`.
+  Falcon only tells that what would prove it wrong has happened (`wrong.ts`), it never closes. The reason is the user's own: never into a
+  log, a message, a usage event or `/data/testers`. Without the tables nothing of it is shown.
 - Followed companies (`app/app/follow`, table `demo_follows`): by SEC's number, never by ticker, 100 at most, which the
   database counts. `<Follow>` is the one button; it needs `known` from `myFollows()`, which is null while the table is not
   there: then nothing about following is shown. "Mine" on the Events page is what is followed and what `myHeldCiks` says.

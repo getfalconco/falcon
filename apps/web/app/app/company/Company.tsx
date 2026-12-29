@@ -177,7 +177,7 @@ function Sheet({ sheet, through, today }: { sheet: CompanyRecords["sheet"]; thro
 }
 
 /** `today`: the day in New York. `held`: tickers of open positions in the reader's demo portfolio. */
-export default function Company({ data: { company, events, records, closes, after }, shown, today, held, follow }: { data: CompanyData; shown: Shown; today: string; held: string[]; /** The Follow button. */ follow?: ReactNode }) {
+export default function Company({ data: { company, events, records, closes, after }, shown, today, held, follow }: { data: CompanyData; shown: Shown; today: string; held: string[]; /** The buttons to decide on a trade and to follow. */ follow?: ReactNode }) {
   const { ticker, name, sector } = company;
   return (
     <>

@@ -22,6 +22,10 @@ const APP_PAGES = new Map([
   ["/events/new", "/app/events/new"],
   // Not a page: what came after past events of one kind. Only for those who may see what comes from prices.
   ["/events/after", "/app/events/after"],
+  // Trades that somebody decided on by hand.
+  ["/decisions", "/app/decisions"],
+  // Not a page: keeps one, and what is added to it afterwards. Only answers POST.
+  ["/decisions/save", "/app/decisions/save"],
   // Not a page: the companies that the top bar's search finds.
   ["/search", "/app/search"],
   // Not a page: follows a company, or no longer. Only answers POST.

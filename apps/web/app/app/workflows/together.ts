@@ -5,26 +5,33 @@
  *
  * There are no rules here. Every time a version of a workflow was on is followed through the days as on the Workflows
  * page (`follower` in evidence.ts), and all of them trade in one account (account.ts), which says who gets a stock that
- * several want.
+ * several want. A trade that somebody decided on by hand is one more of them: it asks once, at the first open after the
+ * decision, by the same rules for the money, the places and the costs.
  *
  * - Turned off: that time opens nothing after its last moment, and what it has open runs to its planned end.
  * - Changed or turned on again: that is another time. The trades of the one before stay with it, and neither closes or
  *   counts as its own what the other opened.
  * - Deleted: its times are still in the database, and so are its trades here.
  */
-import { Account, type Position } from "./account";
+import { Account, type Ask, type Position, type StopCode } from "./account";
 import { follower, newest, settledDays, type Outcome } from "./evidence";
 import { MOST } from "./limits";
-import { isTrade, type Flow, type Seen } from "./model";
+import { isTrade, type Box, type Flow, type Seen } from "./model";
 import { closeOf, coveredOpens, known, nextOpen, type Happening, type Pack } from "./pack";
 
-/** A flow and when it was on. They come in the order they were turned on in, and that is their order at a stock. */
-export type On = { flow: Flow; since: string; until?: string };
+/**
+ * A flow and when it was on. They come in the order they were turned on in, and that is their order at a stock.
+ * `hand`: a trade by hand in this company. Its flow is only the one box, `since` the moment it was decided and `until`
+ * the one it was decided to end it early.
+ */
+export type On = { flow: Flow; since: string; until?: string; hand?: { company: number } };
 
+/** What a trade by hand has in the place of an event. */
+export type ByHand = { type: "hand"; company: number; at: number };
 /** What became of an event that asked for a trade. `time`: the place of its time in the list. */
-export type Placed = { time: number; event: Happening; position: Position };
-export type Skipped = { time: number; event: Happening; short: boolean; /** The open it was for. */ day: number; note: string; /** The time that had the stock, when it was another one. */ holder?: number };
-export type Coming = { time: number; event: Happening; short: boolean };
+export type Placed = { time: number; event: Happening | ByHand; position: Position };
+export type Skipped = { time: number; event: Happening | ByHand; short: boolean; /** The open it was for. */ day: number; note: string; code: StopCode; /** The time that had the stock, when it was another one. */ holder?: number };
+export type Coming = { time: number; event: Happening | ByHand; short: boolean };
 
 export type Together = {
   /** The first open that counted, and how many days there were up to the last. Equal when there was none yet. */
@@ -42,6 +49,8 @@ export type Together = {
   /** The newest, oldest first, and how many there were. */
   skipped: Skipped[];
   skippedCount: number;
+  /** Of the trades by hand all of them, however old. */
+  refused: Skipped[];
   /** What waits for the open after the last day. */
   coming: Coming[];
   /** What is shown, to compare the next look with, and the same for the day that was asked for. */
@@ -50,6 +59,32 @@ export type Together = {
 };
 
 const SKIPPED = 100;
+
+type Became = Omit<Outcome, "h" | "node"> & { h: Happening | ByHand; node: { box: Box } };
+type Acts = { asks: (Ask & { outcome: Became })[]; outcomes: Became[] };
+
+/** What `follower` is for a flow. */
+function byHand({ flow, since, until }: On, company: number, pack: Pack, account: Account, end: number, by: number) {
+  const box = flow.boxes.find(isTrade)!;
+  const event: ByHand = { type: "hand", company, at: Date.parse(since) };
+  const from = nextOpen(pack, event.at);
+  const last = until === undefined ? Infinity : nextOpen(pack, Date.parse(until));
+  return {
+    ask(day: number): Acts {
+      if (day === last && account.held(company, by)) account.end(company, day, "You closed it early");
+      if (day !== from) return { asks: [], outcomes: [] };
+      const outcome: Became = { h: event, node: { box }, status: "skipped", note: "" };
+      if (last <= from) Object.assign(outcome, { code: "off", note: "You closed it before it was opened" });
+      else if (day >= end) outcome.status = "waiting";
+      else if (day === 0) Object.assign(outcome, { code: "first-day", note: "It came before the first day" });
+      else return { asks: [{ company, at: event.at, box, event, by, hand: true, outcome }], outcomes: [outcome] };
+      return { asks: [], outcomes: [outcome] };
+    },
+    book(_: number, { asks }: Acts) {
+      for (const { outcome, skipped, code, position } of asks) Object.assign(outcome, { position, note: skipped ?? "", code });
+    },
+  };
+}
 
 /** The last open at which something of a time can still happen, as far as its boxes say it. */
 function endsBy({ flow, until }: On, pack: Pack): number {
@@ -71,7 +106,7 @@ export function* together(times: On[], pack: Pack, shown?: string): Generator<vo
   const end = daysOfAll(times, pack);
   const from = Math.min(end, ...times.map((t) => nextOpen(pack, Date.parse(t.since))));
   const then = days.indexOf(shown ?? "");
-  const result: Together = { from, end, values: [account.value], cash: 0, longs: 0, shorts: 0, maxDrawdown: 0, placed: [], skipped: [], skippedCount: 0, coming: [] };
+  const result: Together = { from, end, values: [account.value], cash: 0, longs: 0, shorts: 0, maxDrawdown: 0, placed: [], skipped: [], skippedCount: 0, refused: [], coming: [] };
 
   const seenNow = (day: number): Seen => {
     const { positions } = account;
@@ -84,13 +119,19 @@ export function* together(times: On[], pack: Pack, shown?: string): Generator<vo
   };
 
   const waiting = times.map((t, time) => ({ ...t, time, from: nextOpen(pack, Date.parse(t.since)), last: t.until === undefined ? Infinity : nextOpen(pack, Date.parse(t.until)) }));
-  type Following = (typeof waiting)[number] & ReturnType<typeof follower>;
+  type Following = (typeof waiting)[number] & { ask: (day: number) => Acts; book: (day: number, acts: Acts) => void };
   let on: Following[] = [];
   for (let day = from; day <= end; day++) {
     for (const t of waiting) {
       if (t.from !== day) continue;
+      if (t.hand) {
+        on.push({ ...t, ...byHand(t, t.hand.company, pack, account, end, t.time) });
+        continue;
+      }
       const part = { after: Date.parse(t.since), to: end, ...(t.until !== undefined && { until: Date.parse(t.until) }) };
-      on.push({ ...t, ...follower(t.flow, pack, account, new Set(), 0, part, t.time) });
+      const { ask, book } = follower(t.flow, pack, account, new Set(), 0, part, t.time);
+      // It gets back what it asked itself.
+      on.push({ ...t, ask, book: book as Following["book"] });
       yield;
     }
     // Once it is off only a "close" can do something, and only as long as it has a position.
@@ -110,14 +151,16 @@ export function* together(times: On[], pack: Pack, shown?: string): Generator<vo
     yield;
   }
 
-  function note({ h: event, node, status, note, position }: Outcome, time: number, day: number) {
+  function note({ h: event, node, status, note, code, position }: Became, time: number, day: number) {
     if (!isTrade(node.box)) return;
     const short = node.box.do === "short";
     if (position) result.placed.push({ time, event, position });
     else if (status === "waiting") result.coming.push({ time, event, short });
     else {
-      const holder = note.startsWith("Already ") ? account.ownerOf(event.company) : undefined;
-      result.skipped.push({ time, event, short, day, note, ...(holder !== undefined && holder !== time && { holder }) });
+      const holder = code === "held" ? account.ownerOf(event.company) : undefined;
+      const skipped = { time, event, short, day, note, code: code!, ...(holder !== undefined && holder !== time && { holder }) };
+      result.skipped.push(skipped);
+      if (event.type === "hand") result.refused.push(skipped);
       result.skippedCount++;
       if (result.skipped.length > 2 * SKIPPED) result.skipped = newest(result.skipped, SKIPPED);
     }

@@ -36,7 +36,7 @@
 import { RULES } from "../engine";
 import { openAt } from "../market";
 import { fullDate } from "../portfolio";
-import { Account, type Ask, type Position } from "./account";
+import { Account, type Ask, type Position, type StopCode } from "./account";
 import { inOrder, withoutData } from "./flow";
 import { checkRule, dateOf, tradingDaysIn, valueOf, valueText, type Check } from "./known";
 import { MOST, TOO_CHEAP, TOO_THIN } from "./limits";
@@ -154,7 +154,7 @@ const inTurn = (a: Token, b: Token) => a.at - b.at || inTime(a.h, b.h);
 type Acted = { asks: (Ask & { outcome: Outcome })[]; outcomes: Outcome[] };
 
 /** What an action did with one event. */
-export type Outcome = { h: Happening; node: Node; status: Entry["status"]; note: string; /** For a close, the position it ended. */ position?: Position };
+export type Outcome = { h: Happening; node: Node; status: Entry["status"]; note: string; /** Of a buy or short that was skipped: the one rule that stopped it. */ code?: StopCode; /** For a close, the position it ended. */ position?: Position };
 
 type Node = {
   box: Box;
@@ -425,9 +425,9 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
       const box = node.box as Box & ActionBox;
       const outcome: Outcome = { h: t.h, node, status: "skipped", note: "" };
       if (isTrade(box)) {
-        if (opensAt(day) > until) outcome.note = "It was turned off before that open";
+        if (opensAt(day) > until) Object.assign(outcome, { code: "off", note: "It was turned off before that open" });
         else if (day >= end) outcome.status = "waiting";
-        else if (day === 0) outcome.note = "It came before the first day";
+        else if (day === 0) Object.assign(outcome, { code: "first-day", note: "It came before the first day" });
         else asks.push({ company: t.h.company, at: t.at, box, event: t.h, by, outcome });
       } else if (box.do === "notify") outcome.status = "done";
       else {
@@ -446,10 +446,7 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
   /** What became of it once the account has traded. */
   const book = (day: number, { asks, outcomes }: Acted) => {
     result[day < end ? "signals" : "coming"] += new Set(outcomes.map((o) => o.h)).size;
-    for (const { outcome, skipped, position } of asks) {
-      outcome.position = position;
-      outcome.note = skipped ?? "";
-    }
+    for (const { outcome, skipped, code, position } of asks) Object.assign(outcome, { position, note: skipped ?? "", ...(code && { code }) });
     for (const o of outcomes) {
       if (wanted.has(o.h)) result.steps.get(o.h)!.find((s) => s.box === o.node.box.id)!.outcome = o;
       if (o.position) result.made.push(o);
@@ -510,10 +507,7 @@ export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}):
   const { positions } = account;
 
   const movesOf = moves(pack, end - 1);
-  const similarMove = (p: Position) => {
-    const all = movesOf(p);
-    return all.length > 0 ? (p.side * all.reduce((sum, move) => sum + move, 0)) / all.length : null;
-  };
+  const similarMove = similarTo(movesOf);
   const against = new Map<Position, number | null>();
   for (const p of positions) {
     if (p.closed === null || p.lost) continue;
@@ -732,8 +726,14 @@ const inWords = ({ ok, unknown, say }: Check): Reason => ({ ok, ...(unknown && {
 const kindOf = (p: Position | undefined) => (p ? (p.side === 1 ? "bought" : "shorted") : null);
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
+/** What a trade is compared with: the average of those moves in its own direction, or null when there is no such company. */
+export const similarTo = (movesOf: (p: Position) => number[]) => (p: Position): number | null => {
+  const all = movesOf(p);
+  return all.length > 0 ? p.side * average(all)! : null;
+};
+
 /** How far each of the companies like the one of a trade moved over the days of the trade, up or down. */
-function moves(pack: Pack, last: number) {
+export function moves(pack: Pack, last: number) {
   const bySector = new Map<string, number[]>();
   pack.sectors.forEach((sector, company) => {
     if (sector === "Unknown" || company === pack.benchmark) return;

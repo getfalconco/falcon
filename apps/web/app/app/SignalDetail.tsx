@@ -74,7 +74,8 @@ export default function SignalDetail({ detail, onClose }: { detail: Detail; onCl
         )}
         <div className={styles.detailText}>
           <h4>Reason</h4>
-          <p>{reason.text}.</p>
+          {/* What somebody wrote may end with a dot of its own. */}
+          <p>{/[.!?]$/.test(reason.text) ? reason.text : `${reason.text}.`}</p>
         </div>
         <dl className={styles.detailFacts}>
           {facts.map(({ name, value, tone }) => (
