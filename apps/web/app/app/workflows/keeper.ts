@@ -92,7 +92,7 @@ export class Keeper {
   failed = false;
 
   constructor(
-    private readonly user: string,
+    readonly user: string,
     private readonly ask: Ask = askServer,
   ) {}
 
@@ -384,7 +384,7 @@ type Told = { user: string } & Untold;
 let kept: Keeper | null = null;
 /** One for the whole visit in a browser, also when the page is left and opened again. On the server one for each request. */
 export function keeperFor(user: string, loaded: Loaded | null): Keeper {
-  const keeper = typeof window !== "undefined" && kept ? kept : new Keeper(user);
+  const keeper = kept?.user === user ? kept : new Keeper(user);
   if (typeof window !== "undefined") kept = keeper;
   keeper.take(loaded);
   return keeper;
