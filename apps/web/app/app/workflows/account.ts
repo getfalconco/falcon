@@ -98,8 +98,9 @@ export class Account {
   readonly positions: Position[] = [];
 
   /**
-   * `size`: a new position as a share of the value, or null for the one of each trade's own box. `asPrinted`: in whole shares of the day they are bought on, so that a
-   * split later on changes nothing about a trade. Without it they are whole shares of the last day.
+   * `size`: a new position as a share of the value, or null for the one of each trade's own box. `asPrinted`: in whole
+   * shares of the day they are bought on, so that a split later on changes nothing about a trade. Without it they are
+   * whole shares of the last day.
    */
   constructor(
     private readonly pack: Pack,
@@ -122,6 +123,11 @@ export class Account {
   held(company: number, by = 0): Position | undefined {
     const h = this.open.get(company);
     return h?.by === by ? h : undefined;
+  }
+
+  /** The number of the workflow whose position this stock is in right now. */
+  ownerOf(company: number): number | undefined {
+    return this.open.get(company)?.by;
   }
 
   /** Whether this workflow has any position. */

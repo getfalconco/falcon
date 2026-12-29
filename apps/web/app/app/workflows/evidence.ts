@@ -176,7 +176,7 @@ const NOTHING: Token[] = [];
 const noCount = (): BoxCount => ({ arrived: 0, passed: 0, trades: 0, open: 0, unknown: 0, skipped: 0, waiting: 0, done: 0, results: { trades: 0, result: null, against: null } });
 const LATER = "The prices end before this is decided";
 const average = (values: number[]) => (values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : null);
-const newest = <T>(list: T[], n: number) => (list.length > n ? list.slice(list.length - n) : list);
+export const newest = <T>(list: T[], n: number) => (list.length > n ? list.slice(list.length - n) : list);
 
 /** With several boxes before it, only where all of them are covered. What waits comes so much later. */
 function coveredBy(box: Box, inputs: Node["inputs"], pack: Pack): Node["covered"] {

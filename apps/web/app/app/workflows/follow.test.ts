@@ -8,6 +8,7 @@ import { evaluate, settledDays, type Part, type Run } from "./evidence";
 import { EXAMPLES } from "./fixtures/examples";
 import { packAfter } from "./fixtures/cut";
 import { packOf, sampleData } from "./fixtures/invented";
+import { DAYS, HOUR, at, flow, small } from "./fixtures/small";
 import { cannotConnect, newEvent } from "./flow";
 import { changed, correctionOf, firstNewDay, openedBetween, pastOf, runningOf, shown, unfinished, withShown } from "./follow";
 import { readWorkflow, type Body, type Flow, type Period, type Results, type Seen, type SeenTrade, type TradeBox, type Workflow } from "./model";
@@ -17,42 +18,14 @@ import { count, readQuestion } from "./run/answer";
 import { turnOff, turnOn, withFlow, withResults } from "./versions";
 import { corrected, leftOut, saidOf, sinceOf } from "./words";
 
-const HOUR = 3_600_000;
 const BUY: TradeBox = { kind: "action", do: "buy", size: 5, days: 2, lossLimit: null };
 const NOTIFY: Body = { kind: "action", do: "notify" };
 const E: Body = { kind: "event", event: "impairment" };
-/** Lines like "ab", or "aby" and "abn" for the two ways out of a split. */
-const flow = (boxes: Record<string, Body>, ...lines: string[]): Flow => ({
-  boxes: Object.entries(boxes).map(([id, body]) => ({ id, ...body })),
-  lines: lines.map((l) => ({ from: l[0], to: l[1], ...(l[2] && { output: l[2] === "y" ? ("yes" as const) : ("no" as const) }) })),
-});
 const run = (f: Flow, pack: Pack, part: Part) => evaluate(f, pack, undefined, part).run;
 const close = (a: number, b: number, what?: string) => assert.ok(Math.abs(a - b) < 1e-5, `${what ?? ""} ${a} is not ${b}`);
 
-/* A small market counted by hand: Monday 1 June to Friday 12 June 2026 */
+/* A small market counted by hand (fixtures/small.ts) */
 
-const DAYS = tradingDays("2026-06-01", "2026-06-12");
-/** So many hours after the open of a day. The close is at 6.5. */
-const at = (day: number, hours: number) => openAt(DAYS[day]) + hours * HOUR;
-type Small = { prices?: Record<string, [number, number][]>; splits?: Record<string, [number, number][]>; breaks?: Record<string, number[]>; ended?: Record<string, Ended> };
-/** Three companies of one sector at 100, 50 and 20, where `prices` does not say otherwise. Events: company, moment. */
-function small(events: [string, number][], { prices = {}, splits = {}, breaks = {}, ended }: Small = {}, days = DAYS): Pack {
-  const tickers = ["AAA", "BBB", "CCC"];
-  const price = (t: string, d: number, which: 0 | 1) => (prices[t] ? (prices[t][d]?.[which] ?? NaN) : { AAA: 100, BBB: 50, CCC: 20 }[t]!);
-  const numbers = (of: (t: string, d: number) => number) => Float32Array.from(tickers.flatMap((t) => days.map((_, d) => of(t, d))));
-  const ordered = [...events].sort((a, b) => a[1] - b[1]);
-  return {
-    ...{ days, sessions: tradingDays("2026-06-01", "2026-07-31"), opens: days.map(openAt), closes: days.map((d) => openAt(d) + 6.5 * HOUR) },
-    ...{ tickers, names: tickers, sectors: tickers.map(() => "Energy"), first: [0, 0, 0], length: tickers.map(() => days.length), start: tickers.map((_, i) => i * days.length) },
-    ...{ open: numbers((t, d) => price(t, d, 0)), close: numbers((t, d) => price(t, d, 1)), volume: numbers(() => 1e6), typical: numbers(() => 10e6) },
-    ...{ splits: tickers.map((t) => splits[t] ?? []), breaks: tickers.map((t) => breaks[t] ?? []), index: days.map(() => 100), benchmark: null },
-    recorded: ordered.map(([t, at]) => ({ type: "impairment", company: tickers.indexOf(t), at })),
-    filing: (n) => ({ id: `${ordered[n][0]}-${ordered[n][1]}`, text: "It happened." }),
-    offer: { boxes: { "event:impairment": "real" }, sectors: ["Energy"], details: false },
-    lot: (company) => company,
-    ...(ended && { ended: tickers.map((t) => ended[t] ?? null) }),
-  };
-}
 const what = (r: Run) => r.entries.map((e) => [e.event.ticker, e.status, e.trade?.opened ?? null, e.trade?.closed ?? null]);
 
 test("turned on in the middle of a trading day: only what became known later, at the next open", () => {

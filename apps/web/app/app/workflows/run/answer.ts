@@ -60,7 +60,7 @@ const TURN = 12;
 /** Counts what was asked. All of it together has to be done in time. */
 export async function count({ flow, before, since, until, shown }: Question, pack: RealPack, signal: AbortSignal, longest = LONGEST): Promise<Run> {
   const started = performance.now();
-  const counted = (part: Part, most = MOST) => inTurns(counting(flow, pack, most, part), started, signal, longest);
+  const counted = async (part: Part, most = MOST) => (await inTurns(counting(flow, pack, most, part), started, signal, longest)).run;
   if (since === undefined) return counted(before === undefined ? {} : { before: Date.parse(before) });
   const to = settledDays(flow, pack);
   const part: Part = { after: Date.parse(since), to, ...(until !== undefined && { until: Date.parse(until) }) };
@@ -72,12 +72,12 @@ export async function count({ flow, before, since, until, shown }: Question, pac
 }
 
 /** In short turns, so that the server goes on answering, and stops as soon as the signal says so. */
-async function inTurns(work: ReturnType<typeof counting>, started: number, signal: AbortSignal, longest: number): Promise<Run> {
+export async function inTurns<T>(work: Generator<void, T>, started: number, signal: AbortSignal, longest: number): Promise<T> {
   for (;;) {
     const turn = performance.now();
     while (performance.now() - turn < TURN) {
       const { done, value } = work.next();
-      if (done) return value.run;
+      if (done) return value;
     }
     await new Promise((resolve) => setImmediate(resolve));
     if (signal.aborted) throw new Stopped(false);
@@ -100,7 +100,8 @@ export async function answer({ flow, ...moments }: Question, pack: RealPack, sig
   return text;
 }
 
-const running = new Map<string, number>();
+// The Portfolio page counts as well and is built apart, so the line is kept for the whole process, like the pack (pack-files.ts).
+const running = ((globalThis as { falconLine?: Map<string, number> }).falconLine ??= new Map());
 /** Runs `work` unless this person already has as many as allowed. */
 export async function inLine<T>(person: string, work: () => Promise<T>): Promise<T | null> {
   const now = running.get(person) ?? 0;
