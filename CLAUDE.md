@@ -46,10 +46,13 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   addresses in `FALCON_TESTERS`. Any other account sees "Falcon is not open yet" (403) and can only sign out.
   `FALCON_SIGNUPS`: `closed` (default, also for an unknown value) or `invite` (addresses in `FALCON_TESTERS`
   may sign up). Pages and routes start with `requireUser` or `currentUser`, never with `accountUser`.
-- `demo_portfolios` has one row per user. It starts empty: no money, no
-  trades. The Portfolio page's prices are real end-of-day prices, read on the
-  server through `FALCON_READER_DATABASE_URL`. Workflows are counted on the server on real end-of-day prices from
-  `apps/web/.data/workflows` (git-ignored) by POST `/workflows/run`.
+- Workflows trade into the portfolio, with $100,000 of virtual money for every account. Nothing is saved of the trades:
+  `my-portfolio.ts` counts them anew on the server when a page opens, from `loadTimes`, by the rules of the Workflows
+  page (`workflows/together.ts`, `account.ts`: a stock belongs to the workflow that opened it). Never write a second set
+  of rules, never show an invented trade. `demo_portfolios` has one row per user; its column `shown` is what the page
+  showed last, only to say when corrected data changed a trade: never take a number from it, a user can write it.
+- Workflows and the portfolio are counted on real end-of-day prices from `apps/web/.data/workflows` (git-ignored);
+  POST `/workflows/run` counts one workflow by itself. The events and company pages read `FALCON_READER_DATABASE_URL`.
   Databento's licence is for internal use only: never send the price table to the
   browser or pass prices on.
 - `app/app/overview.ts` is all that the Portfolio page sends to the browser: what positions and
@@ -60,7 +63,6 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   browser. `workflows/saved.ts` is the server's side (`loadTimes` is what trades may be counted from), `keeper.ts` the
   page's: it saves in order, keeps unsaved changes in the browser and never overwrites a newer revision. Workflows from
   before there were accounts stay in localStorage and are offered to be moved (`Move.tsx`): never delete them.
-- Workflows do not trade into the portfolio yet: no text may say that they do.
 - Analyst chat (`app/app/analyst`): only its look, with fixed samples in `samples.ts`; no model, no
   network, nothing stored. Shown only when the server setting `FALCON_ANALYST_CHAT` is `on`. Server
   code must never import `Chat.tsx`, also not with import(): only `LazyChat.tsx` does, so that the

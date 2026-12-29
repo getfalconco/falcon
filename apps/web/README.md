@@ -2,7 +2,7 @@
 
 Next.js 14 (App Router), TypeScript, Tailwind CSS and Framer Motion. The
 marketing pages are static. The web app needs an account (Supabase Auth, email
-and password) and keeps one row per user, their demo portfolio.
+and password) and keeps their workflows, from which it counts their portfolio.
 
 ```bash
 pnpm install

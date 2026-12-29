@@ -1,6 +1,6 @@
 /**
- * The virtual money of one workflow, or of several together (together.ts), day by day. The rules are those of the demo portfolio in engine.ts: whole shares,
- * at most 20 positions, one view on a stock, shorts up to half of the value, positions that grew too large cut back,
+ * The virtual money of one workflow, or of several together (together.ts), day by day. The rules are those of the demo
+ * portfolio in engine.ts: whole shares, at most 20 positions, one view on a stock, shorts up to half of the value, positions that grew too large cut back,
  * costs and borrow fees. A test runs both on the same trades and compares every position and the final value.
  *
  * It is not the engine itself because that takes one object per price and one size per company for good. Real companies
