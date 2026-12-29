@@ -42,6 +42,30 @@ jobs:
       - name: Build and deploy to production
         run: npx -y netlify-cli@26.2.0 deploy --build --prod --filter web --message "GitHub Actions ${{ github.sha }}"
 
+      # Both hosts must answer with the commit of this run, or an old version is still live. A deploy needs a moment.
+      - name: Check that this version is live
+        run: |
+          for host in getfalcon.co app.getfalcon.co; do
+            for try in $(seq 1 12); do
+              live=$(curl -s --max-time 20 "https://$host/version" | head -c 100 || true)
+              echo "$host try $try: $live"
+              if [ "$live" = "$GITHUB_SHA" ]; then continue 2; fi
+              sleep 10
+            done
+            echo "::error::$host does not show the version that was just deployed"
+            exit 1
+          done
+
+      - name: Check the live app
+        run: |
+          code=$(curl -s --max-time 60 -o sign-in.html -w "%{http_code}" https://app.getfalcon.co/sign-in)
+          echo "/sign-in $code"
+          test "$code" = "200"
+          grep -q 'href="/forgot-password"' sign-in.html
+          to=$(curl -s --max-time 60 -o /dev/null -w "%{http_code} %{redirect_url}" https://app.getfalcon.co/)
+          echo "/ signed out: $to"
+          test "$to" = "307 https://app.getfalcon.co/sign-in"
+
       - name: Check the live site
         run: |
           for p in / /research /waitlist; do

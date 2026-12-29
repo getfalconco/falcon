@@ -58,7 +58,7 @@ const APP_HOME = "307 https://app.getfalcon.co/";
 
 test("the site's pages, the news API and the functions pass", async () => {
   for (const host of SITES) {
-    for (const path of ["/", "/research", "/research/kestrel", "/research/lanner", "/research/saker", "/waitlist", "/api/news?limit=1", "/sw.js", "/.netlify/functions/news-process-background"]) {
+    for (const path of ["/", "/research", "/research/kestrel", "/research/lanner", "/research/saker", "/waitlist", "/api/news?limit=1", "/sw.js", "/version", "/.netlify/functions/news-process-background"]) {
       assert.equal(await outcome(host, path), "next", `${host}${path}`);
     }
   }
@@ -178,14 +178,14 @@ test("the site itself never looks at a session", async () => {
 });
 
 test("app host: every other address goes to its home page, on the same host and scheme", async () => {
-  for (const path of ["/app", "/app/settings?tab=1", "/account/sign-in", "/account/unavailable", "/constructor", "/login", "/research", "/waitlist", "/api/news", "/brandy", "/cursors", "/sw.js/x"]) {
+  for (const path of ["/app", "/app/settings?tab=1", "/account/sign-in", "/account/unavailable", "/constructor", "/login", "/research", "/waitlist", "/api/news", "/brandy", "/cursors", "/sw.js/x", "/version/x"]) {
     assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https" }), APP_HOME, path);
     assert.equal(await outcome("app.localhost:3000", path), "307 http://app.localhost:3000/", path);
   }
 });
 
 test("app host: serves the tab icon, the cursors and the worker that removes the old one", async () => {
-  for (const path of ["/sw.js", "/brand/wing-dark-32.png", "/brand/wing-white-32.png", "/brand/wing-apple-180.png", "/cursors/arrow.png"]) assert.equal(await outcome(APP, path), "next", path);
+  for (const path of ["/sw.js", "/version", "/brand/wing-dark-32.png", "/brand/wing-white-32.png", "/brand/wing-apple-180.png", "/cursors/arrow.png"]) assert.equal(await outcome(APP, path), "next", path);
 });
 
 test("admin host: 404 for everything", async () => {

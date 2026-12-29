@@ -48,10 +48,10 @@ const RETIRED = /^\/(sign-in|sign-up|login|signup|welcome|early-access|membershi
 
 /**
  * Files the app host serves as they are: the logo for the browser tab, the
- * mouse cursors, and the old app's service worker address, where public/sw.js
- * removes the worker from installed copies.
+ * mouse cursors, the old app's service worker address, where public/sw.js
+ * removes the worker from installed copies, and which version this is.
  */
-const APP_HOST_FILE = /^\/(sw\.js$|brand\/|cursors\/)/;
+const APP_HOST_FILE = /^\/(sw\.js$|version$|brand\/|cursors\/)/;
 
 /** Temporary (307) on purpose: browsers must not remember it, these addresses may be used again. */
 const redirect = (url: string) => NextResponse.redirect(url, 307);
