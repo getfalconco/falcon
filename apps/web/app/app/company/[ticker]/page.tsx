@@ -72,14 +72,14 @@ async function Content({ params, searchParams }: Props) {
       data={shownNow}
       shown={shown}
       buttons={here && <Follow {...here} atEnd />}
-      valuation={
-        prices &&
-        later && (
-          <Suspense fallback={<Waiting rows={3} />}>
-            <LaterValuation {...later} />
-          </Suspense>
-        )
-      }
+      {...(prices &&
+        later && {
+          valuation: (
+            <Suspense fallback={<Waiting rows={3} />}>
+              <LaterValuation {...later} />
+            </Suspense>
+          ),
+        })}
       yours={
         later && (
           <Suspense fallback={<Waiting rows={1} />}>

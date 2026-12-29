@@ -89,27 +89,45 @@ const Portfolio = () => (
   </div>
 );
 
-const Company = () => (
-  <div className={company.page}>
-    {/* Only for those who may see prices the page has a chart. */}
-    {useAccount().prices && (
-      <section className={company.section}>
+const Company = () => {
+  // Only for those who may see prices the page has charts of them.
+  const { prices } = useAccount();
+  return (
+    <div className={company.page}>
+      <div className={company.top}>
+        <p className={company.does}>
+          <Bar width={190} height={16} />
+          <Bar width={120} />
+        </p>
+        {prices && <Bar width={300} height={44} />}
+      </div>
+      <div className={company.out}>
         <h2>
-          <Bar width={90} height={14} />
+          <Bar width={110} />
         </h2>
-        <div className={styles.closes} />
-      </section>
-    )}
-    {several(3).map((i) => (
-      <section key={i} className={company.section}>
-        <h2>
-          <Bar width={110} height={14} />
-        </h2>
-        <Rows count={5} />
-      </section>
-    ))}
-  </div>
-);
+        {several(3).map((i) => (
+          <Bar key={i} width={["70%", "55%", "62%"][i]} height={14} />
+        ))}
+      </div>
+      {several(prices ? 2 : 0).map((i) => (
+        <section key={i} className={company.section}>
+          <h2>
+            <Bar width={110} height={14} />
+          </h2>
+          <div className={styles.closes} />
+        </section>
+      ))}
+      {several(2).map((i) => (
+        <section key={i} className={company.section}>
+          <h2>
+            <Bar width={110} height={14} />
+          </h2>
+          <Rows count={8} />
+        </section>
+      ))}
+    </div>
+  );
+};
 
 const Workflows = () => (
   <div className={workflows.listBody}>

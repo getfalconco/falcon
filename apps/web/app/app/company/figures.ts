@@ -6,7 +6,7 @@ import { known, type Figure, type Financials, type Row } from "@/lib/falcon/fina
 
 /** `worked`: the company did not file it alone, Falcon took it from two longer periods. */
 export type Told = { value: number; url: string; worked?: true };
-export type Period = { end: string; sales: Told | null; profit: Told | null; free: Told | null; /** Profit in one unit of sales. */ margin: number | null };
+export type Period = { end: string; sales: Told | null; profit: Told | null; free: Told | null; /** Net income in one unit of sales. */ margin: number | null };
 export type Figures = {
   currency: string;
   /** Oldest first, one for each quarter or year, also for those with nothing known. */

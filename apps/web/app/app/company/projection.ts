@@ -15,8 +15,11 @@ import type { Closes } from "./prices";
 export type Locked = Pick<Projection, "day" | "close" | "late" | "months3" | "months12"> | { none: string };
 export type { Points };
 
-/** The final test of version 2, once and on days it had never seen: research/projection/final.json, projection.test.ts compares. */
-export const TESTED = { half: 0.48, most: 0.79, outcomes: 175_795, better: 0.005 };
+/**
+ * The final test of version 2, once and on days it had never seen (research/projection/final.json, company.test.ts compares).
+ * `better`: than a range made from the stock's own past moves alone.
+ */
+export const TESTED = { half: 0.48, most: 0.79, outcomes: 175_795, better: 0.01 };
 
 export const inWords = (when: string, p: Points) => `In ${when}: middle ${price(p.p50)}. Half of the outcomes lie between ${price(p.p25)} and ${price(p.p75)}, 8 of 10 between ${price(p.p10)} and ${price(p.p90)}.`;
 

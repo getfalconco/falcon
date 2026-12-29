@@ -100,10 +100,10 @@ const insiders = (k: Looked) => (k.records?.through.insider ? insidersOf(k.recor
 const filedLately = (k: Looked, types: string[]) => k.filed.findLast((e) => types.includes(e.type) && e.at >= Date.parse(monthsBefore(k.today, 3)));
 
 const BAD_FILINGS: Record<string, string> = {
-  restate: "It told SEC that earlier financial statements should no longer be relied on",
-  late: "It told SEC that a report will be late",
-  delist: "It filed a notice about its listing",
-  debt: "It told SEC that a debt became due early or grew",
+  restate: "it told SEC that earlier financial statements should no longer be relied on",
+  late: "it told SEC that a report will be late",
+  delist: "it filed a notice about its listing",
+  debt: "it told SEC that a debt became due early or grew",
 };
 const day = (at: number) => fullDate(new Date(at).toLocaleDateString("en-CA", { timeZone: "America/New_York" }));
 
@@ -145,7 +145,7 @@ export const RULES: Rule[] = [
   } },
   { id: "bad notice", topic: "filings", side: "bad", prices: false, share: 6.3, say: (k) => {
     const last = filedLately(k, Object.keys(BAD_FILINGS));
-    return last ? `${BAD_FILINGS[last.type]}, on ${day(last.at)}.` : null;
+    return last ? `On ${day(last.at)} ${BAD_FILINGS[last.type]}.` : null;
   } },
   { id: "fewer shares", topic: "shares", side: "good", prices: true, share: 7.6, say: (k) => shares(k, (n) => -n, 0.04, "fewer") },
   { id: "more shares", topic: "shares", side: "bad", prices: true, share: 9.7, say: (k) => shares(k, (n) => n, 0.3, "more") },

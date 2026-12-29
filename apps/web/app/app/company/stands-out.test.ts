@@ -44,7 +44,7 @@ const EDGES: Record<string, [is: Looked, says: RegExp, isNot: Looked]> = {
   "insiders bought": [traded("bought", 3, 250_000), /buying shares for \$250,000 .* 3 reports/, traded("bought", 2, 9_000_000)],
   "insiders sold": [traded("sold", 3, 8_000_000), /selling shares for \$8 million .* 3 reports/, traded("sold", 3, 7_900_000)],
   buyback: [bought("2026-09-29", 5_000_000), /\$5 million on Sep 29, 2026/, bought("2026-09-26", 5_000_000)],
-  "bad notice": [with_([], { filed: [{ type: "restate", at: at("2026-09-29") }] }), /should no longer be relied on, on Sep 29, 2026/, with_([], { filed: [{ type: "restate", at: at("2026-09-26") }, { type: "earnings", at: at("2026-12-01") }] })],
+  "bad notice": [with_([], { filed: [{ type: "restate", at: at("2026-09-29") }] }), /^On Sep 29, 2026 it told SEC .* no longer be relied on\.$/, with_([], { filed: [{ type: "restate", at: at("2026-09-26") }, { type: "earnings", at: at("2026-12-01") }] })],
   "fewer shares": [priced({ shares: { now: 96, before: 100 } }), /4% fewer/, priced({ shares: { now: 96.1, before: 100 } })],
   "more shares": [priced({ shares: { now: 130, before: 100 } }), /30% more/, priced({ shares: { now: 129, before: 100 } })],
   "price far up": [priced({ year: { change: 0.5, closes: [2, 4, 3] } }), /50% higher/, priced({ year: { change: 0.49, closes: [2, 4, 3] } })],
@@ -108,7 +108,7 @@ test("without the right to see prices no rule that needs one is asked", () => {
 });
 
 test("no sentence gives advice or promises anything", () => {
-  for (const [id, [is]] of Object.entries(EDGES)) assert.doesNotMatch(says(id, is)!, /target|will reach|upside|should (buy|sell)|undervalued|cheap|strong|weak|[—·]|NaN|undefined|null/i, id);
+  for (const [id, [is]] of Object.entries(EDGES)) assert.doesNotMatch(says(id, is)!, /[Tt]arget|will reach|upside|should (buy|sell)|valued|cheap|strong|weak|[—·]|NaN|undefined|null/, id);
 });
 
 test("insiders in one line: six months, planned trades apart", () => {

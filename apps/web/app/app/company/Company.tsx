@@ -238,10 +238,10 @@ function Projection({ projection, name }: { projection: Prices["projection"]; na
       <details className={styles.how}>
         <summary>How this is made</summary>
         <div>
-          <p>It is a range, not a direction: Falcon does not know whether the price will go up or down. The middle is the last close, moved a little by what is below.</p>
-          <p>What goes in: how much this price moved in the last year, how it did against the market, its value against its sales and profit, its growth and margin, cash and debt, purchases of insiders, and how it moved after its last results. What does not: news, products, management, or what anybody expects.</p>
+          <p>It is a range, not a direction: Falcon does not know whether the price will go up or down. The middle is the last close, moved a little.</p>
+          <p>What goes in: how much this price and those of similar companies moved in the last year, the market and interest rates. The middle also looks at its trend, its value against its profit, the growth of its sales, its margin, cash and debt, purchases of insiders, and how it moved after its last results. What does not: news, products, management, or what anybody expects.</p>
           <p>
-            How the test went: over 3 months, {percent(TESTED.half, { decimals: 0 })} of {TESTED.outcomes.toLocaleString("en-US")} outcomes from January to September 2026 ended in the range for half of them, and {percent(TESTED.most, { decimals: 0 })} in the one for 8 of 10. That is only {percent(TESTED.better, { decimals: 1 })} better than a range made from the past moves of the
+            How the test went: over 3 months, {percent(TESTED.half, { decimals: 0 })} of {TESTED.outcomes.toLocaleString("en-US")} outcomes from January to September 2026 ended in the range for half of them, and {percent(TESTED.most, { decimals: 0 })} in the one for 8 of 10. That is only {percent(TESTED.better, { decimals: 0 })} better than a range made from the past moves of the
             stock alone. When the whole market moves, most ranges are wrong together.
           </p>
           <p>Dividends are not counted. Made from the close of {fullDate(day)}, then locked{late && ", after the next day had begun"}. It is not changed until the next one a week later.</p>
