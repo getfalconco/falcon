@@ -94,6 +94,10 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- "Why did it not buy?" (`app/app/skipped`, `/skipped` and POST `/workflows/skipped`): why each signal led to no trade. The count itself
+  tells it, through the `Tally` of `workflows/stops.ts`: never work a reason out a second time. A new box or rule that can stop a signal
+  must tell it too, for signals = trades + skipped (`stops.test.ts` counts every example). It is counted only when somebody opens the list. The numbers a
+  price condition measured, and the comparison with the trades (`workflows/compare.ts`), are only for whoever `maySeePrices` lets in.
 - Trades by hand (`app/app/decisions`, page `/decisions`): `demo_decisions` keeps what was decided and why, `demo_decision_notes` what was
   added later. Only the database writes the moments; nobody, also no program with every right, changes a reason, a time, a size or an answer:
   never add an update or a delete. They are counted as one more `Time` with `hand` in the same `together()` as the workflows (`tradesOf` in

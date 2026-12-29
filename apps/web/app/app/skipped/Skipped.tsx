@@ -66,7 +66,6 @@ export default function Skipped({ ask }: { ask: Ask }) {
   };
   const answer = compared?.ask === ask ? compared.answer : undefined;
   const count = reason === undefined ? skips.signals - skips.trades : skips.reasons.find((r) => r.key === reason)!.count;
-  const several = rows.some((r) => r.by);
   return (
     <div className={styles.skipped}>
       <p className={styles.sum}>
@@ -88,6 +87,7 @@ export default function Skipped({ ask }: { ask: Ask }) {
                   <button type="button" aria-pressed={reason === r.key} onClick={() => list(reason === r.key ? undefined : r.key, 0)}>
                     {r.name}
                   </button>
+                  {r.by && <span>{r.by}</span>}
                 </th>
                 <td>{r.count.toLocaleString("en-US")}</td>
                 {mayCompare && <td>{!answer ? "Counting" : "problem" in answer ? "Not counted" : comparedOf(answer.data[r.key])}</td>}
@@ -115,8 +115,8 @@ export default function Skipped({ ask }: { ask: Ask }) {
                     ) : (
                       r.event
                     )}
-                    {several && `. ${r.by}`}
                   </span>
+                  {r.by && <span>{r.by}</span>}
                 </span>
                 <span className={styles.day}>{shortDate(r.day)}</span>
               </li>

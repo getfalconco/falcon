@@ -5,8 +5,8 @@ import type { Why } from "../workflows/stops";
 
 /** One signal that led to no trade. `by`: its workflow, where there are several. */
 export type Row = { id: string; ticker: string; company: string; day: string; event: string; url?: string; text: string; by?: string };
-/** `at`: a box stopped them, and no rule of the account. */
-export type ReasonOf = { key: string; name: string; at: boolean; count: number };
+/** `at`: a box stopped them, and no rule of the account. `by`: the workflow of the box, where there are several. */
+export type ReasonOf = { key: string; name: string; at: boolean; by?: string; count: number };
 /** The first page, and with `rows` alone every later one. `total`: how many can be listed. */
 export type Skips = { signals: number; trades: number; again: number; waiting: number; reasons: ReasonOf[]; total: number; rows: Row[]; /** Whether the comparison may be asked for. */ compare?: true };
 /** By the key of a reason. `ahead`: of the trades, a fraction to a tenth of a percent; null when there is no clear difference, missing when there are too few on one side. */

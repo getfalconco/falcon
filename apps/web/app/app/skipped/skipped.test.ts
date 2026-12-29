@@ -133,7 +133,7 @@ test("two boxes that ask the same are two reasons, and a workflow of two version
   const versions = gather([1, 2].map(() => ({ stops: single, flow: FELL, workflow: "w", name: "W" })), 5);
   assert.deepEqual(versions.reasons.map((r) => [r.name, r.count]), [["Price move before the event", 2]]);
   const others = gather(["v", "w"].map((w) => ({ stops: single, flow: FELL, workflow: w, name: w.toUpperCase() })), 5);
-  assert.deepEqual(others.reasons.map((r) => r.name), ["Price move before the event, in V", "Price move before the event, in W"]);
+  assert.deepEqual(others.reasons.map((r) => [r.name, r.by]), [["Price move before the event", "V"], ["Price move before the event", "W"]]);
 });
 
 test("better or worse: the same days and costs for both, by the week, and nothing clear when the two are the same", () => {

@@ -21,7 +21,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.reasons :is(th, td) {
+.skipped .reasons :is(th, td) {
   padding: 8px 0 8px 16px;
   border-bottom: 1px solid var(--line);
   font-weight: 400;
@@ -29,12 +29,12 @@
   vertical-align: top;
 }
 
-.reasons :is(th, td):first-child {
+.skipped .reasons :is(th, td):first-child {
   padding-left: 0;
   text-align: left;
 }
 
-.reasons thead th {
+.skipped .reasons thead th {
   padding-top: 0;
   color: var(--dim);
   font-size: 13px;
@@ -42,6 +42,12 @@
 
 .reasons td:nth-child(3) {
   color: var(--dim);
+}
+
+.reasons th > span {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
 }
 
 .reasons button {
@@ -81,6 +87,7 @@
 .stock,
 .what {
   display: grid;
+  align-content: start;
   min-width: 0;
 }
 
@@ -157,7 +164,7 @@
 }
 
 @media (max-width: 640px) {
-  .reasons :is(th, td) {
+  .skipped .reasons :is(th, td) {
     padding-left: 10px;
   }
 

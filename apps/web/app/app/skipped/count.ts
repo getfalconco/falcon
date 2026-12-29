@@ -17,10 +17,10 @@ import type { Time } from "../workflows/saved";
 import { LISTED, spread, COMPARED, type Case, type Reason, type Stopped, type Stops } from "../workflows/stops";
 import { daysOfAll, together } from "../workflows/together";
 import { whenFree } from "../workflows/together-count";
-import { FIRST, MORE, NAMES, type Comparison, type Row, type Skips } from "./words";
+import { FIRST, MORE, NAMES, type Comparison, type ReasonOf, type Row, type Skips } from "./words";
 
 type Listed = Pick<Stopped, "h" | "say" | "plain"> & { by: string };
-type Found = { key: string; name: string; at: boolean; count: number; newest: Listed[]; stopped: Case[]; trades: Case[] };
+type Found = ReasonOf & { newest: Listed[]; stopped: Case[]; trades: Case[] };
 export type Counted = Pick<Skips, "signals" | "trades" | "again" | "waiting"> & { reasons: Found[]; /** How many days were counted. */ end: number; several: boolean; compared?: Promise<Comparison> };
 
 const nameOf = ({ why, rules = [] }: Reason) => {
@@ -41,7 +41,7 @@ export function gather(all: { stops: Stops; flow: Flow; workflow: string; name: 
       const own = `${nameOf(reason)}${twin ? `, ${namesOf(flow)[box.id]}` : ""}`;
       const key = reason.box ? `${own} ${workflow}` : own;
       let one = found.get(key);
-      if (!one) found.set(key, (one = { key, name: reason.box && several ? `${own}, in ${name}` : own, at: !!reason.box, count: 0, newest: [], stopped: [], from: new Set() }));
+      if (!one) found.set(key, (one = { key, name: own, at: !!reason.box, ...(reason.box && several && { by: name }), count: 0, newest: [], stopped: [], from: new Set() }));
       one.count += reason.count;
       one.newest.push(...reason.newest.map(({ h, say, plain, holder }) => ({ h, say: holder === undefined ? say : () => `${say()}: ${whose(holder)} opened it`, plain, by: name })));
       one.stopped.push(...reason.cases);
@@ -72,7 +72,7 @@ export function pageOf(counted: Counted, pack: Pack, { reason, skip = 0 }: { rea
   const rows = listed.toReversed().slice(skip, skip + (skip === 0 ? FIRST : MORE));
   return {
     ...{ signals, trades, again, waiting, total: listed.length },
-    reasons: reasons.map(({ key, name, at, count }) => ({ key, name, at, count })),
+    reasons: reasons.map(({ key, name, at, by, count }) => ({ key, name, at, ...(by !== undefined && { by }), count })),
     rows: rows.map(({ h, say, plain, by }): Row => {
       const { text, url } = reasonOf(pack, h);
       const ticker = pack.tickers[h.company];
