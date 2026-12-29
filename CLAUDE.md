@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage and demo_feedback: migrations and rollbacks
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback and demo_follows: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -40,7 +40,8 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   (app.localhost:3000 in development). Every page needs an account; noindex.
 - The frame, rail and top bar are in `app/app/layout.tsx` and stay while the pages change; a page gives only its `<main>`. `Going.tsx`
   answers every click at once and shows the next page's grey shapes: every new page needs its own in `Shapes.tsx`, its CSS in
-  `styles.ts`, its address in `dev.mjs`, and no `loading.tsx` (it holds pages back). What saves something calls `savedNow()`.
+  `styles.ts`, its address in `dev.mjs`, and no `loading.tsx` (it holds pages back). What saves something calls `savedNow()`,
+  with its own address if that page shows it already.
 - Accounts: Supabase Auth, email and password, with 6-digit codes by email.
   `lib/auth` holds the session. Access is checked in `middleware.ts`, in
   `app/app/layout.tsx` and by row level security: keep all three. Only the anon
@@ -84,6 +85,10 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- Followed companies (`app/app/follow`, table `demo_follows`): by SEC's number, never by ticker, 100 at most, which the
+  database counts. `<Follow>` is the one button; it needs `known` from `myFollows()`, which is null while the table is not
+  there: then nothing about following is shown. "Mine" on the Events page is what is followed and what `myHeldCiks` says.
+  Days of results come from `expected.ts` on every page, never from a second rule.
 - Usage (`lib/usage.ts`, table `demo_usage`): only the events of that fixed list, which is also in the table and on the
   privacy page: change all three together. Never what somebody typed, a ticker, a search or an IP address, and no
   service from outside. Pages call `track()`; nobody waits for it and it can fail nothing.
