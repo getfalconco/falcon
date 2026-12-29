@@ -25,6 +25,43 @@ export type Figures = {
 /** `at`: a UTC instant in seconds. Only filings that SEC had accepted by then count. */
 export type Financials = (cik: number, at: number) => Figures | null;
 
+/** A row and a report as apps/web/lib/falcon/financials.ts gives them, of what is needed here. Moments in milliseconds. */
+export type FigureRow = { figure: string; end: string; months: number; value: number; currency: string; at: number };
+export type Filings = { foreign: boolean; rows: readonly FigureRow[]; reports: ReadonlyArray<{ at: number; end: string }> };
+/** That file's own `known`: the one way to ask for a day in the past. It is handed in, so that there is no second one. */
+export type Known = (rows: readonly FigureRow[], figure: string, months: 0 | 3 | 12, moment: number) => FigureRow[];
+
+/** The last day of the month so many months earlier. */
+const monthsBefore = (end: string, n: number) => new Date(Date.UTC(Number(end.slice(0, 4)), Number(end.slice(5, 7)) - n, 0)).toISOString().slice(0, 10);
+/** Figures of a quarter that ended longer ago than this are old: the next report is missing. */
+const FRESH_DAYS = 200;
+
+/**
+ * What was known of a company at `at` (seconds), all of it as of its last report: a figure that report does not have is
+ * not known. Companies abroad and those in another currency are left out, for their price can be of another paper. Pure.
+ */
+export function figuresAt(f: Filings | null, at: number, known: Known): Figures | null {
+  const moment = at * 1000;
+  const end = f?.reports.reduce((m, r) => (r.at < moment && r.end > m ? r.end : m), "");
+  if (!f || f.foreign || !end || moment - Date.parse(end) > FRESH_DAYS * 86_400_000) return null;
+  const memory = new Map<string, Map<string, number>>();
+  const values = (figure: string, months: 0 | 3 | 12) => {
+    const key = `${figure} ${months}`;
+    if (!memory.has(key)) memory.set(key, new Map(known(f.rows, figure, months, moment).flatMap((r) => (r.currency === "USD" ? [[r.end, r.value]] : []))));
+    return memory.get(key)!;
+  };
+  /** Four quarters up to a day: each of them, or the year that ends there. */
+  const year = (figure: string, last: string): number | null => {
+    const quarters = [0, 3, 6, 9].map((n) => values(figure, 3).get(monthsBefore(last, n)));
+    return quarters.every((v) => v !== undefined) ? quarters.reduce((a, v) => a + v, 0) : (values(figure, 12).get(last) ?? null);
+  };
+  const before = monthsBefore(end, 12);
+  return {
+    sales: year("revenue", end), salesBefore: year("revenue", before), operatingIncome: year("operatingIncome", end), operatingIncomeBefore: year("operatingIncome", before),
+    netIncome: year("netIncome", end), cash: values("cash", 0).get(end) ?? null, debt: values("debt", 0).get(end) ?? null,
+  };
+}
+
 const over = (a: number | null, b: number | null): number | null => (a !== null && b !== null && b > 0 ? a / b : null);
 const minus = (a: number | null, b: number | null): number | null => (a !== null && b !== null ? a - b : null);
 

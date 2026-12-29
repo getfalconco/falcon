@@ -7,7 +7,7 @@
  *   ... rehearse ...           the code of the final run on the development period, with what is frozen
  *   ... final --final ...      once, after both versions are frozen and committed
  *
- * `--work`: for the Treasury's rates. The numbers of shares come from the pack's cache, `--shares`.
+ * `--figures`: financials.bin, for version 2. `--work`: for the Treasury's rates. The numbers of shares come from the pack's cache, `--shares`.
  */
 
 import crypto from "node:crypto";
@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import type { Shares } from "../../src/buyback.ts";
 import { readMarket, withOutside } from "../../src/market.ts";
 import type { Ended, OutsideRow } from "../../src/pack.ts";
-import type { Financials, Trades } from "../../src/projection-v2.ts";
+import { FEATURES, figuresAt, type Filings, type Financials, type Known, type Trades } from "../../src/projection-v2.ts";
 import { type Params } from "../../src/projection.ts";
 import { readRates } from "../../src/treasury.ts";
 import { DEVELOPMENT, openFinal, openPeriod, startDays } from "./guard.ts";
@@ -44,10 +44,23 @@ export function sharesIn(dir: string): Shares {
 
 const json = <T>(file: string): T => JSON.parse(fs.readFileSync(file, "utf8")) as T;
 
-/** The companies' figures as they were filed. Task 1 brings them; without them version 2 is not fitted. */
-const FIGURES: Financials | null = null;
+/**
+ * The companies' figures as they were filed, by the site's own reader and its `known`. Loaded at run time: the site's
+ * files are not in the jobs' image, and nothing in src may need them.
+ */
+export async function readFigures(file: string, ciks: readonly number[]): Promise<Financials> {
+  const site = (await import(new URL("../../../../apps/web/lib/falcon/financials.ts", import.meta.url).href)) as { readFinancials: (file: string, cik: number) => Promise<Filings | null>; known: Known };
+  const all = new Map<number, Filings>();
+  const [figures, months] = [new Set(["revenue", "operatingIncome", "netIncome", "cash", "debt"]), new Set([0, 3, 12])];
+  for (const cik of ciks) {
+    const f = await site.readFinancials(file, cik);
+    // Without the addresses, or it would not fit into the memory.
+    if (f) all.set(cik, { foreign: f.foreign, reports: f.reports.map(({ at, end }) => ({ at, end })), rows: f.rows.flatMap(({ figure, end, months: m, value, currency, at }) => (figures.has(figure) && months.has(m) ? [{ figure, end, months: m, value, currency, at }] : [])) });
+  }
+  return (cik, at) => figuresAt(all.get(cik) ?? null, at, site.known);
+}
 
-export function load(pack: string, left: string | undefined) {
+export async function load(pack: string, left: string | undefined, figures?: string) {
   let market = readMarket(pack);
   const { closes } = json<{ closes: number[] }>(path.join(pack, "pack.json"));
   const ciks = market.firms.map((f) => f.cik);
@@ -67,7 +80,7 @@ export function load(pack: string, left: string | undefined) {
   const bought: Trades = by((put) => insider.company.forEach((c, i) => insider.side[i] === 0 && put(ciks[c]!, { at: insider.at[i]!, value: insider.value[i]! })));
   const upcoming = json<{ company: number[]; at: number[] }>(path.join(pack, "upcoming.json"));
   const releases = by<number>((put) => upcoming.company.forEach((c, i) => put(ciks[c]!, upcoming.at[i]!)));
-  const extra: Extra = { financials: FIGURES ?? (() => null), bought, releases, closes, gone };
+  const extra: Extra = { financials: figures ? await readFigures(figures, market.firms.map((f) => f.cik)) : () => null, bought, releases, closes, gone };
   return { market, extra };
 }
 
@@ -91,7 +104,7 @@ type Choice = Pick<Params, "measure" | "half" | "recent" | "pull" | "middle">;
 
 async function develop(pack: string, left: string | undefined, sharesDir: string, work: string): Promise<void> {
   const t0 = Date.now();
-  const { market, extra } = load(pack, left);
+  const { market, extra } = await load(pack, left);
   const { market: m, days } = openPeriod(market, null);
   log(`${m.firms.length} companies, ${days.length} start days from ${days[0]} to ${days.at(-1)}, data up to ${m.days.at(-1)}`);
   const rates = await readRates(work, 2024, "2025-12-31");
@@ -143,11 +156,12 @@ const PARAMS = "packages/data-jobs/data/projection-v1.params.json";
 const PARAMS2 = "packages/data-jobs/data/projection-v2.params.json";
 const frozen = (): Frozen => ({ v1: json(path.join(root, PARAMS)), v2: fs.existsSync(path.join(root, PARAMS2)) ? json<{ weights: Frozen["v2"] }>(path.join(root, PARAMS2)).weights : null });
 
-async function develop2(pack: string, left: string | undefined, sharesDir: string, work: string): Promise<void> {
-  if (!FIGURES) throw new Error("the figures of Task 1 are not connected yet");
-  const { market, extra } = load(pack, left);
+async function develop2(pack: string, left: string | undefined, sharesDir: string, work: string, figures: string | undefined): Promise<void> {
+  if (!figures) throw new Error("--figures is needed");
+  const { market, extra } = await load(pack, left, figures);
   const { market: m, days } = openPeriod(market, null);
-  const { rows: all } = buildRows(m, days, sharesIn(sharesDir), await readRates(work, 2024, "2025-12-31"), extra, null);
+  const { rows: all, known } = buildRows(m, days, sharesIn(sharesDir), await readRates(work, 2024, "2025-12-31"), extra, null);
+  const share = Object.fromEntries(FEATURES.map((f, k) => [f, known[k]! / all.length]));
   const rows = all.filter((r) => r.y3 !== null);
   const y = rows.map((r) => r.y3!);
   const { v1 } = frozen();
@@ -155,45 +169,50 @@ async function develop2(pack: string, left: string | undefined, sharesDir: strin
   const [one, two] = [report(rows, y, fit.one), report(rows, y, fit.points)];
   const gain = { difference: two.all.loss - one.all.loss, interval: interval(rows, (i) => two.losses[i]! - one.losses[i]!) };
   fs.writeFileSync(path.join(root, PARAMS2), `${JSON.stringify({ penalty: fit.penalty, weights: fit.weights }, round)}\n`);
-  save("development-v2.json", { tried: fit.tried, penalty: fit.penalty, weights: fit.weights, v1: slim(one), v2: slim(two), gain });
+  save("development-v2.json", { known: share, tried: fit.tried, penalty: fit.penalty, weights: fit.weights, v1: slim(one), v2: slim(two), gain });
   log(tables({ "Version 1": one, "Version 2": two }));
-  log(JSON.stringify({ tried: fit.tried, weights: fit.weights, gain }, round));
+  log(JSON.stringify({ known: share, tried: fit.tried, weights: fit.weights, gain }, round));
 }
 
 /** `opened` null: only a rehearsal, on the development period. */
-async function last(pack: string, left: string | undefined, sharesDir: string, work: string, flag: boolean, rehearsal: boolean): Promise<void> {
+async function last(pack: string, left: string | undefined, sharesDir: string, work: string, figures: string | undefined, flag: boolean, rehearsal: boolean): Promise<void> {
   // Everything is read before the period is opened, so that a missing file does not cost the only run.
   const rates = await readRates(work, 2024, rehearsal ? "2025-12-31" : "2026-12-28");
-  const { market, extra } = load(pack, left);
+  if (!figures) throw new Error("--figures is needed");
+  const { market, extra } = await load(pack, left, figures);
   const shares = sharesIn(sharesDir);
   const known = frozen();
   if (!known.v2 && !rehearsal) throw new Error("version 2 is not frozen: both are tested in the same run");
   const sha = (file: string) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-  const files = [...["pack.json", "prices.bin", "insider.json", "upcoming.json"].map((f) => path.join(pack, f)), ...(left ? ["ended.json", "prices.json"].map((f) => path.join(left, f)) : [])];
+  const files = [...["pack.json", "prices.bin", "insider.json", "upcoming.json"].map((f) => path.join(pack, f)), ...(left ? ["ended.json", "prices.json"].map((f) => path.join(left, f)) : []), figures];
   const opened = rehearsal ? null : openFinal({
     root, file: "research/projection/final-run.json", flag, inputs: Object.fromEntries(files.map((f) => [path.basename(path.dirname(f)) + "/" + path.basename(f), sha(f)])),
     takesPart: [PARAMS, PARAMS2, "research/projection/PLAN.md", "packages/data-jobs/src", "packages/data-jobs/scripts/projection"],
   });
   const { market: m, days } = openPeriod(market, opened);
-  const { rows, reasons, unclear, early } = buildRows(m, days, shares, rates, extra, opened);
-  // A year after the start days of 2025: about one look, so it is shown and never judged.
-  const year = opened ? buildRows(m, startDays(m.days, DEVELOPMENT.from, DEVELOPMENT.to), shares, rates, extra, opened, true).rows : [];
-  const [three, twelve] = [judge(rows, known, 63)!, judge(year, known, 252)];
+  const { rows, reasons, unclear, early, known: features } = buildRows(m, days, shares, rates, extra, opened);
   const told = (j: NonNullable<ReturnType<typeof judge>>) => ({ ...j, reports: Object.fromEntries(Object.entries(j.reports).map(([k, r]) => [k, slim(r)])) });
-  const result = { opened, days: [days[0], days.at(-1)], rows: rows.length, unclear, early, reasons, months3: told(three), months12NotTested: twelve && { ...told(twelve), v1: undefined, v2: undefined } };
+  const three = judge(rows, known, 63)!;
+  const result = { opened, days: [days[0], days.at(-1)], rows: rows.length, unclear, early, reasons, featuresKnown: Object.fromEntries(FEATURES.map((f, k) => [f, features[k]! / rows.length])), months3: told(three) };
+  // Kept before the year is counted: the period is open only once.
   if (opened) save("final.json", result);
   log(tables(three.reports));
-  log(JSON.stringify({ rows: rows.length, unclear, early, reasons, v1: three.v1, v2: three.v2, v1AgainstA: three.v1AgainstA, v1AgainstB: three.v1AgainstB, v2AgainstV1: three.v2AgainstV1, intervals: Object.fromEntries(Object.entries(three.reports).map(([k, r]) => [k, r.intervals])) }, round, 1));
-  if (twelve) log(`12 months, not tested yet:\n${tables(twelve.reports)}`);
+  log(JSON.stringify({ rows: rows.length, unclear, early, reasons, known: result.featuresKnown, v1: three.v1, v2: three.v2, v1AgainstA: three.v1AgainstA, v1AgainstB: three.v1AgainstB, v2AgainstV1: three.v2AgainstV1, intervals: Object.fromEntries(Object.entries(three.reports).map(([k, r]) => [k, r.intervals])), ratios: Object.fromEntries(Object.entries(three.reports).map(([k, r]) => [k, r.ratioLoss])) }, round, 1));
+  if (!opened) return;
+  // A year after the start days of 2025: about one look, so it is shown and never judged.
+  const twelve = judge(buildRows(m, startDays(m.days, DEVELOPMENT.from, DEVELOPMENT.to), shares, rates, extra, opened, true).rows, known, 252);
+  if (!twelve) return;
+  save("final.json", { ...result, months12NotTested: { ...told(twelve), v1: undefined, v2: undefined } });
+  log(`12 months, not tested yet:\n${tables(twelve.reports)}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: { pack: { type: "string" }, left: { type: "string" }, shares: { type: "string" }, work: { type: "string" }, final: { type: "boolean" } } });
-  const { pack, left, shares, work } = values;
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { pack: { type: "string" }, left: { type: "string" }, shares: { type: "string" }, work: { type: "string" }, figures: { type: "string" }, final: { type: "boolean" } } });
+  const { pack, left, shares, work, figures } = values;
   if (!pack || !shares || !work) throw new Error("--pack, --shares and --work are needed");
   const command = positionals[0];
   if (command === "develop") await develop(pack, left, shares, work);
-  else if (command === "develop2") await develop2(pack, left, shares, work);
-  else if (command === "rehearse" || command === "final") await last(pack, left, shares, work, values.final === true, command === "rehearse");
+  else if (command === "develop2") await develop2(pack, left, shares, work, figures);
+  else if (command === "rehearse" || command === "final") await last(pack, left, shares, work, figures, values.final === true, command === "rehearse");
   else throw new Error("commands: develop, develop2, rehearse, final");
 }

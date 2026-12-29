@@ -8,7 +8,7 @@ import type { Shares } from "../src/buyback.ts";
 import { sessions } from "../src/calendar.ts";
 import { cutAt, printed, withOutside, type Market } from "../src/market.ts";
 import { layOut, type PriceRow } from "../src/pack.ts";
-import { FEATURES, figureFeatures, insidersOf, moved, ranksOf, reactionOf, ridge, shiftOf, type Weights } from "../src/projection-v2.ts";
+import { FEATURES, figureFeatures, figuresAt, insidersOf, moved, ranksOf, reactionOf, ridge, shiftOf, type FigureRow, type Filings, type Known, type Weights } from "../src/projection-v2.ts";
 import { below, freeze, freezeDay, hashOf, movesOf, ownWidth, plain, pulled, run, SIZES, usualWidths, type Inputs, type Params } from "../src/projection.ts";
 import { rateBefore, ratesIn } from "../src/treasury.ts";
 import { checkDays, openFinal, openPeriod, startDays } from "../scripts/projection/guard.ts";
@@ -265,6 +265,28 @@ describe("projection, version 2", () => {
     assert.equal(got["net cash"], 0.1);
     assert.deepEqual(figureFeatures({ ...f, sales: null, debt: null }, 200), { valuation: -0.025, "sales growth": null, "margin change": null, "net cash": null });
     assert.deepEqual(Object.values(figureFeatures(null, 200)), [null, null, null, null]);
+  });
+
+  it("adds up four quarters of the last report known at the moment, never a later one", async () => {
+    const { known } = (await import(new URL("../../../apps/web/lib/falcon/financials.ts", import.meta.url).href)) as { known: Known };
+    const day = (s: string) => Date.parse(s);
+    const ends = ["2023-06-30", "2023-09-30", "2023-12-31", "2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31", "2025-03-31"];
+    const row = (figure: string, end: string, value: number, more: Partial<FigureRow> = {}): FigureRow => ({ figure, end, months: 3, value, currency: "USD", at: day(end) + 40 * 86_400_000, ...more });
+    const f: Filings = {
+      foreign: false,
+      reports: ends.map((end) => ({ end, at: day(end) + 40 * 86_400_000 })),
+      rows: [...ends.flatMap((end, i) => [row("revenue", end, 10 + i), row("netIncome", end, 1)]), row("operatingIncome", "2025-03-31", 9, { months: 12 }), row("cash", "2025-03-31", 5, { months: 0 }), row("debt", "2024-12-31", 7, { months: 0 })],
+    };
+    const at = day("2025-06-02T20:00:00Z") / 1000;
+    const now = figuresAt(f, at, known);
+    // Debt was only in the report before: not known. Operating income is there as a year.
+    assert.deepEqual(now, { sales: 62, salesBefore: 46, operatingIncome: 9, operatingIncomeBefore: null, netIncome: 4, cash: 5, debt: null });
+    const later = { ...f, reports: [...f.reports, { end: "2025-06-30", at: at * 1000 }], rows: [...f.rows, row("revenue", "2025-03-31", 1e9, { at: at * 1000 }), row("revenue", "2025-06-30", 1e9, { at: at * 1000 + 1 })] };
+    assert.deepEqual(figuresAt(later, at, known), now);
+    assert.equal(figuresAt({ ...f, foreign: true }, at, known), null);
+    assert.equal(figuresAt({ ...f, rows: f.rows.map((r) => ({ ...r, currency: "EUR" })) }, at, known)!.sales, null);
+    assert.equal(figuresAt(f, day("2025-12-01") / 1000, known), null);
+    assert.equal(figuresAt(null, at, known), null);
   });
 
   it("counts insiders and results only up to the day", () => {

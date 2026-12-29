@@ -39,13 +39,13 @@ export type Row = {
   y3: number | null; y12: number | null; early: boolean; /** No longer listed today. */ gone: boolean;
   ranks: number[];
 };
-export type Rows = { rows: Row[]; reasons: Partial<Record<Reason, number>>; /** Outcomes across an unclear split. */ unclear: number; early: number };
+export type Rows = { rows: Row[]; reasons: Partial<Record<Reason, number>>; /** Outcomes across an unclear split. */ unclear: number; early: number; /** For each feature of version 2, for how many rows it is known. */ known: number[] };
 
 export type Extra = { financials: Financials; bought: Trades; /** Earnings releases by company, seconds, oldest first. */ releases: ReadonlyMap<number, readonly number[]>; /** The exchange's closing instants. */ closes: readonly number[]; /** Who is no longer listed today: only to show how much today's list flatters. */ gone: ReadonlySet<number> };
 
 export function buildRows(m: Market, days: readonly string[], shares: Shares, rates: Rates, extra: Extra | null, opened: Opened | null, year = false): Rows {
   checkDays(days, opened);
-  const out: Rows = { rows: [], reasons: {}, unclear: 0, early: 0 };
+  const out: Rows = { rows: [], reasons: {}, unclear: 0, early: 0, known: FEATURES.map(() => 0) };
   for (const date of days) {
     const day = m.days.indexOf(date);
     const list: Row[] = [];
@@ -76,6 +76,7 @@ export function buildRows(m: Market, days: readonly string[], shares: Shares, ra
         const figures = figureFeatures(extra.financials(f.cik, now), value);
         const more = { ...figures, trend: trendOf(moves), "insider buying": insidersOf(extra.bought, f.cik, extra.closes[Math.max(0, day - 126)]!, now, value), "last results": reactionOf((extra.releases.get(f.cik) ?? []).filter((t) => t <= now), extra.closes.slice(0, day + 1), moves, market, plain) };
         values.push(FEATURES.map((x) => more[x]));
+        FEATURES.forEach((x, n) => (out.known[n]! += more[x] === null ? 0 : 1));
       }
     }
     const average = list.reduce((a, r) => a + r.plain, 0) / list.length;
