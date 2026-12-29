@@ -88,7 +88,7 @@ export function YoursView({ yours: { positions, reacts, on } }: { yours: Yours }
             {p.worth !== undefined && p.profit !== undefined && (
               <>
                 {" "}
-                and has {money(p.worth, { decimals: 0 })} in it, {gain(p.profit)} so far
+                and {p.hand ? "have" : "has"} {money(p.worth, { decimals: 0 })} in it, {gain(p.profit)} so far
               </>
             )}
             .
