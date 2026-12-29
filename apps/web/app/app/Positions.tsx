@@ -84,7 +84,9 @@ export default function Positions({ positions, lines, picked, onPick, onOpen }: 
                       <button type="button" className={styles.stock} aria-haspopup="dialog" onClick={() => onOpen(p)} onFocus={() => onPick(p.id)} onBlur={() => onPick(null)}>
                         <span className={styles.ticker}>{p.ticker}</span>
                         <span className={styles.name}>
-                          {p.name}
+                          <span className={styles.company} title={p.name}>
+                            {p.name}
+                          </span>
                           {p.short && ", short"}
                           <small>
                             {day && shortDate(day)} {text}

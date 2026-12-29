@@ -144,6 +144,17 @@ test("the small lines are the owner's, and the column is not there for others", 
   assert.doesNotMatch((await render(other)).page, /Last 90 days/);
 });
 
+test("a card can ask the Analyst only when the chat is on, and shows the trade otherwise", async () => {
+  const { default: PortfolioOverview } = await import("./PortfolioOverview");
+  const portfolio = viewOf(sample(), pack);
+  assert.ok(portfolio.cards.length > 0 && portfolio.cards.length <= 3);
+  const [on, off] = [true, false].map((analyst) => textOf(renderToStaticMarkup(createElement(PortfolioOverview, { portfolio, analyst }))));
+  assert.match(on, /Look at these first .* Ask Analyst/);
+  assert.doesNotMatch(off, /Analyst/);
+  assert.match(off, /Look at these first .* Show the trade/);
+  assert.doesNotMatch(textOf(renderToStaticMarkup(createElement(PortfolioOverview, { portfolio: { ...portfolio, cards: [] }, analyst: true }))), /Look at these first|Ask Analyst/);
+});
+
 test("the page: a link to each company and each filing, the workflow beside it, and nothing is chosen at the start", async () => {
   const market = small([["AAA", at(0, 8)], ["BBB", at(1, 8), "late"], ["CCC", at(9, 8)]]);
   const p = viewOf([time("Write-downs", flow({ e: E, a: BUY }, "ea"), at(0, 1)), time("Late ones", flow({ e: L, a: { ...BUY, do: "short", days: 3 } }, "ea"), at(0, 2))], market);
