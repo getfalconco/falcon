@@ -38,7 +38,7 @@ export const TAGS: Readonly<Record<Lined, { first: readonly string[]; alone?: re
   // Of continuing operations only where there are no others.
   eps: { first: ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "DilutedEarningsLossPerShare", "BasicAndDilutedEarningsLossPerShare"], alone: ["IncomeLossFromContinuingOperationsPerDilutedShare", "IncomeLossFromContinuingOperationsPerBasicAndDilutedShare", "DilutedEarningsLossPerShareFromContinuingOperations"] },
   operatingCash: { first: ["NetCashProvidedByUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivities"], alone: ["NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", "CashFlowsFromUsedInOperatingActivitiesContinuingOperations"] },
-  // Property and equipment. Software, equipment to be leased out and companies bought do not count.
+  // Property, equipment and similar long-lived things, as the company's own line has it. Lines of their own for software, for equipment to be leased out and for companies bought do not count.
   capitalSpending: {
     first: ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets", "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"],
     alone: ["PaymentsForCapitalImprovements", "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireMachineryAndEquipment", "PaymentsToAcquireOtherProductiveAssets", "PaymentsToExploreAndDevelopOilAndGasProperties", "PaymentsToAcquireOilAndGasPropertyAndEquipment", "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"],

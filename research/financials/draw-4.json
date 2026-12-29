@@ -1,0 +1,491 @@
+{
+ "seed": 20270101,
+ "drawnFrom": {
+  "large": 321,
+  "small": 1609,
+  "bank or insurer": 565,
+  "foreign": 1018
+ },
+ "companies": [
+  {
+   "group": "large",
+   "cik": 1047862,
+   "ticker": "ED",
+   "name": "CONSOLIDATED EDISON INC",
+   "year": "0001047862-26-000031",
+   "quarter": "0001047862-26-000155"
+  },
+  {
+   "group": "large",
+   "cik": 811156,
+   "ticker": "CMS",
+   "name": "CMS ENERGY CORP",
+   "year": "0000811156-26-000004",
+   "quarter": "0000811156-26-000032"
+  },
+  {
+   "group": "large",
+   "cik": 1280452,
+   "ticker": "MPWR",
+   "name": "MONOLITHIC POWER SYSTEMS, INC.",
+   "year": "0001437749-26-006113",
+   "quarter": "0001628280-26-069440"
+  },
+  {
+   "group": "large",
+   "cik": 33213,
+   "ticker": "EQT",
+   "name": "EQT Corp",
+   "year": "0000033213-26-000018",
+   "quarter": "0000033213-26-000058"
+  },
+  {
+   "group": "large",
+   "cik": 2488,
+   "ticker": "AMD",
+   "name": "ADVANCED MICRO DEVICES INC",
+   "year": "0000002488-26-000018",
+   "quarter": "0000002488-26-000191"
+  },
+  {
+   "group": "large",
+   "cik": 858877,
+   "ticker": "CSCO",
+   "name": "CISCO SYSTEMS, INC.",
+   "year": "0000858877-26-000132",
+   "quarter": "0000858877-26-000185"
+  },
+  {
+   "group": "large",
+   "cik": 1769628,
+   "ticker": "CRWV",
+   "name": "CoreWeave, Inc.",
+   "year": "0001769628-26-000104",
+   "quarter": "0001769628-26-000465"
+  },
+  {
+   "group": "large",
+   "cik": 865752,
+   "ticker": "MNST",
+   "name": "Monster Beverage Corp",
+   "year": "0001104659-26-020831",
+   "quarter": "0001104659-26-123503"
+  },
+  {
+   "group": "large",
+   "cik": 2046386,
+   "ticker": "MDLN",
+   "name": "Medline Inc.",
+   "year": "0002046386-26-000009",
+   "quarter": "0002046386-26-000063"
+  },
+  {
+   "group": "large",
+   "cik": 906163,
+   "ticker": "NVR",
+   "name": "NVR INC",
+   "year": "0000906163-26-000018",
+   "quarter": "0000906163-26-000104"
+  },
+  {
+   "group": "large",
+   "cik": 1539838,
+   "ticker": "FANG",
+   "name": "Diamondback Energy, Inc.",
+   "year": "0001539838-26-000010",
+   "quarter": "0001539838-26-000183"
+  },
+  {
+   "group": "large",
+   "cik": 875045,
+   "ticker": "BIIB",
+   "name": "BIOGEN INC.",
+   "year": "0000875045-26-000013",
+   "quarter": "0000875045-26-000096"
+  },
+  {
+   "group": "large",
+   "cik": 1393311,
+   "ticker": "PSA",
+   "name": "Public Storage",
+   "year": "0001628280-26-007696",
+   "quarter": "0001628280-26-067286"
+  },
+  {
+   "group": "large",
+   "cik": 47111,
+   "ticker": "HSY",
+   "name": "HERSHEY CO",
+   "year": "0001628280-26-008586",
+   "quarter": "0001628280-26-068136"
+  },
+  {
+   "group": "large",
+   "cik": 833444,
+   "ticker": "JCI",
+   "name": "Johnson Controls International plc",
+   "year": "0000833444-26-000108",
+   "quarter": "0000833444-26-000087"
+  },
+  {
+   "group": "large",
+   "cik": 1415404,
+   "ticker": "ECHO",
+   "name": "EchoStar CORP",
+   "year": "0001104659-26-021817",
+   "quarter": "0001104659-26-121675"
+  },
+  {
+   "group": "large",
+   "cik": 1581280,
+   "ticker": "TWST",
+   "name": "Twist Bioscience Corp",
+   "year": "0001581280-26-000061",
+   "quarter": "0001581280-26-000047"
+  },
+  {
+   "group": "large",
+   "cik": 866787,
+   "ticker": "AZO",
+   "name": "AUTOZONE INC",
+   "year": "0001104659-26-118791",
+   "quarter": "0001104659-26-139127"
+  },
+  {
+   "group": "large",
+   "cik": 1063761,
+   "ticker": "SPG",
+   "name": "SIMON PROPERTY GROUP INC.",
+   "year": "0001104659-26-019419",
+   "quarter": "0001104659-26-123591"
+  },
+  {
+   "group": "large",
+   "cik": 1512673,
+   "ticker": "XYZ",
+   "name": "Block, Inc.",
+   "year": "0001628280-26-012254",
+   "quarter": "0001628280-26-069524"
+  },
+  {
+   "group": "small",
+   "cik": 2017526,
+   "ticker": "FRNM",
+   "name": "Freenome, Inc.",
+   "year": "0001140361-26-009262",
+   "quarter": "0002017526-26-000027"
+  },
+  {
+   "group": "small",
+   "cik": 1576873,
+   "ticker": "ABAT",
+   "name": "AMERICAN BATTERY TECHNOLOGY Co",
+   "year": "0001493152-26-042497",
+   "quarter": "0001493152-26-051429"
+  },
+  {
+   "group": "small",
+   "cik": 1864943,
+   "ticker": "FGI",
+   "name": "FGI Industries Ltd.",
+   "year": "0001628280-26-024682",
+   "quarter": "0001628280-26-073849"
+  },
+  {
+   "group": "small",
+   "cik": 1894954,
+   "ticker": "XPON",
+   "name": "Expion Energy, Inc.",
+   "year": "0001903596-26-000075",
+   "quarter": "0001903596-26-000436"
+  },
+  {
+   "group": "small",
+   "cik": 1527590,
+   "ticker": "RC",
+   "name": "Ready Capital Corp",
+   "year": "0001628280-26-013256",
+   "quarter": "0001628280-26-071703"
+  },
+  {
+   "group": "small",
+   "cik": 1609804,
+   "ticker": "OEC",
+   "name": "Orion S.A.",
+   "year": "0001628280-26-008601",
+   "quarter": "0001628280-26-070226"
+  },
+  {
+   "group": "small",
+   "cik": 1692415,
+   "ticker": "CODX",
+   "name": "Co-Diagnostics, Inc.",
+   "year": "0001493152-26-014158",
+   "quarter": "0001493152-26-050963"
+  },
+  {
+   "group": "small",
+   "cik": 1307579,
+   "ticker": "LIQT",
+   "name": "LIQTECH INTERNATIONAL INC",
+   "year": "0001437749-26-005983",
+   "quarter": "0001437749-26-036387"
+  },
+  {
+   "group": "small",
+   "cik": 909724,
+   "ticker": "TLF",
+   "name": "TANDY LEATHER FACTORY INC",
+   "year": "0001140361-26-006550",
+   "quarter": "0001140361-26-043024"
+  },
+  {
+   "group": "small",
+   "cik": 1800637,
+   "ticker": "RYM",
+   "name": "RYTHM, Inc.",
+   "year": "0001213900-26-023069",
+   "quarter": "0001213900-26-115734"
+  },
+  {
+   "group": "small",
+   "cik": 34956,
+   "ticker": "TENX",
+   "name": "TENAX THERAPEUTICS, INC.",
+   "year": "0001193125-26-099393",
+   "quarter": "0001193125-26-449796"
+  },
+  {
+   "group": "small",
+   "cik": 1721484,
+   "ticker": "LGVN",
+   "name": "Longeveron Inc.",
+   "year": "0001193125-26-110664",
+   "quarter": "0001193125-26-458450"
+  },
+  {
+   "group": "small",
+   "cik": 22701,
+   "ticker": "SUNE",
+   "name": "SUNation Energy, Inc.",
+   "year": "0000022701-26-000003",
+   "quarter": "0000022701-26-000012"
+  },
+  {
+   "group": "small",
+   "cik": 1320854,
+   "ticker": "RAIL",
+   "name": "FreightCar America, Inc.",
+   "year": "0001193125-26-098668",
+   "quarter": "0001193125-26-453640"
+  },
+  {
+   "group": "small",
+   "cik": 1569187,
+   "ticker": "AHRT",
+   "name": "AH Realty Trust, Inc.",
+   "year": "0001569187-26-000019",
+   "quarter": "0001569187-26-000170"
+  },
+  {
+   "group": "small",
+   "cik": 1339005,
+   "ticker": "FEMY",
+   "name": "FEMASYS INC",
+   "year": "0001140361-26-012375",
+   "quarter": "0001140361-26-043797"
+  },
+  {
+   "group": "small",
+   "cik": 855683,
+   "ticker": "MLSS",
+   "name": "MILESTONE SCIENTIFIC INC.",
+   "year": "0001493152-26-014117",
+   "quarter": "0001493152-26-051539"
+  },
+  {
+   "group": "small",
+   "cik": 2018064,
+   "ticker": "TTGT",
+   "name": "TechTarget, Inc.",
+   "year": "0001193125-26-102183",
+   "quarter": "0001193125-26-450764"
+  },
+  {
+   "group": "small",
+   "cik": 2023730,
+   "ticker": "HDRN",
+   "name": "Hadron Energy, Inc.",
+   "year": "0001193125-26-096526",
+   "quarter": "0001193125-26-453519"
+  },
+  {
+   "group": "small",
+   "cik": 1843724,
+   "ticker": "LNZA",
+   "name": "LanzaTech Global, Inc.",
+   "year": "0001628280-26-022505",
+   "quarter": "0001628280-26-074002"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1400810,
+   "ticker": "HCI",
+   "name": "HCI Group, Inc.",
+   "year": "0001193125-26-076743",
+   "quarter": "0001193125-26-449880"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1464343,
+   "ticker": "ATLC",
+   "name": "Atlanticus Holdings Corp",
+   "year": "0001437749-26-007972",
+   "quarter": "0001437749-26-035281"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1828588,
+   "ticker": "HNVR",
+   "name": "Hanover Bancorp, Inc. /MD",
+   "year": "0001104659-26-027651",
+   "quarter": "0001104659-26-123839"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 33992,
+   "ticker": "KINS",
+   "name": "KINGSTONE COMPANIES, INC.",
+   "year": "0000033992-26-000013",
+   "quarter": "0000033992-26-000044"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 886982,
+   "ticker": "GS",
+   "name": "GOLDMAN SACHS GROUP INC",
+   "year": "0000886982-26-000091",
+   "quarter": "0000886982-26-000532"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1849867,
+   "ticker": "CLST",
+   "name": "Catalyst Bancorp, Inc.",
+   "year": "0001104659-26-037676",
+   "quarter": "0001104659-26-128126"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 720672,
+   "ticker": "SF",
+   "name": "STIFEL FINANCIAL CORP",
+   "year": "0001193125-26-067130",
+   "quarter": "0001193125-26-446268"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1794783,
+   "ticker": "SLQT",
+   "name": "SelectQuote, Inc.",
+   "year": "0001794783-26-000057",
+   "quarter": "0001794783-26-000076"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 924805,
+   "ticker": "FRHC",
+   "name": "Freedom Holding Corp.",
+   "year": "0000924805-26-000012",
+   "quarter": "0000924805-26-000063"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 805676,
+   "ticker": "PRK",
+   "name": "PARK NATIONAL CORP /OH/",
+   "year": "0000805676-26-000017",
+   "quarter": "0000805676-26-000073"
+  },
+  {
+   "group": "foreign",
+   "cik": 1264136,
+   "ticker": "WF",
+   "name": "WOORI FINANCIAL GROUP INC.",
+   "year": "0001193125-26-168715",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 217410,
+   "ticker": "UL",
+   "name": "UNILEVER PLC",
+   "year": "0000217410-26-000007",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1066119,
+   "ticker": "VIV",
+   "name": "TELEFONICA BRASIL S.A.",
+   "year": "0002070979-26-000018",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 917851,
+   "ticker": "VALE",
+   "name": "Vale S.A.",
+   "year": "0001292814-26-001844",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1845840,
+   "ticker": "TSAT",
+   "name": "Telesat Corp",
+   "year": "0001213900-26-028638",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1742692,
+   "ticker": "INMD",
+   "name": "InMode Ltd.",
+   "year": "0001178913-26-000377",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1978527,
+   "ticker": "GVH",
+   "name": "Globavend Holdings Ltd",
+   "year": "0001213900-26-016589",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1944552,
+   "ticker": "ANL",
+   "name": "Adlai Nortye Group Ltd.",
+   "year": "0001213900-26-042520",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1866030,
+   "ticker": "AZ",
+   "name": "A2Z CUST2MATE SOLUTIONS CORP.",
+   "year": "0001493152-26-014416",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1829726,
+   "ticker": "TFPM",
+   "name": "Triple Flag Precious Metals Corp.",
+   "year": "0001104659-26-036188",
+   "quarter": null
+  }
+ ]
+}
