@@ -3,14 +3,14 @@
 import { useState } from "react";
 import SignalDetail, { opens, type Detail } from "./SignalDetail";
 import ByYou, { whose } from "./decisions/ByYou";
-import type { By, Overview, Passed } from "./overview";
+import type { By, Overview } from "./overview";
 import styles from "./overview.module.css";
 import { direction, fullDate, money, shortDate } from "./portfolio";
 import shared from "./portfolio.module.css";
 import type { Reason } from "./workflows/reasons";
 
-/** Something that happened to a stock on one day: it was bought or shorted, that ended, or a signal led to no trade. */
-type Logged = { id: string; day: string; done: string; ticker: string; name: string; by: By; reason: Reason; /** Why it ended or was skipped. */ note?: { title: string; text: string }; amount: number | null; costs?: number; /** Null: not known. */ result?: number | null };
+/** Something that happened to a stock on one day: it was bought or shorted, or that ended. */
+type Logged = { id: string; day: string; done: string; ticker: string; name: string; by: By; reason: Reason; /** Why it ended. */ note?: { title: string; text: string }; amount: number | null; costs?: number; /** Null: not known. */ result?: number | null };
 
 /** The newest first; on one day what ended before what was opened, as at the open itself. */
 export function logOf({ positions, closed }: Pick<Overview, "positions" | "closed">): Logged[] {
@@ -37,7 +37,7 @@ const detailOf = (t: Logged): Detail => ({
   ],
 });
 
-/** Every trade, or signals that led to none. A row opens what is known about it. */
+/** Every trade. A row opens what is known about it. */
 export default function TradeLog({ log }: { log: Logged[] }) {
   const [open, setOpen] = useState<Logged | null>(null);
   return (
@@ -87,6 +87,3 @@ export default function TradeLog({ log }: { log: Logged[] }) {
     </>
   );
 }
-
-/** The signals that led to no trade, and why. */
-export const passedLog = (passed: Passed[]): Logged[] => passed.map((s) => ({ ...s, done: "Skipped", note: { title: "Why it was skipped", text: s.note }, amount: null }));

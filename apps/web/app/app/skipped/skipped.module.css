@@ -1,0 +1,172 @@
+/* Why signals led to no trade, on the Portfolio page and under a workflow. */
+.skipped {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.skipped b,
+.sum b {
+  font-weight: 500;
+}
+
+.reasons {
+  width: 100%;
+  max-width: 720px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.reasons :is(th, td) {
+  padding: 8px 0 8px 16px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: top;
+}
+
+.reasons :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.reasons thead th {
+  padding-top: 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.reasons td:nth-child(3) {
+  color: var(--dim);
+}
+
+.reasons button {
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.25);
+  text-underline-offset: 3px;
+}
+
+.reasons button:hover {
+  text-decoration-color: currentColor;
+}
+
+.reasons [data-on] button {
+  font-weight: 500;
+  text-decoration-color: currentColor;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list[aria-busy="true"] {
+  opacity: 0.5;
+}
+
+.list li {
+  display: grid;
+  grid-template-columns: minmax(130px, 240px) minmax(0, 1fr) auto;
+  gap: 2px 20px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.stock,
+.what {
+  display: grid;
+  min-width: 0;
+}
+
+.stock span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stock span,
+.what span,
+.day {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.what b {
+  font-weight: 400;
+}
+
+.what a {
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.25);
+  text-underline-offset: 3px;
+}
+
+.what a:hover {
+  text-decoration-color: currentColor;
+}
+
+.day {
+  white-space: nowrap;
+}
+
+.all {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: #f0f0ec;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.all:hover {
+  background: #e8e8e4;
+}
+
+.skipped :is(button, a, summary):focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+.small,
+.wait {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.wait {
+  margin-top: 14px;
+}
+
+.small p {
+  max-width: 720px;
+  margin-top: 6px;
+}
+
+.small summary {
+  width: fit-content;
+  cursor: var(--cursor-pointing-hand);
+}
+
+@media (max-width: 640px) {
+  .reasons :is(th, td) {
+    padding-left: 10px;
+  }
+
+  .list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .what {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}

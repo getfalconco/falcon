@@ -25,7 +25,7 @@ function once<T>(key: string, count: () => Promise<T>): Promise<T> {
 }
 
 /** As soon as this person has fewer than allowed at the same time. */
-async function whenFree<T>(person: string, longest: number, work: (started: number) => Promise<T>): Promise<T> {
+export async function whenFree<T>(person: string, longest: number, work: (started: number) => Promise<T>): Promise<T> {
   const began = performance.now();
   for (;;) {
     const done = await inLine(person, async () => ({ value: await work(performance.now()) }));

@@ -361,6 +361,7 @@ export default function Editor({ view, keeper }: { view: Kept; keeper: Keeper })
       tested={tested.length}
       events={[...new Set(flow.boxes.flatMap((b) => (b.kind === "event" ? [b.event] : [])))]}
       names={names}
+      before={before}
       flow={flow}
       view={viewed}
       since={period && { period, run: sinceRun, flow }}

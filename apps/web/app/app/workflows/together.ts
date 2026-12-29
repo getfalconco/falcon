@@ -14,9 +14,10 @@
  * - Deleted: its times are still in the database, and so are its trades here.
  */
 import { Account, type Ask, type Position, type StopCode } from "./account";
-import { follower, newest, settledDays, type Outcome } from "./evidence";
+import { follower, newest, offBy, settledDays, type Outcome } from "./evidence";
 import { MOST } from "./limits";
 import { isTrade, type Box, type Flow, type Seen } from "./model";
+import { Tally, type Stops } from "./stops";
 import { closeOf, coveredOpens, known, nextOpen, type Happening, type Pack } from "./pack";
 
 /**
@@ -99,8 +100,8 @@ export function daysOfAll(times: On[], pack: Pack): number {
   return Math.min(pack.days.length, ...times.map((t) => ({ settled: settledDays(t.flow, pack), needed: endsBy(t, pack) })).flatMap(({ settled, needed }) => (needed <= settled ? [] : [settled])));
 }
 
-/** Stops at each day, like `counting`. `shown`: the day up to which it was shown last. */
-export function* together(times: On[], pack: Pack, shown?: string): Generator<void, Together> {
+/** Stops at each day, like `counting`. `shown`: the day up to which it was shown last. `stops`: gets what became of every signal, by the place of its time. */
+export function* together(times: On[], pack: Pack, shown?: string, stops?: Map<number, Stops>): Generator<void, Together> {
   const { days, tickers } = pack;
   const account = new Account(pack, null, true);
   const end = daysOfAll(times, pack);
@@ -121,6 +122,7 @@ export function* together(times: On[], pack: Pack, shown?: string): Generator<vo
   const waiting = times.map((t, time) => ({ ...t, time, from: nextOpen(pack, Date.parse(t.since)), last: t.until === undefined ? Infinity : nextOpen(pack, Date.parse(t.until)) }));
   type Following = (typeof waiting)[number] & { ask: (day: number) => Acts; book: (day: number, acts: Acts) => void };
   let on: Following[] = [];
+  const tallies = new Map<number, Tally>();
   for (let day = from; day <= end; day++) {
     for (const t of waiting) {
       if (t.from !== day) continue;
@@ -129,7 +131,9 @@ export function* together(times: On[], pack: Pack, shown?: string): Generator<vo
         continue;
       }
       const part = { after: Date.parse(t.since), to: end, ...(t.until !== undefined && { until: Date.parse(t.until) }) };
-      const { ask, book } = follower(t.flow, pack, account, new Set(), 0, part, t.time);
+      const tally = stops && new Tally(t.flow, part.until);
+      if (tally) tallies.set(t.time, tally);
+      const { ask, book } = follower(t.flow, pack, account, new Set(), 0, part, t.time, tally);
       // It gets back what it asked itself.
       on.push({ ...t, ask, book: book as Following["book"] });
       yield;
@@ -165,6 +169,8 @@ export function* together(times: On[], pack: Pack, shown?: string): Generator<vo
       if (result.skipped.length > 2 * SKIPPED) result.skipped = newest(result.skipped, SKIPPED);
     }
   }
+
+  for (const [time, tally] of tallies) stops!.set(time, tally.end(offBy(pack, times[time].until === undefined ? undefined : Date.parse(times[time].until!), end)));
 
   const seen = end > from ? seenNow(end - 1) : undefined;
   // By time turned on within one open; the account has the order they were opened in.
