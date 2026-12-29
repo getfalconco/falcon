@@ -11,7 +11,7 @@ import Rows, { Pages } from "./Rows";
 import Sources from "./Sources";
 import styles from "./data.module.css";
 import { readFilters } from "./filters";
-import { browse, eventTypes, firstWithData, guarded, readChain, readHealth } from "./read";
+import { browse, eventTypes, firstWithData, guarded, readChain, readHealth, type Health } from "./read";
 
 /** The state of Falcon's own data, served at app.getfalcon.co/data (middleware.ts). For the owner only, and read only. */
 export const metadata: Metadata = {
@@ -33,6 +33,16 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** The state of the sources stays for half a minute: every filter asks for the whole page anew, and this is most of its questions. */
+const KEEP = 30_000;
+let known: { at: number; health: Health } | null = null;
+
+async function healthNow(): Promise<Health> {
+  await requireOwner();
+  if (!known || Date.now() - known.at > KEEP) known = { at: Date.now(), health: await readHealth(read, new Date()) };
+  return known.health;
+}
+
 type Params = Parameters<typeof readFilters>[0];
 
 async function Content({ searchParams }: { searchParams: Params }) {
@@ -42,7 +52,7 @@ async function Content({ searchParams }: { searchParams: Params }) {
         Set <code>FALCON_READER_DATABASE_URL</code> on the server to see the data here.
       </Notice>
     );
-  const health = await readHealth(read, new Date()).catch(failed("health"));
+  const health = await healthNow().catch(failed("health"));
   if (!health) return <Notice title="Could not read the database">Nothing was changed. Reload the page in a moment.</Notice>;
 
   const filters = readFilters(searchParams, firstWithData(health));

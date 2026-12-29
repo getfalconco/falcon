@@ -29,10 +29,12 @@ export async function loadMyPortfolio(): Promise<Overview> {
   const user = await requireUser();
   const db = serverClient();
   const now = new Date().toISOString();
-  const times = await loadTimes(db, user.id);
+  const asked = loadTimes(db, user.id);
+  // Asked for at the same time. The page can do without it: then it only cannot say what was corrected.
+  const before = loadShown(db, user.id, asked.then((times) => times[0]?.since ?? now, () => now)).catch(failed("what was shown before"));
+  const times = await asked;
   if (times.length === 0) return emptyOverview(now);
-  // The page can do without what was shown before: then it only cannot say what was corrected.
-  const [pack, was] = await Promise.all([packOrFail(), loadShown(db, user.id, times[0].since).catch(failed("what was shown before"))]);
+  const [pack, was] = await Promise.all([packOrFail(), before]);
   const count = await countTogether(user.id, times, pack, was?.period.seen?.through);
   const on = times.filter((t) => t.until === undefined);
   const [rates, kept] = await Promise.all([countRates(user.id, on.map((t) => t.flow), pack), was && keep(db, user.id, was, count, now)]);

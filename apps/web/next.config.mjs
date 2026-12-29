@@ -26,6 +26,7 @@ const nextConfig = {
   // No page uses next/image: without this its address would still work on pictures, and it has known holes in version 14.
   images: { unoptimized: true },
   // The forms send a few words. The same limit as in middleware.ts.
+  // cssChunking: the styles keep the order of app/app/styles.ts.
   // staleTimes: for so many seconds the browser opens a page again without asking the server (app/app/saved-now.ts).
   experimental: { serverActions: { bodySizeLimit: 20_000 }, staleTimes: { dynamic: 30, static: 30 }, cssChunking: "strict" },
   // For both hosts. Netlify itself adds Strict-Transport-Security.

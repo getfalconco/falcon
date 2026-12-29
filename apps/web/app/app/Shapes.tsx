@@ -8,6 +8,7 @@ import account from "../account/account.module.css";
 import FalconMark from "./FalconMark";
 import { useGoing } from "./Going";
 import styles from "./Shapes.module.css";
+import { useAccount } from "./SignOut";
 import app from "./app.module.css";
 import company from "./company/company.module.css";
 import data from "./data/data.module.css";
@@ -22,6 +23,7 @@ const Bar = ({ width, height = 12 }: { width: number | string; height?: number }
 
 const Rows = ({ count }: { count: number }) => (
   <div className={`${shared.tableBox} ${styles.rows}`}>
+    <div />
     {several(count).map((i) => (
       <div key={i}>
         <Bar width={54} />
@@ -35,8 +37,15 @@ const Rows = ({ count }: { count: number }) => (
 const Listed = ({ rows }: { rows: number }) => (
   <section className={`${shared.positions} ${data.section}`}>
     <div className={shared.positionsHead}>
-      <Bar width={260} height={25} />
-      <Bar width={340} height={25} />
+      <Bar width={rows < 5 ? 90 : 260} height={25} />
+      {rows > 4 && (
+        <div className={`${data.fields} ${styles.fields}`}>
+          <Bar width={206} height={25} />
+          <Bar width={156} height={25} />
+          <Bar width={140} height={25} />
+          <Bar width={80} height={25} />
+        </div>
+      )}
     </div>
     <Rows count={rows} />
   </section>
@@ -82,6 +91,15 @@ const Portfolio = () => (
 
 const Company = () => (
   <div className={company.page}>
+    {/* Only the owner's page has a chart. */}
+    {useAccount().owner && (
+      <section className={company.section}>
+        <h2>
+          <Bar width={90} height={14} />
+        </h2>
+        <div className={styles.closes} />
+      </section>
+    )}
     {several(3).map((i) => (
       <section key={i} className={company.section}>
         <h2>
@@ -103,8 +121,8 @@ const Workflows = () => (
         <div key={i} className={`${workflows.item} ${styles.item}`}>
           <span className={workflows.preview} />
           <span>
-            <Bar width="60%" height={14} />
-            <Bar width="40%" />
+            <Bar width={190} height={14} />
+            <Bar width={130} />
           </span>
         </div>
       ))}
@@ -121,14 +139,14 @@ const Testers = () => (
 
 const Data = () => (
   <>
-    <Listed rows={6} />
-    <Listed rows={8} />
+    <Listed rows={4} />
+    <Listed rows={14} />
   </>
 );
 
 /** Every page of the app has its title and its shapes here. One without shapes of its own gets plain rows. */
 const PAGES: Record<string, { name: string; body?: () => JSX.Element }> = {
-  "/events": { name: "Events", body: () => <Listed rows={14} /> },
+  "/events": { name: "Events", body: () => <Listed rows={20} /> },
   "/workflows": { name: "Workflows", body: Workflows },
   "/data": { name: "Data", body: Data },
   "/data/testers": { name: "Testers", body: Testers },
