@@ -151,6 +151,17 @@ test("shares: from the cover, of the day they were counted; several classes are 
   assert.deepEqual(got.map((r) => [new Date(r.end * 86_400_000).toISOString().slice(0, 10), r.value]), [["2025-04-25", 1000], ["2025-10-25", 1010]]);
 });
 
+test("shares: without a cover the balance sheet counts, unless it is far from the covers before it", () => {
+  const all = year();
+  const of = (third: number) => {
+    all[1]!.issued = 1020;
+    all[2]!.issued = third;
+    return rowsOf(all, new Map(), { [all[0]!.accession]: ["2025-04-25", 1000] }).rows.filter((r) => r.figure === "shares").map((r) => r.value);
+  };
+  assert.deepEqual(of(1030), [1000, 1020, 1030]);
+  assert.deepEqual(of(820), [1000, 1020], "shares that a trust holds are not on the balance sheet");
+});
+
 test("a wrong future value changes nothing that was known before", () => {
   const all = [...year(), report()];
   const before = rowsOf(all, ...none);

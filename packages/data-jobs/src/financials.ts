@@ -354,6 +354,7 @@ export function rowsOf(all: readonly Filed[], sheets: Sheets, covers: Readonly<R
   };
   const money = (a: Version, b: Version) => filed[a.filing]!.currency === filed[b.filing]!.currency;
 
+  let lastCover = 0;
   filed.forEach((f, filing) => {
     const sheet = sheets.get(f.accession);
     const told: Array<[Figure, Picked]> = (Object.entries(f.figures) as Array<[Figure, Picked]>).slice();
@@ -406,7 +407,10 @@ export function rowsOf(all: readonly Filed[], sheets: Sheets, covers: Readonly<R
 
     const cover = covers[f.accession];
     // With several classes the cover can name one of them only.
-    const count = cover && (!f.classes || Math.abs(cover[1] / f.classes - 1) < 0.1) ? cover : !cover && !f.classes && f.issued ? ([endOf(f.end), f.issued] as const) : null;
+    // The balance sheet can count otherwise than the cover, without shares a trust holds: far from the last cover it is unknown.
+    const near = !lastCover || (f.issued && Math.abs(f.issued / lastCover - 1) < 0.1);
+    const count = cover && (!f.classes || Math.abs(cover[1] / f.classes - 1) < 0.1) ? cover : !cover && !f.classes && f.issued && near ? ([endOf(f.end), f.issued] as const) : null;
+    if (cover) lastCover = cover[1];
     if (count && count[0] <= f.filed) {
       const end = Date.parse(count[0]) / 86_400_000;
       const old = get("shares", end, 0);

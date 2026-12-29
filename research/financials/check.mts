@@ -87,7 +87,15 @@ function byWords(is: Page | null, cf: Page | null, bs: Page | null): Partial<Rec
 const page = async (cik: number, accession: string, n: number): Promise<string | null> => {
   const at = path.join(folder, `${accession}-R${n}.htm`);
   if (fs.existsSync(at)) return fs.readFileSync(at, "utf8") || null;
-  const html = await get(`https://www.sec.gov/Archives/edgar/data/${cik}/${accession.replaceAll("-", "")}/R${n}.htm`);
+  let html: string | null;
+  try {
+    html = await get(`https://www.sec.gov/Archives/edgar/data/${cik}/${accession.replaceAll("-", "")}/R${n}.htm`);
+  } catch (err) {
+    // SEC's own trouble with one page: named above the table and not kept, so that the next run asks again.
+    if (!(err instanceof Error && err.message.startsWith("HTTP 5"))) throw err;
+    lines.push(`NOT GIVEN | ${err.message}`);
+    return null;
+  }
   fs.writeFileSync(at, html ?? "");
   return html;
 };
