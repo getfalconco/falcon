@@ -15,7 +15,8 @@ const LIMITS: readonly { asks: RegExp; most: number }[] = [
 /** So many visitors are remembered; the oldest goes first. */
 const REMEMBERED = 10_000;
 
-const counts = new Map<string, { n: number; until: number }>();
+/** Pages, routes and actions are built apart: one count for all of them. */
+const counts = ((globalThis as { falconAsked?: Map<string, { n: number; until: number }> }).falconAsked ??= new Map());
 
 /** Whether this visitor may ask that now. Somebody whose address is not known is not held back: they would all be one. */
 export function mayAsk(visitor: string | null, method: string, url: string, now = Date.now()): boolean {
