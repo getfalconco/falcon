@@ -1,0 +1,1102 @@
+{
+ "days": [
+  "2025-01-06",
+  "2025-09-29"
+ ],
+ "rows": 177284,
+ "unclear": 307,
+ "early": 2002,
+ "reasons": {
+  "below a dollar": 15628,
+  "too few sessions": 6155,
+  "fund": 5113,
+  "shell": 3007,
+  "unclear split": 1136,
+  "takeover": 1057,
+  "not traded": 401
+ },
+ "tried": [
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.5,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0831259
+  },
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.3,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0831451
+  },
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.7,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0831857
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.5,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0832022
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.7,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0832066
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.3,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0832192
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.7,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0832307
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.5,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0832336
+  },
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.5,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0832367
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.3,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0832477
+  },
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.3,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0832506
+  },
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.7,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0832783
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.5,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0832996
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.7,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.083302
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.3,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0833126
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.7,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0833243
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.5,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0833258
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.3,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0833364
+  },
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.5,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0835451
+  },
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.3,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0835454
+  },
+  {
+   "measure": "size",
+   "half": 21,
+   "recent": 0.7,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0835799
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.5,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0835891
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.3,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0835917
+  },
+  {
+   "measure": "size",
+   "half": 42,
+   "recent": 0.7,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0835962
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.5,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0836023
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.3,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0836075
+  },
+  {
+   "measure": "size",
+   "half": 63,
+   "recent": 0.7,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0836079
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.5,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0839768
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.3,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.083988
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.7,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0839989
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.5,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0840189
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.7,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0840266
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.3,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0840376
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.7,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0840411
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.5,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0840464
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.3,
+   "pull": 120,
+   "middle": "formula",
+   "loss": 0.0840622
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.5,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0840955
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.3,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0841109
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.7,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0841416
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.5,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0841528
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.7,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0841572
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.3,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0841735
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.7,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0841777
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.5,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0841836
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.3,
+   "pull": 60,
+   "middle": "formula",
+   "loss": 0.0842057
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.3,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0844844
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.5,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.084499
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.5,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0845335
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.7,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.084555
+  },
+  {
+   "measure": "square",
+   "half": 42,
+   "recent": 0.3,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.084556
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.7,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0845638
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.5,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0845662
+  },
+  {
+   "measure": "square",
+   "half": 63,
+   "recent": 0.3,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0845954
+  },
+  {
+   "measure": "square",
+   "half": 21,
+   "recent": 0.7,
+   "pull": 30,
+   "middle": "formula",
+   "loss": 0.0846034
+  }
+ ],
+ "shape": {
+  "oneForAll": 0.0831259,
+  "bySize": 0.0831489
+ },
+ "middle": {
+  "formula": 0.0831259,
+  "close": 0.0835119,
+  "difference": -0.000385987,
+  "interval": [
+   -0.00153014,
+   0.000682496
+  ]
+ },
+ "chosen": {
+  "measure": "size",
+  "half": 21,
+  "recent": 0.5,
+  "pull": 30,
+  "middle": "close",
+  "shape": "all"
+ },
+ "v1": {
+  "all": {
+   "n": 177284,
+   "in50": 0.499774,
+   "in80": 0.796693,
+   "loss": 0.0835119,
+   "above": 0.506199
+  },
+  "intervals": {
+   "in50": [
+    0.459817,
+    0.535459
+   ],
+   "in80": [
+    0.756847,
+    0.829218
+   ],
+   "loss": [
+    0.0785462,
+    0.089296
+   ]
+  },
+  "ratioLoss": 0.0896749,
+  "today": {
+   "n": 161339,
+   "in50": 0.499854,
+   "in80": 0.800011,
+   "loss": 0.0813214,
+   "above": 0.506028
+  },
+  "size": {
+   "large": {
+    "n": 33389,
+    "in50": 0.492647,
+    "in80": 0.805595,
+    "loss": 0.0474923,
+    "above": 0.554075
+   },
+   "mid": {
+    "n": 37837,
+    "in50": 0.483971,
+    "in80": 0.793271,
+    "loss": 0.0599309,
+    "above": 0.521923
+   },
+   "small": {
+    "n": 48787,
+    "in50": 0.493656,
+    "in80": 0.792568,
+    "loss": 0.0783034,
+    "above": 0.520016
+   },
+   "tiny": {
+    "n": 57271,
+    "in50": 0.519582,
+    "in80": 0.79728,
+    "loss": 0.124527,
+    "above": 0.45613
+   }
+  },
+  "sector": {
+   "Communication Services": {
+    "n": 5268,
+    "in50": 0.494115,
+    "in80": 0.789294,
+    "loss": 0.0787995,
+    "above": 0.481207
+   },
+   "Consumer Discretionary": {
+    "n": 19361,
+    "in50": 0.476473,
+    "in80": 0.782088,
+    "loss": 0.0863554,
+    "above": 0.468313
+   },
+   "Consumer Staples": {
+    "n": 6524,
+    "in50": 0.483906,
+    "in80": 0.79675,
+    "loss": 0.0763868,
+    "above": 0.415696
+   },
+   "Energy": {
+    "n": 5382,
+    "in50": 0.533259,
+    "in80": 0.816983,
+    "loss": 0.0698991,
+    "above": 0.490152
+   },
+   "Financials": {
+    "n": 27516,
+    "in50": 0.549753,
+    "in80": 0.845399,
+    "loss": 0.0601075,
+    "above": 0.547899
+   },
+   "Health Care": {
+    "n": 32998,
+    "in50": 0.486878,
+    "in80": 0.771107,
+    "loss": 0.114793,
+    "above": 0.502152
+   },
+   "Industrials": {
+    "n": 28370,
+    "in50": 0.477758,
+    "in80": 0.778322,
+    "loss": 0.0851975,
+    "above": 0.511984
+   },
+   "Information Technology": {
+    "n": 26579,
+    "in50": 0.480755,
+    "in80": 0.786297,
+    "loss": 0.0915156,
+    "above": 0.493773
+   },
+   "Materials": {
+    "n": 11328,
+    "in50": 0.44209,
+    "in80": 0.757857,
+    "loss": 0.0812185,
+    "above": 0.583863
+   },
+   "Real Estate": {
+    "n": 9108,
+    "in50": 0.57971,
+    "in80": 0.864954,
+    "loss": 0.0451305,
+    "above": 0.433904
+   },
+   "Utilities": {
+    "n": 4850,
+    "in50": 0.604948,
+    "in80": 0.865155,
+    "loss": 0.045639,
+    "above": 0.603711
+   }
+  },
+  "month": {
+   "2025-01": {
+    "n": 18235,
+    "in50": 0.315986,
+    "in80": 0.604552,
+    "loss": 0.110966,
+    "above": 0.201536
+   },
+   "2025-02": {
+    "n": 18132,
+    "in50": 0.487701,
+    "in80": 0.795996,
+    "loss": 0.080889,
+    "above": 0.308515
+   },
+   "2025-03": {
+    "n": 22384,
+    "in50": 0.572507,
+    "in80": 0.851546,
+    "loss": 0.0718072,
+    "above": 0.515726
+   },
+   "2025-04": {
+    "n": 17774,
+    "in50": 0.448464,
+    "in80": 0.761899,
+    "loss": 0.0862211,
+    "above": 0.774333
+   },
+   "2025-05": {
+    "n": 18053,
+    "in50": 0.572813,
+    "in80": 0.862073,
+    "loss": 0.0763919,
+    "above": 0.621614
+   },
+   "2025-06": {
+    "n": 22713,
+    "in50": 0.517589,
+    "in80": 0.822481,
+    "loss": 0.0798876,
+    "above": 0.642628
+   },
+   "2025-07": {
+    "n": 18376,
+    "in50": 0.529713,
+    "in80": 0.82069,
+    "loss": 0.0798582,
+    "above": 0.524761
+   },
+   "2025-08": {
+    "n": 18426,
+    "in50": 0.526104,
+    "in80": 0.819223,
+    "loss": 0.0823851,
+    "above": 0.488929
+   },
+   "2025-09": {
+    "n": 23191,
+    "in50": 0.503902,
+    "in80": 0.808978,
+    "loss": 0.0860786,
+    "above": 0.46117
+   }
+  }
+ },
+ "a": {
+  "all": {
+   "n": 177284,
+   "in50": 0.498054,
+   "in80": 0.795142,
+   "loss": 0.0890067,
+   "above": 0.506199
+  },
+  "intervals": {
+   "in50": [
+    0.459092,
+    0.532414
+   ],
+   "in80": [
+    0.764705,
+    0.821774
+   ],
+   "loss": [
+    0.0835586,
+    0.0952
+   ]
+  },
+  "ratioLoss": 0.0945252,
+  "today": {
+   "n": 161339,
+   "in50": 0.500456,
+   "in80": 0.800408,
+   "loss": 0.0866193,
+   "above": 0.506028
+  },
+  "size": {
+   "large": {
+    "n": 33389,
+    "in50": 0.654108,
+    "in80": 0.922759,
+    "loss": 0.0528892,
+    "above": 0.554075
+   },
+   "mid": {
+    "n": 37837,
+    "in50": 0.558078,
+    "in80": 0.871264,
+    "loss": 0.0635291,
+    "above": 0.521923
+   },
+   "small": {
+    "n": 48787,
+    "in50": 0.484596,
+    "in80": 0.796073,
+    "loss": 0.0824475,
+    "above": 0.520016
+   },
+   "tiny": {
+    "n": 57271,
+    "in50": 0.378883,
+    "in80": 0.669658,
+    "loss": 0.132483,
+    "above": 0.45613
+   }
+  },
+  "sector": {
+   "Communication Services": {
+    "n": 5268,
+    "in50": 0.489939,
+    "in80": 0.816819,
+    "loss": 0.0820214,
+    "above": 0.481207
+   },
+   "Consumer Discretionary": {
+    "n": 19361,
+    "in50": 0.464026,
+    "in80": 0.792211,
+    "loss": 0.0906787,
+    "above": 0.468313
+   },
+   "Consumer Staples": {
+    "n": 6524,
+    "in50": 0.564531,
+    "in80": 0.850092,
+    "loss": 0.081995,
+    "above": 0.415696
+   },
+   "Energy": {
+    "n": 5382,
+    "in50": 0.529543,
+    "in80": 0.836306,
+    "loss": 0.0728904,
+    "above": 0.490152
+   },
+   "Financials": {
+    "n": 27516,
+    "in50": 0.649622,
+    "in80": 0.890355,
+    "loss": 0.0673173,
+    "above": 0.547899
+   },
+   "Health Care": {
+    "n": 32998,
+    "in50": 0.369628,
+    "in80": 0.677162,
+    "loss": 0.12097,
+    "above": 0.502152
+   },
+   "Industrials": {
+    "n": 28370,
+    "in50": 0.487346,
+    "in80": 0.799648,
+    "loss": 0.0906168,
+    "above": 0.511984
+   },
+   "Information Technology": {
+    "n": 26579,
+    "in50": 0.4183,
+    "in80": 0.750969,
+    "loss": 0.095891,
+    "above": 0.493773
+   },
+   "Materials": {
+    "n": 11328,
+    "in50": 0.424876,
+    "in80": 0.775159,
+    "loss": 0.0847351,
+    "above": 0.583863
+   },
+   "Real Estate": {
+    "n": 9108,
+    "in50": 0.738142,
+    "in80": 0.939174,
+    "loss": 0.0525349,
+    "above": 0.433904
+   },
+   "Utilities": {
+    "n": 4850,
+    "in50": 0.751959,
+    "in80": 0.918144,
+    "loss": 0.0541441,
+    "above": 0.603711
+   }
+  },
+  "month": {
+   "2025-01": {
+    "n": 18235,
+    "in50": 0.335399,
+    "in80": 0.659336,
+    "loss": 0.117474,
+    "above": 0.201536
+   },
+   "2025-02": {
+    "n": 18132,
+    "in50": 0.491562,
+    "in80": 0.800132,
+    "loss": 0.0860556,
+    "above": 0.308515
+   },
+   "2025-03": {
+    "n": 22384,
+    "in50": 0.551287,
+    "in80": 0.843058,
+    "loss": 0.0756337,
+    "above": 0.515726
+   },
+   "2025-04": {
+    "n": 17774,
+    "in50": 0.405255,
+    "in80": 0.734781,
+    "loss": 0.092519,
+    "above": 0.774333
+   },
+   "2025-05": {
+    "n": 18053,
+    "in50": 0.534426,
+    "in80": 0.830388,
+    "loss": 0.0808787,
+    "above": 0.621614
+   },
+   "2025-06": {
+    "n": 22713,
+    "in50": 0.521331,
+    "in80": 0.816977,
+    "loss": 0.0847645,
+    "above": 0.642628
+   },
+   "2025-07": {
+    "n": 18376,
+    "in50": 0.545168,
+    "in80": 0.819928,
+    "loss": 0.0855624,
+    "above": 0.524761
+   },
+   "2025-08": {
+    "n": 18426,
+    "in50": 0.535548,
+    "in80": 0.817866,
+    "loss": 0.0881738,
+    "above": 0.488929
+   },
+   "2025-09": {
+    "n": 23191,
+    "in50": 0.532534,
+    "in80": 0.811522,
+    "loss": 0.0930186,
+    "above": 0.46117
+   }
+  }
+ },
+ "b": {
+  "all": {
+   "n": 177284,
+   "in50": 0.49991,
+   "in80": 0.79662,
+   "loss": 0.084557,
+   "above": 0.506199
+  },
+  "intervals": {
+   "in50": [
+    0.459205,
+    0.536806
+   ],
+   "in80": [
+    0.755032,
+    0.832404
+   ],
+   "loss": [
+    0.0796156,
+    0.0902655
+   ]
+  },
+  "ratioLoss": 0.0918489,
+  "today": {
+   "n": 161339,
+   "in50": 0.499588,
+   "in80": 0.799441,
+   "loss": 0.082329,
+   "above": 0.506028
+  },
+  "size": {
+   "large": {
+    "n": 33389,
+    "in50": 0.481775,
+    "in80": 0.800054,
+    "loss": 0.0476453,
+    "above": 0.554075
+   },
+   "mid": {
+    "n": 37837,
+    "in50": 0.475461,
+    "in80": 0.787325,
+    "loss": 0.0602729,
+    "above": 0.521923
+   },
+   "small": {
+    "n": 48787,
+    "in50": 0.490909,
+    "in80": 0.791891,
+    "loss": 0.0787851,
+    "above": 0.520016
+   },
+   "tiny": {
+    "n": 57271,
+    "in50": 0.534302,
+    "in80": 0.804788,
+    "loss": 0.127037,
+    "above": 0.45613
+   }
+  },
+  "sector": {
+   "Communication Services": {
+    "n": 5268,
+    "in50": 0.5,
+    "in80": 0.798785,
+    "loss": 0.0798114,
+    "above": 0.481207
+   },
+   "Consumer Discretionary": {
+    "n": 19361,
+    "in50": 0.474356,
+    "in80": 0.777181,
+    "loss": 0.0872546,
+    "above": 0.468313
+   },
+   "Consumer Staples": {
+    "n": 6524,
+    "in50": 0.471183,
+    "in80": 0.78832,
+    "loss": 0.0777038,
+    "above": 0.415696
+   },
+   "Energy": {
+    "n": 5382,
+    "in50": 0.493868,
+    "in80": 0.791342,
+    "loss": 0.0702435,
+    "above": 0.490152
+   },
+   "Financials": {
+    "n": 27516,
+    "in50": 0.558693,
+    "in80": 0.849615,
+    "loss": 0.0606031,
+    "above": 0.547899
+   },
+   "Health Care": {
+    "n": 32998,
+    "in50": 0.498545,
+    "in80": 0.781169,
+    "loss": 0.117009,
+    "above": 0.502152
+   },
+   "Industrials": {
+    "n": 28370,
+    "in50": 0.479309,
+    "in80": 0.77804,
+    "loss": 0.0860606,
+    "above": 0.511984
+   },
+   "Information Technology": {
+    "n": 26579,
+    "in50": 0.490538,
+    "in80": 0.790022,
+    "loss": 0.0928759,
+    "above": 0.493773
+   },
+   "Materials": {
+    "n": 11328,
+    "in50": 0.422758,
+    "in80": 0.746116,
+    "loss": 0.0817249,
+    "above": 0.583863
+   },
+   "Real Estate": {
+    "n": 9108,
+    "in50": 0.551493,
+    "in80": 0.849912,
+    "loss": 0.0450504,
+    "above": 0.433904
+   },
+   "Utilities": {
+    "n": 4850,
+    "in50": 0.578144,
+    "in80": 0.856082,
+    "loss": 0.0455729,
+    "above": 0.603711
+   }
+  },
+  "month": {
+   "2025-01": {
+    "n": 18235,
+    "in50": 0.314724,
+    "in80": 0.603455,
+    "loss": 0.111651,
+    "above": 0.201536
+   },
+   "2025-02": {
+    "n": 18132,
+    "in50": 0.489135,
+    "in80": 0.79186,
+    "loss": 0.082039,
+    "above": 0.308515
+   },
+   "2025-03": {
+    "n": 22384,
+    "in50": 0.558837,
+    "in80": 0.843728,
+    "loss": 0.0727988,
+    "above": 0.515726
+   },
+   "2025-04": {
+    "n": 17774,
+    "in50": 0.418758,
+    "in80": 0.72471,
+    "loss": 0.0875657,
+    "above": 0.774333
+   },
+   "2025-05": {
+    "n": 18053,
+    "in50": 0.551044,
+    "in80": 0.847449,
+    "loss": 0.0772797,
+    "above": 0.621614
+   },
+   "2025-06": {
+    "n": 22713,
+    "in50": 0.519967,
+    "in80": 0.825739,
+    "loss": 0.0809002,
+    "above": 0.642628
+   },
+   "2025-07": {
+    "n": 18376,
+    "in50": 0.548324,
+    "in80": 0.83892,
+    "loss": 0.0809664,
+    "above": 0.524761
+   },
+   "2025-08": {
+    "n": 18426,
+    "in50": 0.539455,
+    "in80": 0.832628,
+    "loss": 0.0835595,
+    "above": 0.488929
+   },
+   "2025-09": {
+    "n": 23191,
+    "in50": 0.530033,
+    "in80": 0.831659,
+    "loss": 0.0871493,
+    "above": 0.46117
+   }
+  }
+ },
+ "againstA": {
+  "difference": -0.00549477,
+  "interval": [
+   -0.00604405,
+   -0.00492627
+  ]
+ },
+ "againstB": {
+  "difference": -0.00104514,
+  "interval": [
+   -0.00113056,
+   -0.0009567
+  ]
+ }
+}
