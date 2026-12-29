@@ -428,8 +428,8 @@
 "Telesat Corporation shareholders"
 ],
 "ANL year debt": [
-"wrong",
-"24,582 thousand of Interest-bearing bank borrowings are on the sheet; the file has 0"
+"right",
+"24,582 thousand; 0 before the rules for debt were mended"
 ],
 "AZ year eps": [
 "unknown",
@@ -438,5 +438,9 @@
 "TFPM year operatingCash": [
 "right",
 "the line Operating cash flow"
+],
+"LGVN quarter debt": [
+"unknown",
+"778 thousand from the sale of future income"
 ]
 }

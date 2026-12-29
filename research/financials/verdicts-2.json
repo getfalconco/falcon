@@ -390,5 +390,13 @@
 "ATGL year debt": [
 "unknown",
 "a borrowing without its amount"
+],
+"PCAR year debt": [
+"unknown",
+"the debt of the lending business stands in a part of the page that is not read here"
+],
+"PCAR quarter debt": [
+"unknown",
+"the debt of the lending business stands in a part of the page that is not read here"
 ]
 }

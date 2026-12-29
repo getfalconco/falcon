@@ -7,6 +7,7 @@ as it was first filed, with the filing's time and address. Free data; no price i
 - `packages/data-jobs/src/financials.ts` reads SEC's files, picks the lines and writes `financials.bin` (laid out in `PACK.md`).
 - `apps/web/lib/falcon/financials.ts` is the only reader for the site.
 - Here: `draw.ts` drew the companies for the check, `check.mts` compares, `verdicts-*.json` holds what was decided by eye.
+  `debt.mts` draws and reads for the check of debt alone.
 
 ## Where it comes from
 
@@ -50,7 +51,7 @@ is one part of several.
 | Net income | `NetIncomeLoss`, `ProfitLossAttributableToOwnersOfParent`; else `ProfitLoss`, less the part of others in its subsidiaries when there is one; else `NetIncomeLossAvailableToCommonStockholdersBasic` without preferred dividends | What belongs to the company's own shareholders, before preferred dividends |
 | Earnings per share | `EarningsPerShareDiluted`, `EarningsPerShareBasicAndDiluted`, the two of the international rules; `EarningsPerShareBasic` when its words say "diluted"; of continuing operations only where there are no others | Not when the words are "net investment income": some funds put that under this tag |
 | Cash from operations | `NetCashProvidedByUsedInOperatingActivities`, `CashFlowsFromUsedInOperatingActivities`; of continuing operations only where there are no others | |
-| Capital spending | `PaymentsToAcquirePropertyPlantAndEquipment`, `PaymentsToAcquireProductiveAssets`, the one of the international rules; alone: seven others and own lines for property or equipment | The company's line for property and equipment; at some it holds software or other assets too. Unknown when a second line of that kind has over 2% of the first. Not a line for software alone, companies or oil fields bought, or things to be leased out |
+| Capital spending | `PaymentsToAcquirePropertyPlantAndEquipment`, `PaymentsToAcquireProductiveAssets`, the one of the international rules; alone: seven others and own lines for property or equipment | Property, equipment and similar long-lived things, as the company's own line has it: at some it holds software or other assets too. Unknown when a second line of that kind has over 2% of the first. Not a line for software alone, companies or oil fields bought, or things to be leased out |
 | Cash, debt | the whole balance sheet, by `amounts` in `balance.ts` | One way of counting on the whole site. PACK.md has its rules |
 | Equity | `StockholdersEquity`, `EquityAttributableToOwnersOfParent`, `PartnersCapital`, `MembersEquity`, `AssetsNet`; else the total, less the part of others when there is one | Of the company's own shareholders, like net income |
 | Shares | the cover (`EntityCommonStockSharesOutstanding`), `CommonStockSharesOutstanding` | |
@@ -68,6 +69,9 @@ on which the two did not agree was looked at by eye in the filing, and what was 
 
 "Unknown" is a figure the filing has and the file does not. "Not there" is one the filing does not have, or one left out by
 rule (banks, insurers, funds).
+
+The tables below are from the file of 28 December 2026, before the rules for debt were mended (see "Debt, mended"). The test of
+the projection ran on that file too, not on the one after it.
 
 ### The unbiased table: the first run of draw 4
 
@@ -92,8 +96,8 @@ no rule, no line of `check.mts` and no figure was changed after it. This is the 
 In all 1,071 right, 1 wrong and 34 unknown. No figure is below 97%, so none is held back; `HIDDEN` in `financials.ts` is
 where one would be named.
 
-- **Wrong:** debt of ANL's year. The sheet has 24,582 thousand of "Interest-bearing bank borrowings", the file says 0 (see Limits).
-- **Capital spending is the company's own line, and some lines are wider than property and equipment.** At 7 of the 91 the words also name
+- **Wrong:** debt of ANL's year. The sheet has 24,582 thousand of "Interest-bearing bank borrowings", the file says 0. Right since the mending.
+- **Capital spending is the company's own line, and that is its meaning here.** At 7 of the 91 the words also name
   software or other assets: CRWV, HSY and TTGT (both reports each) and VIV. The numbers are those of the filing, so they
   count as right, as in the draws before. Who wants property and equipment alone has 84 of 91, 92.3%, and 82 of 89, 92.1%, for free cash flow.
 - LIQT's cash is the only cash line of its sheet, and its words say that restricted cash is in it.
@@ -129,10 +133,62 @@ This table flatters the rules that were mended on the draw itself. What was foun
   the covers before it count with them: 18% less from one report to the next. Without a cover the balance sheet now only
   counts when it is within 10% of the last cover. Draw 4 had no such miss. It costs some right ones: VMRK, whose shares
   doubled, is unknown until its cover is there.
-- Still wrong: debt of SBS and of ATXG (see Limits), and net income of SDOT's quarter, 3,003 instead of 3,002
+- Debt of SBS and of ATXG was wrong in this file and is right since the mending. Still wrong: net income of SDOT's quarter, 3,003 instead of 3,002
   thousand, for the filing's own statements differ.
 
-Two more checks, over all companies: nine or six months less the shorter period is the quarter as it was filed for
+### Debt, mended
+
+The rules are in `balance.ts`, and the workflow pack uses them as well. What changed:
+
+- "Interest-bearing loans and borrowings" are borrowings, no longer interest. "Interest-bearing liabilities" too when tagged as
+  borrowings, else unknown, for at some they hold leases.
+- "PPP" is a loan of the Paycheck Protection Program only when the words say loan or name the program. A public-private
+  partnership is none; "PPP" alone is unknown.
+- What is owed to related parties: SEC's files tell the sum and some of the parties by name beside it. When the names make the
+  sum, the sum counts. When not, the amount that makes the sheet's own total counts, and without one the line is unknown.
+- Debts that were left out: money lent against receivables, "Related party note", "Recourse", an own tag of debt under words
+  like "Long-term obligations". A total above its parts now counts once.
+- Unknown instead of zero or too little: borrowings in one sum with derivatives, "Financial obligations", "Liabilities for sales of
+  future royalties", "Other financial liabilities" of over 5% of the assets where nothing else is borrowed, and a debt line without an
+  amount when the rest of the sheet does not make its total.
+
+Before and after, over all 35,593 reports of the last two years (cash did not change in any):
+
+| Debt | Reports |
+| --- | --- |
+| The same | 35,201 |
+| Unknown, now a number | 95 |
+| Zero, now a number | 47 |
+| Zero, now unknown | 100 |
+| Another number | 116 (87 higher, 29 lower) |
+| A number, now unknown | 34 |
+
+The 392 are of 133 companies. The lines behind the change were looked at for every company, and 16 of the 41 where only the
+parties changed the number were drawn and read on SEC's pages: all 16 right. No number that was right is known to have become wrong. Some
+became unknown because of a line that says too little: a zero of TWG that may have been right, and LGVN's (778 thousand of
+sold income). In the newest sheet of 4,582 companies that are no lenders zero went from 1,228 to 1,189, unknown from 439 to 458.
+
+The look also showed that `check.mts` had let three of the drawn companies through: its words do not know "Accounts receivable
+financing" (VST), nor Charter's "Equipment installment plan financing facility", and it does not read the
+part of the page where PCAR has the debt of its lending business. VST and CHTR now have these lines in, PCAR is unknown and no longer zero.
+So the debt of draws 1 to 3 was right in 236 of 243, 97.1%, not in 241 as the table says. In draw 4 LGVN's zero had counted as
+right too.
+
+**An unseen check of debt alone.** Forty more companies by eight kinds of words on the newest sheet, five of each (four with
+"interest-bearing", for no more were left, and six with sold income), none from the earlier draws and none of the 133. Drawn and committed before a figure was looked at
+(`draw-debt.json`), and every sheet read by eye, not only where two readers differ (`verdicts-debt.json`): **30 right, 0 wrong, 10
+unknown.** The unknown ones: sold income (EDIT, BCRX, PTCT), financing under a word that does not say what it is (VFS, VSTM, LFWD,
+ARTW, CPAY), a part of long-term debt inside other liabilities (TSM), deposits (CASS). With none wrong of 30, up to about 10% can still be
+wrong. The rules that were mended do not touch these forty, so this measures the debt as a whole and not the mending. Two of them (POM, LEGN)
+are half-year reports, which only the workflow pack has.
+
+```bash
+node --import tsx research/financials/debt.mts read <financials.bin> research/financials/draw-debt.json <pages>
+```
+
+### Over all companies
+
+Two more checks: nine or six months less the shorter period is the quarter as it was filed for
 revenue in 98.8% of 35,663 cases, gross profit 98.2%, operating income 97.7%, net income 98.4%. Most of the rest are periods a company told
 anew. And of the years with nine months before them, 95.3% (free cash flow) to 99.0% (cash from operations) have a fourth quarter.
 
@@ -164,9 +220,7 @@ is "none", never an error.
 - A figure that is not there is unknown, not zero. A dash in a statement is also taken as unknown.
 - Before the pack's first day (July 2024) splits are not known. `inSharesOf` then only answers when the number of shares
   shows that there was none.
-- Debt, by three older rules in `balance.ts` that the workflow pack uses as well, so they were left as they are. "PPP" on a balance
-  sheet is always taken for a loan of the Paycheck Protection Program; at SBS it is a public-private partnership. And what is
-  owed to related parties is added up over the parties, also when one of them is only a part of another; at ATXG it counts twice.
-  And a line that begins with "Interest-bearing", like "Interest-bearing loans and borrowings", is taken for interest and not for a
-  borrowing. In the newest sheet of 5,294 companies this leaves 9 with no debt or far too little: AZN, BUD, IMCR, OTLY, APWC, SGHC,
-  RNW, ANL, AAPG. It is the worst kind of miss, for a zero looks like a fact.
+- Debt that is not counted, by rule: loans inside "liabilities held for sale", factoring, suppliers paid by a third party (inventory
+  financing, as at CDW, NSIT and PARR), overdrafts of the own cash book, what is "due to" a related party without the word
+  loan. A line in words no rule knows can still be missed, and then the debt is too small or zero.
+- Debt is unknown for a company that sold future income, also when the rest of its debt is clear.
