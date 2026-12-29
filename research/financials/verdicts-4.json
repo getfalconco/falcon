@@ -1,0 +1,442 @@
+{
+"CMS year netIncome": [
+"right",
+"of CMS Energy, before preferred dividends"
+],
+"CMS year eps": [
+"right",
+"the line Diluted Earnings Per Average Common Share"
+],
+"CMS year capitalSpending": [
+"unknown",
+"given only by kind, without a total"
+],
+"CMS year freeCash": [
+"unknown",
+"no total for capital spending"
+],
+"CMS year equity": [
+"right",
+"Total stockholders' equity, without the part of others"
+],
+"CMS year shares": [
+"right",
+"the parent, first on the cover"
+],
+"CMS quarter netIncome": [
+"right",
+"of CMS Energy, before preferred dividends"
+],
+"CMS quarter eps": [
+"right",
+"the line Diluted Earnings Per Average Common Share"
+],
+"CMS quarter equity": [
+"right",
+"Total stockholders' equity, without the part of others"
+],
+"CMS quarter shares": [
+"right",
+"on the balance sheet, of its own day"
+],
+"AMD year operatingCash": [
+"right",
+"the line of operating activity; for the year with the discontinued part"
+],
+"AMD year freeCash": [
+"right",
+"less Purchases of property and equipment"
+],
+"AMD quarter eps": [
+"right",
+"the line Diluted earnings per share"
+],
+"AMD quarter operatingCash": [
+"right",
+"the line of operating activity; for the year with the discontinued part"
+],
+"AMD quarter freeCash": [
+"right",
+"less Purchases of property and equipment"
+],
+"CRWV year netIncome": [
+"right",
+"the line Net loss, before what goes to preferred shares"
+],
+"MDLN quarter netIncome": [
+"unknown",
+"under a tag of its own"
+],
+"NVR year debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"NVR quarter operatingCash": [
+"right",
+"the line of operating activity"
+],
+"NVR quarter freeCash": [
+"right",
+"the line of operating activity"
+],
+"NVR quarter debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"FANG year capitalSpending": [
+"right",
+"Additions to oil and natural gas properties; property bought stands on a line of its own"
+],
+"FANG year freeCash": [
+"right",
+"Additions to oil and natural gas properties; property bought stands on a line of its own"
+],
+"FANG quarter capitalSpending": [
+"right",
+"Additions to oil and natural gas properties; property bought stands on a line of its own"
+],
+"FANG quarter freeCash": [
+"right",
+"Additions to oil and natural gas properties; property bought stands on a line of its own"
+],
+"PSA year netIncome": [
+"right",
+"allocable to Public Storage shareholders, before preferred distributions"
+],
+"PSA year capitalSpending": [
+"unknown",
+"several lines, by purpose"
+],
+"PSA year freeCash": [
+"unknown",
+"several lines, by purpose"
+],
+"PSA quarter netIncome": [
+"right",
+"allocable to Public Storage shareholders, before preferred distributions"
+],
+"PSA quarter capitalSpending": [
+"unknown",
+"several lines, by purpose"
+],
+"PSA quarter freeCash": [
+"unknown",
+"several lines, by purpose"
+],
+"HSY year capitalSpending": [
+"right",
+"the only line, Capital additions (including software)"
+],
+"HSY year freeCash": [
+"right",
+"the only line, Capital additions (including software)"
+],
+"HSY quarter capitalSpending": [
+"right",
+"the only line, Capital additions (including software)"
+],
+"HSY quarter freeCash": [
+"right",
+"the only line, Capital additions (including software)"
+],
+"JCI year operatingIncome": [
+"unknown",
+"the line is income from continuing operations, not operating income"
+],
+"JCI year eps": [
+"right",
+"the total under Diluted"
+],
+"JCI year operatingCash": [
+"unknown",
+"given only apart for continuing and discontinued operations"
+],
+"JCI year freeCash": [
+"unknown",
+"no total for cash from operations"
+],
+"JCI quarter operatingIncome": [
+"unknown",
+"the line is income from continuing operations, not operating income"
+],
+"JCI quarter eps": [
+"right",
+"the total under Diluted"
+],
+"JCI quarter operatingCash": [
+"unknown",
+"given only apart for continuing and discontinued operations"
+],
+"JCI quarter freeCash": [
+"unknown",
+"no total for cash from operations"
+],
+"TWST year debt": [
+"unknown",
+"a mixed line, Liability related to the sale of future revenue"
+],
+"TWST quarter debt": [
+"unknown",
+"a mixed line, Liability related to the sale of future revenue"
+],
+"SPG year operatingIncome": [
+"right",
+"the line Operating income before other items"
+],
+"SPG year netIncome": [
+"right",
+"without the part of others, before preferred dividends"
+],
+"SPG quarter operatingIncome": [
+"right",
+"the line Operating income before other items"
+],
+"SPG quarter netIncome": [
+"right",
+"without the part of others, before preferred dividends"
+],
+"XYZ year debt": [
+"right",
+"with the warehouse funding facilities"
+],
+"XYZ quarter revenue": [
+"right",
+"the line is only called Total"
+],
+"XYZ quarter debt": [
+"right",
+"with the warehouse funding facilities"
+],
+"FRNM year shares": [
+"unknown",
+"the classes on the balance sheet do not add up to the cover"
+],
+"ABAT year operatingIncome": [
+"right",
+"the line Net loss before other income (expense)"
+],
+"ABAT year debt": [
+"unknown",
+"only told in the notes"
+],
+"ABAT quarter operatingIncome": [
+"right",
+"the line Net loss before other income (expense)"
+],
+"FGI year equity": [
+"right",
+"without the part of others, which is negative"
+],
+"FGI quarter equity": [
+"right",
+"without the part of others, which is negative"
+],
+"XPON year netIncome": [
+"right",
+"the line Net loss"
+],
+"RC year operatingIncome": [
+"unknown",
+"the line is income from continuing operations, not operating income"
+],
+"RC year netIncome": [
+"right",
+"without the part of others, before preferred dividends"
+],
+"RC year debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"RC quarter operatingIncome": [
+"unknown",
+"the line is income from continuing operations, not operating income"
+],
+"RC quarter netIncome": [
+"right",
+"without the part of others, before preferred dividends"
+],
+"RC quarter debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"OEC year netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"LIQT year cash": [
+"right",
+"the only cash line; its words say that restricted cash is in it"
+],
+"LIQT year debt": [
+"right",
+"with the loan from a related party"
+],
+"LIQT quarter debt": [
+"right",
+"with the loan from a related party"
+],
+"RYM year debt": [
+"right",
+"with the debt to a related party"
+],
+"RYM quarter debt": [
+"right",
+"with the debt to a related party"
+],
+"LGVN quarter shares": [
+"unknown",
+"several classes, and SEC's figures do not have the cover"
+],
+"RAIL year netIncome": [
+"unknown",
+"under the tag of continuing operations"
+],
+"RAIL quarter netIncome": [
+"unknown",
+"under the tag of continuing operations"
+],
+"AHRT year capitalSpending": [
+"unknown",
+"several lines for real estate; my reader's line is another one"
+],
+"AHRT quarter capitalSpending": [
+"unknown",
+"several lines for real estate; my reader's line is another one"
+],
+"HDRN year netIncome": [
+"right",
+"the column of twelve months"
+],
+"LNZA year netIncome": [
+"right",
+"the line Net loss, or Net (loss) income"
+],
+"LNZA year equity": [
+"right",
+"Total shareholders' equity"
+],
+"LNZA quarter netIncome": [
+"right",
+"the line Net loss, or Net (loss) income"
+],
+"LNZA quarter equity": [
+"right",
+"Total shareholders' equity"
+],
+"HCI year netIncome": [
+"right",
+"after noncontrolling interests"
+],
+"HCI quarter netIncome": [
+"right",
+"after noncontrolling interests"
+],
+"ATLC year netIncome": [
+"right",
+"attributable to controlling interests, before preferred dividends"
+],
+"ATLC quarter netIncome": [
+"right",
+"attributable to controlling interests, before preferred dividends"
+],
+"KINS year netIncome": [
+"right",
+"the line Net income"
+],
+"KINS year equity": [
+"right",
+"Total stockholders' equity"
+],
+"KINS quarter netIncome": [
+"right",
+"the line Net income"
+],
+"GS year netIncome": [
+"right",
+"before preferred dividends"
+],
+"GS quarter netIncome": [
+"right",
+"before preferred dividends"
+],
+"SF year netIncome": [
+"right",
+"before preferred dividends"
+],
+"SF quarter netIncome": [
+"right",
+"before preferred dividends"
+],
+"SLQT year netIncome": [
+"right",
+"before preferred dividends"
+],
+"SLQT quarter netIncome": [
+"right",
+"before preferred dividends"
+],
+"PRK quarter equity": [
+"right",
+"attributable to the parent"
+],
+"UL year netIncome": [
+"right",
+"attributable to shareholders' equity"
+],
+"UL year eps": [
+"right",
+"the line Diluted earnings per share"
+],
+"UL year debt": [
+"unknown",
+"a mixed line, Financial liabilities"
+],
+"VIV year revenue": [
+"unknown",
+"under a tag for telecommunication services"
+],
+"VIV year netIncome": [
+"right",
+"of the parent's shareholders"
+],
+"VIV year capitalSpending": [
+"right",
+"the only line, Additions to PP&E, intangible assets and others"
+],
+"VIV year freeCash": [
+"right",
+"the only line, Additions to PP&E, intangible assets and others"
+],
+"VIV year equity": [
+"right",
+"without the part of others"
+],
+"VALE year operatingCash": [
+"unknown",
+"under a tag of its own"
+],
+"VALE year capitalSpending": [
+"unknown",
+"one line for property and intangible assets"
+],
+"VALE year freeCash": [
+"unknown",
+"one line for property and intangible assets"
+],
+"TSAT year netIncome": [
+"right",
+"Telesat Corporation shareholders"
+],
+"ANL year debt": [
+"wrong",
+"24,582 thousand of Interest-bearing bank borrowings are on the sheet; the file has 0"
+],
+"AZ year eps": [
+"unknown",
+"given only apart for continuing and discontinued operations"
+],
+"TFPM year operatingCash": [
+"right",
+"the line Operating cash flow"
+]
+}
