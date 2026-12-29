@@ -14,11 +14,11 @@ const D = "2026-12-31T06:10:00.000Z";
 const HOUR = 3_600_000;
 
 /** A folder with pack A in it, a bucket, and a clock. */
-function setUp(mine: string | null = A) {
+function setUp(mine: string | null = A, patience?: number) {
   const root = mkdtempSync(path.join(os.tmpdir(), "packs-"));
   if (mine) writeFileSync(path.join(root, "pack.json"), JSON.stringify({ built: mine }));
   const bucket = new Map<string, Buffer>();
-  const t = { root, bucket, row: undefined as undefined | Awaited<ReturnType<Parameters<typeof packKeeper>[0]["newest"]>>, now: 1e12, fetched: 0, looked: 0, wrong: "", down: false };
+  const t = { root, bucket, row: undefined as undefined | Awaited<ReturnType<Parameters<typeof packKeeper>[0]["newest"]>>, now: 1e12, fetched: 0, looked: 0, wrong: "", down: false, hold: Promise.resolve() };
   const publish = (built: string) => {
     const files = Object.entries({ "pack.json": JSON.stringify({ built }), "prices.bin": `prices of ${built}` }).map(([name, text]) => {
       const url = `https://bucket.test/${built}/${name}?token=secret`;
@@ -29,6 +29,7 @@ function setUp(mine: string | null = A) {
   };
   const folder = packKeeper({
     root,
+    patience,
     now: () => t.now,
     newest: async () => {
       t.looked++;
@@ -38,6 +39,7 @@ function setUp(mine: string | null = A) {
     check: async (f) => assert.notEqual(JSON.parse(readFileSync(path.join(f, "pack.json"), "utf8")).built, t.wrong, "wrong inside"),
     http: (async (url: string) => {
       t.fetched++;
+      await t.hold;
       const body = bucket.get(url);
       return body ? new Response(new Uint8Array(body)) : new Response("no", { status: 404 });
     }) as typeof fetch,
@@ -60,15 +62,26 @@ async function logged(work: () => Promise<unknown>): Promise<string> {
   return said.join("\n");
 }
 
-test("a newer pack is fetched while the old one is still served, and is then in a folder of its own", async () => {
-  const { t, publish, folder, settle, base } = setUp();
+test("the first to ask gets the newer pack, which is in a folder of its own", async () => {
+  const { t, publish, folder, base } = setUp();
   publish(B);
-  assert.equal(await folder(), t.root, "nobody waits");
-  assert.equal(await settle(), name(B));
+  const both = await Promise.all([folder(), folder()]);
+  assert.deepEqual(both.map((f) => path.basename(f)), [name(B), name(B)]);
+  assert.deepEqual([t.looked, t.fetched], [1, 2]);
   assert.equal(readFileSync(path.join(t.root, name(B), "prices.bin"), "utf8"), `prices of ${B}`);
   assert.ok(existsSync(path.join(t.root, "pack.json")), "the old one is still there");
   assert.deepEqual(readdirSync(t.root).filter((n) => n.endsWith(".part")), []);
   assert.notEqual(base, name(B));
+});
+
+test("who has waited long enough gets the old pack, and the next one the newer", async () => {
+  const { t, publish, folder, settle } = setUp(A, 30);
+  publish(B);
+  let go = () => {};
+  t.hold = new Promise((resolve) => (go = resolve));
+  assert.equal(await folder(), t.root);
+  go();
+  assert.equal(await settle(), name(B));
 });
 
 test("it looks every ten minutes at most, and fetches nothing that is not newer", async () => {
@@ -122,9 +135,10 @@ test("the pack before the newest stays for whoever reads it, older ones go", asy
   assert.deepEqual(readdirSync(t.root).filter((n) => n !== "pack.json").sort(), [name(C), name(D)]);
 });
 
-test("with nothing to read at all it waits for the fetch", async () => {
-  const { t, publish, folder } = setUp(null);
+test("with nothing to read at all it waits for the fetch, however long", async () => {
+  const { t, publish, folder } = setUp(null, 1);
   publish(B);
+  t.hold = new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(await folder(), path.join(t.root, name(B)));
 });
 

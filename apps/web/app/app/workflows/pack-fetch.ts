@@ -4,6 +4,9 @@
  * minutes, when somebody asks for the page. A newer one is fetched beside the old one, checked, and put in place with
  * one rename: a reader has one of the two and never a mix. Whatever goes wrong, the old one stays.
  *
+ * Who asks waits for that, a few seconds once a day. Answering with the old one meanwhile left a day-old page open that
+ * nothing told of the new data, and Netlify stops a function as soon as it has answered, in the middle of a fetch.
+ *
  * Only for the server. It uses the read-only database role; the links open the files to whoever has them, so neither
  * they nor the database's address may be in a message.
  */
@@ -24,6 +27,8 @@ type Options = {
   check: (folder: string) => Promise<unknown>;
   http?: typeof fetch;
   now?: () => number;
+  /** So long somebody waits for a newer pack before they get the old one. */
+  patience?: number;
 };
 
 const EVERY_MS = 10 * 60_000;
@@ -39,7 +44,7 @@ const isPack = (name: string) => /^pack-\d{4}-\d\d-\d\dT[\d-]+Z$/.test(name);
 class Trouble extends Error {}
 const say = (e: unknown) => console.error("Workflows keeps its data, a newer set could not be used:", e instanceof Trouble ? e.message : e instanceof Error ? e.name : "unknown");
 
-export function packKeeper({ root, newest, check, http = fetch, now = Date.now }: Options) {
+export function packKeeper({ root, newest, check, http = fetch, now = Date.now, patience = 20_000 }: Options) {
   let lookedAt = -Infinity;
   let looking: Promise<void> | undefined;
   /** Built with a mistake: fetching it again would not help. */
@@ -76,13 +81,16 @@ export function packKeeper({ root, newest, check, http = fetch, now = Date.now }
     const part = path.join(root, `new-${name}-${process.pid}.part`);
     try {
       await mkdir(part, { recursive: true });
-      for (const f of row.files) {
+      const fetchOne = async (f: Row["files"][number]) => {
         const res = await http(f.url, { cache: "no-store", signal: AbortSignal.timeout(FETCH_MS) }).catch(() => null);
         if (!res?.ok) throw new Trouble(`${f.name} did not come (${res?.status ?? "no answer"})`);
         const body = await unpack(Buffer.from(await res.arrayBuffer()), { maxOutputLength: Math.max(1, f.bytes) }).catch(() => null);
         if (!body || body.length !== f.bytes || createHash("sha256").update(body).digest("hex") !== f.sha256) throw new Trouble(`${f.name} did not come whole`);
         await writeFile(path.join(part, f.name), body);
-      }
+      };
+      // All of them end before the folder is used or removed, also when one fails.
+      const failed = (await Promise.allSettled(row.files.map(fetchOne))).find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
       await check(part).catch((e) => {
         refused.add(name);
         throw new Trouble(`it is not as described: ${e instanceof Error ? e.message : "unknown"}`);
@@ -104,15 +112,18 @@ export function packKeeper({ root, newest, check, http = fetch, now = Date.now }
     if (name > (await current()).name && !refused.has(name)) await bring(row);
   }
 
-  /** The folder to read now. It never throws, and waits for a fetch only when there is nothing to read at all. */
+  /** The folder to read now. It never throws. Without anything to read it waits for the fetch however long that takes. */
   return async function packFolder(): Promise<string> {
     if (!looking && now() - lookedAt >= EVERY_MS) {
       lookedAt = now();
       looking = look().catch(say).finally(() => (looking = undefined));
     }
-    const { name, folder } = await current();
-    if (name || !looking) return folder;
-    await looking;
+    if (looking) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const enough = (await current()).name && new Promise((resolve) => (timer = setTimeout(resolve, patience)));
+      await (enough ? Promise.race([looking, enough]) : looking);
+      clearTimeout(timer);
+    }
     return (await current()).folder;
   };
 }
