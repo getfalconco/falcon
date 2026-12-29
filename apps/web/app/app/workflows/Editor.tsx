@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { fullDate, percent } from "../portfolio";
+import { track } from "../usage/track";
 import type { Controls } from "./Canvas";
 import FlowList from "./FlowList";
 import Menu, { below, opens, type MenuState } from "./Menu";
@@ -238,9 +239,10 @@ export default function Editor({ start }: { start: Workflow }) {
 
   const toggle = (from: Element) => {
     const now = timeNow();
-    if (on) return setWorkflow((w) => turnOff(w, now));
+    if (on) return track("workflow-off"), setWorkflow((w) => turnOff(w, now));
     if (gaps.length > 0) return showMissing(from);
     if (counting) return;
+    track("workflow-on");
     const { total } = counted!.run;
     const next = turnOn(withFlow(latest.current.workflow, flow, now), total, now);
     setWorkflow(next);

@@ -15,18 +15,21 @@ export function AccountProvider({ email, owner, children }: { email: string; own
   return <Account.Provider value={{ email, owner }}>{children}</Account.Provider>;
 }
 
-/** The last item of the rail. A plain form: signing out loads a new page, so nothing of the user stays in memory. */
-export function SignOut({ open }: { open: boolean }) {
+/** The bottom of the rail, with signing out as its last item. A plain form: signing out loads a new page, so nothing of the user stays in memory. */
+export function SignOut({ open, children }: { open: boolean; children?: ReactNode }) {
   const { email } = useAccount();
   return (
-    <form method="post" action="/auth/sign-out" className={styles.account}>
+    <div className={styles.account}>
       <p className={styles.email} title={email}>
         {email}
       </p>
-      <button type="submit" className={app.railItem} aria-label={`Sign out ${email}`} title={open ? undefined : `Sign out ${email}`}>
-        <HugeiconsIcon icon={Logout03Icon} size={20} strokeWidth={1.5} />
-        <span className={app.railLabel}>Sign out</span>
-      </button>
-    </form>
+      {children}
+      <form method="post" action="/auth/sign-out">
+        <button type="submit" className={app.railItem} aria-label={`Sign out ${email}`} title={open ? undefined : `Sign out ${email}`}>
+          <HugeiconsIcon icon={Logout03Icon} size={20} strokeWidth={1.5} />
+          <span className={app.railLabel}>Sign out</span>
+        </button>
+      </form>
+    </div>
   );
 }

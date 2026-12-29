@@ -31,11 +31,19 @@ const { accountUser, currentUser, requireUser, requireOwner } = require("../../l
 const { NextRequest } = require("next/server") as typeof import("next/server");
 
 let asked: string[] = [];
+/** What went to the database: only the usage notes do. */
+let noted: string[] = [];
+let database: "up" | "down" | "stuck" = "up";
 let account = { email: "tester@example.com", confirmed: true };
 const person = () => ({ id: "u", aud: "authenticated", email: account.email, email_confirmed_at: account.confirmed ? "2026-12-01T00:00:00Z" : null, app_metadata: {}, user_metadata: {}, created_at: "2026-12-01T00:00:00Z" });
 const session = () => ({ access_token: "a.b.c", refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: person() });
-globalThis.fetch = async (input) => {
+globalThis.fetch = async (input, init) => {
   const { pathname } = new URL(String(input));
+  if (pathname.startsWith("/rest/")) {
+    noted.push(`${pathname} ${init?.body} ${new Headers(init?.headers).get("authorization")}`);
+    if (database === "stuck") await new Promise((resolve) => setTimeout(resolve, 3000));
+    return database === "up" ? Response.json(true) : Response.json({ code: "57014" }, { status: 500 });
+  }
   asked.push(pathname.replace("/auth/v1/", ""));
   if (pathname.endsWith("/token")) return account.confirmed ? Response.json(session()) : Response.json({ code: 400, error_code: "email_not_confirmed", msg: "Email not confirmed" }, { status: 400 });
   if (pathname.endsWith("/verify")) return Response.json(session());
@@ -47,6 +55,8 @@ const PASSWORD = "Abcdefg1";
 
 beforeEach(() => {
   asked = [];
+  noted = [];
+  database = "up";
   jar.clear();
   account = { email: "tester@example.com", confirmed: true };
   delete process.env.FALCON_SIGNUPS;
@@ -97,6 +107,21 @@ test("invite: an address on the list signs up, any other gets the same answer an
   assert.deepEqual(await resendConfirmation("tester@example.com"), { sent: true });
   assert.deepEqual(await confirmEmail("tester@example.com", "123456", "/"), { goTo: "/" });
   assert.deepEqual(asked, ["signup", "resend", "verify"]);
+});
+
+test("signing in is noted for those who are let in, with their own session, and a database that is down or slow holds nobody back", async () => {
+  await signIn("tester@example.com", PASSWORD, "/");
+  assert.deepEqual(noted, ['/rest/v1/rpc/note_demo_usage {"event":"signed-in","page":null} Bearer a.b.c']);
+  database = "down";
+  assert.deepEqual(await signIn("tester@example.com", PASSWORD, "/"), { goTo: "/" });
+  database = "stuck";
+  const started = Date.now();
+  assert.deepEqual(await signIn("tester@example.com", PASSWORD, "/"), { goTo: "/" });
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(noted.length, 3);
+  account.email = "stranger@example.com";
+  assert.deepEqual(await signIn("stranger@example.com", PASSWORD, "/"), { goTo: "/" });
+  assert.equal(noted.length, 3, "a stranger's is not");
 });
 
 /** What Next throws to answer with a redirect or its 404 page. */

@@ -3,6 +3,7 @@ import { GeistSans } from "geist/font/sans";
 import { isOwner } from "@/lib/auth/owner";
 import { requireUser } from "@/lib/auth/server";
 import { read as readAny } from "@/lib/falcon/db";
+import { report } from "@/lib/report";
 import Frame from "../../Frame";
 import Rail from "../../Rail";
 import TopBar from "../../TopBar";
@@ -11,6 +12,7 @@ import data from "../../data/data.module.css";
 import { guarded } from "../../data/read";
 import { myHeldSymbols } from "../../events/my-held";
 import shared from "../../portfolio.module.css";
+import { SawError } from "../../usage/Usage";
 import { packNow } from "../../workflows/pack-files";
 import Company from "../Company";
 import { loadCompany, readShown, tickerIn } from "../load";
@@ -24,11 +26,7 @@ export const metadata: Metadata = {
 /** Asks who it is before every question, not only once for the page. */
 const read = guarded(requireUser, readAny);
 
-/** The code only, where there is one: a message can carry the database's address or the values that were asked for. */
-const failed = (what: string) => (error: Error & { code?: string }) => {
-  console.error(`company page, ${what}:`, error.code ?? error.message);
-  return null;
-};
+const failed = (what: string) => (error: unknown) => report(`Company page, ${what}`, error);
 
 function Notice({ heading, title, text }: { heading: string; title: string; text: string }) {
   return (
@@ -53,10 +51,16 @@ async function Content({ params, searchParams }: Props) {
   const ticker = tickerIn(params.ticker);
   const shown = readShown(searchParams);
   const [found, held] = await Promise.all([
-    ticker === null ? null : loadCompany({ ticker, page: shown.page, owner, query: read, pack: packNow, failed }).catch((e) => (failed("company")(e), "failed" as const)),
+    ticker === null ? null : loadCompany({ ticker, page: shown.page, owner, query: read, pack: packNow, failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
     ticker === null ? null : myHeldSymbols(read).catch(failed("open positions")),
   ]);
-  if (found === "failed") return <Notice heading="Company" title="Could not read the database" text="Nothing was changed. Reload the page in a moment." />;
+  if (found === "failed")
+    return (
+      <>
+        <SawError />
+        <Notice heading="Company" title="Could not read the database" text="Nothing was changed. Reload the page in a moment." />
+      </>
+    );
   if (ticker === null) return <Notice heading="Company" title="This is not a ticker" text="Search for a ticker or a name at the top." />;
   if (!found) return <Notice heading="Company" title={`No company with the ticker ${ticker.toUpperCase()}`} text="It may have another ticker now, or Falcon does not follow it. Search for its name at the top." />;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });

@@ -13,6 +13,8 @@ import type { DataState, Periods } from "./data";
 import { OLD_AFTER } from "./limits";
 import { EVENTS, ROLES, type EventType, type Offer, type Role } from "./model";
 import type { Ended, Filing, Pack, Report } from "./pack";
+import { kindOf } from "@/lib/alerts";
+import { tell } from "@/lib/report";
 import { packFolder } from "./pack-fetch";
 
 export const PACK_FOLDER = process.env.FALCON_WORKFLOW_DATA || path.join(process.cwd(), ".data", "workflows");
@@ -112,6 +114,7 @@ async function readOwn<K extends keyof Extras>(folder: string, m: Manifest, kind
     return f as unknown as Extras[K];
   } catch (e) {
     console.error(`Workflows cannot use ${kind}.json:`, e instanceof Error ? e.message : e);
+    await tell({ where: `Workflows, ${kind}.json cannot be used`, kind: kindOf(e) });
     return null;
   }
 }
@@ -309,7 +312,11 @@ function keeper<T>(read: (folder: string) => Promise<T>) {
     if (stamp === null) return null;
     if (kept?.stamp !== stamp) {
       // What is wrong is told in the server's own log, not on the page.
-      const value = read(folder).catch((e) => (console.error("Workflows cannot use its data:", e instanceof Error ? e.message : e), null));
+      const value = read(folder).catch(async (e) => {
+        console.error("Workflows cannot use its data:", e instanceof Error ? e.message : e);
+        await tell({ where: "Workflows, its data cannot be used", kind: kindOf(e) });
+        return null;
+      });
       kept = { stamp, value };
     }
     return kept.value;

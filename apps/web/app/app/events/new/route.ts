@@ -1,6 +1,7 @@
 /** How many events have come in since a page was made: GET with the page's own filters and `since`, its mark. Nothing but the number leaves the server. */
 import { currentUser, requireUser } from "@/lib/auth/server";
 import { read } from "@/lib/falcon/db";
+import { report } from "@/lib/report";
 import { guarded } from "../../data/read";
 import { readFilters } from "../filters";
 import { countNew, isMark } from "../read";
@@ -21,8 +22,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     return answer(200, { count: await countNew(guarded(requireUser, read), readFilters(params), since) });
   } catch (e) {
-    const { code, message } = e as Error & { code?: string };
-    console.error("events, new:", code ?? message);
+    await report("Events page, new ones", e);
     return answer(503, { problem: "Could not read the database" });
   }
 }

@@ -1,11 +1,14 @@
 "use server";
 
 import { cookies, headers } from "next/headers";
-import { joining } from "@/lib/auth/access";
+import { isLetIn, joining } from "@/lib/auth/access";
 import { accountUser, serverClient } from "@/lib/auth/server";
-import { sessionCookie } from "@/lib/auth/client";
+import { inTime, sessionCookie } from "@/lib/auth/client";
 import { CODE_LENGTH, codeDigits, codeProblem, isJustSent, passwordProblem, problemOf, readEmail, type AuthFailure, type Problem } from "@/lib/auth/messages";
 import { appOrigin, hostOf, safeNext } from "@/lib/auth/paths";
+import { kindOf } from "@/lib/alerts";
+import { tell } from "@/lib/report";
+import { noteUsage } from "@/lib/usage";
 import { RESET_COOKIE, RESET_SECONDS } from "./reset";
 
 /** `goTo` is a path on this host. `sent` means a code comes by email, or would if the address could get one. */
@@ -15,13 +18,17 @@ export type Answer = { goTo: string } | { sent: true } | { problem: Problem };
 const confirmUrl = () => `${appOrigin(hostOf(headers()))}/auth/confirm`;
 
 /** For the log: never the address, the password or the code. */
-const note = (what: string, { name, code, status }: AuthFailure) => console.error(`auth: ${what} failed`, { name, code, status });
+const note = (what: string, { name, code, status }: AuthFailure) => {
+  console.error(`auth: ${what} failed`, { name, code, status });
+  // Not waited for: how long an answer takes must not say whether an address has an account.
+  return tell({ where: `Sign-in pages, ${what}`, kind: kindOf({ name, code }) });
+};
 
 async function attempt(work: () => Promise<Answer>): Promise<Answer> {
   try {
     return await work();
   } catch (error) {
-    note("request", error as AuthFailure);
+    await note("request", error as AuthFailure);
     return { problem: "unavailable" };
   }
 }
@@ -32,13 +39,19 @@ function refusal(address: string): Answer | null {
   return may === "yes" ? null : may === "closed" ? { problem: "closed" } : { sent: true };
 }
 
+/** The usage note of a sign-in, for somebody who is let in. Nobody waits longer than a second for it. */
+async function noteSignIn(client: ReturnType<typeof serverClient>, user: { id: string; email?: string } | null) {
+  if (user && isLetIn({ id: user.id, email: user.email ?? "", verified: true }, process.env)) await inTime(noteUsage(client, "signed-in"), 1000).catch(() => null);
+}
+
 export async function signIn(email: string, password: string, next: string): Promise<Answer> {
   return attempt(async () => {
     const address = readEmail(email);
     if (!address) return { problem: "email" };
     if (typeof password !== "string" || !password) return { problem: "passwordMissing" };
-    const { error } = await serverClient().auth.signInWithPassword({ email: address, password });
-    if (!error) return { goTo: safeNext(next) };
+    const client = serverClient();
+    const { data, error } = await client.auth.signInWithPassword({ email: address, password });
+    if (!error) return await noteSignIn(client, data.user), { goTo: safeNext(next) };
     const problem = problemOf(error);
     if (problem !== "unconfirmed") return { problem };
     // Confirming is the last step of signing up.
@@ -110,8 +123,11 @@ export async function confirmEmail(email: string, code: string, next: string): P
     const refused = refusal(address);
     // Nobody got a code for an address that is not invited, so any code is a wrong one.
     if (refused) return "sent" in refused ? { problem: "code" } : refused;
-    const { error } = await serverClient().auth.verifyOtp({ email: address, token, type: "email" });
-    return error ? { problem: codeProblem(error) } : { goTo: safeNext(next) };
+    const client = serverClient();
+    const { data, error } = await client.auth.verifyOtp({ email: address, token, type: "email" });
+    if (error) return { problem: codeProblem(error) };
+    await noteSignIn(client, data.user);
+    return { goTo: safeNext(next) };
   });
 }
 
@@ -134,6 +150,7 @@ export async function resetPassword(email: string, code: string, password: strin
     const { data, error } = await client.auth.verifyOtp({ email: address, token, type: "recovery" });
     if (error || !data.user) return { problem: error ? codeProblem(error) : "other" };
     cookies().set(RESET_COOKIE, data.user.id, { ...sessionCookie(hostOf(headers())), maxAge: RESET_SECONDS });
+    await noteSignIn(client, data.user);
     return save(client, password);
   });
 }

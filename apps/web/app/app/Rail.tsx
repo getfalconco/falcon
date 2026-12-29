@@ -12,6 +12,7 @@ import { useState } from "react";
 import FalconMark from "./FalconMark";
 import { SignOut, useAccount } from "./SignOut";
 import styles from "./app.module.css";
+import Feedback from "./feedback/Feedback";
 
 /** Addresses as the app host has them (middleware.ts). */
 const PAGES = [
@@ -45,7 +46,9 @@ export default function Rail({ page = "Portfolio" }: { page?: (typeof PAGES)[num
           <span className={styles.railLabel}>{name}</span>
         </Link>
       ))}
-      <SignOut open={open} />
+      <SignOut open={open}>
+        <Feedback open={open} />
+      </SignOut>
     </nav>
   );
 }

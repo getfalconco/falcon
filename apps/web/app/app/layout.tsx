@@ -8,6 +8,7 @@ import NotOpen from "../account/NotOpen";
 import Shell from "../account/Shell";
 import Unavailable from "../account/Unavailable";
 import { AccountProvider } from "./SignOut";
+import Usage from "./usage/Usage";
 
 /** Personal pages are made for each request and never kept, whatever a page below says about itself. */
 export const dynamic = "force-dynamic";
@@ -28,5 +29,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <NotOpen email={user.email} />
       </Shell>
     );
-  return <AccountProvider email={user.email} owner={isOwner(user, process.env)}>{children}</AccountProvider>;
+  return (
+    <AccountProvider email={user.email} owner={isOwner(user, process.env)}>
+      {children}
+      <Usage />
+    </AccountProvider>
+  );
 }

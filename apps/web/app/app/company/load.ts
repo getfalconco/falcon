@@ -61,7 +61,7 @@ export function closesOf(pack: Pick<FilesPack, "days" | "first" | "length" | "st
 const filedDays = (query: Query, cik: string) =>
   query<Filed>("select (accepted_at at time zone 'America/New_York')::date::text as day, array_agg(distinct type) as types from falcon.events where cik = $1 group by 1 order by 1", [cik]);
 
-type Asked = { ticker: string; page: number; owner: boolean; query: Query; pack: () => Promise<FilesPack | null>; failed: (what: string) => (error: Error & { code?: string }) => null };
+type Asked = { ticker: string; page: number; owner: boolean; query: Query; pack: () => Promise<FilesPack | null>; failed: (what: string) => (error: unknown) => null | Promise<null> };
 
 /** Null when no company has this ticker. Throws when the database does not answer that. */
 export async function loadCompany({ ticker, page, owner, query, pack, failed }: Asked): Promise<CompanyData | null> {
