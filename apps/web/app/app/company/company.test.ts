@@ -15,7 +15,7 @@ import type { Time } from "../workflows/saved";
 import type { Placed } from "../workflows/together";
 import { DAYS, LAST, NONE, dayAt, market, moment, reports, row, series } from "./invented";
 import { loadCompany, readShown, tickerIn, type CompanyData } from "./load";
-import { closesOf, lastCloseOf } from "./prices";
+import { closesOf, lastCloseOf, pricedFacts } from "./prices";
 import { CAP, TESTED, fanOf, inTodaysShares, inWords, projectedOf } from "./projection";
 import { FORECAST_WARNING, forecastFor, moveAfter, releasesOf } from "./results";
 import { positionsIn, reactsOf, yoursOf } from "./yours";
@@ -266,6 +266,15 @@ test("the last close: its day, how far it is from earlier ones, and why a change
   assert.deepEqual(lastCloseOf(all(LAST - 60), DAYS[LAST]).changes[2], { name: "1 year", change: null, why: "Not traded then" });
   assert.equal(lastCloseOf(all(0, [LAST - 100]), DAYS[LAST]).changes[2].why, "Not known");
   assert.equal(lastCloseOf(all(0, [], LAST - 3), DAYS[LAST]).behind, "2026-12-24");
+});
+
+test("a year is the same at the top and in what stands out, also when it began on a day without trading", () => {
+  const began = dayAt("2025-12-24");
+  const files = market([{ close: (d) => (d === began ? NaN : d < began ? 40 : 50) }]);
+  const closes = closesOf(files, 0)!;
+  const top = lastCloseOf(closes, DAYS[LAST]).changes[2].change;
+  assert.equal(top, 0.25);
+  assert.equal(pricedFacts(files, 0, null, closes, []).year!.change, top);
 });
 
 test("results: the move from the close before to the first one after, also for a release before the open", () => {
