@@ -21,7 +21,7 @@ const WAIT = 6000;
  * Next keeps answers: `no-store` keeps them out of its cache, and a request with a signal is also not merged with an
  * earlier one for the same address, which would answer "no row yet" again after the row was made.
  */
-const ask: typeof fetch = (input, init) => fetch(input, { ...init, cache: "no-store", signal: init?.signal ?? AbortSignal.timeout(WAIT) });
+export const ask: typeof fetch = (input, init) => fetch(input, { ...init, cache: "no-store", signal: init?.signal ?? AbortSignal.timeout(WAIT) });
 
 export const sessionCookie = (host: string | null | undefined) => ({ path: "/", httpOnly: true, sameSite: "lax", secure: !isLocalApp(host) }) as const;
 

@@ -2,10 +2,13 @@
 
 import { cookies, headers } from "next/headers";
 import { joining } from "@/lib/auth/access";
+import { keepAgreement } from "@/lib/auth/agreement";
+import { evenly, isUp, noSooner } from "@/lib/auth/even";
 import { accountUser, serverClient } from "@/lib/auth/server";
-import { sessionCookie } from "@/lib/auth/client";
-import { CODE_LENGTH, codeDigits, codeProblem, isJustSent, passwordProblem, problemOf, readEmail, type AuthFailure, type Problem } from "@/lib/auth/messages";
-import { appOrigin, hostOf, safeNext } from "@/lib/auth/paths";
+import { sessionCookie, supabaseFor } from "@/lib/auth/client";
+import { CODE_LENGTH, codeDigits, codeProblem, isJustSent, isMixed, passwordProblem, problemOf, readEmail, type AuthFailure, type Problem } from "@/lib/auth/messages";
+import { PATH_HEADER, appOrigin, hostOf, safeNext } from "@/lib/auth/paths";
+import { isAgreed, type Ticks } from "@/lib/terms";
 import { RESET_COOKIE, RESET_SECONDS } from "./reset";
 
 /** `goTo` is a path on this host. `sent` means a code comes by email, or would if the address could get one. */
@@ -26,10 +29,15 @@ async function attempt(work: () => Promise<Answer>): Promise<Answer> {
   }
 }
 
-/** What an address that may not have an account gets to hear, or null for one that may. An invited one hears the same. */
-function refusal(address: string): Answer | null {
+/**
+ * Does `work` for an address that may have an account. Every other one hears the same after the same time, so nobody
+ * learns who is invited. That is why `work` says nothing of its own: what the service refuses is only in the log.
+ */
+async function quietly(address: string, work: () => Promise<{ goTo: string } | void>): Promise<Answer> {
   const may = joining(address, process.env);
-  return may === "yes" ? null : may === "closed" ? { problem: "closed" } : { sent: true };
+  if (may === "closed") return { problem: "closed" };
+  if (!(await isUp())) return { problem: "unavailable" };
+  return evenly<Answer>({ sent: true }, may === "yes" ? work().catch((error) => note("request", error as AuthFailure)) : null);
 }
 
 export async function signIn(email: string, password: string, next: string): Promise<Answer> {
@@ -42,76 +50,130 @@ export async function signIn(email: string, password: string, next: string): Pro
     const problem = problemOf(error);
     if (problem !== "unconfirmed") return { problem };
     // Confirming is the last step of signing up.
-    const refused = refusal(address);
-    if (refused) return refused;
-    // The password was right, so this may be told: the address still has to be confirmed.
-    const { error: unsent } = await sendCode(address);
-    if (!unsent || isJustSent(unsent)) return { sent: true };
-    note("sending a code", unsent);
-    return { problem: problemOf(unsent) };
+    return quietly(address, () => sendCode(address));
   });
 }
 
-const sendCode = (address: string) => serverClient().auth.resend({ type: "signup", email: address, options: { emailRedirectTo: confirmUrl() } });
+async function sendCode(address: string) {
+  const { error } = await serverClient().auth.resend({ type: "signup", email: address, options: { emailRedirectTo: confirmUrl() } });
+  if (error && !isJustSent(error)) note("sending a code", error);
+}
 
-export async function signUp(email: string, password: string, next: string): Promise<Answer> {
+export async function signUp(email: string, password: string, next: string, ticks: Ticks): Promise<Answer> {
   return attempt(async () => {
     const address = readEmail(email);
     if (!address) return { problem: "email" };
-    const weak = passwordProblem(password);
+    const weak = passwordProblem(password) ?? (isMixed(password) ? null : "passwordWeak");
     if (weak) return { problem: weak };
-    const refused = refusal(address);
-    if (refused) return refused;
-    const { data, error } = await serverClient().auth.signUp({ email: address, password, options: { emailRedirectTo: confirmUrl() } });
-    if (error && isJustSent(error)) return { sent: true };
-    if (error) {
-      note("sign-up", error);
-      return { problem: problemOf(error) };
-    }
-    // Without a session the address has to be confirmed first. For one that has an account the service answers the same.
-    return data.session ? { goTo: safeNext(next) } : { sent: true };
-  });
-}
-
-/**
- * A code for an address that is not confirmed yet, or for a forgotten password. Limits per address apply only to
- * those that have an account, so a refused email looks like a sent one and is only logged.
- */
-async function sendQuietly(email: string, send: (address: string) => Promise<{ error: AuthFailure | null }>): Promise<Answer> {
-  return attempt(async () => {
-    const address = readEmail(email);
-    if (!address) return { problem: "email" };
-    const { error } = await send(address);
-    if (error) {
-      note("sending a code", error);
-      const problem = problemOf(error);
-      if (problem === "tooMany" || problem === "unavailable") return { problem };
-    }
-    return { sent: true };
+    if (!isAgreed(ticks)) return { problem: "ticks" };
+    return quietly(address, async () => {
+      const client = serverClient();
+      const { data, error } = await client.auth.signUp({ email: address, password, options: { emailRedirectTo: confirmUrl() } });
+      if (error && !isJustSent(error)) note("sign-up", error);
+      // Without a session the address has to be confirmed first. For one that has an account the service answers the same.
+      if (!data.session) return;
+      await keepAgreement(client);
+      return { goTo: safeNext(next) };
+    });
   });
 }
 
 export async function resendConfirmation(email: string): Promise<Answer> {
-  const address = readEmail(email);
-  return (address && refusal(address)) || sendQuietly(email, sendCode);
-}
-
-export async function sendReset(email: string): Promise<Answer> {
-  return sendQuietly(email, (address) => serverClient().auth.resetPasswordForEmail(address, { redirectTo: confirmUrl() }));
-}
-
-/** The code from the sign-up email: it confirms the address and signs in. */
-export async function confirmEmail(email: string, code: string, next: string): Promise<Answer> {
   return attempt(async () => {
     const address = readEmail(email);
-    if (!address) return { problem: "email" };
-    const token = codeDigits(code);
-    if (token.length !== CODE_LENGTH) return { problem: "codeMissing" };
-    const refused = refusal(address);
-    // Nobody got a code for an address that is not invited, so any code is a wrong one.
-    if (refused) return "sent" in refused ? { problem: "code" } : refused;
-    const { error } = await serverClient().auth.verifyOtp({ email: address, token, type: "email" });
-    return error ? { problem: codeProblem(error) } : { goTo: safeNext(next) };
+    return address ? quietly(address, () => sendCode(address)) : { problem: "email" };
+  });
+}
+
+/** Limits per address apply only to those that have an account, so a refused email looks like a sent one and is only logged. */
+export async function sendReset(email: string): Promise<Answer> {
+  return noSooner(
+    attempt(async () => {
+      const address = readEmail(email);
+      if (!address) return { problem: "email" };
+      const { error } = await serverClient().auth.resetPasswordForEmail(address, { redirectTo: confirmUrl() });
+      if (error) {
+        note("sending a code", error);
+        const problem = problemOf(error);
+        if (problem === "tooMany" || problem === "unavailable") return { problem };
+      }
+      return { sent: true };
+    }),
+  );
+}
+
+/**
+ * The code from the sign-up email: it confirms the address and signs in. Only now is there a session that may write, so
+ * the ticks of the sign-up come once more with the code and are kept here. Without them the app asks on the first page.
+ */
+export async function confirmEmail(email: string, code: string, next: string, ticks: Ticks | null): Promise<Answer> {
+  return noSooner(
+    attempt(async () => {
+      const address = readEmail(email);
+      if (!address) return { problem: "email" };
+      const token = codeDigits(code);
+      if (token.length !== CODE_LENGTH) return { problem: "codeMissing" };
+      const may = joining(address, process.env);
+      if (may === "closed") return { problem: "closed" };
+      if (!(await isUp())) return { problem: "unavailable" };
+      // Nobody got a code for an address that is not invited, so any code is a wrong one.
+      if (may === "unlisted") return { problem: "code" };
+      const client = serverClient();
+      const { error } = await client.auth.verifyOtp({ email: address, token, type: "email" });
+      if (error) {
+        note("confirming", error);
+        return { problem: "code" };
+      }
+      if (isAgreed(ticks)) await keepAgreement(client);
+      return { goTo: safeNext(next) };
+    }),
+  );
+}
+
+/** For accounts that have not agreed to today's text (app/app/layout.tsx). */
+export async function agree(ticks: Ticks): Promise<Answer> {
+  return attempt(async () => {
+    if (!isAgreed(ticks)) return { problem: "ticks" };
+    const user = await accountUser();
+    if (user === "unknown") return { problem: "unavailable" };
+    if (!user) return { goTo: "/sign-in" };
+    return (await keepAgreement(serverClient())) ? { goTo: safeNext(headers().get(PATH_HEADER)) } : { problem: "notKept" };
+  });
+}
+
+/** The old app kept a photo of some accounts here. Storage has no foreign keys, and only its own address deletes files. */
+const PHOTOS = (userId: string) => ["png", "jpg", "webp"].map((type) => `${userId}/avatar.${type}`);
+
+/**
+ * Deletes the signed-in account and everything it has. The password signs in once more, on the side: the database
+ * (delete_my_account in supabase/migrations) deletes only for a session that began just now, and only that session's account.
+ */
+export async function deleteAccount(password: string, word: string): Promise<Answer> {
+  return attempt(async () => {
+    if (typeof word !== "string" || word.trim().toUpperCase() !== "DELETE") return { problem: "deleteWord" };
+    if (typeof password !== "string" || !password) return { problem: "passwordMissing" };
+    const user = await accountUser();
+    if (user === "unknown") return { problem: "unavailable" };
+    if (!user) return { goTo: "/sign-in" };
+    const host = hostOf(headers());
+    const proof = supabaseFor(host, { getAll: () => [], setAll: () => {} });
+    const { data, error } = await proof.auth.signInWithPassword({ email: user.email, password });
+    if (error) {
+      const problem = problemOf(error);
+      return { problem: problem === "wrong" ? "passwordWrong" : problem };
+    }
+    if (data.user.id !== user.id) return { problem: "other" };
+    const { error: kept } = await proof.rpc("delete_my_account");
+    if (kept) {
+      note("deleting the account", kept);
+      await proof.auth.signOut({ scope: "local" });
+      return { problem: "notDeleted" };
+    }
+    // The token still counts for a while, also for this.
+    const { error: photos } = await proof.storage.from("avatars").remove(PHOTOS(user.id));
+    if (photos) console.error("account: looking for an old photo failed");
+    for (const { name } of cookies().getAll()) if (name.startsWith("sb-") || name === RESET_COOKIE) cookies().set(name, "", { ...sessionCookie(host), maxAge: 0 });
+    return { goTo: "/account-deleted" };
   });
 }
 

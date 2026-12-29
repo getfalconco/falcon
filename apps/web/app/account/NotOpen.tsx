@@ -25,6 +25,10 @@ export default function NotOpen({ email }: { email: string | null }) {
       <p className={styles.other}>
         <a className={styles.link} href={waitlistUrl(hostOf(headers()))}>
           Go to the waitlist
+        </a>{" "}
+        or{" "}
+        <a className={styles.link} href="/account">
+          delete your account
         </a>
       </p>
     </Card>

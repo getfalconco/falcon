@@ -5,6 +5,7 @@ import ViewOffSlashIcon from "@hugeicons/core-free-icons/ViewOffSlashIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CODE_LENGTH, MESSAGES, codeDigits, type Problem } from "@/lib/auth/messages";
+import { TERMS_VERSION, type Ticks } from "@/lib/terms";
 import type { Answer } from "./actions";
 import styles from "./account.module.css";
 
@@ -38,7 +39,7 @@ export function useAnswer() {
   return { busy, problem, sent, run, reset };
 }
 
-export function Form({ button, busy, problem, onSubmit, children }: { button: string; busy: boolean; problem: Problem | null; onSubmit: (values: { email: string; password: string; code: string }) => void; children: ReactNode }) {
+export function Form({ button, busy, problem, onSubmit, children }: { button: string; busy: boolean; problem: Problem | null; onSubmit: (values: { email: string; password: string; code: string; word: string; ticks: Ticks }) => void; children: ReactNode }) {
   // Until the page is ready a submitted form would load it again and lose what was typed.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
@@ -46,7 +47,7 @@ export function Form({ button, busy, problem, onSubmit, children }: { button: st
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const text = (name: string) => String(values.get(name) ?? "");
-    onSubmit({ email: text("email"), password: text("password"), code: text("code") });
+    onSubmit({ email: text("email"), password: text("password"), code: text("code"), word: text("word"), ticks: { adult: values.has("adult"), terms: text("terms") || null } });
   };
   return (
     <form className={styles.form} method="post" noValidate onSubmit={submit}>
@@ -71,6 +72,31 @@ export function EmailField({ value }: { value?: string }) {
   );
 }
 
+/** The site's two pages, for a sign-up and for whoever has not agreed yet. The value is the version that was read. */
+export function TermsTicks({ termsHref, privacyHref }: { termsHref: string; privacyHref: string }) {
+  return (
+    <div className={styles.ticks}>
+      <label>
+        <input type="checkbox" name="adult" required />
+        <span>I am 18 or older</span>
+      </label>
+      <label>
+        <input type="checkbox" name="terms" value={TERMS_VERSION} required />
+        <span>
+          I have read the{" "}
+          <a className={styles.link} href={termsHref} target="_blank">
+            terms
+          </a>{" "}
+          and the{" "}
+          <a className={styles.link} href={privacyHref} target="_blank">
+            privacy page
+          </a>
+        </span>
+      </label>
+    </div>
+  );
+}
+
 /** Takes what a phone offers from the email, and a pasted "482 915". Hence no length limit on the field itself. */
 export function CodeField() {
   const id = useId();
@@ -79,6 +105,17 @@ export function CodeField() {
     <div className={styles.field}>
       <label htmlFor={id}>Code</label>
       <input id={id} name="code" className={styles.code} type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus required placeholder={"0".repeat(CODE_LENGTH)} value={code} onChange={(e) => setCode(codeDigits(e.target.value))} />
+    </div>
+  );
+}
+
+/** A word to type before something that cannot be undone. */
+export function WordField({ word }: { word: string }) {
+  const id = useId();
+  return (
+    <div className={styles.field}>
+      <label htmlFor={id}>Type {word}</label>
+      <input id={id} name="word" type="text" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} required />
     </div>
   );
 }
@@ -117,7 +154,7 @@ export function CodeHelp({ send, onChangeEmail }: { send: () => Promise<Answer>;
   );
 }
 
-export function PasswordField({ label = "Password", kind, hint, aside }: { label?: string; kind: "current-password" | "new-password"; hint?: string; aside?: ReactNode }) {
+export function PasswordField({ label = "Password", kind, hint, aside, focus }: { label?: string; kind: "current-password" | "new-password"; hint?: string; aside?: ReactNode; focus?: boolean }) {
   const id = useId();
   const [shown, setShown] = useState(false);
   return (
@@ -127,7 +164,7 @@ export function PasswordField({ label = "Password", kind, hint, aside }: { label
         {aside}
       </div>
       <div className={styles.password}>
-        <input id={id} name="password" type={shown ? "text" : "password"} autoComplete={kind} autoCapitalize="none" autoCorrect="off" spellCheck={false} required aria-describedby={hint ? `${id}-hint` : undefined} />
+        <input id={id} name="password" type={shown ? "text" : "password"} autoComplete={kind} autoCapitalize="none" autoCorrect="off" spellCheck={false} required autoFocus={focus} aria-describedby={hint ? `${id}-hint` : undefined} />
         <button type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? "Hide password" : "Show password"} title={shown ? "Hide password" : "Show password"}>
           <HugeiconsIcon icon={shown ? ViewOffSlashIcon : ViewIcon} size={18} strokeWidth={1.5} />
         </button>
