@@ -16,9 +16,9 @@ const NAMES = { profit: { name: "Price to earnings", loss: "No profit" }, sales:
 const times = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: n < 100 ? 1 : 0, maximumFractionDigits: n < 100 ? 1 : 0 });
 const nowOf = (now: Multiple, loss: string) => (now === null ? <td className={styles.unknown}>Not known</td> : now === "loss" ? <td>{loss}</td> : <Num>{times(now)}</Num>);
 
-export function ValuationTable({ valuation }: { valuation: Valuation }) {
+export function ValuationTable({ valuation, newer }: { valuation: Valuation; newer: string | null }) {
   if ("none" in valuation) return <Empty>{valuation.none}</Empty>;
-  const { rows, day, sector } = valuation;
+  const { rows, day, upTo, sector } = valuation;
   const past = rows.find((r) => r.past)?.past;
   return (
     <>
@@ -57,7 +57,7 @@ export function ValuationTable({ valuation }: { valuation: Valuation }) {
         ))}
       </Table>
       <Note>
-        All shares at the close of {fullDate(day)}, against the last 12 months that were reported by then. 20 means: the price of the whole company is 20 times a year&apos;s profit.
+        All shares at the close of {fullDate(day)}, against 12 months of its reports, up to {upTo}. {newer && `${newer} `}20 means: the price of the whole company is 20 times a year&apos;s profit.
         {past && ` Its own past: the middle, the lowest and the highest at the last ${past.count} quarter ends since ${fullDate(past.since)}, each with what was known then.`}
         {sector && ` Its sector is ${sector}; companies without a profit are not in the middle.`}
       </Note>

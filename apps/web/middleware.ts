@@ -35,6 +35,8 @@ const APP_PAGES = new Map([
   ["/decisions/save", "/app/decisions/save"],
   // Not a page: the companies that the top bar's search finds.
   ["/search", "/app/search"],
+  // Not a page: all companies there are, for the browser to search in by itself.
+  ["/search/list", "/app/search/list"],
   // Not a page: follows a company, or no longer. Only answers POST.
   ["/follow", "/app/follow"],
   // Not a page: the first questions of a new account, and the past of the ready workflow for the answers.

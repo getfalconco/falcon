@@ -206,10 +206,29 @@ test("what is not known is said and is never a zero", async () => {
   assert.match(await render(await shownFor(false, { financials: async () => null, pack: files, today: "2027-05-01" })), /This report is old/);
 });
 
+test("the page names the report its figures go up to, and says when newer results are known, to everybody", async () => {
+  const now = await render(await shownFor(false));
+  assert.match(now, /Up to the report for the quarter to Sep 2026, filed on Nov 3, 2026\./);
+  assert.doesNotMatch(now, /newer results|newer report|up to Dec 28/);
+  // SEC's data still ends with the quarter before the results of October 29.
+  const behind = reports(FULL.rows.filter((r) => r.end !== Q && r.at < Date.parse("2026-10-01")));
+  for (const prices of [false, true]) {
+    const data = await shownFor(prices, { financials: async () => behind });
+    const html = await render(data);
+    assert.match(html, /<p>It published newer results on Oct 29, 2026\. Their figures are not in SEC&#x27;s data yet, so they are not on this page\.<\/p>/);
+    assert.match(html, /Up to the report for the quarter to Jun 2026, filed on Aug 3, 2026\./);
+  }
+  const { later } = (await loadCompany(asked(true, { financials: async () => behind })))!;
+  const { ValuationTable } = await import("./parts");
+  const { valuationOf } = await import("./valuation");
+  const valued = plain(renderToStaticMarkup(createElement(ValuationTable, { valuation: valuationOf(later!.pack, 0, behind, null), newer: later!.newer })));
+  assert.match(valued, /against 12 months of its reports, up to the report for the quarter to Jun 2026, filed on Aug 3, 2026\. It published newer results on Oct 29, 2026\./);
+});
+
 test("nothing found is not the same as not covered", async () => {
   // A bank: its net income is known from reports without debt and cash.
   const lender = await render(await shownFor(false, { financials: async () => reports(series("netIncome", 3, Q, Array(12).fill(8e6)), { kind: "lender" }), pack: async () => sealed({ recordsOf: () => NONE }) }));
-  assert.match(lender, /Falcon found neither of them in its reports/);
+  assert.match(lender, /Falcon found neither of them in the reports it has/);
   const quiet = await render(await shownFor(false, { pack: async () => sealed({ recordsOf: () => NONE }) }));
   assert.match(quiet, /None reported from Jul 1, 2024 to Dec 26, 2026/);
   assert.doesNotMatch(quiet, /does not have these filings/);

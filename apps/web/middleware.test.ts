@@ -210,7 +210,7 @@ test("admin host: 404 for everything", async () => {
 });
 
 test("app host: events, a company and the search need an account too, and the site does not have them", async () => {
-  const pages = ["/events?type=buyback&page=2", "/events/new?since=x", "/events/after?kind=buyback", "/company/BRK-B", "/search?q=a"];
+  const pages = ["/events?type=buyback&page=2", "/events/new?since=x", "/events/after?kind=buyback", "/company/BRK-B", "/search?q=a", "/search/list"];
   for (const path of pages) {
     assert.equal(await outcome(APP, path), `307 https://${APP}/sign-in?next=${encodeURIComponent(path)}`, path);
     assert.equal((await visit(APP, path, {}, "POST")).status, 401, path);
@@ -222,7 +222,7 @@ test("app host: events, a company and the search need an account too, and the si
     assert.equal(await outcome(ADMIN, path), "404", path);
   }
   assert.equal((await visit(APP, "/company/%E0%A4%A", { cookie: signedIn() })).headers.get("x-middleware-rewrite"), `http://${APP}/app/company/%20`);
-  for (const path of ["/company", "/company/", "/company/A/b", `/company/${"A".repeat(61)}`, "/events/x", "/search/x", "/app/events", "/app/company/A"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https", cookie: signedIn() }), APP_HOME, path);
+  for (const path of ["/company", "/company/", "/company/A/b", `/company/${"A".repeat(61)}`, "/events/x", "/search/x", "/search/list/x", "/app/events", "/app/company/A"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https", cookie: signedIn() }), APP_HOME, path);
 });
 
 test("app host: /data needs an account too, and the site does not have it", async () => {
@@ -241,7 +241,7 @@ function everyAddress(dir = "app/app", at = ""): string[] {
 
 test("app host: every page and route is for the owner and the testers, and tells everybody else why", async () => {
   const all = everyAddress();
-  for (const path of ["/", "/data", "/events", "/events/new", "/events/after", "/company/AAPL", "/search", "/workflows", "/workflows/run", "/workflows/skipped", "/skipped", "/data/testers", "/data/testers/screenshot", "/feedback", "/follow", "/decisions", "/decisions/save", "/usage", "/problem", "/projection", "/first"]) assert.ok(all.includes(path), path);
+  for (const path of ["/", "/data", "/events", "/events/new", "/events/after", "/company/AAPL", "/search", "/search/list", "/workflows", "/workflows/run", "/workflows/skipped", "/skipped", "/data/testers", "/data/testers/screenshot", "/feedback", "/follow", "/decisions", "/decisions/save", "/usage", "/problem", "/projection", "/first"]) assert.ok(all.includes(path), path);
   const stranger = { sub: "s", email: "stranger@example.com" };
   const shut = {
     stranger,

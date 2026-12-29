@@ -14,7 +14,7 @@ import { fullDate } from "../portfolio";
 import { money } from "../workflows/known";
 import type { CompanyRecords } from "../workflows/pack-files";
 import { endName } from "./bars";
-import { currencyOf, isOld, lastOf, twelveMonths } from "./figures";
+import { currencyOf, isOld, lastOf, newestEnd, twelveMonths } from "./figures";
 import { insidersOf } from "./insiders";
 import type { Sheet } from "./sheet";
 import type { Multiples, Past } from "./valuation";
@@ -54,6 +54,9 @@ type Rule = {
 const pct = (n: number) => `${(Math.abs(n) * 100).toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) < 0.1 ? 1 : 0 })}%`;
 const isFiled = (r: Row | null | undefined): r is Row => !!r && !r.worked;
 const reports = (k: Looked) => (k.f && !isOld(k.f, k.today) ? k.f : null);
+
+/** The quarter that the newest report is about, for a sentence: there can be a newer one that SEC's data does not have yet. */
+const quarter = (k: Looked) => endName(newestEnd(k.f!)!);
 
 /** Each of the last quarters against the same one a year before, the newest first, up to the first that was not filed as such. */
 function salesByQuarter(k: Looked): number[] {
@@ -108,10 +111,10 @@ const BAD_FILINGS: Record<string, string> = {
 const day = (at: number) => fullDate(new Date(at).toLocaleDateString("en-CA", { timeZone: "America/New_York" }));
 
 export const RULES: Rule[] = [
-  { id: "sales far up", topic: "sales", side: "good", prices: false, share: 7.5, say: (k) => over(salesByQuarter(k)[0], 0.5, (n) => `Sales of the last quarter were ${pct(n)} higher than a year before.`) },
-  { id: "sales far down", topic: "sales", side: "bad", prices: false, share: 5.5, say: (k) => over(-salesByQuarter(k)[0], 0.15, (n) => `Sales of the last quarter were ${pct(n)} lower than a year before.`) },
-  { id: "sales up each quarter", topic: "sales", side: "good", prices: false, share: 6.9, say: (k) => many(salesByQuarter(k), (n) => n >= 0.2, 3, (all) => `Sales were at least ${pct(Math.floor(Math.min(...all) * 100) / 100)} higher than a year before in each of the last ${all.length} quarters.`) },
-  { id: "sales down each quarter", topic: "sales", side: "bad", prices: false, share: 3.9, say: (k) => many(salesByQuarter(k), (n) => n <= -0.03, 3, (all) => `Sales were at least ${pct(Math.floor(-Math.max(...all) * 100) / 100)} lower than a year before in each of the last ${all.length} quarters.`) },
+  { id: "sales far up", topic: "sales", side: "good", prices: false, share: 7.5, say: (k) => over(salesByQuarter(k)[0], 0.5, (n) => `Sales of the quarter to ${quarter(k)} were ${pct(n)} higher than a year before.`) },
+  { id: "sales far down", topic: "sales", side: "bad", prices: false, share: 5.5, say: (k) => over(-salesByQuarter(k)[0], 0.15, (n) => `Sales of the quarter to ${quarter(k)} were ${pct(n)} lower than a year before.`) },
+  { id: "sales up each quarter", topic: "sales", side: "good", prices: false, share: 6.9, say: (k) => many(salesByQuarter(k), (n) => n >= 0.2, 3, (all) => `Sales were at least ${pct(Math.floor(Math.min(...all) * 100) / 100)} higher than a year before in each of the last ${all.length} quarters up to ${quarter(k)}.`) },
+  { id: "sales down each quarter", topic: "sales", side: "bad", prices: false, share: 3.9, say: (k) => many(salesByQuarter(k), (n) => n <= -0.03, 3, (all) => `Sales were at least ${pct(Math.floor(-Math.max(...all) * 100) / 100)} lower than a year before in each of the last ${all.length} quarters up to ${quarter(k)}.`) },
   { id: "sales up each year", topic: "sales", side: "good", prices: false, share: 10.0, say: (k) => over(salesYears(k, true), 6, (n) => `Sales have grown in each of the last ${n} years.`) },
   { id: "sales down each year", topic: "sales", side: "bad", prices: false, share: 7.1, say: (k) => over(salesYears(k, false), 3, (n) => `Sales have fallen in each of the last ${n} years.`) },
   { id: "from loss to profit", topic: "profit", side: "good", prices: false, share: 7.5, say: (k) => turned(k, true) },
@@ -124,12 +127,12 @@ export const RULES: Rule[] = [
   { id: "far more debt than cash", topic: "money", side: "bad", prices: false, share: 9.1, say: (k) => against(k, "debt") },
   { id: "much free cash", topic: "money", side: "good", prices: false, share: 7.8, say: (k) => {
     const [free, sales] = sums(k);
-    return free && sales && sales.value > 0 ? over(free.value / sales.value, FREE_SHARE, (n) => `Of the last 12 months' sales ${pct(n)} were left over as free cash flow.`) : null;
+    return free && sales && sales.value > 0 ? over(free.value / sales.value, FREE_SHARE, (n) => `${pct(n)} of the sales in the 12 months to ${endName(sales.end)} were left over as free cash flow.`) : null;
   } },
   { id: "cash for less than a year", topic: "money", side: "bad", prices: false, share: 10.5, say: (k) => {
     const [free, , currency] = sums(k);
     const has = sheet(k);
-    return free && has && has.currency === currency && free.value < 0 && has.cash < -free.value ? `In the last 12 months ${money(-free.value, currency)} more went out than came in. It has ${money(has.cash, currency)} of cash.` : null;
+    return free && has && has.currency === currency && free.value < 0 && has.cash < -free.value ? `In the 12 months to ${endName(free.end)}, ${money(-free.value, currency)} more went out than came in. It has ${money(has.cash, currency)} of cash.` : null;
   } },
   { id: "insiders bought", topic: "insiders", side: "good", prices: false, share: 6.2, say: (k) => {
     const all = insiders(k);

@@ -31,7 +31,7 @@ let picture: Buffer | null = null;
 let companies: string[] = [];
 let reads = 0;
 replace(require.resolve("../../lib/falcon/db"), {
-  read: async (sql: string, params: string[]) => (reads++, sql.includes("falcon.companies") ? companies.filter((cik) => cik === params[0]) : [{ picture }]),
+  read: async (sql: string, params: string[]) => (reads++, sql.includes("symbols from falcon.companies") ? (companies.length ? [{ cik: "320193", ticker: "AAPL", name: "Apple Inc.", sector: null, symbols: ["AAPL"] }] : Promise.reject(new Error("down"))) : sql.includes("falcon.companies") ? companies.filter((cik) => cik === params[0]) : [{ picture }]),
   claimAlert: async (what: string) => (claims.includes(what) ? null : claims.push(what) && 1),
 });
 
@@ -55,6 +55,8 @@ const { POST: feedback } = require("./feedback/route") as typeof import("./feedb
 const { POST: follow } = require("./follow/route") as typeof import("./follow/route");
 const { POST: usage } = require("./usage/route") as typeof import("./usage/route");
 const { POST: problem } = require("./problem/route") as typeof import("./problem/route");
+const { GET: search } = require("./search/route") as typeof import("./search/route");
+const { GET: list } = require("./search/list/route") as typeof import("./search/list/route");
 const { GET: screenshot } = require("./data/testers/screenshot/route") as typeof import("./data/testers/screenshot/route");
 
 const ask = (body: unknown, headers: Record<string, string> = {}) => new Request(`https://${HOST}/x`, { method: "POST", headers: { host: HOST, origin: `https://${HOST}`, "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) });
@@ -144,6 +146,31 @@ test("follow: no room is said, and without its table or its database nothing is 
   assert.equal((await follow(ask({ cik: "320193", follow: true }))).status, 503);
   assert.deepEqual(claims, ["Following a company: PGRST205"]);
   assert.doesNotMatch(logged.join(), /secret|320193/);
+});
+
+test("the search and its list: for whoever is let in, read once for everybody, and nothing of the account in the list", async () => {
+  const found = (q: string) => search(new Request(`https://${HOST}/search?q=${q}`));
+  for (const nobody of ["stranger@example.com", ""]) {
+    account = nobody;
+    for (const res of [await list(), await found("aapl")]) assert.deepEqual([res.status, await res.json()], [401, { problem: "Signed out" }]);
+  }
+  assert.deepEqual([reads, calls], [0, []]);
+  account = "tester@example.com";
+  companies = [];
+  assert.equal((await list()).status, 503);
+  // A failure is not kept for long.
+  await new Promise((done) => setTimeout(done, 2_050));
+  companies = ["320193"];
+  answers.rest = [{ user_id: person().id, cik: 7 }];
+  reads = 0;
+  const all = await list();
+  assert.equal(all.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await all.json(), { sectors: [], ciks: [320193], tickers: ["AAPL"], names: ["Apple Inc."], sector: [-1], symbols: {} });
+  assert.equal(calls.length, 0);
+  const { companies: some, known } = await (await found("app")).json();
+  assert.deepEqual([some, known.ciks], [[{ cik: "320193", ticker: "AAPL", name: "Apple Inc.", sector: null }], ["7"]]);
+  assert.deepEqual((await (await found("")).json()).companies, []);
+  assert.equal(reads, 1);
 });
 
 test("an error in the browser is noted and told once, and nothing that was sent with it gets through", async () => {

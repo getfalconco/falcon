@@ -173,7 +173,7 @@ function Buybacks({ rows, from, through }: { rows: CompanyRecords["buybacks"]; f
 
 function DebtAndCash({ sheet: { newest, through } }: { sheet: CompanyData["sheet"] }) {
   if (!through) return <Empty>{NOT_THERE}</Empty>;
-  if (!newest) return <Empty>Not known: Falcon found neither of them in its reports up to {fullDate(through)}.</Empty>;
+  if (!newest) return <Empty>Not known: Falcon found neither of them in the reports it has.</Empty>;
   const { debt, cash, currency } = newest;
   const amount = (n: number | null) => (n === null ? <td className={styles.unknown}>Not known</td> : <Num>{money(n, currency)}</Num>);
   return (
@@ -190,7 +190,7 @@ function DebtAndCash({ sheet: { newest, through } }: { sheet: CompanyData["sheet
       <Note>
         {newest.old && "This report is old, and Falcon has no newer one. "}
         {(debt === null || cash === null) && "Not known: the report leaves it open or could not be read. For banks and insurers debt is never read. "}
-        Debt is loans, notes and bonds, without most leases. Cash is without short-term investments. As first filed, reports up to {fullDate(through)}.
+        Debt is loans, notes and bonds, without most leases. Cash is without short-term investments. As first filed, in the newest report that Falcon has of it.
       </Note>
     </>
   );
@@ -334,7 +334,7 @@ type Props = {
 };
 
 /** From what is most asked for down to the filings. What comes from prices is only there when `data` has it. */
-export default function Company({ data: { company, out, figures, results, events, records, sheet, prices }, shown, buttons, valuation, yours }: Props) {
+export default function Company({ data: { company, out, figures, reach, results, events, records, sheet, prices }, shown, buttons, valuation, yours }: Props) {
   const { ticker, name, sector, industry } = company;
   return (
     <>
@@ -388,7 +388,7 @@ export default function Company({ data: { company, out, figures, results, events
           <Section title="Results">
             <Results results={results} prices={prices} />
           </Section>
-          <Section title="Financials">{figures ? <Financials figures={figures} name={name} /> : <Empty>Not known: Falcon found no yearly or quarterly report with these figures.</Empty>}</Section>
+          <Section title="Financials">{figures ? <Financials figures={figures} reach={reach} name={name} /> : <Empty>Not known: Falcon found no yearly or quarterly report with these figures.</Empty>}</Section>
           {prices && valuation && <Section title="Valuation">{valuation}</Section>}
           <Section title="Events">
             <Events ticker={ticker} events={events} shown={shown} />
