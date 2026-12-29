@@ -46,13 +46,13 @@ const sample = (): Time[] => [
 ];
 
 const render = async (portfolio: Overview) => {
-  const [{ default: PortfolioOverview }, { default: EmptyPortfolio }, { default: TradeLog, logOf }] = await Promise.all([import("./PortfolioOverview"), import("./EmptyPortfolio"), import("./TradeLog")]);
+  const [{ default: PortfolioOverview }, { default: EmptyPortfolio }, { default: TradeLog, Passed, logOf }] = await Promise.all([import("./PortfolioOverview"), import("./EmptyPortfolio"), import("./TradeLog")]);
   // Without a day there is no chart, and the page is the empty one.
   const chart = portfolio.days.length > 0;
   return {
     page: chart ? renderToStaticMarkup(createElement(PortfolioOverview, { portfolio })) : "",
     empty: renderToStaticMarkup(createElement(EmptyPortfolio, { portfolio })),
-    log: renderToStaticMarkup(createElement(TradeLog, { log: logOf(portfolio) })),
+    log: renderToStaticMarkup(createElement(TradeLog, { log: logOf(portfolio) })) + renderToStaticMarkup(createElement(Passed, { portfolio })),
     logged: logOf(portfolio),
   };
 };
@@ -157,13 +157,14 @@ test("the page: a link to each company and each filing, the workflow beside it, 
   for (const words of [/Bought Jun 2/, /Shorted Jun 3/, /Bought back Jun 8/]) assert.match(textOf(log), words);
 });
 
-test("the trade log: every trade twice, when it was opened and when it ended, and every signal without one", async () => {
+test("the trade log: every trade twice, when it was opened and when it ended, and the signals without one apart", async () => {
   const p = viewOf(sample(), pack);
   const { logged, log } = await render(p);
-  assert.equal(logged.length, p.positions.length + 2 * p.closed.length + p.passed.length);
+  assert.equal(logged.length, p.positions.length + 2 * p.closed.length);
   assert.equal(new Set(logged.map((t) => t.id)).size, logged.length);
   assert.deepEqual(logged.map((t) => t.day), logged.map((t) => t.day).sort().reverse());
-  assert.equal(log.match(/<tr/g)!.length, logged.length + 1);
+  assert.equal(log.match(/<tr/g)!.length, logged.length + 1 + p.passed.length + 1);
+  assert.ok(p.passed.length > 0);
 });
 
 test("a signal on a stock that another workflow has says whose it is", () => {

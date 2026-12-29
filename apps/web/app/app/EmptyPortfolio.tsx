@@ -2,7 +2,7 @@ import ArrowRight02Icon from "@hugeicons/core-free-icons/ArrowRight02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import Following, { Corrections } from "./Following";
-import TradeLog, { logOf } from "./TradeLog";
+import { Passed } from "./TradeLog";
 import Value from "./Value";
 import type { Overview } from "./overview";
 import styles from "./overview.module.css";
@@ -14,7 +14,7 @@ const WAYS = [
 
 /** The page before the first trade: how to get one, or what the workflows that are on still wait for. */
 export default function EmptyPortfolio({ portfolio }: { portfolio: Overview }) {
-  const { value, waiting, corrected, passed, passedCount } = portfolio;
+  const { value, waiting, corrected } = portfolio;
   return (
     <div className={styles.page}>
       <h1>Portfolio</h1>
@@ -39,16 +39,7 @@ export default function EmptyPortfolio({ portfolio }: { portfolio: Overview }) {
           ))}
         </div>
       )}
-      {passedCount > 0 && (
-        <section aria-label="Signals without a trade">
-          <div className={styles.title}>
-            <h2>
-              Signals without a trade <span>{passedCount.toLocaleString("en-US")}</span>
-            </h2>
-          </div>
-          <TradeLog log={logOf({ positions: [], closed: [], passed })} />
-        </section>
-      )}
+      <Passed portfolio={portfolio} />
     </div>
   );
 }

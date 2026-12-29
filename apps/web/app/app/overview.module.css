@@ -338,6 +338,10 @@
   padding-right: 10px;
 }
 
+.table tr > * + * {
+  padding-left: 14px;
+}
+
 .table tr > .text {
   text-align: left;
 }
@@ -589,7 +593,7 @@
   }
 
   .table thead th:first-child {
-    width: 60%;
+    width: 54%;
   }
 
   .table tr > :is(.text, .small) {
@@ -599,9 +603,19 @@
   .table tbody :is(th, td) {
     height: 58px;
     padding-block: 8px;
+    vertical-align: top;
+  }
+
+  .table tr > * + * {
+    padding-left: 0;
+  }
+
+  .table tbody td {
+    font-size: 14px;
   }
 
   .stock {
+    align-items: flex-start;
     gap: 10px;
   }
 
@@ -611,12 +625,10 @@
 
   .name small {
     display: block;
-    overflow: hidden;
     color: var(--label);
     font-size: 13px;
     font-weight: 400;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 18px;
   }
 
   .share {
