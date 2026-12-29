@@ -3,8 +3,10 @@
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import styles from "./portfolio.module.css";
+import { companyPath } from "./events/types";
 import { useEscape } from "./useEscape";
 import type { Reason } from "./workflows/reasons";
 
@@ -56,7 +58,7 @@ export default function SignalDetail({ detail, onClose }: { detail: Detail; onCl
           <div>
             <h3 id="signal-detail">
               <span className={`${styles.ticker} ${styles.flat}`}>{ticker}</span>
-              {company}
+              <Link href={companyPath(ticker)} prefetch={false}>{company}</Link>
             </h3>
             <p>{heading}</p>
           </div>

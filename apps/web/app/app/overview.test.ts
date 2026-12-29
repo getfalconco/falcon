@@ -46,23 +46,24 @@ const sample = (): Time[] => [
 ];
 
 const render = async (portfolio: Overview) => {
-  const [{ default: PortfolioOverview }, { default: EmptyPortfolio }, { default: TradeLog, Passed, logOf }] = await Promise.all([import("./PortfolioOverview"), import("./EmptyPortfolio"), import("./TradeLog")]);
+  const [{ default: PortfolioOverview }, { default: EmptyPortfolio }, { default: TradeLog, logOf, passedLog }] = await Promise.all([import("./PortfolioOverview"), import("./EmptyPortfolio"), import("./TradeLog")]);
   // Without a day there is no chart, and the page is the empty one.
   const chart = portfolio.days.length > 0;
   return {
-    page: chart ? renderToStaticMarkup(createElement(PortfolioOverview, { portfolio })) : "",
+    page: chart ? renderToStaticMarkup(createElement(PortfolioOverview, { portfolio, analyst: false })) : "",
     empty: renderToStaticMarkup(createElement(EmptyPortfolio, { portfolio })),
-    log: renderToStaticMarkup(createElement(TradeLog, { log: logOf(portfolio) })) + renderToStaticMarkup(createElement(Passed, { portfolio })),
+    log: renderToStaticMarkup(createElement(TradeLog, { log: logOf(portfolio) })) + renderToStaticMarkup(createElement(TradeLog, { log: passedLog(portfolio.passed) })),
     logged: logOf(portfolio),
   };
 };
 const textOf = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
-test("positions: the biggest gain first, each with its workflow, its reason, its days and its planned end", () => {
+test("positions: what comes next first, each with its workflow, its reason, its days and its planned end", () => {
   const p = viewOf(sample(), pack);
   const profits = p.positions.map((x) => x.profit);
-  assert.ok(profits.length > 5 && profits[0] > 0 && profits.at(-1)! < 0, profits.join());
-  assert.deepEqual(profits, [...profits].sort((a, b) => b - a));
+  assert.ok(profits.length > 5 && Math.max(...profits) > 0 && Math.min(...profits) < 0, profits.join());
+  const next = p.positions.map((x) => [x.ends ?? "9999", x.results ?? "9999"].sort()[0]);
+  assert.deepEqual(next, [...next].sort());
   for (const x of p.positions) {
     assert.ok(x.value > 0 && x.invested > 0 && x.day >= 1 && x.day <= x.days && (x.ends === null || x.ends > p.days.at(-1)!.date), JSON.stringify(x));
     assert.match(x.reason.text, /filed on \w+ \d+$/);
@@ -121,10 +122,14 @@ test("no price and no number of shares is sent to the browser, for the owner and
     // Every field that is sent, by name: a new one has to be thought about here.
     const fields = (list: object[]) => [...new Set(list.flatMap((x) => Object.keys(x)))].sort();
     const of = ["by", "id", "name", "reason", "short", "ticker"];
-    assert.deepEqual(fields(p.positions).filter((k) => !["early", "staleSince"].includes(k)), [...of, "day", "days", "ends", "invested", ...(owner ? ["line"] : []), "opened", "profit", "share", "value"].sort());
+    assert.deepEqual(fields(p.positions).filter((k) => !["early", "results", "staleSince"].includes(k)), [...of, "day", "days", "ends", "invested", ...(owner ? ["line"] : []), "opened", "profit", "share", "value"].sort());
     assert.deepEqual(fields(p.closed), [...of, "closed", "costs", "invested", "note", "opened", "profit", "share"].sort());
     assert.deepEqual(fields(p.passed), [...of, "day", "note"].sort());
-    assert.deepEqual(fields([p]), ["cash", "closed", "closedCount", "coming", "corrected", "days", "invested", "lastDay", "lines", "next", "passed", "passedCount", "positions", "value", "waiting"]);
+    assert.deepEqual(fields([p]), ["cards", "cash", "closed", "closedCount", "coming", "corrected", "days", "invested", "lastDay", "lines", "next", "notes", "passed", "passedCount", "positions", "said", "sources", "value", "waiting"]);
+    // What is said in words has whole dollars, of positions that are on the page and of the filings' own amounts.
+    assert.deepEqual([fields(p.said.flat()), fields(p.cards), fields(p.sources.parts), fields([p.sources]), fields(Object.values(p.notes).flat())].map((x) => x.join(" ")), ["text tone", "id text title", "amount id label name", "parts total without", "date text"]);
+    assert.doesNotMatch(JSON.stringify([p.said, p.cards.map((c) => c.text.replace(/[\d.]+%/g, "")), p.sources]), /\d\.\d/);
+    assert.ok(p.sources.parts.every((x) => Number.isInteger(x.amount)) && p.sources.parts.reduce((sum, x) => sum + x.amount, 0) === p.sources.total);
     // Dollars of one stock are whole, so that no price can be worked out from two of them.
     for (const t of [...p.positions, ...p.closed]) for (const n of [t.invested, t.profit ?? 0, "value" in t ? t.value : t.costs]) assert.ok(Number.isInteger(n));
   }
@@ -144,8 +149,12 @@ test("the page: a link to each company and each filing, the workflow beside it, 
   const p = viewOf([time("Write-downs", flow({ e: E, a: BUY }, "ea"), at(0, 1)), time("Late ones", flow({ e: L, a: { ...BUY, do: "short", days: 3 } }, "ea"), at(0, 2))], market);
   const { page, log } = await render(p);
   assert.match(page, /<h1>Portfolio<\/h1>/);
-  assert.match(page, /href="\/company\/AAA"/);
-  assert.match(page, /href="https:\/\/www\.sec\.gov\/Archives\/AAA" target="_blank" rel="noopener noreferrer"[^>]*>Impairment filed on June 1<\/a><small>Write-downs<\/small>/);
+  // A click on a row opens the rest.
+  const [{ default: SignalDetail }, { detailOf }] = await Promise.all([import("./SignalDetail"), import("./Positions")]);
+  const detail = renderToStaticMarkup(createElement(SignalDetail, { detail: detailOf(p.positions[0]), onClose: () => {} }));
+  assert.match(detail, /href="\/company\/AAA"/);
+  assert.match(detail, /href="https:\/\/www\.sec\.gov\/Archives\/AAA" target="_blank" rel="noopener noreferrer"/);
+  assert.match(textOf(detail), /Bought on Jun 2, 2026 Reason Impairment filed on June 1\. Workflow Write-downs, version 1 Amount \$\d,\d{3} Value now \$\d,\d{3} Profit after costs -\$\d+, -\d\.\d% Time in trade 9 of 30 days Planned end At the open on Jul 16, 2026/);
   assert.match(page, /9 of 30 days/);
   assert.match(page, /aria-label="Jun 2 Bought AAA, still open"/);
   assert.match(page, /aria-label="Jun 3 Shorted BBB, closed"/);
@@ -155,6 +164,29 @@ test("the page: a link to each company and each filing, the workflow beside it, 
   assert.match(text, /CCC at the open on Jun 15 Impairment filed on June 12\. Write-downs wants to buy it, if there is room\./);
   assert.match(text, /Late ones When a company tells the SEC that a report will be late\. It would have opened about 3 trades a month in the last year\./);
   for (const words of [/Bought Jun 2/, /Shorted Jun 3/, /Bought back Jun 8/]) assert.match(textOf(log), words);
+});
+
+test("results and officers' sales: on the chart while held, in the cards, and always as expected", async () => {
+  const officer = { role: "CFO", side: "sold", value: 522_960, planned: false } as const;
+  const market = small([["AAA", at(0, 8)], ["AAA", at(3, 13.5), "insider"], ["AAA", at(5, 13.5), "insider"], ["AAA", at(6, 8), "earnings"], ["BBB", at(1, 8)], ["BBB", at(6, 8), "earnings"], ["CCC", at(6, 8), "earnings"]]);
+  market.names = ["ALPHA GROUP INC", "BETA CORP /DE/", "CCC"];
+  market.recorded = market.recorded.map((e) => (e.type === "insider" ? { ...e, about: { ...officer, planned: e.at === at(5, 13.5) } } : e));
+  const sessions = market.sessions!;
+  market.announced = [{ company: 0, day: sessions.indexOf("2026-06-22"), at: 0 }, { company: 1, day: sessions.indexOf("2026-07-02"), at: 0 }, { company: 2, day: sessions.indexOf("2026-06-22"), at: 0 }];
+  const p = viewOf([time("one", flow({ e: E, a: { ...BUY, days: 20 } }, "ea"), at(0, 1))], market);
+  assert.deepEqual(p.positions.map((x) => [x.ticker, x.name, x.results, x.ends]), [["AAA", "Alpha Group", "2026-06-22", "2026-07-01"], ["BBB", "Beta", "2026-07-02", "2026-07-02"]]);
+  // Not CCC, which was not held, and not the sale the filing calls planned.
+  assert.deepEqual(p.notes.All, [{ date: "2026-06-04", text: "Alpha CFO sale filed" }, { date: "2026-06-09", text: "Alpha results" }]);
+  assert.deepEqual(p.cards.map((c) => [c.title, c.text]), [
+    ["It closes on the day its results are expected", "The trade ends at the open on July 2. Results of Beta are expected around July 2."],
+    ["Its results are expected while you hold it", "Alpha is expected to publish around June 22. The trade runs until July 1."],
+  ]);
+  const { page } = await render(p);
+  assert.match(textOf(page), /Jun 22 Results expected/);
+  assert.match(page, /<li style="left:\d[^"]*;height:\d[^"]*"><i>Jun 4<\/i><span>Alpha CFO sale filed<\/span><\/li>/);
+  // Without the expected days the sale is the reason for the card.
+  const [card] = viewOf([time("one", flow({ e: E, a: { ...BUY, days: 20 } }, "ea"), at(0, 1))], { ...market, announced: [] }).cards;
+  assert.deepEqual(card, { id: "trade 0", title: "The CFO sold, and the filing does not call it planned", text: "It was $522,960, filed on June 4.", url: "https://www.sec.gov/Archives/AAA" });
 });
 
 test("the trade log: every trade twice, when it was opened and when it ended, and the signals without one apart", async () => {

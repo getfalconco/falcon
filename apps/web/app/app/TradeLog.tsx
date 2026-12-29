@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import SignalDetail, { opens, type Detail } from "./SignalDetail";
-import type { By, Overview } from "./overview";
+import type { By, Overview, Passed } from "./overview";
 import styles from "./overview.module.css";
 import { direction, fullDate, money, shortDate } from "./portfolio";
 import shared from "./portfolio.module.css";
@@ -86,18 +86,5 @@ export default function TradeLog({ log }: { log: Logged[] }) {
   );
 }
 
-/** The signals that led to no trade, and why. Only the newest are listed. */
-export function Passed({ portfolio: { passed, passedCount } }: { portfolio: Pick<Overview, "passed" | "passedCount"> }) {
-  if (passedCount === 0) return null;
-  return (
-    <section aria-label="Signals without a trade">
-      <div className={styles.title}>
-        <h2>
-          Signals without a trade <span>{passedCount.toLocaleString("en-US")}</span>
-        </h2>
-        {passed.length < passedCount && <span>The newest {passed.length} are listed</span>}
-      </div>
-      <TradeLog log={passed.map((s) => ({ ...s, done: "Skipped", note: { title: "Why it was skipped", text: s.note }, amount: null }))} />
-    </section>
-  );
-}
+/** The signals that led to no trade, and why. */
+export const passedLog = (passed: Passed[]): Logged[] => passed.map((s) => ({ ...s, done: "Skipped", note: { title: "Why it was skipped", text: s.note }, amount: null }));

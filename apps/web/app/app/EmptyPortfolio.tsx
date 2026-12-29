@@ -2,7 +2,7 @@ import ArrowRight02Icon from "@hugeicons/core-free-icons/ArrowRight02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import Following, { Corrections } from "./Following";
-import { Passed } from "./TradeLog";
+import TradeLog, { passedLog } from "./TradeLog";
 import Value from "./Value";
 import type { Overview } from "./overview";
 import styles from "./overview.module.css";
@@ -14,18 +14,31 @@ const WAYS = [
 
 /** The page before the first trade: how to get one, or what the workflows that are on still wait for. */
 export default function EmptyPortfolio({ portfolio }: { portfolio: Overview }) {
-  const { value, waiting, corrected } = portfolio;
+  const { value, waiting, coming, corrected, passed, passedCount } = portfolio;
   return (
     <div className={styles.page}>
-      <h1>Portfolio</h1>
-      <Value dollars={value} />
-      <p className={styles.summary}>All of it is cash, and virtual money.</p>
-      <div className={`${styles.chart} ${styles.still}`} aria-hidden>
-        <span />
-      </div>
+      <section className={`${styles.panel} ${styles.main}`} aria-label="Value">
+        <div className={styles.top}>
+          <div>
+            <h1>Portfolio</h1>
+            <Value dollars={value} />
+            <p className={styles.summary}>All of it is cash, and virtual money.</p>
+          </div>
+          <p className={styles.said}>
+            <span>{waiting.length > 0 ? "No trade yet." : "Your line starts with the first trade."}</span> {waiting.length > 0 ? "A workflow only acts on events that come after it was turned on." : "It is virtual money, so try something."}
+          </p>
+        </div>
+        <div className={`${styles.chart} ${styles.still}`} aria-hidden>
+          <span />
+        </div>
+      </section>
       <Corrections texts={corrected} />
-      <h2 className={styles.first}>{waiting.length > 0 ? "No trade yet. A workflow only acts on events that come after it was turned on." : "Your line starts with the first trade. It is virtual money, so try something."}</h2>
-      <Following portfolio={portfolio} />
+      {waiting.length + coming.signals.length > 0 && (
+        <section className={`${styles.panel} ${styles.more}`} aria-label="Waiting for">
+          <h2>Waiting for</h2>
+          <Following portfolio={portfolio} />
+        </section>
+      )}
       {waiting.length === 0 && (
         <div className={styles.ways}>
           {WAYS.map(({ name, text }) => (
@@ -39,7 +52,15 @@ export default function EmptyPortfolio({ portfolio }: { portfolio: Overview }) {
           ))}
         </div>
       )}
-      <Passed portfolio={portfolio} />
+      {passedCount > 0 && (
+        <section className={`${styles.panel} ${styles.more}`} aria-label="Signals without a trade">
+          <h2>
+            Signals without a trade <span>{passedCount.toLocaleString("en-US")}</span>
+          </h2>
+          <TradeLog log={passedLog(passed)} />
+          {passed.length < passedCount && <p className={styles.none}>The newest {passed.length} are listed.</p>}
+        </section>
+      )}
     </div>
   );
 }

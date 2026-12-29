@@ -23,7 +23,7 @@ const FILED: Partial<Record<EventType, string>> = {
   offering: "Prospectus for new shares or notes",
   buyback: "Share buyback",
 };
-const WHO: Record<Role, string> = { CEO: "The CEO", CFO: "The CFO", Officer: "An officer", Director: "A director", "10% owner": "A 10% owner" };
+export const WHO: Record<Role, string> = { CEO: "The CEO", CFO: "The CFO", Officer: "An officer", Director: "A director", "10% owner": "A 10% owner" };
 
 const sessions = (pack: Pack) => pack.sessions ?? pack.days;
 /** "January 5", and the year when it is not the one the data ends in. */
@@ -59,4 +59,4 @@ export function reasonOf(pack: Pack, h: Happening): Reason {
 }
 
 /** Only a page of the SEC is ever linked. */
-const urlOf = (url: string | undefined) => (url && /^https:\/\/www\.sec\.gov\//.test(url) ? { url } : {});
+export const urlOf = (url: string | undefined) => (url && /^https:\/\/www\.sec\.gov\//.test(url) ? { url } : {});

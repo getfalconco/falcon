@@ -8,7 +8,7 @@ import { plural } from "./workflows/words";
 export function Corrections({ texts: [newest, ...older] }: { texts: string[] }) {
   if (!newest) return null;
   return (
-    <div className={styles.corrections} role="note">
+    <div className={`${styles.panel} ${styles.corrections}`} role="note">
       <p>{newest}</p>
       {older.length > 0 && (
         <details>
@@ -24,17 +24,13 @@ export function Corrections({ texts: [newest, ...older] }: { texts: string[] }) 
 
 /** What the workflows wait for, and what already waits for the next open. It explains days without trades. */
 export default function Following({ portfolio: { waiting, coming, next, days } }: { portfolio: Overview }) {
-  if (waiting.length === 0 && coming.signals.length === 0) return null;
   const last = days.at(-1);
   return (
-    <section aria-label="Waiting">
-      <div className={styles.title}>
-        <h2>Waiting for</h2>
-        <span>
-          {last && `Counted to the close on ${shortDate(last.date)}. `}
-          {next && `Next open on ${shortDate(next)}.`}
-        </span>
-      </div>
+    <>
+      <p className={styles.under}>
+        {last && `Counted to the close on ${shortDate(last.date)}. `}
+        {next && `Next open on ${shortDate(next)}.`}
+      </p>
       <ul className={styles.waiting}>
         {coming.signals.map((s) => (
           <li key={s.id}>
@@ -58,6 +54,6 @@ export default function Following({ portfolio: { waiting, coming, next, days } }
           </li>
         ))}
       </ul>
-    </section>
+    </>
   );
 }

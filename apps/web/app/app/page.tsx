@@ -9,7 +9,7 @@ import LoadFailed from "./LoadFailed";
 import PortfolioOverview from "./PortfolioOverview";
 import Rail from "./Rail";
 import TopBar from "./TopBar";
-import Analyst from "./analyst/Analyst";
+import Analyst, { chatIsOn } from "./analyst/Analyst";
 import styles from "./app.module.css";
 import { loadMyPortfolio } from "./my-portfolio";
 import overview from "./overview.module.css";
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 async function Content() {
   const portfolio = await loadMyPortfolio().catch((error) => report("Portfolio page", error));
   if (!portfolio) return <LoadFailed />;
-  return portfolio.positions.length + portfolio.closedCount > 0 ? <PortfolioOverview portfolio={portfolio} /> : <EmptyPortfolio portfolio={portfolio} />;
+  return portfolio.positions.length + portfolio.closedCount > 0 ? <PortfolioOverview portfolio={portfolio} analyst={chatIsOn(process.env)} /> : <EmptyPortfolio portfolio={portfolio} />;
 }
 
 export default async function AppPage() {
@@ -33,14 +33,16 @@ export default async function AppPage() {
       <div className={styles.app}>
         <Rail />
         <TopBar />
-        <main className={`${styles.canvas} ${overview.panel}`}>
+        <main className={overview.canvas}>
           <Suspense
             fallback={
               <div className={overview.page}>
-                <h1>Portfolio</h1>
-                <p className={overview.none} role="status">
-                  Counting your trades
-                </p>
+                <section className={`${overview.panel} ${overview.main}`}>
+                  <h1>Portfolio</h1>
+                  <p className={overview.none} role="status">
+                    Counting your trades
+                  </p>
+                </section>
               </div>
             }
           >
