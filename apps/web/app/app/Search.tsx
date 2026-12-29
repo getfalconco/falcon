@@ -2,8 +2,8 @@
 
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useTransition, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useGoing } from "./Going";
 import styles from "./app.module.css";
 import css from "./Search.module.css";
 import { companyPath } from "./events/types";
@@ -13,7 +13,7 @@ import { useEscape } from "./useEscape";
 
 /** Finds a company by its ticker or name and opens its page: an ARIA combobox with a list. "/" leads to it. */
 export default function Search() {
-  const router = useRouter();
+  const { go: goTo } = useGoing();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -21,19 +21,17 @@ export default function Search() {
   /** The newest answer. While a newer one is on its way the old list stays, so that it does not flicker. */
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [active, setActive] = useState(0);
-  const [leaving, leave] = useTransition();
   /** Enter was pressed before the answer was there: the first company opens when it comes. */
   const hurry = useRef(false);
 
   const go = ({ ticker }: Found) => {
     hurry.current = false;
     setOpen(false);
-    // The text stays until the page is there.
-    leave(() => {
-      router.push(companyPath(ticker));
-      setText("");
-      setAnswer(null);
-    });
+    setText("");
+    setAnswer(null);
+    // Nothing may come back after that.
+    ask("");
+    goTo(companyPath(ticker));
   };
   const told = useRef<(answer: Answer) => void>(() => undefined);
   useEffect(() => {
@@ -45,7 +43,6 @@ export default function Search() {
     };
   });
   const [ask] = useState(() => asker((next) => told.current(next)));
-  // Nothing may come back after the page has changed.
   useEffect(() => () => ask(""), [ask]);
 
   useEffect(() => {
@@ -78,7 +75,7 @@ export default function Search() {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "Enter") {
-      if (!q || leaving) return;
+      if (!q) return;
       setOpen(true);
       if (current && answer.companies) {
         if (answer.companies.length > 0) go(answer.companies[active]);
@@ -112,7 +109,6 @@ export default function Search() {
           aria-expanded={companies.length > 0}
           aria-controls={`${id}list`}
           aria-activedescendant={companies.length > 0 ? `${id}${active}` : undefined}
-          aria-busy={leaving || undefined}
           value={text}
           onChange={(e) => type(e.target.value)}
           onFocus={() => setOpen(true)}

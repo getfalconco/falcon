@@ -20,12 +20,12 @@ const NAMED = 5;
 export type Kept = { period: Period; row: string | null };
 
 /** The database lets nobody read another user's row; asking for the user here as well keeps a mistake there from showing one. */
-export async function loadShown(db: SupabaseClient, userId: string, since: string): Promise<Kept> {
+export async function loadShown(db: SupabaseClient, userId: string, since: string | Promise<string>): Promise<Kept> {
   const { data, error } = await db.from(TABLE).select("user_id, shown, updated_at").eq("user_id", userId).maybeSingle();
   if (error) throw new Error(`Could not read what was shown (${error.code})`);
   if (data && data.user_id !== userId) throw new Error("The demo portfolio belongs to another user");
-  const saved = readPeriodOnly({ ...data?.shown, since, until: undefined });
-  return { period: saved ?? { since }, row: data?.updated_at ?? null };
+  const saved = readPeriodOnly({ ...data?.shown, since: await since, until: undefined });
+  return { period: saved ?? { since: await since }, row: data?.updated_at ?? null };
 }
 
 /** After it was shown once more. The same object when there is nothing new to keep. */

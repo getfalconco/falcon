@@ -312,6 +312,29 @@ html:has(.frame) {
   color: var(--dim);
 }
 
+/* The open page. While another one is on its way it stays, out of sight. */
+.place {
+  display: contents;
+}
+
+.place[data-away] {
+  display: none;
+}
+
+/* It has the focus after a change of page, so that it is read out. Nobody can press it. */
+.place h1:focus {
+  outline: none;
+}
+
+/* What a filter or a step is about to change. */
+.place table {
+  transition: opacity 120ms ease;
+}
+
+.place [data-busy] table {
+  opacity: 0.45;
+}
+
 /* Main panel */
 .canvas {
   grid-area: canvas;

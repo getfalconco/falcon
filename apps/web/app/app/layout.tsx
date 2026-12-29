@@ -1,5 +1,7 @@
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { GeistSans } from "geist/font/sans";
+import { Suspense } from "react";
 import { isLetIn } from "@/lib/auth/access";
 import { agreementOf } from "@/lib/auth/agreement";
 import { PATH_HEADER, hostOf, signInPath, siteUrl } from "@/lib/auth/paths";
@@ -9,7 +11,12 @@ import Agree from "../account/Agree";
 import NotOpen from "../account/NotOpen";
 import Shell from "../account/Shell";
 import Unavailable from "../account/Unavailable";
+import Frame from "./Frame";
+import Going from "./Going";
+import Rail from "./Rail";
+import Shapes from "./Shapes";
 import { AccountProvider } from "./SignOut";
+import TopBar from "./TopBar";
 import Usage from "./usage/Usage";
 
 /** Personal pages are made for each request and never kept, whatever a page below says about itself. */
@@ -18,7 +25,7 @@ export const dynamic = "force-dynamic";
 /** How long after its first agreement an account is new: another device then shows the first visit's screens too (Welcome.tsx). */
 const NEW = 7 * 24 * 60 * 60 * 1000;
 
-/** Every page of the app needs an account that is let in (lib/auth/access.ts) and has agreed to the terms (lib/terms.ts). The middleware asks first; this asks the sign-in service itself. */
+/** Around every page: the frame, the rail and the top bar, which stay while the pages change. Every page of the app needs an account that is let in (lib/auth/access.ts) and has agreed to the terms (lib/terms.ts). The middleware asks first; this asks the sign-in service itself. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await accountUser();
   if (user === "unknown")
@@ -42,9 +49,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Agree again={since !== null} termsHref={siteUrl(host, "/terms")} privacyHref={siteUrl(host, "/privacy")} />
       </Shell>
     );
+  const owner = isOwner(user, process.env);
+  // The page says so itself, but by then its shapes are on their way, and with them that all is well.
+  if (!owner && /^\/data(\/|\?|$)/.test(headers().get(PATH_HEADER) ?? "")) notFound();
   return (
-    <AccountProvider email={user.email} owner={isOwner(user, process.env)} isNew={since !== null && Date.now() - since.getTime() < NEW}>
-      {children}
+    <AccountProvider email={user.email} owner={owner} isNew={since !== null && Date.now() - since.getTime() < NEW}>
+      <Frame className={GeistSans.className}>
+        <Going rail={<Rail />} topBar={<TopBar />}>
+          {/* Not a loading.tsx: that one is new with every page, and React then holds the page back for up to half a second so that it does not flicker. */}
+          <Suspense fallback={<Shapes />}>{children}</Suspense>
+        </Going>
+      </Frame>
       <Usage />
     </AccountProvider>
   );

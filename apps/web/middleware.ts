@@ -111,7 +111,7 @@ async function respond(request: NextRequest): Promise<NextResponse> {
 
   if (APP_PATH.test(pathname)) {
     // Not on the live site, where a header could say that it is a development server.
-    return process.env.NODE_ENV !== "production" && isLocalHost(host) && [...APP_PAGES.values()].includes(pathname) ? NextResponse.next() : redirect(`${APP_URL}/`);
+    return process.env.NODE_ENV !== "production" && isLocalHost(host) && pageOf(pathname.slice("/app".length) || "/") ? NextResponse.next() : redirect(`${APP_URL}/`);
   }
 
   if (ACCOUNT_PATH.test(pathname)) return redirect(`${APP_URL}/`);

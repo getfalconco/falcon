@@ -1,12 +1,8 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { requireUser } from "@/lib/auth/server";
 import { isConnected, read as readAny } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
-import Frame from "../Frame";
-import Rail from "../Rail";
-import TopBar from "../TopBar";
 import app from "../app.module.css";
 import data from "../data/data.module.css";
 import { eventTypes, guarded } from "../data/read";
@@ -97,24 +93,8 @@ async function Content({ filters }: { filters: EventFilters }) {
 export default async function EventsPage({ searchParams }: { searchParams: Parameters<typeof readFilters>[0] }) {
   await requireUser();
   return (
-    <Frame className={GeistSans.className}>
-      <div className={app.app}>
-        <Rail page="Events" />
-        <TopBar />
-        <main className={app.canvas}>
-          <Suspense
-            fallback={
-              <Page>
-                <p className={styles.loading} role="status">
-                  Loading events
-                </p>
-              </Page>
-            }
-          >
-            <Content filters={readFilters(searchParams)} />
-          </Suspense>
-        </main>
-      </div>
-    </Frame>
+    <main className={app.canvas}>
+      <Content filters={readFilters(searchParams)} />
+    </main>
   );
 }

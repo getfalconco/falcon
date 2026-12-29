@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { hostOf, siteUrl } from "@/lib/auth/paths";
 import { accountUser } from "@/lib/auth/server";
+import BackToFalcon from "../BackToFalcon";
 import Card from "../Card";
 import DeleteAccount from "../DeleteAccount";
 import Unavailable from "../Unavailable";
@@ -29,9 +30,7 @@ export default async function AccountPage() {
         </a>
         .
       </p>
-      <a className={styles.submit} href="/">
-        Back to Falcon
-      </a>
+      <BackToFalcon />
       <form method="post" action="/auth/sign-out">
         <button type="submit" className={styles.second}>
           Sign out

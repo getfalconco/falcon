@@ -1,0 +1,394 @@
+{
+"AMT year debt": [
+"right",
+"the two lines called long-term obligations"
+],
+"AMT quarter debt": [
+"right",
+"the two lines called long-term obligations"
+],
+"DIS year eps": [
+"right",
+"my reader took the line with the number of shares"
+],
+"DIS year shares": [
+"right",
+"on the second page of the cover"
+],
+"DIS quarter eps": [
+"right",
+"my reader took the line with the number of shares"
+],
+"PCAR year eps": [
+"right",
+"my reader took the line with the number of shares"
+],
+"PCAR quarter eps": [
+"right",
+"my reader took the line with the number of shares"
+],
+"VMRK year revenue": [
+"right",
+"Rental income, the only sales"
+],
+"VMRK year netIncome": [
+"right",
+"attributable to controlling interests"
+],
+"VMRK year eps": [
+"right",
+"the line Net income available to Common Shares, under Diluted"
+],
+"VMRK year capitalSpending": [
+"unknown",
+"a real estate company: money put into buildings"
+],
+"VMRK year freeCash": [
+"unknown",
+"a real estate company: money put into buildings"
+],
+"VMRK quarter netIncome": [
+"right",
+"attributable to controlling interests"
+],
+"VMRK quarter eps": [
+"right",
+"the line Net income available to Common Shares, under Diluted"
+],
+"VMRK quarter shares": [
+"unknown",
+"SEC's figures do not have the cover, and the balance sheet has twice the shares of the report before"
+],
+"CAH year debt": [
+"right",
+"both lines of long-term obligations"
+],
+"CAH quarter eps": [
+"right",
+"the line Diluted"
+],
+"CAH quarter debt": [
+"right",
+"both lines of long-term obligations"
+],
+"PM year equity": [
+"right",
+"Total PMI stockholders' deficit"
+],
+"PM quarter equity": [
+"right",
+"Total PMI stockholders' deficit"
+],
+"KMB year netIncome": [
+"right",
+"without the part of others"
+],
+"LITE year netIncome": [
+"right",
+"the line Net (loss) income"
+],
+"CDE quarter netIncome": [
+"right",
+"the line NET INCOME (LOSS)"
+],
+"LIN year netIncome": [
+"right",
+"the line Net income - Linde plc"
+],
+"LIN quarter netIncome": [
+"right",
+"the line Net income - Linde plc"
+],
+"SO year netIncome": [
+"right",
+"without the part of others"
+],
+"SO year debt": [
+"right",
+"with Securities due within one year"
+],
+"SO year shares": [
+"right",
+"the parent, first on the cover"
+],
+"SO quarter debt": [
+"right",
+"with Securities due within one year"
+],
+"DLR quarter shares": [
+"right",
+"on the balance sheet, of its own day"
+],
+"VMC year eps": [
+"right",
+"the line is only called Net earnings, under Diluted"
+],
+"VMC quarter eps": [
+"right",
+"the line is only called Net earnings, under Diluted"
+],
+"VMC quarter debt": [
+"unknown",
+"a total that is not the sum of its lines"
+],
+"MWYN quarter debt": [
+"unknown",
+"a report of December, read from its page: not clear there"
+],
+"OBAI year debt": [
+"right",
+"with the loan from a related party"
+],
+"ASPN year netIncome": [
+"right",
+"the line Net loss"
+],
+"ASPN year debt": [
+"unknown",
+"a mixed line, Finance obligation for sale and leaseback transactions"
+],
+"ASPN quarter netIncome": [
+"right",
+"the line Net loss"
+],
+"ASPN quarter debt": [
+"unknown",
+"a mixed line, Finance obligation for sale and leaseback transactions"
+],
+"BZAI year debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"NREF year revenue": [
+"unknown",
+"interest and rents without one total"
+],
+"NREF year netIncome": [
+"right",
+"less the redeemable part of others, before preferred dividends"
+],
+"NREF year debt": [
+"unknown",
+"lends securities, so its debt is of another kind"
+],
+"NREF quarter revenue": [
+"unknown",
+"interest and rents without one total"
+],
+"NREF quarter netIncome": [
+"right",
+"the line Net income (loss), before preferred dividends"
+],
+"NREF quarter debt": [
+"unknown",
+"lends securities, so its debt is of another kind"
+],
+"IVF year netIncome": [
+"right",
+"the line Net loss"
+],
+"IVF year debt": [
+"right",
+"all notes payable, also to related parties"
+],
+"IVF quarter debt": [
+"right",
+"all notes payable, also to related parties"
+],
+"NXL year netIncome": [
+"right",
+"the line Net loss"
+],
+"NXL quarter capitalSpending": [
+"unknown",
+"the tag is for oil and gas equipment"
+],
+"NXL quarter freeCash": [
+"unknown",
+"the tag is for oil and gas equipment"
+],
+"SDOT year revenue": [
+"unknown",
+"two kinds of sales and no total"
+],
+"SDOT year eps": [
+"unknown",
+"given for continuing operations only, and there are others"
+],
+"SDOT year operatingCash": [
+"unknown",
+"given only apart for continuing and discontinued operations"
+],
+"SDOT quarter netIncome": [
+"wrong",
+"3,003 thousand from the cash flow statement; the income statement has 3,002"
+],
+"AIRE year netIncome": [
+"right",
+"attributable to controlling interests"
+],
+"AIRE year debt": [
+"right",
+"with the loans from related and unrelated parties"
+],
+"AIRE quarter netIncome": [
+"right",
+"attributable to controlling interests"
+],
+"AIRE quarter debt": [
+"right",
+"with the loans from related and unrelated parties"
+],
+"AEBI year operatingCash": [
+"right",
+"on page 11, which my reader did not open"
+],
+"AEBI year capitalSpending": [
+"right",
+"on page 11, which my reader did not open"
+],
+"AEBI year freeCash": [
+"right",
+"on page 11, which my reader did not open"
+],
+"GNLX year cash": [
+"right",
+"the only cash line; its words say that restricted cash is in it"
+],
+"GNLX quarter cash": [
+"right",
+"the only cash line; its words say that restricted cash is in it"
+],
+"BEAG year debt": [
+"right",
+"the promissory note to a related party"
+],
+"MRBK year netIncome": [
+"right",
+"the line Net income"
+],
+"MRBK quarter netIncome": [
+"right",
+"the line Net income"
+],
+"AMG year netIncome": [
+"right",
+"controlling interest"
+],
+"AMG year equity": [
+"right",
+"Total stockholders' equity, without the part of others"
+],
+"AMG quarter netIncome": [
+"right",
+"controlling interest"
+],
+"AMG quarter equity": [
+"right",
+"Total stockholders' equity, without the part of others"
+],
+"PRHI quarter netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"SVIA year netIncome": [
+"unknown",
+"the year has only six months"
+],
+"SVIA year eps": [
+"unknown",
+"the year has only six months"
+],
+"SVIA year operatingCash": [
+"unknown",
+"the year has only six months"
+],
+"SVIA year capitalSpending": [
+"unknown",
+"the year has only six months"
+],
+"SVIA year freeCash": [
+"unknown",
+"the year has only six months"
+],
+"SVIA quarter netIncome": [
+"right",
+"the line Net Income (Loss)"
+],
+"TRMK year netIncome": [
+"right",
+"the line Net Income"
+],
+"TRMK quarter netIncome": [
+"right",
+"the line Net Income"
+],
+"LOB year shares": [
+"unknown",
+"two classes; the cover gives one sum for them"
+],
+"LOB quarter shares": [
+"unknown",
+"two classes; the cover gives one sum for them"
+],
+"NCTY year netIncome": [
+"right",
+"in whole yuan; the page says thousands by mistake"
+],
+"NCTY year operatingCash": [
+"right",
+"in whole yuan; the page says thousands by mistake"
+],
+"NCTY year capitalSpending": [
+"unknown",
+"the line has software in it"
+],
+"NCTY year freeCash": [
+"unknown",
+"the line has software in it"
+],
+"NCTY year equity": [
+"right",
+"The9 Limited shareholders' equity"
+],
+"CVE year netIncome": [
+"right",
+"the line Net Earnings (Loss)"
+],
+"CVE year capitalSpending": [
+"unknown",
+"called Capital Investment, under a tag of its own"
+],
+"CVE year freeCash": [
+"unknown",
+"called Capital Investment, under a tag of its own"
+],
+"BTG year revenue": [
+"unknown",
+"under a tag of its own, called Gold revenue"
+],
+"BTG year netIncome": [
+"right",
+"Shareholders of the Company"
+],
+"AER year capitalSpending": [
+"unknown",
+"aircraft to be leased out"
+],
+"AER year freeCash": [
+"unknown",
+"aircraft to be leased out"
+],
+"ATGL year netIncome": [
+"right",
+"the line Net loss, in Hong Kong dollars"
+],
+"ATGL year cash": [
+"unknown",
+"no line that is only cash and cash equivalents"
+],
+"ATGL year debt": [
+"unknown",
+"a borrowing without its amount"
+]
+}

@@ -1,0 +1,183 @@
+/**
+ * What companies earned, spent, had and owed, as they told SEC: twelve figures for each quarter and year since 2020,
+ * every one with the filing it is from. Free data of SEC's, so it is for every account and no price is in it. The job
+ * that makes the file is packages/data-jobs (financials.ts), research/financials/README.md has the rules and the check.
+ *
+ * A figure stands as it was first filed. When a later filing tells it differently, that is a row of its own, so what
+ * was known on a day is asked with `known`, and never by looking at the newest row.
+ */
+import { open, stat } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+import { inflateRaw } from "node:zlib";
+
+export type Figure = "revenue" | "grossProfit" | "operatingIncome" | "netIncome" | "eps" | "operatingCash" | "capitalSpending" | "freeCash" | "cash" | "debt" | "equity" | "shares";
+/** How long the period is. 0: a moment, for cash, debt, equity and shares. */
+export type Months = 0 | 3 | 6 | 9 | 12;
+
+export type Row = {
+  figure: Figure;
+  /** The last day of the period, to the nearest month's end. For shares: the day they were counted. */
+  end: string;
+  months: Months;
+  /** Whole units of `currency`; for "eps" in one share, for "shares" a number of shares. */
+  value: number;
+  currency: string;
+  /** When SEC accepted the filing that told it, in milliseconds. */
+  at: number;
+  form: string;
+  url: string;
+  /** The company did not file it like this: a quarter out of two longer periods, or one line less another. */
+  worked: boolean;
+  /** The earlier filing it was worked out from, when there are two. */
+  also: string | null;
+  /** SEC's name of the line, "" for one that is worked out or read from the whole balance sheet. */
+  tag: string;
+};
+export type Report = { form: string; at: number; end: string; url: string };
+export type Financials = {
+  /** Lenders and insurers have no sales, debt or free cash flow in this sense, funds no sales. */
+  kind: "company" | "lender" | "fund";
+  /** Reports once a year on form 20-F or 40-F: yearly rows only, and a price may be of a paper that stands for several shares. */
+  foreign: boolean;
+  /** The last day whose reports are in it. */
+  through: string;
+  /** By the time they became known. */
+  rows: Row[];
+  /** All reports read, also those with a figure missing: a newer one without the figure means that it is not known. */
+  reports: Report[];
+};
+
+type Head = { format: number; built: string; through: string; hidden: Figure[]; figures: Figure[]; tags: string[]; forms: string[]; currencies: string[]; companies: Record<string, [start: number, length: number]> };
+type Block = {
+  kind: Financials["kind"];
+  foreign: boolean;
+  filings: { accession: string[]; form: number[]; at: number[]; end: number[]; currency: number[] };
+  rows: { figure: number[]; end: number[]; months: Months[]; value: number[]; filing: number[]; tag: number[]; worked: number[]; other: number[] };
+};
+const unpack = promisify(inflateRaw);
+const DAY = 86_400_000;
+const lastDay = (month: number) => new Date(Date.UTC(Math.floor(month / 12), (month % 12) + 1, 0)).toISOString().slice(0, 10);
+
+/** The heads of the last two files that were read: a request may still be at the one before. */
+const heads = new Map<string, { stamp: string; head: Promise<{ head: Head; from: number }> }>();
+
+/** One company out of the file: only its own few kilobytes are read. Null when it is not in there. Throws when there is no file or it is not as described. */
+export async function readFinancials(file: string, cik: number): Promise<Financials | null> {
+  const { mtimeMs, size } = await stat(file);
+  const stamp = `${mtimeMs} ${size}`;
+  const f = await open(file, "r");
+  try {
+    const read = async (from: number, length: number) => {
+      const b = Buffer.alloc(length);
+      const { bytesRead } = await f.read(b, 0, length, from);
+      if (bytesRead !== length) throw new Error("the financials file is not whole");
+      return b;
+    };
+    let kept = heads.get(file);
+    if (kept?.stamp !== stamp) {
+      kept = {
+        stamp,
+        head: (async () => {
+          const length = (await read(0, 4)).readUInt32LE();
+          if (length > size) throw new Error("the financials file is not whole");
+          const head = JSON.parse((await read(4, length)).toString()) as Head;
+          if (head.format !== 1) throw new Error("the financials file has another format");
+          return { head, from: 4 + length };
+        })(),
+      };
+      kept.head.catch(() => heads.delete(file));
+      heads.set(file, kept);
+      if (heads.size > 2) heads.delete(heads.keys().next().value!);
+    }
+    const { head, from } = await kept.head;
+    const place = head.companies[cik];
+    if (!place) return null;
+    const { kind, foreign, filings, rows: r } = JSON.parse((await unpack(await read(from + place[0], place[1]))).toString()) as Block;
+    const page = (i: number) => `https://www.sec.gov/Archives/edgar/data/${cik}/${filings.accession[i].replaceAll("-", "")}/${filings.accession[i]}-index.htm`;
+    return {
+      kind,
+      foreign,
+      through: head.through,
+      rows: r.value.flatMap((value, i): Row[] => {
+        const [figure, filing] = [head.figures[r.figure[i]], r.filing[i]];
+        if (head.hidden.includes(figure)) return [];
+        return [{ figure, end: figure === "shares" ? new Date(r.end[i] * DAY).toISOString().slice(0, 10) : lastDay(r.end[i]), months: r.months[i], value, currency: head.currencies[filings.currency[filing]], at: filings.at[filing] * 1000, form: head.forms[filings.form[filing]], url: page(filing), worked: r.worked[i] === 1, also: r.other[i] < 0 ? null : page(r.other[i]), tag: head.tags[r.tag[i]] }];
+      }),
+      reports: filings.accession.map((_, i) => ({ form: head.forms[filings.form[i]], at: filings.at[i] * 1000, end: lastDay(filings.end[i]), url: page(i) })),
+    };
+  } finally {
+    await f.close();
+  }
+}
+
+/** A file that ends so many days ago can miss a whole season of reports: better none than old figures as the newest. */
+const OLD_DAYS = 45;
+
+/** The figures of one company out of the newest file. Null when there is none, when it is old or cannot be used: never an error. */
+export async function financialsOf(cik: number | string, now = Date.now()): Promise<Financials | null> {
+  const { PACK_FOLDER, folderNow } = await import("@/app/app/workflows/pack-files");
+  // Beside the newest pack, or in the folder of the one that was built here: an older job makes none.
+  for (const folder of new Set([await folderNow(), PACK_FOLDER])) {
+    try {
+      const found = await readFinancials(path.join(folder, FILE), Number(cik));
+      return found && now - Date.parse(found.through) <= OLD_DAYS * DAY ? found : null;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+      const { report } = await import("@/lib/report");
+      await report("Financials, the file cannot be used", e);
+      return null;
+    }
+  }
+  return null;
+}
+export const FILE = "financials.bin";
+
+/**
+ * What was known before `moment` (milliseconds): the newest version of each period, oldest period first. This is the one
+ * way to ask for a day in the past; nothing that was accepted at `moment` or later is in the answer. Pure.
+ */
+export function known(rows: readonly Row[], figure: Figure, months: Months, moment = Infinity): Row[] {
+  const newest = new Map<string, Row>();
+  for (const r of rows) if (r.figure === figure && r.months === months && r.at < moment && r.at >= (newest.get(r.end)?.at ?? 0)) newest.set(r.end, r);
+  return [...newest.values()].sort((a, b) => a.end.localeCompare(b.end));
+}
+
+/* ------------------------------------------------------------------ shares of another day */
+
+/** A company's splits in the pack: `days`, and of the company `splits` ([day, new shares per old one]) and `breaks`. */
+export type Splits = { days: readonly string[]; splits: readonly (readonly [day: number, ratio: number])[]; breaks: readonly number[] };
+
+/**
+ * New shares for each old one between the evening of `from` and the evening of `to` (YYYY-MM-DD, `from` first). Null when it
+ * is not known: a break in between, or days before the pack begins, unless `counts` (the company's "shares" rows) show
+ * that their number stayed about the same over them. Pure.
+ */
+export function newShares({ days, splits, breaks }: Splits, from: string, to: string, counts: readonly Row[] = []): number | null {
+  const within = (d: number) => days[d] > from && days[d] <= to;
+  if (to > days[days.length - 1] || breaks.some(within)) return null;
+  if (from < days[0]) {
+    const all = known(counts, "shares", 0);
+    const before = all.filter((r) => r.end <= from).at(-1);
+    const after = all.find((r) => r.end >= days[0]);
+    if (!before || !after || Date.parse(from) - Date.parse(before.end) > 130 * DAY || !after.value) return null;
+    // Splits between the pack's first day and that count are known.
+    const change = after.value / splits.reduce((n, [d, ratio]) => (days[d] <= after.end ? n * ratio : n), 1) / before.value;
+    if (change < 0.85 || change > 1.18) return null;
+  }
+  return splits.reduce((n, [d, ratio]) => (within(d) ? n * ratio : n), 1);
+}
+
+const NY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+/**
+ * A row in the shares of `day`. Earnings per share and share counts stand as filed, in the shares of the day of the
+ * filing or of the count; a close in the pack is in the shares of its last day, so ask with that one to compare them.
+ * Null when a split in between is not known. Money is the same in any shares. Pure.
+ */
+export function inSharesOf(row: Row, day: string, company: Splits, counts: readonly Row[] = []): number | null {
+  if (row.figure !== "eps" && row.figure !== "shares") return row.value;
+  const from = row.figure === "shares" ? row.end : NY.format(row.at);
+  if (from >= day) return from > day ? null : row.value;
+  const n = newShares(company, from, day, counts);
+  return n === null ? null : row.figure === "eps" ? row.value / n : row.value * n;
+}

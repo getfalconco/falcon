@@ -1,0 +1,491 @@
+{
+ "seed": 20261230,
+ "drawnFrom": {
+  "large": 333,
+  "small": 1666,
+  "bank or insurer": 594,
+  "foreign": 1048
+ },
+ "companies": [
+  {
+   "group": "large",
+   "cik": 1053507,
+   "ticker": "AMT",
+   "name": "AMERICAN TOWER CORP /MA/",
+   "year": "0001053507-26-000035",
+   "quarter": "0001053507-26-000157"
+  },
+  {
+   "group": "large",
+   "cik": 707549,
+   "ticker": "LRCX",
+   "name": "LAM RESEARCH CORP",
+   "year": "0000707549-26-000037",
+   "quarter": "0000707549-26-000054"
+  },
+  {
+   "group": "large",
+   "cik": 1543151,
+   "ticker": "UBER",
+   "name": "Uber Technologies, Inc",
+   "year": "0001543151-26-000015",
+   "quarter": "0001543151-26-000041"
+  },
+  {
+   "group": "large",
+   "cik": 1744489,
+   "ticker": "DIS",
+   "name": "Walt Disney Co",
+   "year": "0001744489-26-000066",
+   "quarter": "0001744489-26-000057"
+  },
+  {
+   "group": "large",
+   "cik": 75362,
+   "ticker": "PCAR",
+   "name": "PACCAR INC",
+   "year": "0001193125-26-057025",
+   "quarter": "0001193125-26-436124"
+  },
+  {
+   "group": "large",
+   "cik": 1075531,
+   "ticker": "BKNG",
+   "name": "Booking Holdings Inc.",
+   "year": "0001075531-26-000009",
+   "quarter": "0001075531-26-000045"
+  },
+  {
+   "group": "large",
+   "cik": 906107,
+   "ticker": "VMRK",
+   "name": "VIVMARK RESIDENTIAL",
+   "year": "0001193125-26-051433",
+   "quarter": "0001193125-26-453735"
+  },
+  {
+   "group": "large",
+   "cik": 1067701,
+   "ticker": "URI",
+   "name": "UNITED RENTALS, INC.",
+   "year": "0001067701-26-000007",
+   "quarter": "0001067701-26-000034"
+  },
+  {
+   "group": "large",
+   "cik": 721371,
+   "ticker": "CAH",
+   "name": "CARDINAL HEALTH INC",
+   "year": "0000721371-26-000038",
+   "quarter": "0000721371-26-000043"
+  },
+  {
+   "group": "large",
+   "cik": 97210,
+   "ticker": "TER",
+   "name": "TERADYNE, INC",
+   "year": "0001193125-26-059002",
+   "quarter": "0001193125-26-441091"
+  },
+  {
+   "group": "large",
+   "cik": 1413329,
+   "ticker": "PM",
+   "name": "Philip Morris International Inc.",
+   "year": "0001628280-26-005939",
+   "quarter": "0001628280-26-066976"
+  },
+  {
+   "group": "large",
+   "cik": 55785,
+   "ticker": "KMB",
+   "name": "KIMBERLY CLARK CORP",
+   "year": "0001628280-26-007567",
+   "quarter": "0001628280-26-070754"
+  },
+  {
+   "group": "large",
+   "cik": 1633978,
+   "ticker": "LITE",
+   "name": "Lumentum Holdings Inc.",
+   "year": "0001628280-26-057358",
+   "quarter": "0001628280-26-069615"
+  },
+  {
+   "group": "large",
+   "cik": 215466,
+   "ticker": "CDE",
+   "name": "Coeur Mining, Inc.",
+   "year": "0000215466-26-000004",
+   "quarter": "0000215466-26-000053"
+  },
+  {
+   "group": "large",
+   "cik": 1707925,
+   "ticker": "LIN",
+   "name": "LINDE PLC",
+   "year": "0001628280-26-011430",
+   "quarter": "0001628280-26-068079"
+  },
+  {
+   "group": "large",
+   "cik": 92122,
+   "ticker": "SO",
+   "name": "SOUTHERN CO",
+   "year": "0000092122-26-000006",
+   "quarter": "0000092122-26-000069"
+  },
+  {
+   "group": "large",
+   "cik": 89800,
+   "ticker": "SHW",
+   "name": "SHERWIN WILLIAMS CO",
+   "year": "0000089800-26-000008",
+   "quarter": "0000089800-26-000056"
+  },
+  {
+   "group": "large",
+   "cik": 1297996,
+   "ticker": "DLR",
+   "name": "DIGITAL REALTY TRUST, INC.",
+   "year": "0001104659-26-015365",
+   "quarter": "0001104659-26-120710"
+  },
+  {
+   "group": "large",
+   "cik": 1396009,
+   "ticker": "VMC",
+   "name": "Vulcan Materials CO",
+   "year": "0001628280-26-009546",
+   "quarter": "0001628280-26-068102"
+  },
+  {
+   "group": "large",
+   "cik": 849395,
+   "ticker": "CRH",
+   "name": "CRH PUBLIC LTD CO",
+   "year": "0001628280-26-009043",
+   "quarter": "0000849395-26-000013"
+  },
+  {
+   "group": "small",
+   "cik": 2030522,
+   "ticker": "MWYN",
+   "name": "Marwynn Holdings, Inc.",
+   "year": "0001213900-26-083383",
+   "quarter": "0001213900-26-129747"
+  },
+  {
+   "group": "small",
+   "cik": 1625641,
+   "ticker": "LAW",
+   "name": "CS Disco, Inc.",
+   "year": "0001625641-26-000044",
+   "quarter": "0001625641-26-000193"
+  },
+  {
+   "group": "small",
+   "cik": 2010788,
+   "ticker": "EXOZ",
+   "name": "EXOZYMES INC.",
+   "year": "0001493152-26-013563",
+   "quarter": "0001493152-26-051689"
+  },
+  {
+   "group": "small",
+   "cik": 1756064,
+   "ticker": "OBAI",
+   "name": "Our Bond, Inc.",
+   "year": "0001493152-26-014133",
+   "quarter": "0001493152-26-051714"
+  },
+  {
+   "group": "small",
+   "cik": 1145986,
+   "ticker": "ASPN",
+   "name": "ASPEN AEROGELS INC",
+   "year": "0001193125-26-106453",
+   "quarter": "0001193125-26-449947"
+  },
+  {
+   "group": "small",
+   "cik": 1837014,
+   "ticker": "SMRT",
+   "name": "SmartRent, Inc.",
+   "year": "0001193125-26-089953",
+   "quarter": "0001193125-26-446254"
+  },
+  {
+   "group": "small",
+   "cik": 1871638,
+   "ticker": "BZAI",
+   "name": "Blaize Holdings, Inc.",
+   "year": "0001871638-26-000011",
+   "quarter": "0001871638-26-000046"
+  },
+  {
+   "group": "small",
+   "cik": 1422142,
+   "ticker": "WHWK",
+   "name": "Whitehawk Therapeutics, Inc.",
+   "year": "0001193125-26-104158",
+   "quarter": "0001193125-26-453576"
+  },
+  {
+   "group": "small",
+   "cik": 1786248,
+   "ticker": "NREF",
+   "name": "NexPoint Real Estate Finance, Inc.",
+   "year": "0001193125-26-134672",
+   "quarter": "0001193125-26-455345"
+  },
+  {
+   "group": "small",
+   "cik": 1993400,
+   "ticker": "FATN",
+   "name": "Fatpipe Inc/UT",
+   "year": "0001493152-26-024184",
+   "quarter": "0001493152-26-049949"
+  },
+  {
+   "group": "small",
+   "cik": 1417926,
+   "ticker": "IVF",
+   "name": "INVO Fertility, Inc.",
+   "year": "0001493152-26-026775",
+   "quarter": "0001493152-26-052076"
+  },
+  {
+   "group": "small",
+   "cik": 1774170,
+   "ticker": "AIOT",
+   "name": "Powerfleet, Inc.",
+   "year": "0001628280-26-043187",
+   "quarter": "0001628280-26-072142"
+  },
+  {
+   "group": "small",
+   "cik": 1527352,
+   "ticker": "NXL",
+   "name": "Nexalin Technology, Inc.",
+   "year": "0001829126-26-002673",
+   "quarter": "0001829126-26-012319"
+  },
+  {
+   "group": "small",
+   "cik": 1701756,
+   "ticker": "SDOT",
+   "name": "Sadot Group Inc.",
+   "year": "0001731122-26-000630",
+   "quarter": "0001731122-26-001447"
+  },
+  {
+   "group": "small",
+   "cik": 1859199,
+   "ticker": "AIRE",
+   "name": "reAlpha Tech Corp.",
+   "year": "0001213900-26-026653",
+   "quarter": "0001213900-26-121458"
+  },
+  {
+   "group": "small",
+   "cik": 2048519,
+   "ticker": "AEBI",
+   "name": "Aebi Schmidt Holding AG",
+   "year": "0001628280-26-019616",
+   "quarter": "0001628280-26-073083"
+  },
+  {
+   "group": "small",
+   "cik": 1341235,
+   "ticker": "ALDX",
+   "name": "Aldeyra Therapeutics, Inc.",
+   "year": "0001193125-26-083012",
+   "quarter": "0001193125-26-449742"
+  },
+  {
+   "group": "small",
+   "cik": 1231457,
+   "ticker": "GNLX",
+   "name": "GENELUX Corp",
+   "year": "0001493152-26-011616",
+   "quarter": "0001493152-26-052359"
+  },
+  {
+   "group": "small",
+   "cik": 1495932,
+   "ticker": "AGNT",
+   "name": "AGNT, Inc.",
+   "year": "0001104659-26-019145",
+   "quarter": "0001104659-26-123301"
+  },
+  {
+   "group": "small",
+   "cik": 1852207,
+   "ticker": "BEAG",
+   "name": "Bold Eagle Acquisition Corp.",
+   "year": "0001213900-26-032983",
+   "quarter": "0001213900-26-119781"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1750735,
+   "ticker": "MRBK",
+   "name": "Meridian Corp",
+   "year": "0001750735-26-000009",
+   "quarter": "0001750735-26-000074"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1004434,
+   "ticker": "AMG",
+   "name": "AFFILIATED MANAGERS GROUP, INC.",
+   "year": "0001628280-26-008665",
+   "quarter": "0001628280-26-072209"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1592386,
+   "ticker": "VIRT",
+   "name": "Virtu Financial, Inc.",
+   "year": "0001592386-26-000009",
+   "quarter": "0001592386-26-000034"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 2073153,
+   "ticker": "HYNE",
+   "name": "Hoyne Bancorp, Inc.",
+   "year": "0001104659-26-035156",
+   "quarter": "0001104659-26-125140"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1132651,
+   "ticker": "ATLO",
+   "name": "AMES NATIONAL CORP",
+   "year": "0001437749-26-007976",
+   "quarter": "0001437749-26-035567"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1502292,
+   "ticker": "PRHI",
+   "name": "Presurance Holdings, Inc.",
+   "year": "0001193125-26-129019",
+   "quarter": "0001193125-26-457101"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 2076163,
+   "ticker": "SVIA",
+   "name": "Silvia, Inc.",
+   "year": "0001493152-26-007352",
+   "quarter": "0001493152-26-051854"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1818502,
+   "ticker": "OPFI",
+   "name": "OppFi Inc.",
+   "year": "0001818502-26-000019",
+   "quarter": "0001818502-26-000100"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 36146,
+   "ticker": "TRMK",
+   "name": "TRUSTMARK CORP",
+   "year": "0001193125-26-064009",
+   "quarter": "0001193125-26-449986"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1462120,
+   "ticker": "LOB",
+   "name": "Live Oak Bancshares, Inc.",
+   "year": "0001462120-26-000020",
+   "quarter": "0001462120-26-000072"
+  },
+  {
+   "group": "foreign",
+   "cik": 1848739,
+   "ticker": "GDEV",
+   "name": "GDEV Inc.",
+   "year": "0001104659-26-037847",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1725332,
+   "ticker": "ALAR",
+   "name": "Alarum Technologies Ltd.",
+   "year": "0001213900-26-031556",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1296774,
+   "ticker": "NCTY",
+   "name": "The9 LTD",
+   "year": "0001104659-26-043910",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1475260,
+   "ticker": "CVE",
+   "name": "CENOVUS ENERGY INC.",
+   "year": "0001475260-26-000008",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1429937,
+   "ticker": "BTG",
+   "name": "B2GOLD CORP",
+   "year": "0001104659-26-026310",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1848731,
+   "ticker": "GLAS",
+   "name": "Glass House Brands Inc.",
+   "year": "0001848731-26-000015",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1791725,
+   "ticker": "HUDI",
+   "name": "Huadi International Group Co., Ltd.",
+   "year": "0001213900-26-010177",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1378789,
+   "ticker": "AER",
+   "name": "AerCap Holdings N.V.",
+   "year": "0001628280-26-007513",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1967621,
+   "ticker": "ATGL",
+   "name": "Alpha Technology Group Ltd",
+   "year": "0001213900-26-010168",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1988776,
+   "ticker": "MRNO",
+   "name": "Murano Global Investments Plc",
+   "year": "0001140361-26-021583",
+   "quarter": null
+  }
+ ]
+}

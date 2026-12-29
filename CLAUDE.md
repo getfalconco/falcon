@@ -38,6 +38,9 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
 
 - Lives in `apps/web/app/app`. `middleware.ts` serves it at app.getfalcon.co/
   (app.localhost:3000 in development). Every page needs an account; noindex.
+- The frame, rail and top bar are in `app/app/layout.tsx` and stay while the pages change; a page gives only its `<main>`. `Going.tsx`
+  answers every click at once and shows the next page's grey shapes: every new page needs its own in `Shapes.tsx`, its CSS in
+  `styles.ts`, its address in `dev.mjs`, and no `loading.tsx` (it holds pages back). What saves something calls `savedNow()`.
 - Accounts: Supabase Auth, email and password, with 6-digit codes by email.
   `lib/auth` holds the session. Access is checked in `middleware.ts`, in
   `app/app/layout.tsx` and by row level security: keep all three. Only the anon
@@ -62,6 +65,9 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   POST `/workflows/run` counts one workflow by itself. The events and company pages read `FALCON_READER_DATABASE_URL`.
   Databento's licence is for internal use only: never send the price table to the
   browser or pass prices on.
+- What companies earned, spent and owe comes from SEC's reports: `lib/falcon/financials.ts` reads `financials.bin` beside
+  the pack (free data, for every account). Ask for a past day only with `known`, never with the newest row, and bring a
+  figure for one share to today's shares with `inSharesOf`. A missing figure stays unknown. Rules: `research/financials/README.md`.
 - `app/app/overview.ts` is all that the Portfolio page sends to the browser: what positions and
   trades are worth, never a price or a number of shares. The small 90 day lines are SVG paths made
   on the server (`chart-line.ts`), for the owner only; `overview.test.ts` watches this.
