@@ -83,7 +83,13 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   code must never import `Chat.tsx`, also not with import(): only `LazyChat.tsx` does, so that the
   page loads no chat code when it is off.
 - Events (`/events`, `/company/[ticker]`, the search at `/search`) are for every
-  account; closes on a company's page are read on the server for the owner only.
+  account; closes on a company's page are read on the server only for those `maySeePrices` lets in.
+- `lib/auth/price-views.ts` is the one place that decides who gets what is worked out from prices: `FALCON_PRICE_VIEWS`
+  is `owner` (default, also for an unknown value) or `testers`, only once Databento has allowed it. For anybody else it is
+  not in the answer. Portfolio and Workflows are outside of it by an earlier decision.
+- "After events like this one" (`app/app/after`): one workflow by the counting of `workflows/evidence.ts`, never a second
+  way of counting. `kinds.ts` is the one table from Falcon's types to those with years of data; checks are in
+  `research/after-events`.
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.

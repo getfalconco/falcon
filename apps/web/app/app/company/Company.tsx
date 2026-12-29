@@ -4,6 +4,7 @@ import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import AfterCompany from "../after/AfterCompany";
 import { Chip, Head, Num, Table, When } from "../data/Table";
 import data from "../data/data.module.css";
 import EventList from "../events/EventList";
@@ -176,7 +177,7 @@ function Sheet({ sheet, through, today }: { sheet: CompanyRecords["sheet"]; thro
 }
 
 /** `today`: the day in New York. `held`: tickers of open positions in the reader's demo portfolio. */
-export default function Company({ data: { company, events, records, closes }, shown, today, held }: { data: CompanyData; shown: Shown; today: string; held: string[] }) {
+export default function Company({ data: { company, events, records, closes, after }, shown, today, held }: { data: CompanyData; shown: Shown; today: string; held: string[] }) {
   const { ticker, name, sector } = company;
   return (
     <>
@@ -201,6 +202,11 @@ export default function Company({ data: { company, events, records, closes }, sh
           <Section title="Events">
             <Events ticker={ticker} events={events} shown={shown} held={held} />
           </Section>
+          {after && (
+            <Section title="After events like these">
+              <AfterCompany {...after} />
+            </Section>
+          )}
           {records === null || records === "none" ? (
             <Section title="Insider trades, buybacks, debt and cash">
               <Empty>{records ? "Not known: this company is not in the files that Falcon has for them." : "Could not read these right now. Reload the page in a moment."}</Empty>

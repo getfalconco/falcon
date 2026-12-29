@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { isOwner } from "@/lib/auth/owner";
+import { maySeePrices } from "@/lib/auth/price-views";
 import { requireUser } from "@/lib/auth/server";
 import { read as readAny } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
@@ -43,11 +43,11 @@ function Notice({ heading, title, text }: { heading: string; title: string; text
 type Props = { params: { ticker: string }; searchParams: Parameters<typeof readShown>[0] };
 
 async function Content({ params, searchParams }: Props) {
-  const owner = isOwner(await requireUser(), process.env);
+  const prices = maySeePrices(await requireUser(), process.env);
   const ticker = tickerIn(params.ticker);
   const shown = readShown(searchParams);
   const [found, held] = await Promise.all([
-    ticker === null ? null : loadCompany({ ticker, page: shown.page, owner, query: read, pack: packNow, failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
+    ticker === null ? null : loadCompany({ ticker, page: shown.page, prices, query: read, pack: packNow, failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
     ticker === null ? null : myHeldSymbols(read).catch(failed("open positions")),
   ]);
   if (found === "failed")

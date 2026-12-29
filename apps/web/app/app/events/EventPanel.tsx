@@ -5,6 +5,8 @@ import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { useAccount } from "../SignOut";
+import AfterEvent from "../after/After";
 import { fullDate, fullTime } from "../portfolio";
 import shared from "../portfolio.module.css";
 import { useEscape } from "../useEscape";
@@ -84,6 +86,7 @@ export default function EventPanel({ group, held, companyLink, onClose }: { grou
   const { events, day } = group;
   const [{ ticker, company, cik }] = events;
   const several = events.length > 1;
+  const { prices } = useAccount();
 
   // The dialog closes by itself; nothing behind it may.
   useEscape(true, () => {});
@@ -120,6 +123,7 @@ export default function EventPanel({ group, held, companyLink, onClose }: { grou
         {events.map((event) => (
           <Filing key={event.accession} event={event} titled={several} />
         ))}
+        {prices && <AfterEvent events={events} />}
         {companyLink && cik && (
           <Link href={companyPath(ticker)} prefetch={false} className={`${shared.filter} ${styles.toCompany}`}>
             All about {ticker}

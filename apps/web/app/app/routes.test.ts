@@ -156,3 +156,20 @@ test("errors: one person cannot use up all messages of an hour", async () => {
   for (let i = 0; i < 20; i++) assert.equal((await problem(ask({ page: "data", kind: "Error", digest: String(i) }))).status, 200);
   assert.ok(messages.length <= 10, String(messages.length));
 });
+
+test("what came after past events: only for those who may see what comes from prices", async () => {
+  process.env.FALCON_WORKFLOW_DATA = "none";
+  const { GET } = await import("./events/after/route");
+  const ask = async (query: string) => (await GET(new Request(`https://${HOST}/events/after?${query}`))).status;
+  account = "tester@example.com";
+  for (const query of ["kind=buyback&cik=1", "kind=x"]) assert.equal(await ask(query), 404, query);
+  account = "owner@example.com";
+  for (const query of ["", "kind=x", "kind=toString", "kind=buyback&cik=1%20or", "kind=buyback&at=x"]) assert.equal(await ask(query), 400, query);
+  assert.equal(await ask("kind=buyback&cik=1&at=2026-12-22T15:00:00Z"), 503, "without the files");
+  process.env.FALCON_PRICE_VIEWS = "testers";
+  account = "tester@example.com";
+  assert.equal(await ask("kind=buyback&cik=1"), 503);
+  account = "stranger@example.com";
+  assert.equal(await ask("kind=buyback&cik=1"), 401);
+  delete process.env.FALCON_PRICE_VIEWS;
+});

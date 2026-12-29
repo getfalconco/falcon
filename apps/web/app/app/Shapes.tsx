@@ -91,8 +91,8 @@ const Portfolio = () => (
 
 const Company = () => (
   <div className={company.page}>
-    {/* Only the owner's page has a chart. */}
-    {useAccount().owner && (
+    {/* Only for those who may see prices the page has a chart. */}
+    {useAccount().prices && (
       <section className={company.section}>
         <h2>
           <Bar width={90} height={14} />

@@ -9,6 +9,7 @@ import "./portfolio.module.css";
 import "./company/company.module.css";
 import "./data/data.module.css";
 import "./events/events.module.css";
+import "./after/after.module.css";
 import "./data/testers/testers.module.css";
 import "./SignOut.module.css";
 import "./feedback/Feedback.module.css";
