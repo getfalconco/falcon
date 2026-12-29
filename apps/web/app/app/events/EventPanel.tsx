@@ -7,6 +7,8 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAccount } from "../SignOut";
 import AfterEvent from "../after/After";
+import Follow from "../follow/Follow";
+import type { Known } from "../follow/known";
 import { fullDate, fullTime } from "../portfolio";
 import shared from "../portfolio.module.css";
 import { useEscape } from "../useEscape";
@@ -79,7 +81,7 @@ function Filing({ event, titled }: { event: FiledEvent; titled: boolean }) {
 }
 
 /** Everything behind a row, beside the list. Escape, the button and a click beside the panel close it. */
-export default function EventPanel({ group, held, companyLink, onClose }: { group: EventGroup; held: boolean; companyLink: boolean; onClose: () => void }) {
+export default function EventPanel({ group, held, known, companyLink, onClose }: { group: EventGroup; held: boolean; known: Known | null; companyLink: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   /** Text selected with the mouse may end outside the panel; only a press that also began there closes it. */
   const pressedOutside = useRef(false);
@@ -120,6 +122,7 @@ export default function EventPanel({ group, held, companyLink, onClose }: { grou
             <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} />
           </button>
         </div>
+        {companyLink && cik && <Follow cik={cik} name={company} known={known} />}
         {events.map((event) => (
           <Filing key={event.accession} event={event} titled={several} />
         ))}

@@ -9,12 +9,14 @@ export type EventFilters = {
   to: string;
   /** Empty for all. */
   type: string;
+  /** Only companies that the reader follows or that their workflows hold. */
+  mine: boolean;
   /** Null when nobody has chosen: see `strengthsOf`. */
   strengths: Strength[] | null;
   page: number;
 };
 
-export const NO_FILTERS: EventFilters = { q: "", from: "", to: "", type: "", strengths: null, page: 1 };
+export const NO_FILTERS: EventFilters = { q: "", from: "", to: "", type: "", mine: false, strengths: null, page: 1 };
 
 /** Without a choice only what the rules could place. Somebody who asks for one type gets all of it. */
 export const strengthsOf = (f: EventFilters): readonly Strength[] => f.strengths ?? (f.type ? STRENGTHS : ["strong", "medium"]);
@@ -40,13 +42,14 @@ export function readFilters(params: Params): EventFilters {
   const chosen = one("strength").split(",");
   const strengths = STRENGTHS.filter((s) => chosen.includes(s));
   const page = Number(one("page"));
-  return { q: one("q"), from: day("from"), to: day("to"), type: one("type"), strengths: strengths.length > 0 ? strengths : null, page: Number.isInteger(page) && page >= 1 && page <= LAST_PAGE ? page : 1 };
+  return { q: one("q"), from: day("from"), to: day("to"), type: one("type"), mine: one("mine") === "1", strengths: strengths.length > 0 ? strengths : null, page: Number.isInteger(page) && page >= 1 && page <= LAST_PAGE ? page : 1 };
 }
 
 /** The filters as they stand in an address, without the page. */
 export function filterParams(f: EventFilters): URLSearchParams {
   const params = new URLSearchParams();
   for (const name of ["q", "from", "to", "type"] as const) if (f[name]) params.set(name, f[name]);
+  if (f.mine) params.set("mine", "1");
   if (f.strengths) params.set("strength", f.strengths.join());
   return params;
 }

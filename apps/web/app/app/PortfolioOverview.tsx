@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Cards from "./Cards";
 import Following, { Corrections } from "./Following";
 import InMarket from "./InMarket";
@@ -14,10 +14,10 @@ import { RANGES, daysIn, summaryOf, type Range } from "./chart-range";
 import type { Held, Overview } from "./overview";
 import styles from "./overview.module.css";
 
-type Props = { portfolio: Overview; /** Whether the Analyst chat is on. */ analyst: boolean };
+type Props = { portfolio: Overview; /** Whether the Analyst chat is on. */ analyst: boolean; /** The list of followed companies. */ following?: ReactNode };
 
 /** What the page showed before anything else was asked for: the value, and why it is what it is. */
-export default function PortfolioOverview({ portfolio, analyst }: Props) {
+export default function PortfolioOverview({ portfolio, analyst, following }: Props) {
   const [range, setRange] = useState<Range>("All");
   /** The trade that a square or a row of the table points at. */
   const [picked, setPicked] = useState<string | null>(null);
@@ -58,6 +58,7 @@ export default function PortfolioOverview({ portfolio, analyst }: Props) {
       </section>
       <Cards portfolio={portfolio} analyst={analyst} onOpen={setOpen} />
       <Positions positions={positions} lines={portfolio.lines} picked={picked} onPick={setPicked} onOpen={setOpen} />
+      {following}
       <div className={styles.halves}>
         <Sources sources={portfolio.sources} />
         <InMarket portfolio={portfolio} />

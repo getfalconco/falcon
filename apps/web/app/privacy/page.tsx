@@ -26,6 +26,7 @@ const PARTS: Part[] = [
           <li>When your account was made and last used to sign in. For each place where you are signed in: when that began, the internet address (IP) and the kind of browser. This is how our sign-in service works.</li>
           <li>Which version of the terms you agreed to and when, and that you said you are 18 or older.</li>
           <li>Your workflows, and the times when each was turned on, with its rules at that moment and the results you were shown. If you delete a workflow, the times it was on stay, because its past virtual trades do.</li>
+          <li>The companies you follow, and since when. If you stop following one, this is deleted at once.</li>
           <li>What your virtual portfolio showed you last: its newest trades, with their days and results, and what was corrected in them. The portfolio itself is counted anew each time you open it.</li>
         </List>
         <p>For 90 days, then a job at night deletes it, or earlier with your account:</p>

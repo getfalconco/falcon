@@ -10,8 +10,8 @@ const row = (accession: string, more = {}) => ({ day: "2026-12-28", who: "1", ac
 
 test("an address becomes filters and back, and what makes no sense is left out", () => {
   assert.deepEqual(readFilters({}), NO_FILTERS);
-  assert.deepEqual(readFilters({ from: "2026-02-30", page: "0", strength: "loud", q: ["a"] }), NO_FILTERS);
-  const f = { q: "a&b", from: "2026-01-02", to: "2026-02-03", type: "buyback", strengths: ["strong" as const, "earnings" as const], page: 3 };
+  assert.deepEqual(readFilters({ from: "2026-02-30", page: "0", strength: "loud", mine: "yes", q: ["a"] }), NO_FILTERS);
+  const f = { q: "a&b", from: "2026-01-02", to: "2026-02-03", type: "buyback", mine: true, strengths: ["strong" as const, "earnings" as const], page: 3 };
   assert.deepEqual(readFilters(Object.fromEntries(new URL(address(f), "https://x").searchParams)), f);
   assert.equal(address(NO_FILTERS), "/events");
 });
@@ -37,11 +37,23 @@ test("one group more than a page says that there is a next one", async () => {
   assert.equal((await readEvents(query, { ...NO_FILTERS, page: 200 })).more, false);
 });
 
+test("\"Mine\" is the companies it is given and nothing else, also when there is none", async () => {
+  const asked: { sql: string; params: unknown[] }[] = [];
+  const query = (async (sql: string, params: unknown[] = []) => (asked.push({ sql, params }), sql.includes("count(*)") ? [{ n: 0 }] : [])) as unknown as Query;
+  const mine = { ...NO_FILTERS, mine: true };
+  await readEvents(query, mine, ["1", "2"]);
+  await readEvents(query, mine);
+  await countNew(query, mine, "2026-12-28 13:45:14+00", ["1"]);
+  assert.deepEqual(asked.map(({ sql, params }) => params[Number(/t\.cik = any\(\$(\d+)::bigint\[\]\)/.exec(sql)![1]) - 1]), [["1", "2"], [], ["1"]]);
+  await readEvents(query, NO_FILTERS, ["1"]);
+  assert.doesNotMatch(asked.at(-1)!.sql, /any\(\$\d+::bigint/);
+});
+
 /** Every question of this module and of the company lookup, with something nasty wherever a reader can type. */
 const EVIL = "x'; drop table falcon.locks; --";
 const all = (query: Query) => [
-  () => readEvents(query, { q: EVIL, from: "2026-01-02", to: "2026-01-03", type: EVIL, strengths: null, page: 2 }),
-  () => countNew(query, { ...NO_FILTERS, q: EVIL }, "2026-12-28 13:45:14.580123+00"),
+  () => readEvents(query, { q: EVIL, from: "2026-01-02", to: "2026-01-03", type: EVIL, mine: true, strengths: null, page: 2 }, [EVIL]),
+  () => countNew(query, { ...NO_FILTERS, q: EVIL, mine: true }, "2026-12-28 13:45:14.580123+00", ["1"]),
   () => readCompanyEvents(query, "1", 1),
   () => readMark(query),
   () => collectedSince(query),

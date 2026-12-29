@@ -22,7 +22,7 @@ const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join
  */
 export function noneToday(f: EventFilters, newest: string | undefined, now: Date): string | null {
   const today = dayOf(now);
-  if (f.q || f.type || f.from || f.to || f.page > 1 || newest === today) return null;
+  if (f.q || f.type || f.from || f.to || f.page > 1 || f.mine || newest === today) return null;
   if (new Date(today).getUTCDay() % 6 === 0) return "It is the weekend. SEC takes no filings until the next working day.";
   if (!isFilingDay(today)) return "It is a holiday. SEC takes no filings today.";
   const shown = strengthsOf(f);

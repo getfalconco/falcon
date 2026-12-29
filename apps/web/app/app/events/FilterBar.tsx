@@ -88,6 +88,9 @@ export default function FilterBar({ filters, types }: { filters: EventFilters; t
             </label>
           ))}
         </span>
+        <button type="button" className={shared.filter} aria-pressed={wanted.mine} aria-label="Mine: companies that you follow or that your workflows hold" title="Companies that you follow or that your workflows hold" data-on={wanted.mine || undefined} onClick={() => show({ mine: !wanted.mine })}>
+          Mine
+        </button>
         <button type="button" className={shared.filter} {...opens("events-type", menu?.from)} data-on={wanted.type ? true : undefined} onClick={(e) => (menu ? setMenu(null) : openTypes(e.currentTarget))}>
           {wanted.type ? sentence(wanted.type) : "All types"}
           <HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={2} aria-hidden />

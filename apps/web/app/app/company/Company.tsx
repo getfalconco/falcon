@@ -177,7 +177,7 @@ function Sheet({ sheet, through, today }: { sheet: CompanyRecords["sheet"]; thro
 }
 
 /** `today`: the day in New York. `held`: tickers of open positions in the reader's demo portfolio. */
-export default function Company({ data: { company, events, records, closes, after }, shown, today, held }: { data: CompanyData; shown: Shown; today: string; held: string[] }) {
+export default function Company({ data: { company, events, records, closes, after }, shown, today, held, follow }: { data: CompanyData; shown: Shown; today: string; held: string[]; /** The Follow button. */ follow?: ReactNode }) {
   const { ticker, name, sector } = company;
   return (
     <>
@@ -186,7 +186,10 @@ export default function Company({ data: { company, events, records, closes, afte
           <span className={`${shared.ticker} ${shared.flat}`}>{ticker}</span>
           {name}
         </h1>
-        <span className={styles.sector}>{sector ?? "Sector not known"}</span>
+        <div className={shared.headControls}>
+          <span className={styles.sector}>{sector ?? "Sector not known"}</span>
+          {follow}
+        </div>
       </div>
       <div className={shared.body}>
         <div className={styles.page}>
