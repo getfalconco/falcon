@@ -298,3 +298,16 @@ dialog.panel {
     padding-inline: 14px;
   }
 }
+
+/* A press around the small link counts as well; the rest of a row opens the event. */
+@media (pointer: coarse) {
+  .link {
+    position: relative;
+  }
+
+  .link::after {
+    position: absolute;
+    inset: -9px -3px;
+    content: "";
+  }
+}

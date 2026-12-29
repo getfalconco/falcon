@@ -225,3 +225,26 @@
     width: 150px;
   }
 }
+
+/* About as high as a finger needs. */
+@media (pointer: coarse) {
+  .search,
+  .dates label {
+    height: 38px;
+  }
+
+  .step {
+    width: 38px;
+    height: 38px;
+  }
+
+  .source {
+    position: relative;
+  }
+
+  .source::after {
+    position: absolute;
+    inset: -11px -8px;
+    content: "";
+  }
+}

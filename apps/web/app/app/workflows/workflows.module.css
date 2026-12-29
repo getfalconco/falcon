@@ -1736,3 +1736,59 @@
   color: #262626;
   line-height: 1.5;
 }
+
+/* About as high as a finger needs. In the sentence of a box a press just above or below a value counts as well. */
+@media (pointer: coarse) {
+  .itemTools {
+    gap: 14px;
+  }
+
+  .link {
+    position: relative;
+  }
+
+  .link::after {
+    position: absolute;
+    inset: -9px -4px;
+    content: "";
+  }
+
+  .phoneTools > :is(.version, .quietGroup) button,
+  .version {
+    min-width: 36px;
+    height: 38px;
+  }
+
+  .phoneTools .button,
+  .title input,
+  .views button,
+  .phone .additions > * {
+    height: 38px;
+  }
+
+  button.value::after {
+    position: absolute;
+    inset: -6px -3px;
+    content: "";
+  }
+
+  :is(.value, .titleChoice, .ruleName) select {
+    inset: -6px -3px;
+    width: calc(100% + 6px);
+    height: calc(100% + 12px);
+  }
+}
+
+/* A phone on its side: one line for the name and the tools leaves the height to the boxes. */
+@media (max-height: 500px) and (pointer: coarse) {
+  .phoneTop {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 16px;
+    padding-block: 8px;
+  }
+
+  .phoneTools {
+    gap: 8px;
+  }
+}

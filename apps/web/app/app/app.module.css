@@ -367,3 +367,16 @@ html:has(.frame) {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* A finger needs about 40px, more than the eye. */
+@media (pointer: coarse) {
+  .search {
+    height: 40px;
+  }
+
+  .railToggle::after {
+    position: absolute;
+    inset: -2px;
+    content: "";
+  }
+}

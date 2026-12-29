@@ -688,3 +688,40 @@
     margin-block: 4px;
   }
 }
+
+/* A finger needs about 40px. What stands alone grows; small buttons and links in a text take presses around them. */
+@media (pointer: coarse) {
+  .filter,
+  .joined {
+    height: 38px;
+    padding-inline: 10px;
+  }
+
+  .joined {
+    padding: 0;
+  }
+
+  .square,
+  .small,
+  .detailFacts a {
+    position: relative;
+  }
+
+  .square::after {
+    position: absolute;
+    inset: -9px;
+    content: "";
+  }
+
+  .small::after {
+    position: absolute;
+    inset: -10px -7px;
+    content: "";
+  }
+
+  .detailFacts a::after {
+    position: absolute;
+    inset: -10px 0;
+    content: "";
+  }
+}
