@@ -1,11 +1,6 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
-import { Suspense } from "react";
 import { requireUser, serverClient } from "@/lib/auth/server";
 import { report } from "@/lib/report";
-import Frame from "../Frame";
-import Rail from "../Rail";
-import TopBar from "../TopBar";
 import app from "../app.module.css";
 import Workflows from "./Workflows";
 import { stateNow } from "./pack-files";
@@ -29,16 +24,8 @@ export default async function WorkflowsPage() {
     ),
   ]);
   return (
-    <Frame className={GeistSans.className}>
-      <div className={app.app}>
-        <Rail page="Workflows" />
-        <TopBar />
-        <main className={app.canvas}>
-          <Suspense>
-            <Workflows data={data} user={user.id} loaded={loaded} />
-          </Suspense>
-        </main>
-      </div>
-    </Frame>
+    <main className={app.canvas}>
+      <Workflows data={data} user={user.id} loaded={loaded} />
+    </main>
   );
 }

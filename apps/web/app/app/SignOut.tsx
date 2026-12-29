@@ -28,7 +28,7 @@ export function SignOut({ open, children }: { open: boolean; children?: ReactNod
         {email}
       </p>
       {children}
-      {/* A page of its own, outside the app's frame. */}
+      {/* A page of its own, without the rail. */}
       <a href="/account" className={app.railItem} style={{ cursor: "var(--cursor-pointing-hand)" }} aria-label="Account" title={open ? undefined : "Account"}>
         <HugeiconsIcon icon={UserCircleIcon} size={20} strokeWidth={1.5} />
         <span className={app.railLabel}>Account</span>

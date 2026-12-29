@@ -5,6 +5,7 @@
  *
  * Nothing here says when a workflow was turned on. That comes back with the answer to a save.
  */
+import { savedNow } from "../saved-now";
 import type { Run } from "./evidence";
 import { withShown } from "./follow";
 import { NAME_LENGTH, newWorkflow, type Workflow } from "./model";
@@ -37,6 +38,8 @@ export const askServer: Ask = async (request, user) => {
   if (response?.status === 401) throw new NotSaved("signed-out");
   const reply = response?.ok ? await response.json().catch(() => null) : null;
   if (!reply) throw new NotSaved("offline");
+  // The other pages show what the workflows did.
+  if (request.do !== "shown") savedNow();
   return reply;
 };
 

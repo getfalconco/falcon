@@ -1,0 +1,73 @@
+/* What stands in a page's place until it is there (Shapes.tsx). Sizes and distances come from the pages' own styles. */
+.shapes {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.bar {
+  display: block;
+  max-width: 100%;
+  border-radius: 5px;
+  background: #e6e6e2;
+}
+
+/* Longer than the window, and it does not scroll yet. */
+.shapes .body,
+.shapes > div {
+  overflow: hidden;
+}
+
+.rows > div {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 41px;
+  padding: 0 12px;
+}
+
+.rows > div + div {
+  border-top: 1px solid #eeeeea;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shapes .card {
+  padding-bottom: 24px;
+}
+
+.said {
+  display: grid;
+  flex: 0 1 620px;
+  align-content: start;
+  gap: 13px;
+  width: 100%;
+  padding-top: 6px;
+}
+
+/* As high as the buttons above the chart, the chart and its days. */
+.chart {
+  height: 395px;
+  margin-top: 18px;
+  border-radius: 8px;
+  background: #f4f4f1;
+}
+
+.item > span:last-child {
+  display: grid;
+  gap: 9px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shapes {
+    animation: none;
+  }
+}

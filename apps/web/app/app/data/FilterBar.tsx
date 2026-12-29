@@ -3,8 +3,8 @@
 import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useGoing } from "../Going";
 import shared from "../portfolio.module.css";
 import Menu, { below, opens, type MenuState } from "../workflows/Menu";
 import styles from "./data.module.css";
@@ -19,8 +19,7 @@ const sentence = (words: string) => words[0].toUpperCase() + words.slice(1);
 
 /** What the table below shows. Every choice is a new address, so Back and Reload work. */
 export default function FilterBar({ filters, types, chain, chainFailed }: { filters: Filters; types: string[]; chain: Chain | null; chainFailed: boolean }) {
-  const router = useRouter();
-  const [loading, startLoading] = useTransition();
+  const { go, going } = useGoing();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const waiting = useRef<ReturnType<typeof setTimeout>>();
@@ -30,7 +29,7 @@ export default function FilterBar({ filters, types, chain, chainFailed }: { filt
     const typed: Partial<Filters> = {};
     // Half a date is not valid: until it is whole the old one stays.
     for (const name of FIELDS) if (field(name).validity.valid) typed[name] = field(name).value.trim();
-    startLoading(() => router.push(address({ ...filters, ...typed, page: 1, ...change }), { scroll: false }));
+    go(address({ ...filters, ...typed, page: 1, ...change }), form.current);
   };
   const showSoon = () => {
     clearTimeout(waiting.current);
@@ -52,7 +51,7 @@ export default function FilterBar({ filters, types, chain, chainFailed }: { filt
     setMenu({ label: "Type", ...below(button), groups: [{ label: "Show", items: [["", all], ...Object.entries(names)].map(([type, name]) => ({ name, on: filters.type === type, act: () => show({ type }) })) }] });
 
   return (
-    <div className={`${shared.positionsHead} ${styles.controls}`} aria-busy={loading}>
+    <div className={`${shared.positionsHead} ${styles.controls}`} aria-busy={going}>
       <div className={shared.facts}>
         <div className={shared.joined} role="group" aria-label="Table">
           {TABLES.map((table) => (

@@ -10,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useState } from "react";
 import FalconMark from "./FalconMark";
+import { useGoing } from "./Going";
 import { SignOut, useAccount } from "./SignOut";
 import styles from "./app.module.css";
 import Feedback from "./feedback/Feedback";
@@ -22,10 +23,13 @@ const PAGES = [
   { name: "Data", href: "/data", icon: Database01Icon, ownerOnly: true },
 ] as const;
 
-/** `page`: the one that is open, or null when it is none of these. */
-export default function Rail({ page = "Portfolio" }: { page?: (typeof PAGES)[number]["name"] | null }) {
+/** Stays while the pages change. The page that is open is marked, or the one that was just clicked. */
+export default function Rail() {
   const [open, setOpen] = useState(false);
+  const { at } = useGoing();
   const { owner } = useAccount();
+  // On a phone the open rail covers the page (app.module.css).
+  const close = () => window.matchMedia("(max-width: 640px)").matches && setOpen(false);
   return (
     <nav className={styles.rail} data-open={open} aria-label="Main">
       <div className={styles.railHead}>
@@ -40,8 +44,8 @@ export default function Rail({ page = "Portfolio" }: { page?: (typeof PAGES)[num
         </button>
       </div>
       {PAGES.filter((p) => owner || !("ownerOnly" in p)).map(({ name, href, icon }) => (
-        // Not loaded ahead: a page's code is for that page only.
-        <Link key={name} href={href} prefetch={false} className={styles.railItem} style={{ cursor: "var(--cursor-pointing-hand)" }} aria-current={name === page ? "page" : undefined} aria-label={name} title={open ? undefined : name}>
+        // Not loaded ahead: the click is answered without it (Going.tsx), and every page would ask the server for all the others.
+        <Link key={name} href={href} prefetch={false} onClick={close} className={styles.railItem} style={{ cursor: "var(--cursor-pointing-hand)" }} aria-current={(href === "/" ? at === href : at === href || at.startsWith(`${href}/`)) ? "page" : undefined} aria-label={name} title={open ? undefined : name}>
           <HugeiconsIcon icon={icon} size={20} strokeWidth={1.5} />
           <span className={styles.railLabel}>{name}</span>
         </Link>

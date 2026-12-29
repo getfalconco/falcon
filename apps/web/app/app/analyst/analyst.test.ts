@@ -14,6 +14,7 @@ require.extensions[".css"] = (module) => {
 
 const WEB = join(__dirname, "../../..");
 const PAGE = "app/app/page.tsx";
+const LAYOUT = "app/app/layout.tsx";
 const LAZY = "app/app/analyst/LazyChat.tsx";
 const read = (file: string) => readFileSync(join(WEB, file), "utf8");
 const isClient = (file: string) => /^\s*(\/\*[\s\S]*?\*\/\s*)*["']use client["']/.test(read(file));
@@ -31,7 +32,7 @@ function fileOf(from: string, name: string) {
  * every import(), because a client component reached that way lands in the page's files too. Only an import() inside
  * client code makes a file of its own: those are in `later`.
  */
-function filesOf(entry: string) {
+function filesOf(...entries: string[]) {
   const files = new Set<string>();
   const later = new Set<string>();
   const visit = (file: string, client: boolean) => {
@@ -50,12 +51,12 @@ function filesOf(entry: string) {
       if (next) here ? later.add(next) : visit(next, false);
     }
   };
-  visit(entry, false);
+  for (const entry of entries) visit(entry, false);
   return { files: [...files], later: [...later] };
 }
 
-test("the page takes no file of the chat with it: only the few lines that can fetch it", () => {
-  const { files, later } = filesOf(PAGE);
+test("the page and what is around it take no file of the chat with them: only the few lines that can fetch it", () => {
+  const { files, later } = filesOf(PAGE, LAYOUT);
   // The walk does reach the parts of the page, so an empty answer cannot pass.
   for (const file of ["app/app/Rail.tsx", "app/app/app.module.css"]) assert.ok(files.includes(file), file);
   assert.deepEqual(files.filter((f) => f.startsWith("app/app/analyst/")).sort(), ["app/app/analyst/Analyst.tsx", LAZY]);

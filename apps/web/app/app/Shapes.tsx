@@ -1,0 +1,187 @@
+"use client";
+
+// First: the order of all styles.
+import "./styles";
+import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+import account from "../account/account.module.css";
+import FalconMark from "./FalconMark";
+import { useGoing } from "./Going";
+import styles from "./Shapes.module.css";
+import app from "./app.module.css";
+import company from "./company/company.module.css";
+import data from "./data/data.module.css";
+import overview from "./overview.module.css";
+import shared from "./portfolio.module.css";
+import workflows from "./workflows/workflows.module.css";
+
+const several = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+/** One line of text or one button that is still to come. */
+const Bar = ({ width, height = 12 }: { width: number | string; height?: number }) => <span className={styles.bar} style={{ width, height }} />;
+
+const Rows = ({ count }: { count: number }) => (
+  <div className={`${shared.tableBox} ${styles.rows}`}>
+    {several(count).map((i) => (
+      <div key={i}>
+        <Bar width={54} />
+        <Bar width={`${[34, 46, 28, 40][i % 4]}%`} />
+        <Bar width={72} />
+      </div>
+    ))}
+  </div>
+);
+
+const Listed = ({ rows }: { rows: number }) => (
+  <section className={`${shared.positions} ${data.section}`}>
+    <div className={shared.positionsHead}>
+      <Bar width={260} height={25} />
+      <Bar width={340} height={25} />
+    </div>
+    <Rows count={rows} />
+  </section>
+);
+
+const Portfolio = () => (
+  <div className={overview.page}>
+    <section className={`${overview.panel} ${overview.main}`}>
+      <div className={overview.top}>
+        <div>
+          <h1>Portfolio</h1>
+          <p className={overview.value}>
+            <Bar width={250} height={40} />
+          </p>
+          <p className={overview.summary}>
+            <Bar width={210} height={14} />
+          </p>
+        </div>
+        <p className={`${overview.said} ${styles.said}`}>
+          <Bar width="88%" height={18} />
+          <Bar width="52%" height={18} />
+        </p>
+      </div>
+      <div className={styles.chart} />
+    </section>
+    <div className={overview.first}>
+      <h2>
+        <Bar width={150} height={14} />
+      </h2>
+      <div>
+        {several(3).map((i) => (
+          <div key={i} className={`${overview.card} ${styles.card}`}>
+            <Bar width="45%" />
+            <Bar width="80%" height={16} />
+            <Bar width="95%" />
+            <Bar width="60%" />
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+);
+
+const Company = () => (
+  <div className={company.page}>
+    {several(3).map((i) => (
+      <section key={i} className={company.section}>
+        <h2>
+          <Bar width={110} height={14} />
+        </h2>
+        <Rows count={5} />
+      </section>
+    ))}
+  </div>
+);
+
+const Workflows = () => (
+  <div className={workflows.listBody}>
+    <div className={workflows.about}>
+      <Bar width="min(520px, 80%)" />
+    </div>
+    <div className={workflows.items}>
+      {several(3).map((i) => (
+        <div key={i} className={`${workflows.item} ${styles.item}`}>
+          <span className={workflows.preview} />
+          <span>
+            <Bar width="60%" height={14} />
+            <Bar width="40%" />
+          </span>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+const Testers = () => (
+  <section className={`${shared.positions} ${data.section} ${styles.card}`}>
+    <Bar width={240} height={18} />
+    <Rows count={4} />
+  </section>
+);
+
+const Data = () => (
+  <>
+    <Listed rows={6} />
+    <Listed rows={8} />
+  </>
+);
+
+/** Every page of the app has its title and its shapes here. One without shapes of its own gets plain rows. */
+const PAGES: Record<string, { name: string; body?: () => JSX.Element }> = {
+  "/events": { name: "Events", body: () => <Listed rows={14} /> },
+  "/workflows": { name: "Workflows", body: Workflows },
+  "/data": { name: "Data", body: Data },
+  "/data/testers": { name: "Testers", body: Testers },
+};
+
+/**
+ * The page at `path`, or at the address that is open, while it is still being made: grey shapes where its parts will
+ * stand. Its own styles hold them, so nothing moves when it comes.
+ */
+export default function Shapes({ path }: { path?: string }) {
+  const open = usePathname();
+  const { arrive } = useGoing();
+  // It goes away when the page is there.
+  useEffect(() => arrive, [arrive]);
+
+  const at = path ?? (open.replace(/^\/app(?=\/|$)/, "") || "/");
+  const ticker = /^\/company\/([\w.-]{1,20})$/.exec(at)?.[1].toUpperCase();
+  const { name, body: Body = () => <Listed rows={10} /> } = at === "/" ? { name: "Portfolio" } : at === "/account" ? { name: "Your account" } : (PAGES[at] ?? { name: ticker ?? "", body: at.startsWith("/company/") ? Company : undefined });
+  const status = (
+    <p role="status" className={shared.announced}>
+      Loading {name}
+    </p>
+  );
+  if (at === "/")
+    return (
+      <main className={`${overview.canvas} ${styles.shapes}`} data-loading>
+        {status}
+        <Portfolio />
+      </main>
+    );
+  if (at === "/account")
+    return (
+      <main className={`${app.canvas} ${styles.shapes}`} data-loading>
+        {status}
+        <div className={`${account.card} ${styles.card}`}>
+          <FalconMark />
+          <h1 className={account.title}>{name}</h1>
+          <Bar width="80%" />
+          <Bar width="60%" />
+          <Bar width="100%" height={38} />
+          <Bar width="100%" height={38} />
+        </div>
+      </main>
+    );
+  return (
+    <main className={`${app.canvas} ${styles.shapes}`} data-loading>
+      {status}
+      <div className={`${shared.head} ${ticker ? company.head : ""}`}>
+        <h1>{ticker ? <span className={`${shared.ticker} ${shared.flat}`}>{ticker}</span> : name || <Bar width={120} height={16} />}</h1>
+      </div>
+      <div className={`${shared.body} ${styles.body}`}>
+        <Body />
+      </div>
+    </main>
+  );
+}

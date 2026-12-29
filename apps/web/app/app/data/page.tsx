@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireOwner } from "@/lib/auth/server";
 import { isConnected, read as readAny } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
-import Frame from "../Frame";
-import Rail from "../Rail";
-import TopBar from "../TopBar";
 import app from "../app.module.css";
 import shared from "../portfolio.module.css";
 import FilterBar from "./FilterBar";
@@ -71,22 +67,16 @@ async function Content({ searchParams }: { searchParams: Params }) {
 export default async function DataPage({ searchParams }: { searchParams: Params }) {
   await requireOwner();
   return (
-    <Frame className={GeistSans.className}>
-      <div className={app.app}>
-        <Rail page="Data" />
-        <TopBar />
-        <main className={app.canvas}>
-          <div className={shared.head}>
-            <h1>Data</h1>
-            <Link href="/data/testers" prefetch={false} className={shared.filter}>
-              Testers
-            </Link>
-          </div>
-          <div className={shared.body}>
-            <Content searchParams={searchParams} />
-          </div>
-        </main>
+    <main className={app.canvas}>
+      <div className={shared.head}>
+        <h1>Data</h1>
+        <Link href="/data/testers" prefetch={false} className={shared.filter}>
+          Testers
+        </Link>
       </div>
-    </Frame>
+      <div className={shared.body}>
+        <Content searchParams={searchParams} />
+      </div>
+    </main>
   );
 }
