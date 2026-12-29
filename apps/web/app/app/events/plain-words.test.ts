@@ -26,7 +26,7 @@ const PLAIN: Record<string, string> = {
   "late filing": "Said it cannot file a report on time",
   "material agreement": "Signed or changed an important agreement",
   "business bought or sold": "Signed or changed a purchase or sale agreement",
-  "private share sale": "Signed or changed a funding agreement",
+  "private share sale": "Mentioned a private sale of shares or other securities",
   "listing notice": "Mentioned a stock exchange listing or delisting",
   "takeover or merger": "Mentioned a takeover, merger or other deal",
   "share offering": "Mentioned an offering of shares or other securities",
@@ -63,6 +63,7 @@ test("the form and the items say more where they are certain", () => {
   assert.equal(title("restatement", null, ["4.02"]), "Said some past financial statements cannot be relied on");
   assert.equal(title("listing notice", null, ["3.01"]), "Reported news about its stock exchange listing");
   assert.equal(title("private share sale", null, ["1.01", "3.02"]), "Reported a private sale or issue of its securities");
+  assert.equal(title("private share sale", null, ["1.01"]), "Signed or changed a funding agreement");
   assert.equal(title("share offering", null, [], "424B3"), "Filed a prospectus for its shares");
 });
 
@@ -87,6 +88,12 @@ const SAID: [type: string, evidence: string, expected: string, items?: string[],
   ["listing notice", "The SPA may be terminated prior to the Closing by the Buyer, if the Buyer is delisted from the Nasdaq Capital Market.", "Shared company news"],
   ["listing notice", "These risks and uncertainties include the risk that Nasdaq may delist the shares.", "Shared company news"],
   ["listing notice", "On December 21, 2026, Kairos Pharma, Ltd. (the “Company”) received a letter of noncompliance (the “Notice”) from the NYSE American LLC (the “Exchange”) stating that the Company is not in compliance.", "Got a notice from its stock exchange about its listing", ["3.01"]],
+  // A delisting case that ended well is no new notice; one that may end well is.
+  ["listing notice", "On November 24, 2026, we received notice from Nasdaq that we had regained compliance with the Bid Price Rule.", "Said it meets a stock exchange listing rule again", ["7.01", "8.01"]],
+  ["listing notice", "On November 16, 2026, the Company received a letter (the “Letter”) from Nasdaq, confirming that the Company regained compliance with the Equity Rule.", "Said it meets a stock exchange listing rule again", [], "6-K"],
+  ["listing notice", "On October 13, 2026, the Company received a letter from Nasdaq that the Company had not regained compliance with the Bid Price Rule.", "Got a notice from its stock exchange about its listing", ["3.01"]],
+  ["listing notice", "On December 4, 2026, the Company received a letter from Nasdaq that the matter is closed once the Company has regained compliance.", "Got a notice from its stock exchange about its listing", ["3.01"]],
+  ["listing notice", "The Company will be subject to a Panel Monitor commencing on the date on which the Staff confirms that the Company has regained compliance.", "Reported news about its stock exchange listing", ["3.01"]],
   ["investigation", "To the extent that Holder is required to comply with subpoenas arising from any future litigation, the Company will pay.", "Shared company news"],
   ["drug news", "In late August, the U.S. Food and Drug Administration (FDA) approved MIMRYLO™ for polycythemia vera.", PLAIN["drug news"]],
   // Shares: who sells, and what.
@@ -95,6 +102,9 @@ const SAID: [type: string, evidence: string, expected: string, items?: string[],
   ["share offering", "The selling stockholders are offering 500,000 shares of our common stock.", "Filed a prospectus for its shares", [], "424B3"],
   ["share offering", "SEALSQ Corp, which is a majority-owned subsidiary of WISeKey, entered into a securities purchase agreement with several investors.", PLAIN["share offering"], [], "6-K"],
   ["private share sale", "The Company agreed to issue and sell to the Purchasers an aggregate of 3,700,000 shares (the “Shares”) of the Company’s common stock.", "Agreed to sell shares or warrants to investors", ["1.01", "3.02"]],
+  // Found by a phrase in a report without items 1.01 and 3.02.
+  ["private share sale", "On November 16, 2026, SOS Limited (the “Company”) entered into certain securities purchase agreement (the “SPA”) with certain investors.", "Signed or changed a funding agreement", [], "6-K"],
+  ["private share sale", "The Company increased its stockholders’ equity primarily by closing on a $5 million private placement.", PLAIN["private share sale"], ["8.01"]],
   // Deals.
   ["takeover or merger", "On December 23, 2026, Commerce.com, Inc. (the “Company”), entered into an Agreement and Plan of Merger (the “Merger Agreement”) with Apollo H Parent, Inc.", "Signed a merger or takeover agreement", ["1.01"]],
   ["takeover or merger", "The Company, Parent and the Merger Subs entered into Amendment No. 1 to Agreement and Plan of Merger (the “Amendment”).", "Changed a merger or takeover agreement", ["1.01"]],

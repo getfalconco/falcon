@@ -34,6 +34,7 @@ const GOT_NOTICE = "Got a notice from its stock exchange about its listing";
 const MERGER = String.raw`(?:[Aa]greement and [Pp]lan of [Mm]erger|[Mm]erger [Aa]greement|[Bb]usiness [Cc]ombination [Aa]greement|[Aa]rrangement [Aa]greement)`;
 const SPLIT = String.raw`(?:[Rr]everse (?:[Ss]tock |[Ss]hare )?[Ss]plit|[Ss]hare [Cc]onsolidation)`;
 const BUYBACK = String.raw`(?:[Cc]ommon )?(?:(?:[Ss]hare|[Ss]tock) )?(?:[Rr]epurchase|[Bb]uyback) (?:[Pp]rogram|[Pp]lan|authorization)`;
+const FUNDING = /\bentered into\b[^;]{0,200}\b(?:securities purchase|note purchase|subscription) agreements?\b/i;
 /** What a company sells when it is not shares, and sellers that are not the company. */
 const NOT_NEW_SHARES = /\b(?:subsidiary|termination|notes|bonds|debentures|resale|secondary|selling (?:stock|share|security|unit)?-?holders?)\b/i;
 
@@ -97,7 +98,9 @@ const WORDS: Record<string, Words> = {
     not: /\b(?:notes|common stock)\b/i,
   },
   "private share sale": {
-    plain: has("3.02", "Reported a private sale or issue of its securities", "Signed or changed a funding agreement"),
+    // Without items 1.01 and 3.02 a phrase found it, which can stand in a filing about something else.
+    plain: ({ items, evidence }) =>
+      items.includes("3.02") ? "Reported a private sale or issue of its securities" : items.includes("1.01") || (evidence && FUNDING.test(evidence)) ? "Signed or changed a funding agreement" : "Mentioned a private sale of shares or other securities",
     sure: [
       [/\bCompany (?:has )?agreed to (?:issue and sell|sell and issue|sell)\b[^;]{0,200}\bconvertible (?:\w+ )?(?:notes?|debentures?)\b/, "Agreed to sell convertible debt to investors"],
       [/\bCompany (?:has )?agreed to (?:issue and sell|sell and issue|sell)\b(?:(?!\bnotes?\b)[^;]){0,200}\b(?:shares|warrants)\b/i, "Agreed to sell shares or warrants to investors"],
@@ -111,6 +114,7 @@ const WORDS: Record<string, Words> = {
     phrase: true,
     plain: has("3.01", "Reported news about its stock exchange listing", "Mentioned a stock exchange listing or delisting"),
     sure: [
+      [/\b(?:received|receipt of)\b[^;]{0,200}?\b(?:[Nn]otice|[Nn]otification|[Ll]etter)\b(?:(?!\b(?:once|until|when|upon|before)\b)[^;]){0,300}?\bregained compliance\b/, "Said it meets a stock exchange listing rule again"],
       [new RegExp(String.raw`\b(?:received|receipt of)\b[^;]{0,120}?\b(?:[Nn]otices?|[Nn]otification|[Ll]etter|[Dd]etermination)\b[^;]{0,200}?${EXCHANGE}`), GOT_NOTICE],
       [new RegExp(String.raw`\bCompany\b[^;]{0,60}\bwas notified by\b[^;]{0,80}?${EXCHANGE}`), GOT_NOTICE],
       [/\b(?:intends to voluntarily|[Ii]ntent to|[Dd]irectors approved the) (?:withdraw|[Dd]elist)/, "Plans to end one of its stock exchange listings"],
