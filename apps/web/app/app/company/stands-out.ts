@@ -127,12 +127,12 @@ export const RULES: Rule[] = [
   { id: "far more debt than cash", topic: "money", side: "bad", prices: false, share: 9.1, say: (k) => against(k, "debt") },
   { id: "much free cash", topic: "money", side: "good", prices: false, share: 7.8, say: (k) => {
     const [free, sales] = sums(k);
-    return free && sales && sales.value > 0 ? over(free.value / sales.value, FREE_SHARE, (n) => `Of the sales in the 12 months to ${endName(sales.end)} ${pct(n)} were left over as free cash flow.`) : null;
+    return free && sales && sales.value > 0 ? over(free.value / sales.value, FREE_SHARE, (n) => `${pct(n)} of the sales in the 12 months to ${endName(sales.end)} were left over as free cash flow.`) : null;
   } },
   { id: "cash for less than a year", topic: "money", side: "bad", prices: false, share: 10.5, say: (k) => {
     const [free, , currency] = sums(k);
     const has = sheet(k);
-    return free && has && has.currency === currency && free.value < 0 && has.cash < -free.value ? `In the 12 months to ${endName(free.end)} ${money(-free.value, currency)} more went out than came in. It has ${money(has.cash, currency)} of cash.` : null;
+    return free && has && has.currency === currency && free.value < 0 && has.cash < -free.value ? `In the 12 months to ${endName(free.end)}, ${money(-free.value, currency)} more went out than came in. It has ${money(has.cash, currency)} of cash.` : null;
   } },
   { id: "insiders bought", topic: "insiders", side: "good", prices: false, share: 6.2, say: (k) => {
     const all = insiders(k);
