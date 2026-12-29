@@ -202,6 +202,9 @@ test("what is not known is said and is never a zero", async () => {
 });
 
 test("nothing found is not the same as not covered", async () => {
+  // A bank: its net income is known from reports without debt and cash.
+  const lender = await render(await shownFor(false, { financials: async () => reports(series("netIncome", 3, Q, Array(12).fill(8e6)), { kind: "lender" }), pack: async () => sealed({ recordsOf: () => NONE }) }));
+  assert.match(lender, /Falcon found neither of them in its reports/);
   const quiet = await render(await shownFor(false, { pack: async () => sealed({ recordsOf: () => NONE }) }));
   assert.match(quiet, /None reported from Jul 1, 2024 to Dec 26, 2026/);
   assert.doesNotMatch(quiet, /does not have these filings/);

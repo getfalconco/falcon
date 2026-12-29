@@ -173,7 +173,7 @@ function Buybacks({ rows, from, through }: { rows: CompanyRecords["buybacks"]; f
 
 function DebtAndCash({ sheet: { newest, through } }: { sheet: CompanyData["sheet"] }) {
   if (!through) return <Empty>{NOT_THERE}</Empty>;
-  if (!newest) return <Empty>Not known: no yearly or quarterly report was found up to {fullDate(through)}.</Empty>;
+  if (!newest) return <Empty>Not known: Falcon found neither of them in its reports up to {fullDate(through)}.</Empty>;
   const { debt, cash, currency } = newest;
   const amount = (n: number | null) => (n === null ? <td className={styles.unknown}>Not known</td> : <Num>{money(n, currency)}</Num>);
   return (
