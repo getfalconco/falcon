@@ -1,0 +1,491 @@
+{
+ "seed": 20261231,
+ "drawnFrom": {
+  "large": 333,
+  "small": 1666,
+  "bank or insurer": 594,
+  "foreign": 1048
+ },
+ "companies": [
+  {
+   "group": "large",
+   "cik": 823768,
+   "ticker": "WM",
+   "name": "WASTE MANAGEMENT INC",
+   "year": "0001104659-26-012049",
+   "quarter": "0001628280-26-067830"
+  },
+  {
+   "group": "large",
+   "cik": 1004980,
+   "ticker": "PCG",
+   "name": "PG&E Corp",
+   "year": "0001004980-26-000009",
+   "quarter": "0001004980-26-000055"
+  },
+  {
+   "group": "large",
+   "cik": 78003,
+   "ticker": "PFE",
+   "name": "PFIZER INC",
+   "year": "0000078003-26-000026",
+   "quarter": "0000078003-26-000127"
+  },
+  {
+   "group": "large",
+   "cik": 1101302,
+   "ticker": "ENTG",
+   "name": "ENTEGRIS INC",
+   "year": "0001101302-26-000012",
+   "quarter": "0001101302-26-000162"
+  },
+  {
+   "group": "large",
+   "cik": 277948,
+   "ticker": "CSX",
+   "name": "CSX CORP",
+   "year": "0000277948-26-000006",
+   "quarter": "0000277948-26-000040"
+  },
+  {
+   "group": "large",
+   "cik": 745732,
+   "ticker": "ROST",
+   "name": "ROSS STORES, INC.",
+   "year": "0000745732-26-000006",
+   "quarter": "0000745732-26-000050"
+  },
+  {
+   "group": "large",
+   "cik": 1001250,
+   "ticker": "EL",
+   "name": "ESTEE LAUDER COMPANIES INC",
+   "year": "0001001250-26-000041",
+   "quarter": "0001001250-26-000060"
+  },
+  {
+   "group": "large",
+   "cik": 1283699,
+   "ticker": "TMUS",
+   "name": "T-Mobile US, Inc.",
+   "year": "0001283699-26-000010",
+   "quarter": "0001283699-26-000129"
+  },
+  {
+   "group": "large",
+   "cik": 18230,
+   "ticker": "CAT",
+   "name": "CATERPILLAR INC",
+   "year": "0000018230-26-000008",
+   "quarter": "0000018230-26-000057"
+  },
+  {
+   "group": "large",
+   "cik": 1692819,
+   "ticker": "VST",
+   "name": "Vistra Corp.",
+   "year": "0001692819-26-000006",
+   "quarter": "0001692819-26-000025"
+  },
+  {
+   "group": "large",
+   "cik": 1650372,
+   "ticker": "TEAM",
+   "name": "Atlassian Corp",
+   "year": "0001650372-26-000036",
+   "quarter": "0001650372-26-000054"
+  },
+  {
+   "group": "large",
+   "cik": 821189,
+   "ticker": "EOG",
+   "name": "EOG RESOURCES INC",
+   "year": "0000821189-26-000054",
+   "quarter": "0000821189-26-000227"
+  },
+  {
+   "group": "large",
+   "cik": 1835632,
+   "ticker": "MRVL",
+   "name": "Marvell Technology, Inc.",
+   "year": "0001835632-26-000011",
+   "quarter": "0001835632-26-000034"
+  },
+  {
+   "group": "large",
+   "cik": 93410,
+   "ticker": "CVX",
+   "name": "CHEVRON CORP",
+   "year": "0000093410-26-000078",
+   "quarter": "0000093410-26-000200"
+  },
+  {
+   "group": "large",
+   "cik": 1535527,
+   "ticker": "CRWD",
+   "name": "CrowdStrike Holdings, Inc.",
+   "year": "0001535527-26-000010",
+   "quarter": "0001535527-26-000038"
+  },
+  {
+   "group": "large",
+   "cik": 1141391,
+   "ticker": "MA",
+   "name": "Mastercard Inc",
+   "year": "0001141391-26-000013",
+   "quarter": "0001141391-26-000124"
+  },
+  {
+   "group": "large",
+   "cik": 1326160,
+   "ticker": "DUK",
+   "name": "Duke Energy CORP",
+   "year": "0001326160-26-000014",
+   "quarter": "0001326160-26-000051"
+  },
+  {
+   "group": "large",
+   "cik": 1810806,
+   "ticker": "U",
+   "name": "Unity Software Inc.",
+   "year": "0001810806-26-000011",
+   "quarter": "0001810806-26-000055"
+  },
+  {
+   "group": "large",
+   "cik": 1408710,
+   "ticker": "FN",
+   "name": "Fabrinet",
+   "year": "0001408710-26-000028",
+   "quarter": "0001408710-26-000041"
+  },
+  {
+   "group": "large",
+   "cik": 1773383,
+   "ticker": "DT",
+   "name": "Dynatrace, Inc.",
+   "year": "0001773383-26-000019",
+   "quarter": "0001773383-26-000070"
+  },
+  {
+   "group": "small",
+   "cik": 1158324,
+   "ticker": "CCOI",
+   "name": "COGENT COMMUNICATIONS HOLDINGS, INC.",
+   "year": "0001104659-26-017968",
+   "quarter": "0001104659-26-123158"
+  },
+  {
+   "group": "small",
+   "cik": 719733,
+   "ticker": "KTCC",
+   "name": "KEY TRONIC CORP",
+   "year": "0000719733-26-000033",
+   "quarter": "0000719733-26-000047"
+  },
+  {
+   "group": "small",
+   "cik": 1476840,
+   "ticker": "EXFY",
+   "name": "Expensify, Inc.",
+   "year": "0001476840-26-000009",
+   "quarter": "0001476840-26-000081"
+  },
+  {
+   "group": "small",
+   "cik": 1650101,
+   "ticker": "ATXG",
+   "name": "ADDENTAX GROUP CORP.",
+   "year": "0001493152-26-031055",
+   "quarter": "0001493152-26-053782"
+  },
+  {
+   "group": "small",
+   "cik": 1035354,
+   "ticker": "ELOX",
+   "name": "Eloxx Pharmaceuticals, Inc.",
+   "year": "0001193125-26-108687",
+   "quarter": "0001193125-26-461189"
+  },
+  {
+   "group": "small",
+   "cik": 1681682,
+   "ticker": "NDRA",
+   "name": "ENDRA Life Sciences Inc.",
+   "year": "0001213900-26-037617",
+   "quarter": "0001213900-26-120776"
+  },
+  {
+   "group": "small",
+   "cik": 1708055,
+   "ticker": "RBBN",
+   "name": "Ribbon Communications Inc.",
+   "year": "0001708055-26-000012",
+   "quarter": "0001708055-26-000087"
+  },
+  {
+   "group": "small",
+   "cik": 314227,
+   "ticker": "TOMZ",
+   "name": "TOMI Environmental Solutions, Inc.",
+   "year": "0001654954-26-003091",
+   "quarter": "0001654954-26-009881"
+  },
+  {
+   "group": "small",
+   "cik": 1763950,
+   "ticker": "LTRN",
+   "name": "Lantern Pharma Inc.",
+   "year": "0001493152-26-013612",
+   "quarter": "0001493152-26-052848"
+  },
+  {
+   "group": "small",
+   "cik": 59255,
+   "ticker": "VHI",
+   "name": "VALHI INC /DE/",
+   "year": "0001104659-26-025847",
+   "quarter": "0001104659-26-123367"
+  },
+  {
+   "group": "small",
+   "cik": 733590,
+   "ticker": "TCI",
+   "name": "TRANSCONTINENTAL REALTY INVESTORS INC",
+   "year": "0000733590-26-000004",
+   "quarter": "0001628280-26-073264"
+  },
+  {
+   "group": "small",
+   "cik": 1971213,
+   "ticker": "SBGI",
+   "name": "Sinclair, Inc.",
+   "year": "0001971213-26-000012",
+   "quarter": "0001971213-26-000047"
+  },
+  {
+   "group": "small",
+   "cik": 1474903,
+   "ticker": "BGSF",
+   "name": "BGSF, INC.",
+   "year": "0001474903-26-000030",
+   "quarter": "0001474903-26-000088"
+  },
+  {
+   "group": "small",
+   "cik": 2028614,
+   "ticker": "DMAA",
+   "name": "Drugs Made In America Acquisition Corp.",
+   "year": "0001213900-26-044139",
+   "quarter": "0001477932-26-007043"
+  },
+  {
+   "group": "small",
+   "cik": 1487428,
+   "ticker": "HRZN",
+   "name": "Horizon Technology Finance Corp",
+   "year": "0001437749-26-006636",
+   "quarter": "0001437749-26-035289"
+  },
+  {
+   "group": "small",
+   "cik": 1810182,
+   "ticker": "ALXO",
+   "name": "ALX ONCOLOGY HOLDINGS INC",
+   "year": "0001193125-26-098454",
+   "quarter": "0001193125-26-462197"
+  },
+  {
+   "group": "small",
+   "cik": 1826011,
+   "ticker": "PARA",
+   "name": "Parabolic Technologies, Inc.",
+   "year": "0001193125-26-134714",
+   "quarter": "0001493152-26-052424"
+  },
+  {
+   "group": "small",
+   "cik": 1410098,
+   "ticker": "CRMD",
+   "name": "CorMedix Inc.",
+   "year": "0001213900-26-023889",
+   "quarter": "0001410098-26-000067"
+  },
+  {
+   "group": "small",
+   "cik": 1770236,
+   "ticker": "MITQ",
+   "name": "MOVING iMAGE TECHNOLOGIES INC.",
+   "year": "0001437749-26-031299",
+   "quarter": "0001437749-26-036717"
+  },
+  {
+   "group": "small",
+   "cik": 1325702,
+   "ticker": "MX",
+   "name": "MAGNACHIP SEMICONDUCTOR Corp",
+   "year": "0001193125-26-108435",
+   "quarter": "0001193125-26-449981"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1576018,
+   "ticker": "SPNT",
+   "name": "SiriusPoint Ltd",
+   "year": "0001576018-26-000032",
+   "quarter": "0001576018-26-000100"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1981546,
+   "ticker": "CBK",
+   "name": "Commercial Bancgroup, Inc.",
+   "year": "0001213900-26-033659",
+   "quarter": "0001213900-26-119047"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1828105,
+   "ticker": "HIPO",
+   "name": "Hippo Holdings Inc.",
+   "year": "0001828105-26-000008",
+   "quarter": "0001828105-26-000051"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1714174,
+   "ticker": "BUR",
+   "name": "Burford Capital Ltd",
+   "year": "0001714174-26-000007",
+   "quarter": "0001714174-26-000112"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1740604,
+   "ticker": "BTGO",
+   "name": "BITGO HOLDINGS, INC.",
+   "year": "0001740604-26-000020",
+   "quarter": "0001740604-26-000069"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 721994,
+   "ticker": "LKFN",
+   "name": "LAKELAND FINANCIAL CORP",
+   "year": "0000721994-26-000018",
+   "quarter": "0000721994-26-000079"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 743367,
+   "ticker": "BHB",
+   "name": "BAR HARBOR BANKSHARES",
+   "year": "0001104659-26-027217",
+   "quarter": "0001104659-26-124491"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 719220,
+   "ticker": "STBA",
+   "name": "S&T BANCORP INC",
+   "year": "0000719220-26-000030",
+   "quarter": "0000719220-26-000122"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1876042,
+   "ticker": "CRCL",
+   "name": "Circle Internet Group, Inc.",
+   "year": "0001876042-26-000062",
+   "quarter": "0001876042-26-000311"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 2055116,
+   "ticker": "KG",
+   "name": "Kestrel Group Ltd",
+   "year": "0001628280-26-017506",
+   "quarter": "0001628280-26-071710"
+  },
+  {
+   "group": "foreign",
+   "cik": 1123452,
+   "ticker": "ASR",
+   "name": "SOUTHEAST AIRPORT GROUP",
+   "year": "0001104659-26-044448",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1941158,
+   "ticker": "WETO",
+   "name": "Wetour Robotics Ltd",
+   "year": "0001213900-26-116149",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 312069,
+   "ticker": "BCS",
+   "name": "BARCLAYS PLC",
+   "year": "0000312069-26-000004",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1702318,
+   "ticker": "AHG",
+   "name": "Akso Health Group",
+   "year": "0001213900-26-080868",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1086434,
+   "ticker": "AUDC",
+   "name": "AUDIOCODES LTD",
+   "year": "0001185185-26-001124",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 932695,
+   "ticker": "CYD",
+   "name": "CHINA YUCHAI INTERNATIONAL LTD",
+   "year": "0001193125-26-191559",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 2074850,
+   "ticker": "GFUZ",
+   "name": "General Fusion Group Ltd.",
+   "year": "0001104659-26-084015",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1957538,
+   "ticker": "OIO",
+   "name": "OIO Group",
+   "year": "0001493152-26-020594",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1954694,
+   "ticker": "LGCL",
+   "name": "Lucas GC Ltd",
+   "year": "0001493152-26-018091",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 2058584,
+   "ticker": "DKI",
+   "name": "DarkIris Inc.",
+   "year": "0001493152-26-004488",
+   "quarter": null
+  }
+ ]
+}

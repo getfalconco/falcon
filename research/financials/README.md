@@ -1,0 +1,138 @@
+# Company financials from SEC filings
+
+Twelve figures a company, by quarter and by year: revenue, gross profit, operating income, net income, earnings per
+share (diluted), cash from operations, capital spending, free cash flow, cash, debt, equity, shares outstanding. Each
+as it was first filed, with the filing's time and address. Free data; no price is in it.
+
+- `packages/data-jobs/src/financials.ts` reads SEC's files, picks the lines and writes `financials.bin` (laid out in `PACK.md`).
+- `apps/web/lib/falcon/financials.ts` is the only reader for the site.
+- Here: `draw.ts` drew the companies for the check, `check.mts` compares, `verdicts-*.json` holds what was decided by eye.
+
+## Where it comes from
+
+SEC's quarterly financial statement files from 2021 on, the monthly ones for the quarter that has none yet, and for
+the reports of the running month SEC's list of one company's figures. A report also tells older periods, so there are
+years from 2018 and quarters from 2020. Of 981 companies looked at, 802 have five years or more of net income; the others have fewer. For those told before 2021 the first row is the first one in these files, not
+the first one ever filed.
+
+Shares are from the cover, of the day named there, else from the balance sheet, of its day, when that is within 10% of the last cover.
+
+## Rules
+
+- **As first filed.** A later filing that tells a period differently makes a new row. Rounding is no difference.
+- **What was known on a day** is asked with `known(rows, figure, months, moment)`: only filings SEC accepted before that moment.
+- **Quarters that were not filed alone.** The fourth quarter is the year less nine months; cash flows are filed for the
+  year so far, so their second and third quarter are worked out too. Only when both sides come from one company, one
+  currency and tags of one meaning, and no older period was told anew in between. Marked `worked`, known from the later
+  filing on. Never for earnings per share, and never for shares.
+- **Free cash flow** is cash from operations less capital spending, only when both are known.
+- **Periods** end on the nearest month's end, as in SEC's files: a year of 52 or 53 weeks and one that ends on
+  31 December look the same. After a change of the fiscal year the odd months in between have no yearly row.
+- **Banks, brokers and insurers** (industry codes 6000 to 6411) have no revenue, gross profit, operating income, cash or
+  debt; **funds** no revenue, gross profit or operating income. Left unknown, nothing similar is taken.
+- **Foreign companies** on forms 20-F and 40-F have yearly rows only, in the currency of their report. A second currency
+  for the reader's convenience is left out. Their price in the US can be of a paper that stands for several shares.
+- **Several classes of shares:** unknown, for the cover can mean one of them only.
+- **A filing a thousand times too large** against two others of the same company is left out.
+- **Splits.** Figures stay as filed. `inSharesOf(row, day, company)` brings earnings per share and share counts to the
+  shares of another day with the splits of the pack; null when a split in between is not known.
+
+## Which line is taken
+
+In this order; the first one on the statement counts. "Alone": only when no other line of its kind is there, for then it
+is one part of several.
+
+| Figure | Tags, in order | Why |
+| --- | --- | --- |
+| Revenue | a line whose words are "total revenues" or "total sales"; `Revenues`, `Revenue`; alone: `RevenueFromContractWithCustomerExcludingAssessedTax`, the same including tax, `RevenueFromContractsWithCustomers`, `SalesRevenueNet`, `RegulatedAndUnregulatedOperatingRevenue`, `RealEstateRevenueNet`, `HealthCareOrganizationRevenue`, `RevenueNotFromContractWithCustomer`, `OperatingLeaseLeaseIncome`, `RevenueMineralSales`, `OilAndGasRevenue` | Many companies show customers, rents and hedges apart: only the total is the revenue. Not a total that also holds other income |
+| Gross profit | `GrossProfit` | Never worked out: companies differ in what they put into the cost of sales |
+| Operating income | `OperatingIncomeLoss`, `ProfitLossFromOperatingActivities`; else an own line called operating income | Where a company shows none, there is none |
+| Net income | `NetIncomeLoss`, `ProfitLossAttributableToOwnersOfParent`; else `ProfitLoss`, less the part of others in its subsidiaries when there is one; else `NetIncomeLossAvailableToCommonStockholdersBasic` without preferred dividends | What belongs to the company's own shareholders, before preferred dividends |
+| Earnings per share | `EarningsPerShareDiluted`, `EarningsPerShareBasicAndDiluted`, the two of the international rules; `EarningsPerShareBasic` when its words say "diluted"; of continuing operations only where there are no others | Not when the words are "net investment income": some funds put that under this tag |
+| Cash from operations | `NetCashProvidedByUsedInOperatingActivities`, `CashFlowsFromUsedInOperatingActivities`; of continuing operations only where there are no others | |
+| Capital spending | `PaymentsToAcquirePropertyPlantAndEquipment`, `PaymentsToAcquireProductiveAssets`, the one of the international rules; alone: seven others and own lines for property or equipment | Property and equipment only. Unknown when a second line of that kind has over 2% of the first. Not software, companies bought, or things to be leased out |
+| Cash, debt | the whole balance sheet, by `amounts` in `balance.ts` | One way of counting on the whole site. PACK.md has its rules |
+| Equity | `StockholdersEquity`, `EquityAttributableToOwnersOfParent`, `PartnersCapital`, `MembersEquity`, `AssetsNet`; else the total, less the part of others when there is one | Of the company's own shareholders, like net income |
+| Shares | the cover (`EntityCommonStockSharesOutstanding`), `CommonStockSharesOutstanding` | |
+
+The full lists are `TAGS` in `financials.ts`.
+
+## The check
+
+Sixty companies with a fixed seed: 20 large, 20 small, 10 banks and insurers, 10 foreign. Three such draws were committed
+before any figure was looked at (`draw-1.json` to `draw-3.json`). For each company every figure of the last yearly and the last
+quarterly report: 110 reports a draw, for foreign companies have yearly ones only. `check.mts` is a second reader that takes none
+of the first one's rules: it reads the pages of the filing on sec.gov and finds a line by its words, never by its tag. Everything
+on which the two did not agree was looked at by eye in the filing, and what was decided is in `verdicts-1.json` to
+`verdicts-3.json` with the reason. Where the two agreed nobody looked.
+
+Right / wrong / unknown / not there:
+
+| Figure | Draw 1 | Draw 2 | Draw 3 | Right of those shown |
+| --- | --- | --- | --- | --- |
+| Revenue | 75 / 0 / 1 / 34 | 77 / 0 / 4 / 29 | 76 / 0 / 1 / 33 | 228 of 228, 100.0% |
+| Gross profit | 31 / 0 / 0 / 79 | 49 / 0 / 0 / 61 | 42 / 0 / 0 / 68 | 122 of 122, 100.0% |
+| Operating income | 78 / 0 / 1 / 31 | 76 / 0 / 0 / 34 | 78 / 0 / 3 / 29 | 232 of 232, 100.0% |
+| Net income | 109 / 0 / 1 / 0 | 108 / 1 / 1 / 0 | 107 / 0 / 1 / 2 | 324 of 325, 99.7% |
+| Earnings per share | 97 / 0 / 6 / 7 | 104 / 0 / 2 / 4 | 100 / 0 / 4 / 6 | 301 of 301, 100.0% |
+| Cash from operations | 107 / 0 / 2 / 1 | 108 / 0 / 2 / 0 | 107 / 0 / 1 / 2 | 322 of 322, 100.0% |
+| Capital spending | 87 / 0 / 4 / 19 | 90 / 0 / 6 / 14 | 87 / 0 / 5 / 18 | 264 of 264, 100.0% |
+| Free cash flow | 85 / 0 / 5 / 20 | 90 / 0 / 6 / 14 | 87 / 0 / 5 / 18 | 262 of 262, 100.0% |
+| Cash | 86 / 0 / 1 / 23 | 83 / 0 / 1 / 26 | 86 / 0 / 2 / 22 | 255 of 255, 100.0% |
+| Debt | 80 / 1 / 8 / 21 | 81 / 0 / 8 / 21 | 80 / 1 / 7 / 22 | 241 of 243, 99.2% |
+| Equity | 109 / 0 / 1 / 0 | 110 / 0 / 0 / 0 | 107 / 0 / 1 / 2 | 326 of 326, 100.0% |
+| Shares | 93 / 0 / 1 / 16 | 98 / 0 / 3 / 9 | 86 / 0 / 4 / 20 | 277 of 277, 100.0% |
+
+"Unknown" is a figure the filing has and the file does not. "Not there" is one the filing does not have, or one left out by
+rule (banks, insurers, funds). In all 3,154 right, 3 wrong and 98 unknown. No figure is below 97%, so none is held back;
+`HIDDEN` in `financials.ts` is where one would be named.
+
+**The table is from after the rules were mended**, so it flatters the rules that were mended on the draw itself. What was found:
+
+- Draw 1, first run: cash from operations of ECOR's quarter, and with it free cash flow (SEC's monthly files repeat a figure
+  rounded, and the last one was taken; now the first). Earnings per share of the fund MSIF (net investment income per share
+  under the same tag; now unknown). Draws 2 and 3 had no such miss.
+- Draw 2, first run: equity of CVE, 31,606 instead of 31,622 million (the part of others taken off a total that did not hold
+  it). Draw 3 had no such miss.
+- Draw 3, first run: shares of PCG's quarter. The number was on the balance sheet, but it counts without the shares a trust holds and
+  the covers before it count with them: 18% less from one report to the next. Without a cover the balance sheet now only
+  counts when it is within 10% of the last cover. No draw after that one tests this rule. It costs some right ones: VMRK, whose shares
+  doubled, is unknown until its cover is there.
+- Still wrong: debt of SBS and of ATXG (see Limits), and net income of SDOT's quarter, 3,003 instead of 3,002
+  thousand, for the filing's own statements differ.
+
+Two more checks, over all companies: nine or six months less the shorter period is the quarter as it was filed for
+revenue in 98.8% of 35,663 cases, gross profit 98.2%, operating income 97.7%, net income 98.4%. Most of the rest are periods a company told
+anew. And of the years with nine months before them, 95.3% (free cash flow) to 99.0% (cash from operations) have a fourth quarter.
+
+The same again, with `<pages>` a folder for the pages it reads:
+
+```bash
+node --import tsx research/financials/check.mts <financials.bin> research/financials/draw-3.json <pages> research/financials/verdicts-3.json
+```
+
+## Size
+
+1,606,504 figures of 5,504 companies on 28 December 2026: one file of 10.7 MB. One company is read in about 1 ms, the first in 12 ms.
+The same rows as a table, tried with 30,981 of them, take 181 bytes each with the key: about 290 MB. So it is a file next to the
+workflow pack, in the same private store, made by the `daily` job. The job keeps 143 MB of its own beside it for the figures.
+
+The first read takes SEC's 25 files, about 2.3 GB one after the other, and once its list of all companies (1.4 GB): about 15 minutes. It is done by
+hand with `financials`, then `financials-seed` puts it where the job finds it; until then the job makes no such file and the
+site has no financials. A whole daily build with it took 9 min 45 s with the job's memory limit of 2 GB.
+
+The site looks beside the newest pack, then in `apps/web/.data/workflows`. No file, a broken one or one older than 45 days
+is "none", never an error.
+
+## Limits
+
+- Companies listed today or that left the market since the pack began, not all that ever filed.
+- Of the reports of the running month only lines the last report also had are taken: SEC's list does not say which
+  figures stand on a statement and which in the notes. Against SEC's own file for 3,968 reports of a quarter, 2 to 13
+  of each figure were different, and some were unknown until the file came. Their time is 22:00 New York on the filing day.
+- A figure that is not there is unknown, not zero. A dash in a statement is also taken as unknown.
+- Before the pack's first day (July 2024) splits are not known. `inSharesOf` then only answers when the number of shares
+  shows that there was none.
+- Debt, by two older rules in `balance.ts` that the workflow pack uses as well, so they were left as they are. "PPP" on a balance
+  sheet is always taken for a loan of the Paycheck Protection Program; at SBS it is a public-private partnership. And what is
+  owed to related parties is added up over the parties, also when one of them is only a part of another; at ATXG it counts twice.

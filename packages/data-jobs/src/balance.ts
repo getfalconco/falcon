@@ -47,8 +47,12 @@ export function entries(file: string): Map<string, Entry> {
   }
 }
 
+type Row = (name: string) => string;
+/** Somebody else who reads along, so that a file of SEC's is gone through once. `part`: what a figure is about, "" for the whole company. */
+export type Along = { filing: (r: Row) => void; line: (r: Row) => void; figure: (r: Row, part: string) => void };
+
 /** The rows of a tab-separated file inside a zip, one at a time. */
-async function* rows(zip: string, entry: Entry): AsyncGenerator<(name: string) => string> {
+async function* rows(zip: string, entry: Entry): AsyncGenerator<Row> {
   const raw = fs.createReadStream(zip, { start: entry.start, end: entry.start + entry.size - 1 });
   const input = entry.method === 0 ? raw : raw.pipe(zlib.createInflateRaw());
   let names: Map<string, number> | null = null;
@@ -63,11 +67,11 @@ async function* rows(zip: string, entry: Entry): AsyncGenerator<(name: string) =
   }
 }
 
-const REPORTS = /^(?:10-Q|10-K|10-QT|10-KT|20-F|40-F|6-K)(?:\/A)?$/;
+export const REPORTS = /^(?:10-Q|10-K|10-QT|10-KT|20-F|40-F|6-K)(?:\/A)?$/;
 const day = (s: string) => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
 
 /** The balance sheets in one of SEC's files. */
-export async function sheetsIn(zip: string): Promise<Sheet[]> {
+export async function sheetsIn(zip: string, along?: Along): Promise<Sheet[]> {
   const files = entries(zip);
   const open = (name: string) => {
     const e = files.get(`${name}.tsv`) ?? files.get(`${name}.txt`);
@@ -76,12 +80,14 @@ export async function sheetsIn(zip: string): Promise<Sheet[]> {
   };
   const subs = new Map<string, Sheet>();
   for await (const r of open("sub")) {
+    along?.filing(r);
     const cik = Number(r("cik"));
     if (REPORTS.test(r("form")) && r("period")) subs.set(r("adsh"), { cik, accession: r("adsh"), form: r("form"), filed: day(r("filed")), end: day(r("period")), sic: Number(r("sic")) || null, currency: "", lines: [] });
   }
   /** Per filing the lines of its first balance sheet: later ones are of a parent alone, or of a subsidiary. */
   const lines = new Map<string, { report: number; at: Map<string, { line: number; label: string }> }>();
   for await (const r of open("pre")) {
+    along?.line(r);
     if (r("stmt") !== "BS" || r("inpth") === "1" || !subs.has(r("adsh"))) continue;
     const report = Number(r("report"));
     const known = lines.get(r("adsh"));
@@ -97,6 +103,7 @@ export async function sheetsIn(zip: string): Promise<Sheet[]> {
   const twice = new Set<string>();
   const values = new Map<string, Map<string, { value: number; unit: string; parties?: boolean }>>();
   for await (const r of open("num")) {
+    along?.figure(r, r("segments") || about.get(r("dimh")) || "");
     const sheet = subs.get(r("adsh"));
     if (!sheet || r("qtrs") !== "0" || day(r("ddate")) !== sheet.end || r("coreg") || r("value") === "" || !/^[A-Z]{3}$/.test(r("uom"))) continue;
     const key = `${r("tag")}|${r("version")}`;
@@ -373,11 +380,11 @@ export function sheetOnPage(html: string): Pick<Sheet, "end" | "currency" | "lin
 /* ------------------------------------------------------------------ reading them all */
 
 /** Yearly reports filed from here on can still hold in July 2024. */
-const FIRST = 2023;
+export const FIRST = 2023;
 const SETS = "https://www.sec.gov/files/dera/data";
 /** What `amounts` looks up in the notes. */
 const NOTE_TAGS = new Set(["CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents", "DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "DebtInstrumentCarryingAmount", "LineOfCredit", "LongTermLineOfCredit", "NotesPayable", "ConvertibleNotesPayable", "LoansPayable", "LongTermNotesPayable", "SecuredDebt", "ConvertibleDebt", "ShortTermBorrowings", "DebtCurrent", "LongTermDebtCurrent", "NotesPayableCurrent", "Borrowings"]);
-const readLines = <T>(file: string): T[] => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as T) : []);
+export const readLines = <T>(file: string): T[] => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as T) : []);
 
 /** Yearly and quarterly reports in SEC's list of a quarter's or a day's filings. Pure. */
 export function reportsIn(index: string): Report[] {
@@ -387,7 +394,7 @@ export function reportsIn(index: string): Report[] {
   });
 }
 
-type Facts = { facts?: Record<string, Record<string, { units: Record<string, Array<{ start?: string; end: string; val: number; accn: string }>> }>> };
+export type Facts = { facts?: Record<string, Record<string, { units: Record<string, Array<{ start?: string; end: string; val: number; accn: string }>> }>> };
 /** One company's figures out of SEC's file of all of them. */
 function factsOf(fd: number, e: Entry): Facts {
   const b = Buffer.alloc(e.size);
@@ -397,6 +404,22 @@ function factsOf(fd: number, e: Entry): Facts {
 
 /** SEC's own figures of a new report can come some days after it: until then they are asked for again. */
 const LATE_DAYS = 7;
+/** What is kept beside the sheets from the same files of SEC's (financials.ts), so that each is asked for and gone through once. */
+export type Beside = {
+  /** The first year it goes back to. */
+  first: number;
+  /** Whether one of SEC's files was read for it, by name. */
+  has: (name: string) => boolean;
+  along: () => Along & { keep: (name: string) => void };
+  /** Whether SEC's file of all companies has to be read for it: only the first time. */
+  needsAll: () => boolean;
+  /** Whether it has this report, which is in none of SEC's files yet. */
+  hasReport: (accession: string) => boolean;
+  /** SEC's figures of one company, and its reports of the running month that are in them. */
+  take: (facts: Facts, reports: readonly Sheet[]) => void;
+  /** After the last company. `all`: they were all there. */
+  save: (all: boolean) => void;
+};
 const lastOf = (year: number, q: number) => addDays(q === 4 ? `${year + 1}-01-01` : `${year}-${String(q * 3 + 1).padStart(2, "0")}-01`, -1);
 
 /**
@@ -405,13 +428,13 @@ const lastOf = (year: number, q: number) => addDays(q === 4 ? `${year + 1}-01-01
  * the companies that filed them. A large file of SEC's is read once and deleted.
  * `through`: the last day that is whole; before `to` when `problem` stopped the reading.
  */
-export async function readBalances(dir: string, ciks: ReadonlySet<number>, to: string, log: (line: string) => void): Promise<{ sheets: Sheet[]; reports: Report[]; notes: Record<string, Notes>; through: string; problem: string | null }> {
+export async function readBalances(dir: string, ciks: ReadonlySet<number>, to: string, log: (line: string) => void, beside?: Beside): Promise<{ sheets: Sheet[]; reports: Report[]; notes: Record<string, Notes>; through: string; problem: string | null }> {
   for (const sub of ["statements", "reports"]) fs.mkdirSync(path.join(dir, sub), { recursive: true });
   const notesFile = path.join(dir, "notes.json");
   let through = fs.existsSync(notesFile) ? (JSON.parse(fs.readFileSync(notesFile, "utf8")) as { through: string }).through : "";
   let problem: string | null = null;
   try {
-    await update(dir, ciks, to, log);
+    await update(dir, ciks, to, log, beside);
     through = to;
   } catch (err) {
     if (!through) throw err;
@@ -423,13 +446,13 @@ export async function readBalances(dir: string, ciks: ReadonlySet<number>, to: s
 
 /** `asked`: the reports whose figures were looked up in the notes. */
 type Kept = { through: string; notes: Record<string, Notes>; asked: string[] };
-const sheetFile = (dir: string, name: string) => path.join(dir, "statements", `${name}.ndjson`);
-const months = (year: number, q: number) => [q * 3 - 2, q * 3 - 1, q * 3].map((m) => `${year}_${String(m).padStart(2, "0")}`);
+export const sheetFile = (dir: string, name: string) => path.join(dir, "statements", `${name}.ndjson`);
+export const months = (year: number, q: number) => [q * 3 - 2, q * 3 - 1, q * 3].map((m) => `${year}_${String(m).padStart(2, "0")}`);
 /** SEC's list of a whole quarter once it is over for a week, the days' lists until then. */
 const listFile = (dir: string, year: number, q: number, through: string) => path.join(dir, "reports", addDays(lastOf(year, q), 7) < through ? `${year}q${q}.ndjson` : `${year}q${q}-days.ndjson`);
 
-function* quarters(through: string): Generator<[year: number, q: number]> {
-  for (let year = FIRST; year <= Number(through.slice(0, 4)); year++) for (let q = 1; q <= 4 && `${year}-${String(q * 3 - 2).padStart(2, "0")}-01` <= through; q++) yield [year, q];
+export function* quarters(through: string, first = FIRST): Generator<[year: number, q: number]> {
+  for (let year = first; year <= Number(through.slice(0, 4)); year++) for (let q = 1; q <= 4 && `${year}-${String(q * 3 - 2).padStart(2, "0")}-01` <= through; q++) yield [year, q];
 }
 
 /** What `dir` holds up to `through`: the sheets of SEC's files, and those read from pages after `covered`, the last day in these files. */
@@ -452,22 +475,25 @@ async function here(dir: string, ciks: ReadonlySet<number>, through: string): Pr
   return { reports, sheets, covered, pages };
 }
 
-async function update(dir: string, ciks: ReadonlySet<number>, to: string, log: (line: string) => void): Promise<void> {
+async function update(dir: string, ciks: ReadonlySet<number>, to: string, log: (line: string) => void, beside?: Beside): Promise<void> {
   const zip = path.join(dir, "raw.zip");
   const take = async (name: string, url: string): Promise<boolean> => {
     const file = sheetFile(dir, name);
-    if (fs.existsSync(file)) return true;
+    if (fs.existsSync(file) && (!beside || beside.has(name))) return true;
     if (!(await download(url, zip))) return false;
-    const found = await sheetsIn(zip);
+    const along = beside?.along();
+    const found = await sheetsIn(zip, along);
     fs.rmSync(zip);
+    along?.keep(name);
     fs.writeFileSync(`${file}.part`, found.map((s) => JSON.stringify(s)).join("\n"));
     fs.renameSync(`${file}.part`, file);
     log(`balance sheets: ${found.length} in ${name}`);
     return true;
   };
-  for (const [year, q] of quarters(to)) {
+  for (const [year, q] of quarters(to, beside?.first)) {
     if (!(await take(`${year}q${q}`, `${SETS}/financial-statement-data-sets/${year}q${q}.zip`)))
       for (const month of months(year, q)) if (`${year}-${month.slice(5)}-01` > to || !(await take(month, `${SETS}/financial-statement-notes-data-sets/${month}_notes.zip`))) break;
+    if (year < FIRST) continue;
     const file = listFile(dir, year, q, to);
     if (!file.endsWith("-days.ndjson")) {
       if (fs.existsSync(file)) continue;
@@ -513,33 +539,42 @@ async function update(dir: string, ciks: ReadonlySet<number>, to: string, log: (
   }
 
   const notesFile = path.join(dir, "notes.json");
-  if (!fs.existsSync(notesFile)) {
+  /** Reports of the running month that are still to be read for what is kept beside. */
+  const late = (s: Sheet) => beside !== undefined && s.filed > covered && !beside.hasReport(s.accession);
+  if (!fs.existsSync(notesFile) || beside?.needsAll()) {
     if (!(await download("https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip", zip))) throw new Error("SEC's file of all figures is not there");
-    const notes = notesIn(zip, ciks, sheets);
+    const own = new Map<number, Sheet[]>();
+    for (const s of sheets.values()) if (late(s)) own.set(s.cik, [...(own.get(s.cik) ?? []), s]);
+    const notes = notesIn(zip, ciks, sheets, (cik, facts) => beside?.take(facts, (own.get(cik) ?? []).filter((s) => filingsIn(facts).has(s.accession))));
     fs.rmSync(zip);
-    fs.writeFileSync(notesFile, JSON.stringify({ through: to, notes, asked: [...sheets.keys()] } satisfies Kept));
-    return;
+    beside?.save(true);
+    if (!fs.existsSync(notesFile)) fs.writeFileSync(notesFile, JSON.stringify({ through: to, notes, asked: [...sheets.keys()] } satisfies Kept));
   }
   const kept = JSON.parse(fs.readFileSync(notesFile, "utf8")) as Kept;
   // Files from before `asked` was kept hold the notes of every report up to their day.
   const asked = new Set(kept.asked ?? [...sheets.values()].filter((s) => s.filed <= kept.through).map((s) => s.accession));
   const byCompany = new Map<number, Sheet[]>();
-  for (const s of sheets.values()) if (!asked.has(s.accession)) byCompany.set(s.cik, [...(byCompany.get(s.cik) ?? []), s]);
+  for (const s of sheets.values()) if (!asked.has(s.accession) || late(s)) byCompany.set(s.cik, [...(byCompany.get(s.cik) ?? []), s]);
   if (byCompany.size) log(`balance sheets: the notes of ${byCompany.size} companies to read`);
   for (const [cik, own] of byCompany) {
     const text = await get(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(cik).padStart(10, "0")}.json`);
     const facts = JSON.parse(text ?? "{}") as Facts;
     const got = notesOf(facts, sheets);
-    const there = new Set(Object.values(facts.facts ?? {}).flatMap((tags) => Object.values(tags).flatMap((t) => Object.values(t.units).flatMap((f) => f.map((x) => x.accn)))));
+    const there = filingsIn(facts);
+    beside?.take(facts, own.filter((s) => late(s) && (there.has(s.accession) || s.filed <= addDays(to, -LATE_DAYS))));
     for (const s of own) {
       if (!there.has(s.accession) && s.filed > addDays(to, -LATE_DAYS)) continue;
       if (got[s.accession]) kept.notes[s.accession] = got[s.accession]!;
       asked.add(s.accession);
     }
   }
+  beside?.save(false);
   fs.writeFileSync(`${notesFile}.part`, JSON.stringify({ through: to, notes: kept.notes, asked: [...asked] } satisfies Kept));
   fs.renameSync(`${notesFile}.part`, notesFile);
 }
+
+/** The filings a list of figures knows. */
+const filingsIn = ({ facts }: Facts) => new Set(Object.values(facts ?? {}).flatMap((tags) => Object.values(tags).flatMap((t) => Object.values(t.units).flatMap((f) => f.map((x) => x.accn)))));
 
 /** What the notes say at each sheet's own date, from SEC's figures of one company: whole companies only, by filing. Pure. */
 export function notesOf({ facts }: Facts, sheets: ReadonlyMap<string, Sheet>): Record<string, Record<string, number>> {
@@ -561,13 +596,16 @@ export function notesOf({ facts }: Facts, sheets: ReadonlyMap<string, Sheet>): R
 }
 
 /** The same out of SEC's file of all companies. */
-export function notesIn(zip: string, ciks: ReadonlySet<number>, sheets: ReadonlyMap<string, Sheet>): Record<string, Notes> {
+export function notesIn(zip: string, ciks: ReadonlySet<number>, sheets: ReadonlyMap<string, Sheet>, each?: (cik: number, facts: Facts) => void): Record<string, Notes> {
   const files = entries(zip);
   const fd = fs.openSync(zip, "r");
   try {
     return Object.assign({}, ...[...ciks].flatMap((cik) => {
       const e = files.get(`CIK${String(cik).padStart(10, "0")}.json`);
-      return e ? [notesOf(factsOf(fd, e), sheets)] : [];
+      if (!e) return [];
+      const facts = factsOf(fd, e);
+      each?.(cik, facts);
+      return [notesOf(facts, sheets)];
     })) as Record<string, Notes>;
   } finally {
     fs.closeSync(fd);

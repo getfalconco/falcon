@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import zlib from "node:zlib";
 import { nyInstant } from "../src/calendar.ts";
+import { isKept } from "../src/financials.ts";
 import { runPack, type Deps } from "../src/jobs.ts";
 import { fetchCache, keepCache, packStore, publishPack, type PackStore } from "../src/pack-store.ts";
 import type { Built } from "../src/pack.ts";
@@ -64,6 +65,25 @@ test("the cache comes back as it was, only changes are sent, and what is not nee
   const [name] = [...s.files.keys()].filter((n) => n.endsWith(".gz"));
   s.files.set(name!, zlib.gzipSync("something else"));
   await assert.rejects(fetchCache(s, folder()), /not whole/);
+});
+
+test("the financials' part of a cache is added, and the newer rest in the bucket stays as it is", async () => {
+  const s = store();
+  const [there, mine] = [folder(), folder()];
+  const file = (dir: string, name: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  };
+  for (const name of ["filings.ndjson", "balance/notes.json", "balance/statements/2023q1.ndjson"]) file(there, name, "of today");
+  await keepCache(s, there);
+  for (const name of ["filings.ndjson", "balance/notes.json", "balance/statements/2023q1.ndjson"]) file(mine, name, "of last week");
+  for (const name of ["balance/statements/2022q4.ndjson", "balance/figures/2023q1.ndjson"]) file(mine, name, `new ${name}`);
+  assert.equal((await keepCache(s, mine, isKept)).files, 2);
+  const back = folder();
+  await fetchCache(s, back);
+  const read = (name: string) => fs.readFileSync(path.join(back, name), "utf8");
+  assert.deepEqual(["filings.ndjson", "balance/notes.json", "balance/statements/2023q1.ndjson"].map(read), Array(3).fill("of today"));
+  assert.deepEqual(["balance/statements/2022q4.ndjson", "balance/figures/2023q1.ndjson"].map(read), ["new balance/statements/2022q4.ndjson", "new balance/figures/2023q1.ndjson"]);
 });
 
 test("a cache that is cut off while it is sent leaves the last one usable", async () => {
