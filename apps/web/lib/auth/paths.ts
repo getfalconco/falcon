@@ -1,5 +1,5 @@
 /** Which addresses the app host has, and where sign-in may lead. */
-import { APP_URL, isAppHost } from "../app-host";
+import { APP_URL, SITE_URL, isAppHost } from "../app-host";
 
 /** Open without an account. The address, then the page behind it. */
 export const AUTH_PAGES: Record<string, string> = {
@@ -13,6 +13,8 @@ export const AUTH_PAGES: Record<string, string> = {
 
 /** Shown instead of a page while it is not known who asks for it. */
 export const UNAVAILABLE_PAGE = "/account/unavailable";
+/** Shown instead of a page to an account that is not let in (access.ts), under the address that was asked for. */
+export const NOT_OPEN_PAGE = "/account/not-open";
 
 /** Set by the middleware on every request to the app: the address that was asked for. */
 export const PATH_HEADER = "x-falcon-path";
@@ -46,6 +48,9 @@ export function appOrigin(host: string | null | undefined): string {
 
 /** A development server: there is no https there. */
 export const isLocalApp = (host: string | null | undefined) => /^app\.localhost(:\d{1,5})?$/i.test(host ?? "");
+
+/** The waitlist is a page of the site. A development server has it on its own host. */
+export const waitlistUrl = (host: string | null | undefined) => `${isLocalApp(host) ? `http://${host!.toLowerCase().slice("app.".length)}` : SITE_URL}/waitlist`;
 
 /** The host the visitor asked for, also behind Netlify's proxy. */
 export const hostOf = (headers: Pick<Headers, "get">) => headers.get("x-forwarded-host") ?? headers.get("host");

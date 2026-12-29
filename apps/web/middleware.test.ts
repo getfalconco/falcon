@@ -2,6 +2,7 @@
 // Which address each host answers.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
 import { middleware } from "./middleware";
@@ -9,6 +10,9 @@ import { middleware } from "./middleware";
 // A sign-in service of our own, instead of the network.
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.invalid";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
+delete process.env.ADMIN_USER_IDS;
+process.env.ADMIN_EMAILS = "owner@example.com";
+process.env.FALCON_TESTERS = "Tester@Example.com, second@example.com";
 const COOKIE = "sb-test-auth-token";
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const stranger = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
@@ -19,8 +23,9 @@ function token(claims: object, key: KeyObject = privateKey, seconds = 3600): str
   const text = `${part({ alg: "ES256", typ: "JWT", kid: "k" })}.${part({ exp: now() + seconds, role: "authenticated", ...claims })}`;
   return `${text}.${sign("sha256", Buffer.from(text), { key, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
 }
-const session = (seconds = 3600) => ({ access_token: token({ sub: "u" }, privateKey, seconds), refresh_token: "r", token_type: "bearer", expires_in: seconds, expires_at: now() + seconds, user: { id: "u" } });
-const signedIn = (seconds?: number) => `${COOKIE}=base64-${part(session(seconds))}`;
+const TESTER = { sub: "u", email: "tester@example.com" };
+const session = (seconds = 3600, claims: object = TESTER) => ({ access_token: token(claims, privateKey, seconds), refresh_token: "r", token_type: "bearer", expires_in: seconds, expires_at: now() + seconds, user: { id: "u" } });
+const signedIn = (seconds?: number, claims?: object) => `${COOKIE}=base64-${part(session(seconds, claims))}`;
 
 let service: "up" | "down" = "up";
 let calls = 0;
@@ -213,4 +218,56 @@ test("app host: /data needs an account too, and the site does not have it", asyn
   for (const path of ["/data/x", "/app/data"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https" }), APP_HOME, path);
   assert.equal(await outcome("getfalcon.co", "/app/data"), APP_HOME);
   assert.equal(await outcome("getfalcon.co", "/data"), "next");
+});
+
+/** Every page and route there is in app/app, by the address on the app host: a new one is in here by itself. */
+function everyAddress(dir = "app/app", at = ""): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? everyAddress(`${dir}/${e.name}`, `${at}/${e.name.replace(/^\[.*\]$/, "AAPL")}`) : /^(page|route)\.tsx?$/.test(e.name) ? [at || "/"] : []));
+}
+
+test("app host: every page and route is for the owner and the testers, and tells everybody else why", async () => {
+  const all = everyAddress();
+  for (const path of ["/", "/data", "/events", "/events/new", "/company/AAPL", "/search", "/workflows", "/workflows/run"]) assert.ok(all.includes(path), path);
+  const stranger = { sub: "s", email: "stranger@example.com" };
+  const shut = {
+    stranger,
+    "no address": { sub: "s" },
+    "says it itself": { ...stranger, user_metadata: { email: "owner@example.com", email_verified: true, role: "owner" } },
+    "nearly the address": { sub: "s", email: "tester@example.com.evil.com" },
+  };
+  for (const path of all) {
+    const page = `http://${APP}/app${path === "/" ? "" : path}`;
+    for (const claims of [TESTER, { sub: "o", email: "Owner@example.com" }]) {
+      for (const method of ["GET", "POST"]) assert.equal((await visit(APP, path, { cookie: signedIn(3600, claims) }, method)).headers.get("x-middleware-rewrite"), page, `${method} ${path} ${claims.email}`);
+    }
+    for (const [who, claims] of Object.entries(shut)) {
+      const res = await visit(APP, path, { cookie: signedIn(3600, claims) });
+      assert.equal(res.headers.get("x-middleware-rewrite"), `http://${APP}/account/not-open`, `${path} ${who}`);
+      assert.deepEqual([res.status, res.headers.get("location"), res.headers.get("cache-control")], [403, null, "private, no-store"], `${path} ${who}`);
+      const post = await visit(APP, path, { cookie: signedIn(3600, claims) }, "POST");
+      assert.deepEqual([post.status, post.headers.get("x-middleware-rewrite")], [403, null], `POST ${path} ${who}`);
+    }
+    assert.equal((await visit(APP, path)).status, 307, path);
+    assert.equal((await visit(APP, path, {}, "POST")).status, 401, path);
+  }
+});
+
+test("app host: an account that is not let in can still sign out", async () => {
+  const cookie = signedIn(3600, { sub: "s", email: "stranger@example.com" });
+  assert.equal((await visit(APP, "/auth/sign-out", { cookie }, "POST")).headers.get("x-middleware-rewrite"), `http://${APP}/account/sign-out`);
+});
+
+test("app host: with no testers set only the owner comes in, by the user id where that is set", async () => {
+  const { FALCON_TESTERS } = process.env;
+  const comesIn = async (claims: object) => new URL((await visit(APP, "/", { cookie: signedIn(3600, claims) })).headers.get("x-middleware-rewrite")!).pathname === "/app";
+  const owner = { sub: "o", email: "owner@example.com" };
+  try {
+    delete process.env.FALCON_TESTERS;
+    assert.deepEqual([await comesIn(owner), await comesIn(TESTER)], [true, false]);
+    process.env.ADMIN_USER_IDS = "o";
+    assert.deepEqual([await comesIn({ sub: "o" }), await comesIn({ ...owner, sub: "x" })], [true, false]);
+  } finally {
+    delete process.env.ADMIN_USER_IDS;
+    process.env.FALCON_TESTERS = FALCON_TESTERS;
+  }
 });

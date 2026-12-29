@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { joining, signupsOf } from "@/lib/auth/access";
 import { sessionCookie } from "@/lib/auth/client";
 import { isOutage } from "@/lib/auth/messages";
 import { appOrigin, hostOf } from "@/lib/auth/paths";
@@ -24,6 +25,8 @@ export async function GET(request: NextRequest) {
   try {
     let reset = type === "recovery";
     let result;
+    // A link that finishes a sign-up is not even tried while there are none.
+    if (tokenHash && !reset && signupsOf(process.env) === "closed") return go("/sign-up");
     if (tokenHash) result = await auth.verifyOtp({ type, token_hash: tokenHash });
     else if (code) {
       const exchanged = await auth.exchangeCodeForSession(code);
@@ -32,7 +35,11 @@ export async function GET(request: NextRequest) {
       result = exchanged;
     }
     if (result?.data.user) {
-      if (!reset) return go("/");
+      if (!reset) {
+        if (joining(result.data.user.email ?? "", process.env) === "yes") return go("/");
+        await auth.signOut({ scope: "local" });
+        return go("/sign-up");
+      }
       cookies().set(RESET_COOKIE, result.data.user.id, { ...sessionCookie(host), maxAge: RESET_SECONDS });
       return go("/reset-password");
     }

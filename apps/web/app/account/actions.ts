@@ -1,7 +1,8 @@
 "use server";
 
 import { cookies, headers } from "next/headers";
-import { serverClient, currentUser } from "@/lib/auth/server";
+import { joining } from "@/lib/auth/access";
+import { accountUser, serverClient } from "@/lib/auth/server";
 import { sessionCookie } from "@/lib/auth/client";
 import { CODE_LENGTH, codeDigits, codeProblem, isJustSent, passwordProblem, problemOf, readEmail, type AuthFailure, type Problem } from "@/lib/auth/messages";
 import { appOrigin, hostOf, safeNext } from "@/lib/auth/paths";
@@ -25,6 +26,12 @@ async function attempt(work: () => Promise<Answer>): Promise<Answer> {
   }
 }
 
+/** What an address that may not have an account gets to hear, or null for one that may. An invited one hears the same. */
+function refusal(address: string): Answer | null {
+  const may = joining(address, process.env);
+  return may === "yes" ? null : may === "closed" ? { problem: "closed" } : { sent: true };
+}
+
 export async function signIn(email: string, password: string, next: string): Promise<Answer> {
   return attempt(async () => {
     const address = readEmail(email);
@@ -34,6 +41,9 @@ export async function signIn(email: string, password: string, next: string): Pro
     if (!error) return { goTo: safeNext(next) };
     const problem = problemOf(error);
     if (problem !== "unconfirmed") return { problem };
+    // Confirming is the last step of signing up.
+    const refused = refusal(address);
+    if (refused) return refused;
     // The password was right, so this may be told: the address still has to be confirmed.
     const { error: unsent } = await sendCode(address);
     if (!unsent || isJustSent(unsent)) return { sent: true };
@@ -50,6 +60,8 @@ export async function signUp(email: string, password: string, next: string): Pro
     if (!address) return { problem: "email" };
     const weak = passwordProblem(password);
     if (weak) return { problem: weak };
+    const refused = refusal(address);
+    if (refused) return refused;
     const { data, error } = await serverClient().auth.signUp({ email: address, password, options: { emailRedirectTo: confirmUrl() } });
     if (error && isJustSent(error)) return { sent: true };
     if (error) {
@@ -80,7 +92,8 @@ async function sendQuietly(email: string, send: (address: string) => Promise<{ e
 }
 
 export async function resendConfirmation(email: string): Promise<Answer> {
-  return sendQuietly(email, sendCode);
+  const address = readEmail(email);
+  return (address && refusal(address)) || sendQuietly(email, sendCode);
 }
 
 export async function sendReset(email: string): Promise<Answer> {
@@ -94,6 +107,9 @@ export async function confirmEmail(email: string, code: string, next: string): P
     if (!address) return { problem: "email" };
     const token = codeDigits(code);
     if (token.length !== CODE_LENGTH) return { problem: "codeMissing" };
+    const refused = refusal(address);
+    // Nobody got a code for an address that is not invited, so any code is a wrong one.
+    if (refused) return "sent" in refused ? { problem: "code" } : refused;
     const { error } = await serverClient().auth.verifyOtp({ email: address, token, type: "email" });
     return error ? { problem: codeProblem(error) } : { goTo: safeNext(next) };
   });
@@ -111,7 +127,7 @@ export async function resetPassword(email: string, code: string, password: strin
     if (token.length !== CODE_LENGTH) return { problem: "codeMissing" };
     const weak = passwordProblem(password);
     if (weak) return { problem: weak };
-    const user = await currentUser();
+    const user = await accountUser();
     if (user === "unknown") return { problem: "unavailable" };
     if (user && user.email.toLowerCase() === address.toLowerCase() && mayReset(user.id)) return save(serverClient(), password);
     const client = serverClient();
@@ -136,7 +152,7 @@ export async function setPassword(password: string): Promise<Answer> {
   return attempt(async () => {
     const weak = passwordProblem(password);
     if (weak) return { problem: weak };
-    const user = await currentUser();
+    const user = await accountUser();
     if (user === "unknown") return { problem: "unavailable" };
     return user && mayReset(user.id) ? save(serverClient(), password) : { problem: "expired" };
   });

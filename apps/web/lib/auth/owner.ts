@@ -1,4 +1,4 @@
-const list = (value: string | undefined) => (value ?? "").split(/[\s,;]+/).filter(Boolean);
+export const list = (value: string | undefined) => (value ?? "").split(/[\s,;]+/).filter(Boolean);
 
 /**
  * Whether an account is the owner's. ADMIN_USER_IDS decides when it is set. Without it a confirmed address from

@@ -42,6 +42,10 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `lib/auth` holds the session. Access is checked in `middleware.ts`, in
   `app/app/layout.tsx` and by row level security: keep all three. Only the anon
   key is used, never the service role key.
+- Who gets in (`lib/auth/access.ts`): the owner (`ADMIN_USER_IDS`, else `ADMIN_EMAILS`) and the confirmed
+  addresses in `FALCON_TESTERS`. Any other account sees "Falcon is not open yet" (403) and can only sign out.
+  `FALCON_SIGNUPS`: `closed` (default, also for an unknown value) or `invite` (addresses in `FALCON_TESTERS`
+  may sign up). Pages and routes start with `requireUser` or `currentUser`, never with `accountUser`.
 - `demo_portfolios` has one row per user. It starts empty: no money, no
   trades. The Portfolio page's prices are real end-of-day prices, read on the
   server through `FALCON_READER_DATABASE_URL`. Workflows are kept in the browser, not in the
