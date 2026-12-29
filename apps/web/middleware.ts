@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { APP_URL, SITE_URL, isAdminHost, isAppHost, isLocalHost } from "./lib/app-host";
 import { AUTH_PAGES, appOrigin, hostOf } from "./lib/auth/paths";
 import { withSession } from "./lib/auth/session";
+import { STOP_PATH } from "./lib/emails/kinds";
 
 /** The web app's pages in app/app, by the address visitors see on the app host. All of them need an account. */
 const APP_PAGES = new Map([
@@ -87,14 +88,15 @@ const MOST_BYTES = 20_000;
 /**
  * Next.js reads what is posted to a page before the page or the action can say no, and version 14 can be kept busy with
  * that. So what no page of ours sends is refused here: the site has no actions at all, and those of the app come as
- * short text and never as a form with parts.
+ * short text and never as a form with parts. Only a mail program may send one to the address for stopping emails
+ * (RFC 8058 lets it choose): that is a route, which reads nothing of it.
  */
 function refused(request: NextRequest, onApp: boolean): number | null {
   if (request.method !== "POST") return null;
   const parts = /^\s*multipart\//i.test(request.headers.get("content-type") ?? "");
   const action = request.headers.has("next-action");
   if (!onApp) return parts || action ? 405 : null;
-  if (parts) return 415;
+  if (parts) return !action && request.nextUrl.pathname === STOP_PATH ? null : 415;
   return action && !(Number(request.headers.get("content-length") ?? 0) <= MOST_BYTES) ? 413 : null;
 }
 

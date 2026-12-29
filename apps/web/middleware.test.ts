@@ -131,7 +131,7 @@ test("app host: signed out, anything but looking at a page is refused", async ()
 });
 
 test("app host: the sign-in pages are open", async () => {
-  for (const [path, page] of [["/sign-in", "/account/sign-in"], ["/sign-up?next=%2F", "/account/sign-up?next=%2F"], ["/forgot-password", "/account/forgot-password"], ["/reset-password", "/account/reset-password"], ["/auth/confirm?code=1", "/account/confirm?code=1"], ["/auth/sign-out", "/account/sign-out"], ["/account", "/account/me"], ["/account-deleted", "/account/deleted"]]) {
+  for (const [path, page] of [["/sign-in", "/account/sign-in"], ["/sign-up?next=%2F", "/account/sign-up?next=%2F"], ["/forgot-password", "/account/forgot-password"], ["/reset-password", "/account/reset-password"], ["/auth/confirm?code=1", "/account/confirm?code=1"], ["/auth/sign-out", "/account/sign-out"], ["/account", "/account/me"], ["/account-deleted", "/account/deleted"], ["/emails/stop?t=1&k=trades", "/account/stop-emails?t=1&k=trades"]]) {
     assert.equal(await outcome(APP, path), `rewrite http://${APP}${page}`, path);
   }
 });
@@ -355,6 +355,10 @@ test("server actions: none on the site, only short ones on the app host, and nev
     assert.equal(await post(APP, path, { ...action, "content-length": "20001", cookie: signedIn() }), 413, path);
     assert.equal(await post(APP, path, { ...action, "content-length": "300", cookie: signedIn() }), 200, path);
   }
+  // Mail programs may send one to stop emails, and a session of whoever looks makes no difference. Never as an action.
+  for (const cookie of ["", signedIn()]) assert.equal(await post(APP, "/emails/stop?t=1&k=trades", { ...parts, cookie }), 200);
+  assert.equal(await post(APP, "/emails/stop", { ...parts, ...action, "content-type": parts["content-type"] }), 415);
+  for (const path of ["/emails/stopx", "/emails/stop/", "/emails"]) assert.equal(await post(APP, path, parts), 415, path);
   // Not an action: its route has a limit of its own.
   assert.equal(await post(APP, "/feedback", { "content-type": "application/json", "content-length": "1400000", cookie: signedIn() }), 200);
 });

@@ -1,10 +1,10 @@
 /**
  * What runs when. Railway starts two services from the same image; each does what is due and exits.
  *
- *   events   every 15 minutes: only while SEC takes filings
+ *   events   every 15 minutes: filings, only while SEC takes them; then the emails (emails.ts), day and night
  *   daily    every hour: prices, results and options of every session that is still open, the Workflows page's data
  *            with the new day in it, the week's projections and what came of older ones, then the overdue check; it also
- *            deletes what the web app keeps for 90 days
+ *            deletes what the web app keeps for 90 days, and what emails told
  *
  * Nothing depends on the hour a run starts in. A session stays open until it has a finished run, so a missed or
  * failed one is done by the next.
@@ -17,6 +17,7 @@ import type { DatabentoClient } from "@falcon/collectors";
 import { alertBudget, alertFailures, alertMissed, sendFor, type Send } from "./alerts.ts";
 import { addDays, filingsOpen, isFilingDay, lastClosedSession, newYork, nyInstant, sessions } from "./calendar.ts";
 import type { Db } from "./db.ts";
+import { deleteOldEmails, emailsJob } from "./emails.ts";
 import { eventsJob, type EventsDeps } from "./events.ts";
 import { lockForecasts, measureForecasts } from "./forecast.ts";
 import type { Built, PackOptions } from "./pack.ts";
@@ -49,6 +50,7 @@ export type Deps = {
   sleep?: (ms: number) => Promise<void>;
   events?: Partial<EventsDeps>;
   options?: Partial<OptionsDeps>;
+  emails?: Pick<Parameters<typeof emailsJob>[0], "env" | "pack" | "sender">;
   askSplits?: Parameters<typeof confirmSplits>[3];
   /** Without it no pack is made. */
   pack?: { store: PackStore; build: (o: Pick<PackOptions, "out" | "nowMs" | "log">) => Promise<Built> };
@@ -61,6 +63,15 @@ async function tell(d: Pick<Deps, "log">, work: () => Promise<void>): Promise<vo
 }
 
 export async function runEvents(d: Deps): Promise<void> {
+  // A failure to read the filings keeps nobody's emails back.
+  try {
+    await runFilings(d);
+  } finally {
+    await emailsJob({ db: d.db, send: d.send, log: d.log, nowMs: d.nowMs, ...d.emails });
+  }
+}
+
+async function runFilings(d: Deps): Promise<void> {
   const now = d.nowMs ?? Date.now();
   if (!filingsOpen(now)) return d.log("events: SEC takes no filings now");
   await eventsJob(d.db, { finnhubKey: d.finnhubKey, nowMs: now, log: d.log, ...d.events });
@@ -101,6 +112,7 @@ export async function runDaily(d: Deps): Promise<void> {
   const last = lastClosedSession(now);
   // First, for nothing else may keep it from being done.
   await deleteOldSiteRows(d);
+  await deleteOldEmails(d);
 
   // A client without a budget: it can only ask what is there, which is free.
   const free = paidClient({ apiKey: d.databentoKey, db: d.db, runId: 0, store: d.store, maxUsd: 0, http: d.http, sleep: d.sleep }).client;

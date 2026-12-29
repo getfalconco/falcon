@@ -1,5 +1,6 @@
 /** Which addresses the app host has, and where sign-in may lead. */
 import { APP_URL, SITE_URL, isAppHost } from "../app-host";
+import { STOP_PATH } from "../emails/kinds";
 
 /** Open without an account. The address, then the page behind it. */
 export const AUTH_PAGES: Record<string, string> = {
@@ -12,6 +13,8 @@ export const AUTH_PAGES: Record<string, string> = {
   // For everybody with an account, let in or not, so that all can delete theirs. The page asks who it is.
   "/account": "/account/me",
   "/account-deleted": "/account/deleted",
+  // From a link in our emails. Not a page of React: it also answers what mail programs post.
+  [STOP_PATH]: "/account/stop-emails",
 };
 
 /** Shown instead of a page while it is not known who asks for it. */
