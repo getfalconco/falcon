@@ -106,9 +106,9 @@ const notes = (data: DataState | null) => [
   },
   {
     title: "Corrected data",
-    text: "Prices, splits and filings are sometimes corrected later. If that changes days you were already shown, the page says so, with the numbers from before. It compares with what this browser showed last.",
+    text: "Prices, splits and filings are sometimes corrected later. If that changes days you were already shown, the page says so, with the numbers from before. It compares with what you were shown last, on any device.",
   },
-  { title: "Where it is kept", text: "Workflows are saved in this browser only, with the moments they were turned on. Clearing its data deletes them. Nothing is sent to you and nothing is really traded. The Portfolio page does not show these trades." },
+  { title: "Where it is kept", text: "Workflows are saved in your account, so you find them on every device. The moments they were turned on and off are set by our server when it saves them. Without a connection a change waits in this browser until it can be saved. Nothing is sent to you and nothing is really traded. The Portfolio page does not show these trades." },
 ];
 
 /** Where each event and rule comes from, those without data last. */

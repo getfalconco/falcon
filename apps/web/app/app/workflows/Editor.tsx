@@ -6,7 +6,6 @@ import Redo02Icon from "@hugeicons/core-free-icons/Redo02Icon";
 import Undo02Icon from "@hugeicons/core-free-icons/Undo02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { fullDate, percent } from "../portfolio";
 import type { Controls } from "./Canvas";
@@ -16,15 +15,18 @@ import { TOO_FEW, judged, plural, saidOf } from "./Numbers";
 import ReplayBar, { useReplay } from "./ReplayBar";
 import ResultsBar, { type View } from "./ResultsBar";
 import ToolButton from "./ToolButton";
+import Unsaved from "./Unsaved";
+import { ViewLink } from "./View";
 import { useData } from "./data";
 import { EditingProvider, type Editing } from "./editing";
 import type { Run } from "./evidence";
-import { pastOf, questionOf, unfinished, withShown } from "./follow";
+import { pastOf, questionOf, unfinished } from "./follow";
 import { markOf, missing, namesOf, placed, setBody, withoutData } from "./flow";
+import type { Keeper, View as Kept } from "./keeper";
 import { NAME_LENGTH, type Flow, type Results, type Workflow } from "./model";
 import Notice from "./Notice";
 import { PROBLEMS, problemOf, runOf, timeNow, type Problem } from "./runs";
-import { TROUBLES, browserStorage, keyOf, load, save, type Trouble } from "./store";
+import { confirmed } from "./saving";
 import { invented, turnOff, turnOn, withFlow, withResults } from "./versions";
 import styles from "./workflows.module.css";
 
@@ -59,21 +61,28 @@ const useNarrow = () =>
     () => false,
   );
 
+/** An emptied name is one that is being typed anew. */
+const NAMELESS = "New workflow";
+const withName = (w: Workflow): Workflow => (w.name.trim() ? w : { ...w, name: NAMELESS });
+
 const said = (r: Results) => {
   const what = r.trades === 0 ? "No trades" : `${plural(r.trades, "trade")}, ${judged(r) ? `${percent(r.result!, { plus: true })} average after costs` : TOO_FEW.toLowerCase()}`;
   return invented(r) ? `${what}. From invented prices` : what;
 };
 
-export default function Editor({ start }: { start: Workflow }) {
-  const [workflow, setWorkflow] = useState(start);
+/** `view`: what the page has of this workflow, and what the account has of it. */
+export default function Editor({ view, keeper }: { view: Kept; keeper: Keeper }) {
+  const [start] = useState(view.workflow);
+  /** As it is changed here. When it was turned on it does not know: that is the account's to say. */
+  const [own, setWorkflow] = useState(start);
+  const workflow = useMemo(() => confirmed(own, view.saved), [own, view.saved]);
   const [{ flow, past, future }, dispatch] = useReducer(step, start, (w): History => ({ past: [], flow: placed(w.flow), future: [], at: 0 }));
   const [counted, setCounted] = useState<{ mark: string; before?: string; run: Run } | null>(null);
   /** What it did each time it was on, by the moment it was turned on. */
   const [since, setSince] = useState<Record<string, Run>>({});
-  /** Which part somebody chose to see, for this time on. */
-  const [chosen, setChosen] = useState<{ since: string; view: View } | null>(null);
+  /** Which part somebody chose to see, for this time on, or for the one that begins with the next save. */
+  const [chosen, setChosen] = useState<{ version: number; since: string | null; view: View } | null>(null);
   const [failed, setFailed] = useState<{ mark: string; problem: Problem } | null>(null);
-  const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const controls = useRef<Controls | null>(null);
   const narrow = useNarrow();
@@ -97,15 +106,15 @@ export default function Editor({ start }: { start: Workflow }) {
   /** What is shown is not of this flow: its numbers are on their way, or will not come. */
   const counting = counted?.mark !== mark || counted.before !== before;
   // Whoever is changing it wants to see the past test, as long as no new day has come.
-  const viewed: View = !period ? "past" : chosen?.since === period.since ? chosen.view : period.seen || past.length === 0 ? "since" : "past";
+  const viewed: View = !period ? "past" : chosen?.version === version && (chosen.since === null || chosen.since === period.since) ? chosen.view : period.seen || past.length === 0 ? "since" : "past";
   const sinceRun = period ? (since[period.since] ?? null) : null;
   const viewedRun = viewed === "since" ? sinceRun : counting ? null : run;
   const { replay, play, start: startReplay, stop, possible } = useReplay(viewedRun);
 
   /** What the page shows now, for things that happen later or while leaving. */
-  const latest = useRef({ workflow, flow });
+  const latest = useRef({ workflow: own, flow });
   useEffect(() => {
-    latest.current = { workflow, flow };
+    latest.current = { workflow: own, flow };
   });
 
   useEffect(() => {
@@ -143,8 +152,7 @@ export default function Editor({ start }: { start: Workflow }) {
         (run) => {
           if (!current) return;
           setSince((all) => ({ ...all, [period.since]: run }));
-          const now = timeNow();
-          setWorkflow((w) => withShown(w, period.since, run, now));
+          keeper.showed(id, period.since, run);
         },
         (e) => current && setFailed({ mark: markOf(flow), problem: problemOf(e) }),
       );
@@ -154,7 +162,7 @@ export default function Editor({ start }: { start: Workflow }) {
       current = false;
       for (const leave of asked) leave();
     };
-  }, [askedFor, built]);
+  }, [askedFor, built, id, keeper]);
 
   const keep = useCallback(() => {
     const now = timeNow();
@@ -173,37 +181,40 @@ export default function Editor({ start }: { start: Workflow }) {
   }, [workflow.flow, counted, offer]);
 
   useEffect(() => {
-    if (workflow !== start) setTrouble(save(browserStorage(), workflow));
-  }, [workflow, start]);
+    if (own !== start) keeper.change(withName(own));
+  }, [own, start, keeper]);
+  useEffect(() => keeper.hold(id, own.flow !== flow && JSON.stringify(own.flow) !== JSON.stringify(flow)), [keeper, id, own, flow]);
 
+  /** Hands over what was changed a moment ago. */
+  const settle = useCallback(() => {
+    const { workflow, flow } = latest.current;
+    if (workflow.flow !== flow && JSON.stringify(workflow.flow) !== JSON.stringify(flow) && keeper.of(id)) keeper.change(withFlow(withName(workflow), flow, timeNow()));
+  }, [keeper, id]);
   // Whoever leaves right after a change keeps it.
   useEffect(() => {
     const leave = () => {
-      const { workflow, flow } = latest.current;
-      if (workflow.flow !== flow && JSON.stringify(workflow.flow) !== JSON.stringify(flow)) save(browserStorage(), withFlow(workflow, flow, timeNow()));
+      settle();
+      keeper.leave();
     };
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
       leave();
     };
-  }, []);
+  }, [settle, keeper]);
 
-  // The same workflow changed in another tab: the later change counts.
+  // The same workflow changed in another tab or on another device: the later change counts.
+  const { outside } = view;
+  const taken = useRef(outside);
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      const storage = browserStorage();
-      const entry = e.key === keyOf(id) && storage ? load(storage, e.key) : null;
-      if (!entry || !("workflow" in entry)) return;
-      const { workflow } = entry;
-      // The list saves what it showed of a workflow that is on, and that is no change to the boxes.
-      const other = JSON.stringify(workflow.flow) !== JSON.stringify(latest.current.workflow.flow);
-      setWorkflow(workflow);
-      if (other) dispatch({ do: "set", flow: placed(workflow.flow), at: Date.now() });
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [id]);
+    if (taken.current === outside) return;
+    taken.current = outside;
+    const now = keeper.of(id);
+    if (!now || !("workflow" in now)) return;
+    const other = JSON.stringify(now.workflow.flow) !== JSON.stringify(latest.current.flow);
+    setWorkflow(now.workflow);
+    if (other) dispatch({ do: "set", flow: placed(now.workflow.flow), at: Date.now() });
+  }, [outside, keeper, id]);
 
   const setFlow = useCallback((flow: Flow, { tag, quiet }: { tag?: string; quiet?: boolean } = {}) => dispatch({ do: "set", flow, tag, quiet, at: Date.now() }), []);
   const undo = () => dispatch({ do: "undo" });
@@ -244,7 +255,7 @@ export default function Editor({ start }: { start: Workflow }) {
     const { total } = counted!.run;
     const next = turnOn(withFlow(latest.current.workflow, flow, now), total, now);
     setWorkflow(next);
-    setChosen({ since: next.followed!.at(-1)!.since, view: "since" });
+    setChosen({ version: next.version, since: null, view: "since" });
   };
 
   const showVersions = (from: Element) => {
@@ -284,9 +295,9 @@ export default function Editor({ start }: { start: Workflow }) {
   const canSwitch = on || (gaps.length === 0 && !counting);
   const title = (
     <div className={styles.title}>
-      <Link href="?" className={`${styles.button} ${styles.back}`} aria-label="All workflows" title="All workflows">
+      <ViewLink to={null} className={`${styles.button} ${styles.back}`} aria-label="All workflows" title="All workflows">
         <HugeiconsIcon icon={ArrowLeft02Icon} size={17} strokeWidth={1.75} />
-      </Link>
+      </ViewLink>
       <h1>
         <input
           aria-label="Workflow name"
@@ -294,10 +305,10 @@ export default function Editor({ start }: { start: Workflow }) {
           maxLength={NAME_LENGTH}
           spellCheck={false}
           autoComplete="off"
-          onFocus={(e) => e.target.value === "New workflow" && e.target.select()}
+          onFocus={(e) => e.target.value === NAMELESS && e.target.select()}
           onChange={(e) => setWorkflow((w) => ({ ...w, name: e.target.value }))}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          onBlur={() => setWorkflow((w) => (w.name.trim() ? w : { ...w, name: "New workflow" }))}
+          onBlur={() => setWorkflow(withName)}
         />
       </h1>
       {gaps.length > 0 && (
@@ -351,7 +362,7 @@ export default function Editor({ start }: { start: Workflow }) {
       flow={flow}
       view={viewed}
       since={period && { period, run: sinceRun, flow }}
-      onView={(view) => period && setChosen({ since: period.since, view })}
+      onView={(view) => period && setChosen({ version, since: period.since, view })}
       onReplay={(way) => {
         if (!viewedRun) return;
         play(way);
@@ -364,11 +375,7 @@ export default function Editor({ start }: { start: Workflow }) {
   return (
     <EditingProvider value={editing}>
       <div className={`${styles.page} ${styles.editor}`}>
-        {trouble && (
-          <p role="alert" className={styles.trouble}>
-            {TROUBLES[trouble]}
-          </p>
-        )}
+        <Unsaved view={view} keeper={keeper} settle={settle} />
         <Notice problem={problem && PROBLEMS[problem]} />
         {narrow ? (
           <FlowList {...parts}>{bar}</FlowList>
