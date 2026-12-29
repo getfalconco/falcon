@@ -411,7 +411,7 @@ export const NEW_BOXES: { kind: Kind; label: string; options: { name: string; bo
   },
   {
     kind: "action",
-    label: "Actions, with virtual money",
+    label: "Actions",
     options: [
       { name: "Buy", body: { kind: "action", do: "buy", size: 5, days: 20, lossLimit: null } },
       { name: "Short", body: { kind: "action", do: "short", size: 5, days: 20, lossLimit: null } },

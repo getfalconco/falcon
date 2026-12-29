@@ -125,11 +125,6 @@
   font-weight: 500;
 }
 
-.about > span {
-  display: flex;
-  gap: 6px;
-}
-
 .items {
   overflow: hidden;
   border: 1px solid var(--control-line);

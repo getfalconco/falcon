@@ -57,6 +57,8 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   one row for each account and version). `[CHECK]` marks what only the owner can decide: never fill one in.
 - "Delete my account" (`/account`) calls the database's `delete_my_account()`. A new table with a `user_id` needs a
   foreign key to `auth.users` with `on delete cascade` (`packages/data-jobs/test/account-tables.test.ts` checks it).
+- Never say in the app or its emails that the money is virtual, or that this is a test version: only `/terms`, `/privacy` and `Agree.tsx` say it
+  (`app/app/words.test.ts`). Never claim that money or orders are real either.
 - Workflows trade into the portfolio, with $100,000 of virtual money for every account. Nothing is saved of the trades:
   `my-portfolio.ts` counts them anew on the server when a page opens, from `loadTimes`, by the rules of the Workflows
   page (`workflows/together.ts`, `account.ts`: a stock belongs to the workflow that opened it). Never write a second set

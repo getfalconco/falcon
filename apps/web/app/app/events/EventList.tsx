@@ -62,7 +62,7 @@ export default function EventList({ groups, held, known = null, companyLinks = t
             {title}
           </button>{" "}
           {group.events.length > 1 && <span className={styles.tag}>{group.events.length} filings</span>}{" "}
-          {isHeld(newest.ticker, held) && <span className={styles.tag}>In demo portfolio</span>}
+          {isHeld(newest.ticker, held) && <span className={styles.tag}>In portfolio</span>}
         </th>
         <td role="cell" className={styles.type}>
           {sentence(newest.type)}

@@ -39,7 +39,7 @@ export default async function First({ list, waits, answers: asked }: Props) {
         <section className={`${overview.panel} ${overview.more}`} aria-label="What Falcon does">
           <h2>What Falcon does</h2>
           <p className={styles.about}>
-            US companies tell the SEC, the US stock market authority, what happens to them: results, purchases by their own officers, buybacks, bad news. Falcon collects this under Events. A workflow says which of it counts and what to do then. Falcon does that with $100,000 of virtual money, and this page shows what comes of it.
+            US companies tell the SEC, the US stock market authority, what happens to them: results, purchases by their own officers, buybacks, bad news. Falcon collects this under Events. A workflow says which of it counts and what to do then. Falcon does that, and this page shows what comes of it.
           </p>
         </section>
       )}

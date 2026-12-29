@@ -115,7 +115,7 @@ export default function EventPanel({ group, held, known, companyLink, onClose }:
             <p className={styles.who}>
               <span className={`${shared.ticker} ${shared.flat}`}>{ticker}</span>
               {company}
-              {held && <span className={styles.tag}>In demo portfolio</span>}
+              {held && <span className={styles.tag}>In portfolio</span>}
             </p>
             {several && <p>{dayName(day)}</p>}
           </div>

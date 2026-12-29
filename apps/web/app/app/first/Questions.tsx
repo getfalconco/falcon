@@ -213,7 +213,7 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
           {step === "intro" && (
             <div id="first-text">
               <p>US companies tell the SEC, the US stock market authority, what happens to them: results, purchases by their own officers, buybacks, bad news. Falcon collects this every day.</p>
-              <p>A workflow says what to do when something like that happens, and Falcon does it with virtual money. This is a test version, and nothing in it is investment advice.</p>
+              <p>A workflow says what to do when something like that happens, and Falcon does it. Nothing here is investment advice.</p>
               <p>{known === null ? "Two" : "Three"} short questions show you how it works. You can skip each of them.</p>
             </div>
           )}
@@ -260,7 +260,7 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
               <div className={css.past} aria-busy={look === undefined}>
                 {look === undefined ? <p>Counting what it did in the past.</p> : look === null ? <p>{NOT_COUNTED}</p> : [...pastSaid(look), lastSaid(look.last)].map((text) => <p key={text}>{text}</p>)}
               </div>
-              <p>It shows how Falcon works, with virtual money. It is no advice to buy or sell, and you can turn it off at any time.</p>
+              <p>It shows how Falcon works. It is no advice to buy or sell, and you can turn it off at any time.</p>
             </div>
           )}
           {step === "end" && (
@@ -270,7 +270,7 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
               ) : (
                 <p>Your Portfolio page shows what you can do first. {chosen.length > 0 ? "The companies you chose are there too." : "Under Events you see what companies reported."}</p>
               )}
-              <p>Is something wrong, missing or hard to understand? Press Feedback at the bottom of the bar on the left and write it down. That is what this test is for.</p>
+              <p>Is something wrong, missing or hard to understand? Press Feedback at the bottom of the bar on the left and write it down.</p>
             </div>
           )}
         </div>

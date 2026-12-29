@@ -116,7 +116,6 @@ function Form({ cik, accession, typed, onType, onDone }: Of & { typed: Typed; on
       )}
       {typed.wrong !== "" && <p className={styles.small}>{typed.wrong === "self" ? "Falcon does not check this one." : "Falcon checks it when new data comes and tells you. It does not close the trade."}</p>}
       <ul className={styles.rules}>
-        <li>Virtual money. No real order is sent.</li>
         <li>It opens at the next market open if there is room, and pays the same costs as a workflow&apos;s trade.</li>
         <li>Until that open you can take it back. After that your reason and the time stay as they are.</li>
       </ul>
@@ -124,7 +123,7 @@ function Form({ cik, accession, typed, onType, onDone }: Of & { typed: Typed; on
         {problem && <p>{problem}</p>}
       </div>
       <button type="submit" className={styles.send} aria-disabled={busy} aria-busy={busy}>
-        {busy ? "Saving" : short ? "Short with virtual money" : "Buy with virtual money"}
+        {busy ? "Saving" : short ? "Short" : "Buy"}
       </button>
     </form>
   );
