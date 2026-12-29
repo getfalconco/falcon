@@ -83,7 +83,7 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
 - Feedback (`app/app/feedback`): kept in `demo_feedback`, then told on Discord with a short account id, never the
   address. The browser draws a screenshot anew as a JPEG; the server and the table take nothing else.
   Users cannot read either table: they write through two functions that count (limits are in the migration).
-  `/data/testers` shows both to the owner through `falcon_reader`. The nightly job deletes them after 90 days.
+  `/data/testers` shows both to the owner through `falcon_reader`. The `daily` job of `packages/data-jobs` deletes them after 90 days.
 - Errors: catch them with `report(where, error)` (`lib/report.ts`), never `console.error` with a message: it can carry
   addresses or what was typed. The live app tells the owner on Discord, the same error once an hour (`falcon.site_alerts`).
 - Styles are CSS modules used inside `.frame` (`app.module.css`): nothing may reach the

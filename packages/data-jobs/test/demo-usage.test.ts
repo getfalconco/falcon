@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { serialDb } from "../src/db.ts";
-import { runRetention } from "../src/jobs.ts";
-import { MIGRATIONS, database as plain, migration, rollback } from "./helpers.ts";
+import { nyInstant } from "../src/calendar.ts";
+import { deleteOldSiteRows, runDaily } from "../src/jobs.ts";
+import { MIGRATIONS, addCompanies, database as plain, deps, fakeDatabento, migration, rollback } from "./helpers.ts";
 
 const NAME = "20261229220000_demo_usage";
 const [A, B, OLD] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
@@ -48,7 +49,6 @@ test("the rollback leaves the database as it was, and the migration runs again",
   const things = () =>
     owner(`select relname as name from pg_class where relnamespace in ('public'::regnamespace, 'falcon'::regnamespace) union all select proname from pg_proc where pronamespace in ('public'::regnamespace, 'falcon'::regnamespace) order by 1`);
   const after = await things();
-  await owner("insert into falcon.runs (job, status) values ('retention', 'ok')");
   await pg.exec(rollback(NAME));
   const before = await things();
   const bare = new PGlite();
@@ -57,6 +57,14 @@ test("the rollback leaves the database as it was, and the migration runs again",
   assert.deepEqual(before, (await bare.query(`select relname as name from pg_class where relnamespace in ('public'::regnamespace, 'falcon'::regnamespace) union all select proname from pg_proc where pronamespace in ('public'::regnamespace, 'falcon'::regnamespace) order by 1`)).rows);
   await pg.exec(migration(NAME));
   assert.deepEqual(await things(), after);
+});
+
+test("the migration only adds, and neither file touches what was there before", () => {
+  // Without comments and the bodies of functions.
+  const own = (sql: string) => sql.replace(/--.*$/gm, "").replace(/\$\$[\s\S]*?\$\$/g, "");
+  assert.doesNotMatch(own(migration(NAME)), /\b(drop|truncate|rename)\b|^\s*(delete\s+from|update)\b|alter\s+column/im);
+  for (const sql of [migration(NAME), rollback(NAME)]) assert.doesNotMatch(own(sql), /falcon\.runs|^\s*delete\s+from/im);
+  for (const [, table] of own(migration(NAME)).matchAll(/alter table (\S+)/g)) assert.ok(["public.demo_usage", "public.demo_feedback", "falcon.site_alerts"].includes(table!), table);
 });
 
 test("what somebody does is kept as theirs, with this database's time", async () => {
@@ -199,7 +207,7 @@ test("the page's role needs to say that it writes: it does so for this one call"
   await pg.exec("commit");
 });
 
-test("once a day the job deletes what is older than 90 days, and nothing newer", async () => {
+test("the job deletes what is older than 90 days and nothing newer, and needs no run of its own", async () => {
   const db = await database();
   for (const days of [0, 89, 91]) {
     await db.owner("insert into demo_usage (user_id, event, created_at) values ($1, 'company', now() - make_interval(days => $2))", [A, days]);
@@ -209,22 +217,41 @@ test("once a day the job deletes what is older than 90 days, and nothing newer",
   const jobs = serialDb(async (sql, params) => (await db.pg.query(sql, params as any[])).rows as any[], async () => undefined);
   await db.pg.exec("set role falcon_jobs");
   const said: string[] = [];
-  const d = { db: jobs, log: (line: string) => void said.push(line) };
-  await runRetention(d);
-  await runRetention(d);
+  const sent: string[] = [];
+  const d = { db: jobs, log: (line: string) => void said.push(line), send: async (text: string) => void sent.push(text) };
+  await deleteOldSiteRows(d);
+  await deleteOldSiteRows(d);
   // It can call that function, and see or delete nothing itself.
   for (const sql of ["select * from public.demo_usage", "delete from public.demo_feedback", "select * from falcon.site_alerts"]) await assert.rejects(db.pg.query(sql), DENIED);
   await db.pg.exec("reset role");
-  assert.equal(said.length, 1, "the second time that day does nothing");
-  assert.match(said[0]!, /retention .*3 old rows deleted/);
+  assert.deepEqual([said, sent], [["web app: 3 rows older than 90 days deleted"], []], "with nothing to delete it says nothing");
   assert.deepEqual(await db.owner("select body from demo_feedback order by id"), [{ body: "0 days" }, { body: "89 days" }]);
   assert.deepEqual([(await db.owner("select 1 from demo_usage")).length, (await db.owner("select 1 from falcon.site_alerts")).length], [2, 2]);
-  assert.deepEqual(await db.owner("select status, note from falcon.runs where job = 'retention'"), [{ status: "ok", note: "3 old rows deleted" }]);
+  assert.deepEqual(await db.owner("select 1 from falcon.runs"), []);
 });
 
-test("without the web app's migration the job does nothing and does not fail", async () => {
-  const { db, owner } = await plain();
+test("without the web app's migration the job deletes nothing and does not fail", async () => {
+  const { db } = await plain();
   const said: string[] = [];
-  await runRetention({ db, log: (line) => void said.push(line) });
-  assert.deepEqual([said, await owner("select 1 from falcon.runs")], [[], []]);
+  const say = async (line: string) => void said.push(line);
+  await deleteOldSiteRows({ db, log: say, send: say });
+  assert.deepEqual(said, []);
+});
+
+test("a deletion that fails is in the log each time, on Discord once a day, and stops nothing after it", async () => {
+  const { db, owner } = await plain();
+  await owner("create function falcon.delete_old_site_rows() returns integer language plpgsql as $$ begin raise exception 'stuck'; end $$");
+  const said: string[] = [];
+  const sent: string[] = [];
+  const d = { db, log: (line: string) => void said.push(line), send: async (text: string) => void sent.push(text) };
+  for (let hour = 0; hour < 24; hour++) await deleteOldSiteRows({ ...d, nowMs: nyInstant("2026-12-22", hour * 60 + 5) });
+  assert.deepEqual([said.length, new Set(said).size, said[0]], [24, 1, "web app: deleting rows older than 90 days failed: stuck"]);
+  assert.deepEqual(sent, ["Falcon data: what the web app keeps for 90 days could not be deleted. stuck"]);
+  // Discord does not answer either.
+  await deleteOldSiteRows({ ...d, nowMs: nyInstant("2026-12-22", 9 * 60), send: () => Promise.reject(new Error("Discord could not be reached")) });
+  assert.equal(said.at(-1), "alert: Discord could not be reached");
+  // The whole job goes on and buys the prices of the day.
+  await addCompanies(owner, ["AAA"]);
+  await runDaily(deps(db, fakeDatabento({ newest: "2026-12-21" }), { nowMs: nyInstant("2026-12-22", 65), options: { calendar: (async () => ({ events: [], reports: [] })) as never } }));
+  assert.ok((await owner("select 1 from falcon.runs where job = 'prices' and status = 'ok'")).length > 0);
 });

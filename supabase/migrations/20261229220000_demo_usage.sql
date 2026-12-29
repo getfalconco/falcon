@@ -4,7 +4,7 @@
 -- app too. Users read neither table. falcon.site_alerts remembers which error was told on Discord when.
 -- The owner's page and the jobs get functions of their own, for exactly what they need. Rows go after 90 days
 -- (falcon.delete_old_site_rows, called by packages/data-jobs), and with the account.
--- Adds three tables and six functions, and one name to the jobs in falcon.runs. Nothing older is read or changed.
+-- Adds three tables and six functions. Nothing older is changed.
 -- To undo: supabase/rollbacks/20261229220000_demo_usage.sql
 
 begin;
@@ -176,8 +176,5 @@ revoke all on table falcon.site_alerts from public, anon, authenticated, service
 revoke all on function falcon.claim_site_alert(text, integer), falcon.site_testers(text[], uuid[]), falcon.site_screenshot(bigint), falcon.delete_old_site_rows() from public, anon, authenticated, service_role;
 grant execute on function falcon.claim_site_alert(text, integer), falcon.site_testers(text[], uuid[]), falcon.site_screenshot(bigint) to falcon_reader;
 grant execute on function falcon.delete_old_site_rows() to falcon_jobs;
-
-alter table falcon.runs drop constraint runs_job_check;
-alter table falcon.runs add constraint runs_job_check check (job in ('companies', 'events', 'prices', 'options', 'results', 'pack', 'retention', 'import', 'backfill'));
 
 commit;
