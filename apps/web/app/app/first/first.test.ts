@@ -14,7 +14,7 @@ import { small } from "../workflows/fixtures/small";
 import { cannotConnect, missing, withoutData } from "../workflows/flow";
 import { NAME_LENGTH, RANKINGS, SECTORS, isTrade, newWorkflow, readWorkflow, type EventType, type Offer } from "../workflows/model";
 import { PACK_FOLDER, readState, type FilesPack } from "../workflows/pack-files";
-import { lastTime, lookBack } from "./look";
+import { lookBack } from "./look";
 import { HOLDS, INTERESTS, holdOf, readyFor, type Hold, type Interest, type Look, type Past } from "./ready";
 import { lastSaid, pastSaid } from "./say";
 import { loadAnswers, readAnswers, saveAnswers } from "./store";
@@ -102,7 +102,6 @@ test("its past is the count of the Workflows page, with the trades that lost", a
   assert.equal(look.past!.average, Math.round(run.total.result! * 1000) / 1000);
   assert.deepEqual([look.times, look.from, look.through], [100, DAYS[0], DAYS.at(-1)]);
   assert.deepEqual(look.last, { ticker: "C99", name: look.last!.name, day: DAYS[99] });
-  assert.deepEqual(await lastTime("somebody", flow, pack), look.last, "the Portfolio page says the same");
   // Nothing that a price could be worked out from.
   assert.doesNotMatch(JSON.stringify(look), /price|shares|open|close/);
 });
@@ -176,18 +175,6 @@ test("the route: what comes from prices is only in the answer for those who may 
 });
 
 const html = (element: ReactElement) => renderToStaticMarkup(element).replace(/<svg.*?<\/svg>/g, "");
-
-test("the empty Portfolio page always has something to do first, and offers one's own ready workflow", () => {
-  const Ways = (require("./Ways") as typeof import("./Ways")).default;
-  const names = (props: Parameters<typeof Ways>[0]) => [...html(createElement(Ways, props)).matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
-  const skipped = { interest: null, hold: null };
-  assert.deepEqual(names({ waits: false, follows: false, ...skipped }), ["Answer three short questions", "Build a workflow of your own"]);
-  assert.deepEqual(names({ waits: false, follows: null, ...skipped }), ["Answer three short questions", "Build a workflow of your own"], "without the table of followed companies");
-  assert.deepEqual(names({ waits: false, follows: false, interest: "bad", hold: null }), ["Look at your ready workflow", "Follow companies you know", "Build a workflow of your own"]);
-  assert.match(html(createElement(Ways, { waits: false, follows: true, interest: "bad", hold: "months" })), /Short after bad news, hold for months\. You turn it on yourself\./);
-  assert.deepEqual(names({ waits: true, follows: false, ...skipped }), ["Follow companies you know"]);
-  assert.deepEqual(names({ waits: true, follows: true, ...skipped }), []);
-});
 
 test("the account page: the answers in words, or the way to the questions", () => {
   const FirstAnswers = (require("../../account/FirstAnswers") as typeof import("../../account/FirstAnswers")).default;

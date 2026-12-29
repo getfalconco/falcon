@@ -583,12 +583,14 @@
 }
 
 .detailHead h3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.detailHead h3 span {
+  margin-left: 2px;
+  color: var(--label);
+  font-weight: 400;
 }
 
 .detailHead p {

@@ -10,7 +10,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Financials, Row } from "@/lib/falcon/financials";
 import { overviewOf } from "../overview";
 import { countAll, pageOf } from "../skipped/count";
-import { PROVED } from "../telling";
 import { packAfter } from "../workflows/fixtures/cut";
 import { DAYS, HOUR, at, flow, small } from "../workflows/fixtures/small";
 import type { Body, TradeBox } from "../workflows/model";
@@ -200,14 +199,8 @@ test("the price: a close that far from the open, against the position and while 
   assert.deepEqual(check({ days: 2 }), {}, "it was closed before that day's end");
   assert.deepEqual(check({ days: 9, side: "short" }), {}, "a fall does not speak against a short");
   // It is told, and nothing is closed.
-  const { positions, cards } = (() => {
-    const d = hand(0, at(0, 8), { days: 30, wrong: { kind: "price", percent: 10 } });
-    const r = run(pack, [], [d]);
-    return overviewOf({ ...r, pack, rates: new Map(), corrected: [], owner: false, now: iso(NOW), proofs: new Map([[d.id, check({ days: 30 }).proof!]]) });
-  })();
-  assert.equal(positions.length, 1);
-  assert.equal(cards[0].title, PROVED);
-  assert.match(cards[0].text, /^On June 4 the price closed 10% or more below where it was opened\. .*still runs until /);
+  const d = hand(0, at(0, 8), { days: 30, wrong: { kind: "price", percent: 10 } });
+  assert.equal(overviewOf({ ...run(pack, [], [d]), pack, now: iso(NOW) }).positions.length, 1);
 });
 
 const FILED = "https://www.sec.gov/Archives/edgar/data/1/000000000126000001/0000000001-26-000001-index.htm";
@@ -329,17 +322,18 @@ test("the page: every decision with its reason, event, result against similar co
   assert.match(textOf(await render([])), /No decision yet/);
 });
 
-test("on the Portfolio page trades by hand and by workflows are told apart, and what has ended asks", async () => {
+test("on the Portfolio page trades by hand and by workflows are told apart", async () => {
   const pack = small([["AAA", at(0, 8)]]);
   const d = hand(1, at(0, 9), { days: 30 });
   const r = run(pack, [workflow("Bad news", at(0, 1), { days: 30 })], [d]);
-  const p = overviewOf({ ...r, pack, rates: new Map(), corrected: [], owner: false, now: iso(NOW), unanswered: 1 });
+  const p = overviewOf({ ...r, pack, now: iso(NOW) });
   assert.deepEqual(p.positions.map((x) => [x.ticker, x.by.hand ?? false, x.reason.text === WHY]).sort(), [["AAA", false, false], ["BBB", true, true]]);
-  assert.equal(p.waiting.length, 1, "only a workflow waits for events");
+  assert.equal(p.waiting, true);
+  assert.equal(overviewOf({ ...run(pack, [], [d]), pack, now: iso(NOW) }).waiting, false, "only a workflow waits for events");
   const { default: PortfolioOverview } = await import("../PortfolioOverview");
   const text = textOf(renderToStaticMarkup(createElement(PortfolioOverview, { portfolio: p, analyst: false })));
-  assert.equal(text.match(/By you/g)?.length, 1);
-  assert.match(text, /1 trade that you decided on yourself has ended\. Did your reason hold\?/);
+  assert.match(text, /Buy You /);
+  assert.match(text, /Buy Bad news /);
 });
 
 test("the summary comes with the 20th finished decision, and says how it was when the reason held and otherwise", async () => {

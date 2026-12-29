@@ -19,8 +19,8 @@ import type { Happening, Pack } from "./pack";
 import { PACK_FOLDER, readPack, type RealPack } from "./pack-files";
 import { reasonOf } from "./reasons";
 import { inLine } from "./run/answer";
-import { rateOf, together, type On, type Together } from "./together";
-import { countRates, countTogether } from "./together-count";
+import { together, type On, type Together } from "./together";
+import { countTogether } from "./together-count";
 import { corrected } from "./words";
 
 const E: Body = { kind: "event", event: "impairment" };
@@ -242,18 +242,6 @@ test("one workflow alone does here what its own page says", () => {
   assert.ok(made > 50);
 });
 
-test("how often it trades is counted on the last year, and never where there is no trade box", () => {
-  const rate = (f: Flow, pack: Pack) => {
-    const work = rateOf(f, pack);
-    for (let step = work.next(); ; step = work.next()) if (step.done) return step.value;
-  };
-  const pack = packOf(sampleData());
-  const { trades, months } = rate(INVENTED[0].flow, pack)!;
-  assert.ok(trades > 5 && months > 11 && months <= 12, `${trades} in ${months}`);
-  assert.equal(rate(flow({ e: E, n: { kind: "action", do: "notify" } }, "en"), pack), null);
-  assert.equal(rate(buys(), small([["AAA", at(0, 8)]])), null, "ten days say nothing");
-});
-
 /* Reasons */
 
 test("the reason of a trade is its event, with the day in New York and the filing", () => {
@@ -297,12 +285,10 @@ test("the count waits for its turn, is kept, and gives up in time", async () => 
   assert.equal(done, false);
   const other = [on(INVENTED[1].flow, pack.opens[41] + HOUR)];
   await assert.rejects(countTogether("p1", other, pack, undefined, 0), /too long/);
-  assert.deepEqual(await countRates("p1", [INVENTED[2].flow], pack, 0), [undefined], "not known in time");
   free();
   await Promise.all(busy);
   assert.equal(await waiting, await countTogether("p2", times, pack), "the same answer for the same question");
   assert.ok((await countTogether("p1", other, pack)).values.length > 1, "and it is tried again");
-  assert.ok((await countRates("p1", [INVENTED[2].flow], pack))[0] !== undefined);
 });
 
 test("real prices: together and alone, and well within a second", { skip: existsSync(PACK_FOLDER) ? false : "the real prices are not on this machine" }, async () => {

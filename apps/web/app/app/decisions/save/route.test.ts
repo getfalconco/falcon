@@ -148,12 +148,11 @@ test("from the click to the answer", async () => {
   assert.match((await post(WISH))[1].problem, /^Your own trade already holds this stock/);
   assert.match((await post({ do: "answer", id: d.id, held: "yes" }))[1].problem, /^It cannot be answered now/);
 
-  // Friday evening: what would prove it wrong has happened. It is told on both pages, and the position stays.
+  // Friday evening: what would prove it wrong has happened. It is told, and the position stays.
   itIs(4, 8, 4);
   [d] = (await mine()).shown;
   assert.deepEqual([d.state, d.proof!.text], ["open", "On June 5 the price closed 10% or more below where it was opened."]);
-  const portfolio = await loadMyPortfolio();
-  assert.deepEqual([portfolio.positions.length, portfolio.cards[0].title, portfolio.unanswered], [1, "This is what you said would prove you wrong", undefined]);
+  assert.equal((await loadMyPortfolio()).positions.length, 1);
   assert.equal((await post({ do: "note", id: d.id, text: "  It fell more than I thought. " }))[0], 200);
 
   // Tuesday morning it was sold, and with that day's prices the page asks.
@@ -165,12 +164,10 @@ test("from the click to the answer", async () => {
   // 5,000 dollars, 12% down, and the costs of both ways. The two others did not move.
   assert.deepEqual([d.profit, d.share, d.against], [-647, -0.129, -0.129]);
   assert.deepEqual(d.notes, [{ text: "It fell more than I thought.", at: new Date(at(4, 8)).toISOString() }]);
-  assert.equal((await loadMyPortfolio()).unanswered, 1);
   assert.equal((await post({ do: "answer", id: d.id, held: "maybe" }))[0], 400);
   assert.deepEqual(await post({ do: "answer", id: d.id, held: "no" }), [200, {}]);
   const last = await mine();
   assert.deepEqual([last.shown[0].answer, last.shown[0].can, last.summary], ["no", [], { finished: 1, groups: null }]);
-  assert.equal((await loadMyPortfolio()).unanswered, undefined);
   assert.equal((await post({ do: "answer", id: d.id, held: "yes" }))[0], 409, "an answer is given once");
   assert.equal(last.shown[0].reason, WHY);
   assert.ok(calls.every((c) => c.method === "POST"), "nothing is ever changed in a table");
@@ -213,8 +210,8 @@ test("for whoever may not see what is worked out from prices there is none of it
     assert.equal(await decisionsAreFor(whoItIs()), false);
     assert.equal(await loadMyDecisions(read as never), null);
     const portfolio = await loadMyPortfolio();
-    assert.deepEqual([portfolio.positions, portfolio.coming.signals, portfolio.everOn, await myHeldTickers()], [[], [], false, []]);
-    assert.doesNotMatch(JSON.stringify(portfolio), /unanswered|hand|forgets/);
+    assert.deepEqual([portfolio.positions, portfolio.coming.signals, portfolio.waiting, await myHeldTickers()], [[], [], false, []]);
+    assert.doesNotMatch(JSON.stringify(portfolio), /hand|forgets/);
     assert.ok(!asked.some((table) => table.includes("decision")), "nobody even asks for them");
     assert.equal(rows.length, 1, "and they are kept");
   }

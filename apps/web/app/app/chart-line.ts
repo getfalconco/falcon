@@ -47,18 +47,3 @@ export function drawLine(values: number[]) {
   });
   return { sides, x, y, start: y(start), top: y(high), bottom: y(low) };
 }
-
-/** The small line of a stock in the table. */
-export const LINE_BOX = { width: 92, height: 26 };
-/** More points would not be seen. */
-const LINE_POINTS = 30;
-
-/** Closes as a drawing: scaled to its box between their own lowest and highest, and rounded, so no price can be read from it. */
-export function lineOf(closes: number[]): string | undefined {
-  if (closes.length < 2) return undefined;
-  const count = Math.min(LINE_POINTS, closes.length);
-  const some = Array.from({ length: count }, (_, i) => closes[Math.round((i * (closes.length - 1)) / (count - 1))]);
-  const [low, high] = [Math.min(...some), Math.max(...some)];
-  const y = (n: number) => (high === low ? LINE_BOX.height / 2 : 2 + ((high - n) / (high - low)) * (LINE_BOX.height - 4));
-  return some.map((n, i) => `${i ? "L" : "M"}${(1 + (i * (LINE_BOX.width - 2)) / (count - 1)).toFixed(1)} ${y(n).toFixed(1)}`).join("");
-}

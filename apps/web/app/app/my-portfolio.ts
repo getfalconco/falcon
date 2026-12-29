@@ -1,19 +1,16 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isOwner } from "@/lib/auth/owner";
 import { maySeePrices } from "@/lib/auth/price-views";
 import { requireUser, serverClient, type User } from "@/lib/auth/server";
 import { report } from "@/lib/report";
 import { emptyOverview, overviewOf, type Overview } from "./overview";
-import { asks, checksOf, fateOf } from "./decisions/view";
 import { loadDecisions, withDecisions } from "./decisions/store";
 import type { Decision } from "./decisions/decision";
-import { financialsFor } from "./decisions/financials";
 import { correctionsOf, loadShown, saveShown, withShown, type Kept } from "./shown-store";
 import { seenAsShown } from "./workflows/follow";
 import { packNow, type FilesPack } from "./workflows/pack-files";
 import { loadTimes, type Time } from "./workflows/saved";
-import { countRates, countTogether } from "./workflows/together-count";
+import { countTogether } from "./workflows/together-count";
 
 /** Without the data it fails: nothing is made up. */
 export async function packOrFail() {
@@ -46,24 +43,14 @@ export async function loadMyPortfolio(): Promise<Overview> {
   const asked = tradesOf(db, user);
   // Asked for at the same time. The page can do without it: then it only cannot say what was corrected.
   const before = loadShown(db, user.id, asked.then(({ since }) => since ?? now, () => now)).catch(failed("what was shown before"));
-  const { since, decisions, timesIn } = await asked;
+  const { since, timesIn } = await asked;
   if (since === undefined) return emptyOverview(now);
   const [pack, was] = await Promise.all([packOrFail(), before]);
   const times = timesIn(pack);
   if (times.length === 0) return emptyOverview(now);
   const count = await countTogether(user.id, times, pack, was?.period.seen?.through);
-  const on = times.filter((t) => t.until === undefined && !t.hand);
-  const made = decisions ?? [];
-  const fates = new Map(made.map((d) => [d.id, fateOf(d, times, count)]));
-  // Only of what is still open is it said here.
-  const open = made.filter((d) => ((fate) => "position" in fate && fate.position.closed === null)(fates.get(d.id)!));
-  const [rates, kept, financials] = await Promise.all([countRates(user.id, on.map((t) => t.flow), pack), was && keep(db, user.id, was, count, now), financialsFor(open)]);
-  const proofs = new Map([...checksOf(open, fates, pack, count.end, financials, Date.parse(now))].flatMap(([id, { proof }]) => (proof ? [[id, proof]] : [])));
-  const unanswered = made.filter((d) => asks(d, fates.get(d.id)!, Date.parse(now))).length;
-  return overviewOf({
-    ...{ times, pack, count, rates: new Map(on.map((t, i) => [t, rates[i]])), corrected: kept ? correctionsOf(kept.period) : [], owner: isOwner(user, process.env), now },
-    ...{ proofs, ...(unanswered > 0 && { unanswered }) },
-  });
+  const kept = was && (await keep(db, user.id, was, count, now));
+  return overviewOf({ times, pack, count, corrected: kept ? correctionsOf(kept.period)[0] : undefined, now });
 }
 
 /** What `of` says of each company it holds now, for other pages. Those do not wait long for it. */

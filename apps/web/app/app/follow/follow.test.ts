@@ -156,21 +156,3 @@ test("the button says what it is about and whether it is pressed, and is not the
   assert.match(html(NONE), /role="status"><\/span>/);
   assert.equal(html(null), "");
 });
-
-test("the list on the Portfolio page: results are only expected, one that left says so and has no link", async () => {
-  const { default: Followed } = await import("./Followed");
-  const known = { at: Date.parse("2026-12-29T12:00:00Z"), ciks: ["1", "2", "3"] };
-  const company = (cik: string, more = {}) => ({ cik, name: `Company ${cik}`, ticker: `T${cik}`, listed: true, event: { title: "Announced a buyback", day: "2026-12-28" }, results: "2027-01-30", ...more });
-  const html = render(createElement(Followed, { known, companies: [company("1"), company("2", { listed: false, results: null }), company("3", { event: null, results: null })] }));
-  assert.match(html, /Expected Jan 30, 2027/);
-  assert.match(html, /No longer listed/);
-  assert.match(html, /No event yet/);
-  assert.match(html, /Not known/);
-  assert.match(html, /href="\/company\/T1"/);
-  assert.doesNotMatch(html, /href="\/company\/T2"/);
-  assert.doesNotMatch(html, /\$|\d%|—|·|null|undefined/);
-  assert.doesNotMatch(html, /Show all/);
-  const many = Array.from({ length: 12 }, (_, i) => company(String(i + 1)));
-  assert.match(render(createElement(Followed, { known, companies: many })), /Show all 12/);
-  assert.equal(render(createElement(Followed, { known: { ...known, ciks: [] }, companies: [] })), "", "nothing while nothing is followed");
-});

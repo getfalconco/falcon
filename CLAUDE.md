@@ -72,10 +72,12 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   the pack (free data, for every account). Ask for a past day only with `known`, never with the newest row, and bring a
   figure for one share to today's shares with `inSharesOf`. A missing figure stays unknown. Rules: `research/financials/README.md`.
 - `app/app/overview.ts` is all that the Portfolio page sends to the browser: what positions and
-  trades are worth, never a price or a number of shares. The small 90 day lines are SVG paths made
-  on the server (`chart-line.ts`), for the owner only; `overview.test.ts` watches this.
-  What the page says about these numbers (the sentences, "Look at these first", where the profit came from) are fixed
-  templates and rules in `telling.ts`, no model and no advice. Days of results come from estimates: always "expected".
+  trades are worth, never a price or a number of shares; `overview.test.ts` watches this. The page is the panel with the
+  value and, below it at the left, one card (`app/app/card`): Holdings and Transactions. The room beside it is for later
+  cards. The holdings and the cash always add up to the value: a short counts as the money put aside for it with its gain
+  or loss (`partsOf`), never as a piece below nothing in the ring. The sentences are fixed templates in `telling.ts`, no
+  model and no advice. Days of results come from estimates: always "expected".
+- In the card a ticker is plain grey text beside the name, never in a box, and nothing explains the card.
 - Workflows are in the account: `demo_workflows` has one row for each, `demo_workflow_times` when each version
   was on. Only the database writes those moments, by its own clock and also when a row is deleted: never take one from a
   browser. `workflows/saved.ts` is the server's side (`loadTimes` is what trades may be counted from), `keeper.ts` the
