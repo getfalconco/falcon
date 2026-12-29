@@ -128,7 +128,15 @@ html:has(.frame) {
   white-space: nowrap;
 }
 
-.notice::selection {
+/* Quieter, and as far right as it goes. */
+.test {
+  margin-left: auto;
+  color: #a6a6a6;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.notice ::selection {
   background: rgba(255, 255, 255, 0.24);
 }
 
@@ -328,6 +336,17 @@ html:has(.frame) {
 @media (max-width: 640px) {
   .frame {
     --frame-width: 4px;
+  }
+
+  /* No room for both: the line says more. */
+  .mode {
+    display: none;
+  }
+
+  .test {
+    margin-left: 0;
+    line-height: 1.25;
+    white-space: normal;
   }
 
   .rail {

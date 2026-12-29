@@ -1,9 +1,11 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isLetIn } from "@/lib/auth/access";
-import { PATH_HEADER, signInPath } from "@/lib/auth/paths";
+import { agreementOf } from "@/lib/auth/agreement";
+import { PATH_HEADER, hostOf, signInPath, siteUrl } from "@/lib/auth/paths";
 import { isOwner } from "@/lib/auth/owner";
 import { accountUser } from "@/lib/auth/server";
+import Agree from "../account/Agree";
 import NotOpen from "../account/NotOpen";
 import Shell from "../account/Shell";
 import Unavailable from "../account/Unavailable";
@@ -12,7 +14,10 @@ import { AccountProvider } from "./SignOut";
 /** Personal pages are made for each request and never kept, whatever a page below says about itself. */
 export const dynamic = "force-dynamic";
 
-/** Every page of the app needs an account that is let in (lib/auth/access.ts). The middleware asks first; this asks the sign-in service itself. */
+/** How long after its first agreement an account is new: another device then shows the first visit's screens too (Welcome.tsx). */
+const NEW = 7 * 24 * 60 * 60 * 1000;
+
+/** Every page of the app needs an account that is let in (lib/auth/access.ts) and has agreed to the terms (lib/terms.ts). The middleware asks first; this asks the sign-in service itself. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await accountUser();
   if (user === "unknown")
@@ -28,5 +33,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <NotOpen email={user.email} />
       </Shell>
     );
-  return <AccountProvider email={user.email} owner={isOwner(user, process.env)}>{children}</AccountProvider>;
+  const { agreed, since } = await agreementOf(user.id);
+  const host = hostOf(headers());
+  if (!agreed)
+    return (
+      <Shell>
+        <Agree again={since !== null} termsHref={siteUrl(host, "/terms")} privacyHref={siteUrl(host, "/privacy")} />
+      </Shell>
+    );
+  return (
+    <AccountProvider email={user.email} owner={isOwner(user, process.env)} isNew={since !== null && Date.now() - since.getTime() < NEW}>
+      {children}
+    </AccountProvider>
+  );
 }

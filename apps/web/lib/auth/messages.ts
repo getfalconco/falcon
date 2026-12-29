@@ -22,6 +22,11 @@ export const MESSAGES = {
   passwordWeak: "Use an uppercase letter, a lowercase letter and a number.",
   passwordLeaked: "This password is known from a data leak. Choose another one.",
   passwordSame: "This is already your password. Choose another one.",
+  passwordWrong: "Wrong password.",
+  ticks: "Tick both boxes to go on.",
+  notKept: "We could not save this. Try again in a moment.",
+  deleteWord: "Type DELETE to go on.",
+  notDeleted: "We could not delete your account. Nothing was deleted. Try again in a moment.",
   expired: "This link has expired or was already used.",
   other: "Something went wrong on our side. Try again later.",
 } as const;
@@ -91,6 +96,9 @@ export const CODE_LENGTH = 6;
 
 /** What was typed or pasted, like "482 915", cut to its digits. */
 export const codeDigits = (value: unknown) => (typeof value === "string" ? value.replace(/\D/g, "").slice(0, CODE_LENGTH) : "");
+
+/** What the service asks of a new password as well. Asked here first when it would only refuse those that may have an account. */
+export const isMixed = (password: string) => /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password);
 
 /** For a new password. An old account may have a shorter one, so signing in does not ask for this. */
 export function passwordProblem(password: unknown): Problem | null {

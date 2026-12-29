@@ -11,7 +11,7 @@ import styles from "./account.module.css";
 export default function SignInForm({ next, notice, signInHref, signUpHref }: { next: string; notice: Problem | null; signInHref: string; signUpHref: string }) {
   const [address, setAddress] = useState("");
   const { busy, problem, sent, run, reset } = useAnswer();
-  if (sent) return <ConfirmCode email={address} next={next} signInHref={signInHref} onChangeEmail={reset} />;
+  if (sent) return <ConfirmCode email={address} next={next} ticks={null} signInHref={signInHref} onChangeEmail={reset} />;
   return (
     <Card title="Sign in">
       <Form
