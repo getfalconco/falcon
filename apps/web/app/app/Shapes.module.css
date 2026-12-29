@@ -71,8 +71,9 @@
 }
 
 .card > div > span:only-child {
-  width: 118px;
-  height: 118px;
+  box-sizing: border-box;
+  width: 188px;
+  height: 188px;
   border: 35px solid #e6e6e2;
   border-radius: 50%;
 }
