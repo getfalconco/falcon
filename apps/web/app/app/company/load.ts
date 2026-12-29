@@ -1,31 +1,59 @@
 /**
- * Everything the page of one company shows. The questions come in from the page, which asks who it is before each of
- * them. Closes, and what is worked out from them, are only read for those who may see that (lib/auth/price-views.ts), by
- * the licence of the prices. For anybody else they are not in what this returns, and nothing says that they could be.
+ * Everything the page of one company shows, but for what takes long (later.ts). The questions come in from the page, which
+ * asks who it is before each of them.
+ *
+ * There are two groups. What companies told SEC is for every account. Closes, and what is worked out from them, are only
+ * for those who may see that (lib/auth/price-views.ts), by the licence of the prices: all of it is in `prices`, which is
+ * made in one place below. For anybody else nothing of it is read, it is not in what this returns, and no word says so.
  */
+import type { Financials } from "@/lib/falcon/financials";
 import type { Query } from "@/lib/falcon/db";
 import { kindsOf } from "../after/company";
 import { LAST_PAGE } from "../data/filters";
 import { companyOf, type CompanyRow } from "../data/read";
 import { collectedSince, readCompanyEvents } from "../events/read";
 import type { EventGroup } from "../events/types";
+import { resultsFrom } from "../expected";
 import type { CompanyRecords, FilesPack } from "../workflows/pack-files";
-
-/** Daily closes of one company, null where it did not trade. `cuts`: places from which the closes cannot be compared with those before. */
-export type Closes = { days: string[]; closes: (number | null)[]; cuts: number[]; marks: { at: number; types: string[] }[] };
-
-export type Filed = { day: string; types: string[] };
+import { figuresOf, type Figures } from "./figures";
+import INDUSTRIES from "./industries.json";
+import { insiderLine, insidersOf } from "./insiders";
+import { closesOf, lastCloseOf, pricedFacts, type Closes, type LastClose } from "./prices";
+import { projectedOf, type Locked, type Projected } from "./projection";
+import { forecastFor, moveAfter, releasesOf, type Forecast, type Move, type Release } from "./results";
+import { sheetOf, type Sheet } from "./sheet";
+import { standsOut } from "./stands-out";
+import { splitsOf } from "./valuation";
 
 export type CompanyData = {
-  company: Omit<CompanyRow, "cik">;
+  /** `industry`: SEC's name for what it does, or null. */
+  company: Omit<CompanyRow, "cik"> & { industry: string | null };
+  out: { id: string; text: string }[];
+  /** Null when Falcon has no reports of it. */
+  figures: Figures | null;
+  /** `next`: the day its results are expected on. Null when the files cannot be read. */
+  results: { next: string | null; releases: Release[] } | null;
   /** Null when the database did not answer. `since`: the first day whose filings were read as they came. */
   events: { groups: EventGroup[]; more: boolean; since: string | null } | null;
+  /** Debt and cash. `through`: the last day whose reports were read, null when the files are not there. */
+  sheet: { newest: Sheet | null; through: string | null };
   /** Null when the files cannot be read, "none" when the company is not in them. `from`: the first day they cover. */
-  records: (CompanyRecords & { from: { insider: string; buybacks: string } }) | "none" | null;
-  closes?: Closes;
-  /** Kinds of events it had, for what came after such events (../after). */
-  after?: { cik: string; kinds: ReturnType<typeof kindsOf> };
+  records: (Omit<CompanyRecords, "sheet"> & { from: { insider: string; buybacks: string }; /** The last six months in one line. */ line: string | null }) | "none" | null;
+  prices?: Prices;
 };
+export type Prices = {
+  /** Null when it has no closes. */
+  last: LastClose | null;
+  chart: (Closes & { left: string[] }) | null;
+  projection: Projected;
+  /** After each of the releases. */
+  moves: (Move | null)[];
+  forecast: Forecast | null;
+  /** Kinds of events it had, for what came after such events (../after). */
+  after: { cik: string; kinds: ReturnType<typeof kindsOf> };
+};
+/** For the parts that come later. It stays on the server: it has the prices. */
+export type Later = { pack: FilesPack; place: number; f: Financials | null };
 
 /** The ticker in an address, or null when it cannot be one. Next hands it over as it stands in the address. */
 export function tickerIn(param: string): string | null {
@@ -38,52 +66,78 @@ export function tickerIn(param: string): string | null {
 }
 
 type Params = Record<string, string | string[] | undefined>;
-export type Shown = { page: number; /** All insider trades and not only the newest. */ all: boolean };
+export type Shown = { page: number; /** All events and not only the newest: every page after the first is one of all. */ events: boolean; /** All insider trades. */ trades: boolean };
 
 export function readShown(params: Params): Shown {
-  const page = Number(params.page);
-  return { page: Number.isInteger(page) && page >= 1 && page <= LAST_PAGE ? page : 1, all: params.trades === "all" };
+  const n = Number(params.page);
+  const page = Number.isInteger(n) && n >= 1 && n <= LAST_PAGE ? n : 1;
+  return { page, events: page > 1 || params.events === "all", trades: params.trades === "all" };
 }
 
-/** Null when it has no closes. An event of a day without trading is marked on the next day with it. */
-export function closesOf(pack: Pick<FilesPack, "days" | "first" | "length" | "start" | "close" | "breaks">, place: number, filed: Filed[]): Closes | null {
-  const [first, start] = [pack.first[place], pack.start[place]];
-  const all = Array.from(pack.close.subarray(start, start + pack.length[place]), (n) => (Number.isFinite(n) ? Number(n.toPrecision(7)) : null));
-  const closes = all.slice(0, all.findLastIndex((n) => n !== null) + 1);
-  if (closes.length < 2) return null;
-  const days = pack.days.slice(first, first + closes.length);
-  const marks = new Map<number, string[]>();
-  for (const { day, types } of filed) {
-    const at = day < days[0] ? -1 : days.findIndex((d) => d >= day);
-    if (at >= 0) marks.set(at, [...new Set([...(marks.get(at) ?? []), ...types])]);
-  }
-  return { days, closes, cuts: pack.breaks[place].map((d) => d - first).filter((i) => i > 0 && i < closes.length), marks: [...marks].map(([at, types]) => ({ at, types })).sort((a, b) => a.at - b.at) };
-}
+const sicOf = async (query: Query, cik: string) => (await query<{ sic: number | null }>("select sic from falcon.companies where cik = $1", [cik]))[0]?.sic ?? null;
 
-/** All days with an event of one company: the page shows only some of them at a time, the chart marks all. */
-const filedDays = (query: Query, cik: string) =>
-  query<Filed>("select (accepted_at at time zone 'America/New_York')::date::text as day, array_agg(distinct type) as types from falcon.events where cik = $1 group by 1 order by 1", [cik]);
-
-type Asked = { ticker: string; page: number; /** Whether this person may see what comes from prices. */ prices: boolean; query: Query; pack: () => Promise<FilesPack | null>; failed: (what: string) => (error: unknown) => null | Promise<null> };
+type Asked = {
+  ticker: string;
+  page: number;
+  /** The day in New York. */
+  today: string;
+  /** Whether this person may see what comes from prices. */
+  prices: boolean;
+  query: Query;
+  pack: () => Promise<FilesPack | null>;
+  financials: (cik: string) => Promise<Financials | null>;
+  /** The newest locked projection of a company. */
+  projection: (query: Query, cik: string) => Promise<Locked | null>;
+  failed: (what: string) => (error: unknown) => null | Promise<null>;
+};
 
 /** Null when no company has this ticker. Throws when the database does not answer that. */
-export async function loadCompany({ ticker, page, prices, query, pack, failed }: Asked): Promise<CompanyData | null> {
+export async function loadCompany({ ticker, page, today, prices, query, pack, financials, projection, failed }: Asked): Promise<{ data: CompanyData; later: Later | null } | null> {
   const found = await companyOf(query, ticker);
   if (!found) return null;
   const { cik, ...company } = found;
-  const [events, files, filed] = await Promise.all([
+  const [events, sic, files, f, forecast, locked] = await Promise.all([
     Promise.all([readCompanyEvents(query, cik, page), collectedSince(query)]).then(([shown, since]) => ({ ...shown, since }), failed("events")),
+    sicOf(query, cik).catch(failed("industry")),
     pack().catch(failed("files")),
-    prices ? filedDays(query, cik).catch(failed("marks")) : null,
+    financials(cik).catch(failed("financials")),
+    prices ? forecastFor(query, cik, today).catch(failed("forecast")) : null,
+    prices ? projection(query, cik).catch(failed("projection")) : null,
   ]);
   const place = files?.placeOf(cik) ?? -1;
-  const from = (kind: "insider" | "buyback") => files!.periods?.[kind]?.from ?? files!.days[0];
-  const closes = prices && files && place >= 0 ? closesOf(files, place, filed ?? []) : null;
+  const own = files && place >= 0 ? files : null;
+  const releases = own ? releasesOf(own, place) : [];
+  const records = own?.recordsOf(place) ?? null;
+  const sheet = sheetOf(f, records?.sheet ?? null, today);
+  const from = (kind: "insider" | "buyback") => own!.periods?.[kind]?.from ?? own!.days[0];
+
+  const priced = (): { shown: Prices; facts: ReturnType<typeof pricedFacts> | undefined } => {
+    const chart = own && closesOf(own, place);
+    return {
+      shown: {
+        last: chart && lastCloseOf(chart, own!.days[own!.days.length - 1]),
+        chart,
+        projection: own ? projectedOf(locked, chart, splitsOf(own, place)) : { none: "There is no projection: Falcon has no prices of this company." },
+        moves: own ? releases.map((r) => moveAfter(own, place, r.at)) : [],
+        forecast,
+        after: { cik, kinds: own ? kindsOf(own, place) : [] },
+      },
+      facts: own ? pricedFacts(own, place, f, chart, releases) : undefined,
+    };
+  };
+  const { shown, facts } = prices ? priced() : { shown: undefined, facts: undefined };
+  const filed = own ? own.recorded.filter((e) => e.company === place && e.type !== "insider") : [];
   return {
-    company,
-    events,
-    records: !files ? null : place < 0 ? "none" : { ...files.recordsOf(place), from: { insider: from("insider"), buybacks: from("buyback") } },
-    ...(closes && { closes }),
-    ...(prices && files && place >= 0 && { after: { cik, kinds: kindsOf(files, place) } }),
+    data: {
+      company: { ...company, industry: (INDUSTRIES as Record<string, string>)[sic ?? ""] ?? null },
+      out: standsOut({ today, f, records, sheet, filed, ...(facts && { prices: facts }) }),
+      figures: f && figuresOf(f),
+      results: files && { next: own && resultsFrom(own, today)(place), releases },
+      events,
+      sheet: { newest: sheet, through: f?.through ?? records?.through.sheet ?? null },
+      records: !files ? null : !records ? "none" : { insider: records.insider, buybacks: records.buybacks, through: records.through, from: { insider: from("insider"), buybacks: from("buyback") }, line: records.through.insider ? insiderLine(insidersOf(records.insider, records.through.insider)) : null },
+      ...(shown && { prices: shown }),
+    },
+    later: own && { pack: own, place, f },
   };
 }

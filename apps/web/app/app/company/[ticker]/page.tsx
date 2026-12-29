@@ -1,19 +1,23 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { maySeePrices } from "@/lib/auth/price-views";
 import { requireUser } from "@/lib/auth/server";
 import { read as readAny } from "@/lib/falcon/db";
+import { financialsOf } from "@/lib/falcon/financials";
 import { report } from "@/lib/report";
 import app from "../../app.module.css";
 import data from "../../data/data.module.css";
 import { guarded } from "../../data/read";
 import Decide from "../../decisions/Decide";
-import { myHeldSymbols } from "../../events/my-held";
 import Follow from "../../follow/Follow";
 import { followHere } from "../../follow/my-follows";
 import shared from "../../portfolio.module.css";
 import { SawError } from "../../usage/Usage";
+import { projectionOf } from "../../projection/read";
 import { packNow } from "../../workflows/pack-files";
 import Company from "../Company";
+import { LaterValuation, LaterYours } from "../later";
+import { Waiting } from "../Waiting";
 import { loadCompany, readShown, tickerIn } from "../load";
 
 /** What one company filed, served at app.getfalcon.co/company/AAPL (middleware.ts). Read only. */
@@ -49,9 +53,9 @@ async function Content({ params, searchParams }: Props) {
   const prices = maySeePrices(await requireUser(), process.env);
   const ticker = tickerIn(params.ticker);
   const shown = readShown(searchParams);
-  const [found, held, here] = await Promise.all([
-    ticker === null ? null : loadCompany({ ticker, page: shown.page, prices, query: read, pack: packNow, failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
-    ticker === null ? null : myHeldSymbols(read).catch(failed("open positions")),
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const [found, here] = await Promise.all([
+    ticker === null ? null : loadCompany({ ticker, page: shown.page, today, prices, query: read, pack: packNow, financials: financialsOf, projection: (query, cik) => projectionOf(cik, { prices, query }), failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
     ticker === null ? null : followHere(read, ticker).catch(failed("followed companies")),
   ]);
   if (found === "failed")
@@ -63,8 +67,36 @@ async function Content({ params, searchParams }: Props) {
     );
   if (ticker === null) return <Notice heading="Company" title="This is not a ticker" text="Search for a ticker or a name at the top." />;
   if (!found) return <Notice heading="Company" title={`No company with the ticker ${ticker.toUpperCase()}`} text="It may have another ticker now, or Falcon does not follow it. Search for its name at the top." />;
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  return <Company data={found} shown={shown} today={today} held={held ?? []} follow={here && <><Decide cik={here.cik} name={here.name} /><Follow {...here} atEnd alone /></>} />;
+  const { data: shownNow, later } = found;
+  return (
+    <Company
+      data={shownNow}
+      shown={shown}
+      buttons={
+        here && (
+          <>
+            {prices && <Decide cik={here.cik} name={here.name} />}
+            <Follow {...here} atEnd alone />
+          </>
+        )
+      }
+      {...(prices &&
+        later && {
+          valuation: (
+            <Suspense fallback={<Waiting rows={3} />}>
+              <LaterValuation {...later} />
+            </Suspense>
+          ),
+        })}
+      yours={
+        later && (
+          <Suspense fallback={<Waiting rows={1} />}>
+            <LaterYours {...later} prices={prices} />
+          </Suspense>
+        )
+      }
+    />
+  );
 }
 
 export default async function CompanyPage(props: Props) {

@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { deflateRawSync } from "node:zlib";
 
-import { FILE, financialsOf, inSharesOf, known, newShares, readFinancials, type Row, type Splits } from "./financials";
+import { FILE, allFinancials, financialsOf, inSharesOf, known, newShares, readFinancials, type Row, type Splits } from "./financials";
 
 const FIGURES = ["revenue", "eps", "shares"];
 /** The file as packages/data-jobs writes it (PACK.md): invented figures of two companies. */
@@ -101,4 +101,18 @@ test("before the first day of the prices a split is only known from the number o
   assert.equal(inSharesOf(eps, LAST, company(), [count("2024-04-20", 100), count("2025-01-20", 103)]), 2);
   assert.equal(inSharesOf(eps, LAST, company(), [count("2024-04-20", 100), count("2025-07-20", 412)]), 2, "the split that is known is taken off the later count");
   assert.equal(inSharesOf(eps, LAST, company(), [count("2024-04-20", 100), count("2025-01-20", 1000)]), null);
+});
+
+test("all companies one after another, each as it is alone", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  // The folder of the test before: it is found once. The file in it is broken.
+  const folder = process.env.FALCON_WORKFLOW_DATA!;
+  const now = Date.parse("2026-12-29T12:00:00Z");
+  assert.equal(await allFinancials(now), null);
+  const name = file();
+  fs.copyFileSync(name, path.join(folder, FILE));
+  const got = new Map<string, unknown>();
+  for await (const [cik, f] of (await allFinancials(now))!) got.set(String(cik), f);
+  assert.deepEqual([...got.keys()], ["7", "8"]);
+  assert.deepEqual(got.get("8"), await readFinancials(name, 8));
 });

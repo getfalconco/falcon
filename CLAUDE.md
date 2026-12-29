@@ -94,6 +94,11 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- The company page (`app/app/company`): `load.ts` makes all data of it, components only draw. What is worked out from prices is one key, `prices`,
+  read only with `maySeePrices`: for anybody else there is no key, no number and no word of it (`company.test.ts` looks at the whole page). A new
+  part from prices goes into that key. `stands-out.ts` has the rules of "What stands out" in one table with measured shares: good and bad must stay
+  about equally common. Unknown is never zero and breaks a row of quarters. Debt and cash come from `sheet.ts` alone. What the
+  browser draws with is in `bars.ts` and `chart-range.ts`: a client file must not import a value from `figures.ts` (it reads files).
 - First questions (`app/app/first`, over any page in an account's first days): each can be skipped. From the answers ONE ready
   workflow of a fixed table (`ready.ts`, results in `research/first-workflows`), only here and not on the Workflows page. Only
   the user's click makes it and turns it on. Its past is the Workflows page's own count (`look.ts`), always with what it

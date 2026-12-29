@@ -6,10 +6,10 @@
  * A figure stands as it was first filed. When a later filing tells it differently, that is a row of its own, so what
  * was known on a day is asked with `known`, and never by looking at the newest row.
  */
-import { open, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { inflateRaw } from "node:zlib";
+import { inflateRaw, inflateRawSync } from "node:zlib";
 
 export type Figure = "revenue" | "grossProfit" | "operatingIncome" | "netIncome" | "eps" | "operatingCash" | "capitalSpending" | "freeCash" | "cash" | "debt" | "equity" | "shares";
 /** How long the period is. 0: a moment, for cash, debt, equity and shares. */
@@ -59,6 +59,22 @@ const unpack = promisify(inflateRaw);
 const DAY = 86_400_000;
 const lastDay = (month: number) => new Date(Date.UTC(Math.floor(month / 12), (month % 12) + 1, 0)).toISOString().slice(0, 10);
 
+function financialsIn(cik: number, head: Head, block: Block): Financials {
+  const { kind, foreign, filings, rows: r } = block;
+  const page = (i: number) => `https://www.sec.gov/Archives/edgar/data/${cik}/${filings.accession[i].replaceAll("-", "")}/${filings.accession[i]}-index.htm`;
+  return {
+    kind,
+    foreign,
+    through: head.through,
+    rows: r.value.flatMap((value, i): Row[] => {
+      const [figure, filing] = [head.figures[r.figure[i]], r.filing[i]];
+      if (head.hidden.includes(figure)) return [];
+      return [{ figure, end: figure === "shares" ? new Date(r.end[i] * DAY).toISOString().slice(0, 10) : lastDay(r.end[i]), months: r.months[i], value, currency: head.currencies[filings.currency[filing]], at: filings.at[filing] * 1000, form: head.forms[filings.form[filing]], url: page(filing), worked: r.worked[i] === 1, also: r.other[i] < 0 ? null : page(r.other[i]), tag: head.tags[r.tag[i]] }];
+    }),
+    reports: filings.accession.map((_, i) => ({ form: head.forms[filings.form[i]], at: filings.at[i] * 1000, end: lastDay(filings.end[i]), url: page(i) })),
+  };
+}
+
 /** The heads of the last two files that were read: a request may still be at the one before. */
 const heads = new Map<string, { stamp: string; head: Promise<{ head: Head; from: number }> }>();
 
@@ -93,19 +109,7 @@ export async function readFinancials(file: string, cik: number): Promise<Financi
     const { head, from } = await kept.head;
     const place = head.companies[cik];
     if (!place) return null;
-    const { kind, foreign, filings, rows: r } = JSON.parse((await unpack(await read(from + place[0], place[1]))).toString()) as Block;
-    const page = (i: number) => `https://www.sec.gov/Archives/edgar/data/${cik}/${filings.accession[i].replaceAll("-", "")}/${filings.accession[i]}-index.htm`;
-    return {
-      kind,
-      foreign,
-      through: head.through,
-      rows: r.value.flatMap((value, i): Row[] => {
-        const [figure, filing] = [head.figures[r.figure[i]], r.filing[i]];
-        if (head.hidden.includes(figure)) return [];
-        return [{ figure, end: figure === "shares" ? new Date(r.end[i] * DAY).toISOString().slice(0, 10) : lastDay(r.end[i]), months: r.months[i], value, currency: head.currencies[filings.currency[filing]], at: filings.at[filing] * 1000, form: head.forms[filings.form[filing]], url: page(filing), worked: r.worked[i] === 1, also: r.other[i] < 0 ? null : page(r.other[i]), tag: head.tags[r.tag[i]] }];
-      }),
-      reports: filings.accession.map((_, i) => ({ form: head.forms[filings.form[i]], at: filings.at[i] * 1000, end: lastDay(filings.end[i]), url: page(i) })),
-    };
+    return financialsIn(cik, head, JSON.parse((await unpack(await read(from + place[0], place[1]))).toString()) as Block);
   } finally {
     await f.close();
   }
@@ -114,14 +118,13 @@ export async function readFinancials(file: string, cik: number): Promise<Financi
 /** A file that ends so many days ago can miss a whole season of reports: better none than old figures as the newest. */
 const OLD_DAYS = 45;
 
-/** The figures of one company out of the newest file. Null when there is none, when it is old or cannot be used: never an error. */
-export async function financialsOf(cik: number | string, now = Date.now()): Promise<Financials | null> {
+/** What `of` makes of the newest file. Null when there is none or it cannot be used: never an error. */
+async function fromNewest<T>(of: (file: string) => Promise<T | null>): Promise<T | null> {
   const { PACK_FOLDER, folderNow } = await import("@/app/app/workflows/pack-files");
   // Beside the newest pack, or in the folder of the one that was built here: an older job makes none.
   for (const folder of new Set([await folderNow(), PACK_FOLDER])) {
     try {
-      const found = await readFinancials(path.join(folder, FILE), Number(cik));
-      return found && now - Date.parse(found.through) <= OLD_DAYS * DAY ? found : null;
+      return await of(path.join(folder, FILE));
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
       const { report } = await import("@/lib/report");
@@ -132,6 +135,33 @@ export async function financialsOf(cik: number | string, now = Date.now()): Prom
   return null;
 }
 export const FILE = "financials.bin";
+const isNew = (through: string, now: number) => now - Date.parse(through) <= OLD_DAYS * DAY;
+
+/** The figures of one company out of the newest file. Null when there is none, when it is old or cannot be used: never an error. */
+export const financialsOf = (cik: number | string, now = Date.now()): Promise<Financials | null> =>
+  fromNewest(async (file) => {
+    const found = await readFinancials(file, Number(cik));
+    return found && isNew(found.through, now) ? found : null;
+  });
+
+/** So many are read before others have their turn: together they take seconds. */
+const AT_ONCE = 25;
+/** All companies out of the newest file, one after the other, or null as above. */
+export const allFinancials = (now = Date.now()): Promise<AsyncGenerator<readonly [cik: string, Financials]> | null> =>
+  fromNewest(async (file) => {
+    const bytes = await readFile(file);
+    const from = 4 + bytes.readUInt32LE();
+    const head = JSON.parse(bytes.subarray(4, from).toString()) as Head;
+    if (head.format !== 1) throw new Error("the financials file has another format");
+    if (!isNew(head.through, now)) return null;
+    return (async function* () {
+      let n = 0;
+      for (const [cik, [start, length]] of Object.entries(head.companies)) {
+        if (++n % AT_ONCE === 0) await new Promise(setImmediate);
+        yield [cik, financialsIn(Number(cik), head, JSON.parse(inflateRawSync(bytes.subarray(from + start, from + start + length)).toString()) as Block)] as const;
+      }
+    })();
+  });
 
 /**
  * What was known before `moment` (milliseconds): the newest version of each period, oldest period first. This is the one

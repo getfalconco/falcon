@@ -44,9 +44,14 @@
 
 /* The chart of a company, with its days and the line below it. */
 .closes {
-  height: 252px;
+  height: 300px;
   border-radius: 8px;
   background: #f4f4f1;
+}
+
+/* What stands out: the lines of the sentences. */
+.shapes h2 ~ .bar + .bar {
+  margin-top: 13px;
 }
 
 .card {

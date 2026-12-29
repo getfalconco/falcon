@@ -9,25 +9,186 @@
   white-space: normal;
 }
 
-.sector {
+/* Wider lines are hard to read, and the charts gain nothing. */
+.page {
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: 20px 20px 36px;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 40px;
+}
+
+/* What it does, in SEC's words, and its sector. */
+.does {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   color: var(--label);
   font-size: 12.5px;
   font-weight: 500;
 }
 
-.page {
-  padding: 18px 20px 28px;
+.does b {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.section + .section {
-  margin-top: 28px;
+.last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 32px;
+}
+
+.last p {
+  display: flex;
+  flex-direction: column;
+}
+
+.last p b {
+  font-size: 27px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.last p span,
+.last dt {
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.last p span {
+  max-width: 320px;
+}
+
+.last dl {
+  display: flex;
+  gap: 20px;
+}
+
+.last dd {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.out {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.out h2 {
+  margin-bottom: 6px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.out li {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.out li + li {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+
+.section {
+  margin-top: 32px;
 }
 
 .section h2 {
   margin-bottom: 10px;
   color: var(--text);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
+}
+
+.part {
+  margin-top: 18px;
+}
+
+.part h3 {
+  margin-bottom: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A sentence that tells what a table is about to show. */
+.say,
+.words {
+  max-width: 860px;
+  margin-bottom: 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+.say b {
+  font-weight: 600;
+}
+
+.words p + p {
+  margin-top: 4px;
+}
+
+.words em {
+  color: var(--label);
+  font-style: normal;
+}
+
+.unknown {
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.beside {
+  margin-left: 8px;
+  color: var(--label);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.forecast {
+  max-width: 860px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: #ffffff;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+.forecast b {
+  font-weight: 600;
+}
+
+.forecast p + p {
+  margin-top: 4px;
+  color: var(--label);
+  font-size: 12px;
 }
 
 .note {
@@ -45,6 +206,16 @@
   cursor: var(--cursor-pointing-hand);
 }
 
+/* The switches above a chart are as wide as their buttons. */
+.page [role="group"][aria-label="Days shown"],
+.page [role="group"][aria-label="Periods"] {
+  width: fit-content;
+}
+
+.section .chart {
+  margin-top: 14px;
+}
+
 .all:focus-visible {
   outline: 2px solid var(--muted);
   outline-offset: 1px;
@@ -58,8 +229,12 @@
 
 .plot {
   position: relative;
-  height: 200px;
+  height: 240px;
   touch-action: pan-y;
+}
+
+.plot[data-mark] {
+  cursor: var(--cursor-pointing-hand);
 }
 
 .plot:focus-visible {
@@ -75,18 +250,40 @@
   overflow: visible;
 }
 
-.plot path {
+.plot .line,
+.plot .middle {
   fill: none;
   stroke: #3d3d3d;
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
 
+/* The projection: one navy, lighter where the range is wider. */
+.plot .middle {
+  stroke: #1e3a6b;
+  stroke-width: 2;
+}
+
+.most {
+  fill: #dde4ef;
+}
+
+.half {
+  fill: #a9b9d4;
+}
+
+.until {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid rgba(30, 58, 107, 0.35);
+}
+
 .level {
   position: absolute;
   right: 0;
   left: 0;
-  border-top: 1px dashed rgba(0, 0, 0, 0.13);
+  border-top: 1px solid rgba(0, 0, 0, 0.09);
 }
 
 .level span {
@@ -96,6 +293,7 @@
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   line-height: 14px;
+  white-space: nowrap;
   transform: translateY(-50%);
 }
 
@@ -168,9 +366,349 @@
   white-space: nowrap;
 }
 
+/* Under the fan: where it begins, and the two days that are projected. */
+.ends {
+  position: relative;
+  height: 16px;
+  margin-top: 8px;
+  color: var(--label);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ends span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.ends span:first-child {
+  left: 0;
+  transform: none;
+}
+
+.ends span:last-child {
+  right: 0;
+  transform: none;
+}
+
+.ends i {
+  font-style: normal;
+}
+
+.legend,
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.legend li,
+.key span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend i,
+.key i {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.legend [data-of="line"],
+.legend [data-of="middle"] {
+  height: 2px;
+  background: #3d3d3d;
+}
+
+.legend [data-of="middle"] {
+  background: #1e3a6b;
+}
+
+.legend [data-of="half"] {
+  background: #a9b9d4;
+}
+
+.legend [data-of="most"] {
+  background: #dde4ef;
+}
+
+.how {
+  max-width: 860px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+.how summary {
+  width: fit-content;
+  font-weight: 600;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.how summary:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+.how div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  color: #3a3a3a;
+}
+
+.how a,
+.yours a {
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-underline-offset: 3px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+/* What was filed on a marked day, under the chart. */
+.filed {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 11px 12px 12px 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: #ffffff;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.filed li + li {
+  margin-top: 8px;
+}
+
+.filed b {
+  font-weight: 600;
+}
+
+.on {
+  margin-left: 8px;
+  color: var(--label);
+  font-size: 12px;
+}
+
+.filed button:disabled {
+  color: #9a9a9a;
+}
+
+/* One small chart for each figure, all over the same periods. */
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 36px;
+  margin: 16px 0 14px;
+  touch-action: pan-y;
+}
+
+.charts:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 6px;
+}
+
+.bars figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-bottom: 10px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.bars figcaption b {
+  font-weight: 600;
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bars figcaption span {
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.barPlot {
+  position: relative;
+  height: 124px;
+  margin-right: 56px;
+}
+
+.level[data-zero] {
+  border-top-color: rgba(0, 0, 0, 0.45);
+}
+
+.columns {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+/* The whole height of a period can be pointed at, not only its bar. */
+.columns > span {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: center;
+}
+
+.columns > span[data-on] {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.columns i {
+  position: absolute;
+  width: min(24px, 100% - 4px);
+  border-radius: 3px 3px 0 0;
+  background: #44689c;
+  pointer-events: none;
+}
+
+.columns i[data-below] {
+  border-radius: 0 0 3px 3px;
+}
+
+.columns i[data-worked],
+.key i[data-worked] {
+  background: repeating-linear-gradient(135deg, #44689c 0 2px, #c3d0e3 2px 5px);
+}
+
+.barEnds {
+  display: flex;
+  justify-content: space-between;
+  margin: 7px 56px 0 0;
+  color: var(--label);
+  font-size: 11.5px;
+}
+
+.key {
+  margin-bottom: 14px;
+}
+
+/* Nothing to show is one line, not a hole. */
+.page .none {
+  max-width: 860px;
+  padding: 12px 14px;
+  text-align: left;
+}
+
+.toFiling {
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.22);
+  text-underline-offset: 3px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.toFiling:hover {
+  text-decoration-color: currentColor;
+}
+
+.yours {
+  max-width: 860px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+.yours p + p,
+.yours ul {
+  margin-top: 6px;
+}
+
+.yours li + li {
+  margin-top: 4px;
+}
+
+.yours li span {
+  margin-left: 10px;
+  color: var(--label);
+  font-size: 12.5px;
+}
+
+@media (max-width: 860px) {
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 640px) {
   .page {
     padding-inline: 14px;
+  }
+
+  .last {
+    width: 100%;
+  }
+
+  .ends i,
+  .ends span:first-child {
+    display: none;
+  }
+
+  /* The tables are small: with two lines in a cell they fit without scrolling sideways. */
+  .section [aria-label$=" table"] table {
+    font-size: 12px;
+    table-layout: auto;
+  }
+
+  .section [aria-label$=" table"] col {
+    width: auto !important;
+  }
+
+  .section [aria-label$=" table"] table th,
+  .section [aria-label$=" table"] table td,
+  .section [aria-label$=" table"] table .toFiling,
+  .section [aria-label$=" table"] table span {
+    white-space: normal;
+  }
+
+  .section [aria-label$=" table"] table th,
+  .section [aria-label$=" table"] table td {
+    padding: 4px;
+    line-height: 1.35;
+  }
+
+  .section [aria-label$=" table"] table tr > :first-child {
+    min-width: 56px;
+    padding-left: 7px;
+  }
+
+  .section [aria-label$=" table"] table .toFiling,
+  .section [aria-label$=" table"] table td span {
+    font-size: 11.5px;
+  }
+
+  .section [aria-label$=" table"] svg {
+    display: none;
+  }
+
+  .page .section .beside {
+    display: block;
+    margin-left: 0;
+  }
+
+  .ends span:nth-child(2) {
+    transform: translateX(-100%);
+  }
+
+  .yours li span {
+    display: block;
+    margin-left: 0;
   }
 
   .dates span:nth-child(even) {
