@@ -1,0 +1,438 @@
+{
+"GOOGL year debt": [
+"right",
+"46,547 long term and 1,996 due within a year, which the notes give"
+],
+"GOOGL quarter netIncome": [
+"right",
+"net income, before the preferred dividend"
+],
+"XEL year capitalSpending": [
+"right",
+"the line Capital/construction expenditures"
+],
+"XEL year freeCash": [
+"right",
+"with that line"
+],
+"XEL quarter capitalSpending": [
+"right",
+"the line Capital/construction expenditures"
+],
+"XEL quarter freeCash": [
+"right",
+"with that line"
+],
+"WAT quarter capitalSpending": [
+"unknown",
+"the line has software in it"
+],
+"WAT quarter freeCash": [
+"unknown",
+"the line has software in it"
+],
+"NOC year debt": [
+"right",
+"with the current portion named in the line's own words"
+],
+"DUK year netIncome": [
+"right",
+"the second line Net Income, without the part of others"
+],
+"DUK year shares": [
+"right",
+"the first of the four companies on the cover, the parent"
+],
+"DUK quarter netIncome": [
+"right",
+"the second line Net Income, without the part of others"
+],
+"DUK quarter shares": [
+"right",
+"on the balance sheet, in whole millions; the cover says 779,708,297"
+],
+"T year equity": [
+"right",
+"the total less noncontrolling interest"
+],
+"T quarter operatingCash": [
+"unknown",
+"the statement gives it only apart for continuing and discontinued operations"
+],
+"T quarter freeCash": [
+"unknown",
+"no total for cash from operations"
+],
+"T quarter equity": [
+"right",
+"the total less noncontrolling interest"
+],
+"VMC year eps": [
+"right",
+"the line is only called Net earnings, under Diluted"
+],
+"VMC quarter eps": [
+"right",
+"the line is only called Net earnings, under Diluted"
+],
+"VMC quarter debt": [
+"unknown",
+"a total that is not the sum of its lines"
+],
+"SO year netIncome": [
+"right",
+"without the part of others"
+],
+"SO year debt": [
+"right",
+"with Securities due within one year"
+],
+"SO year shares": [
+"right",
+"the parent, first on the cover"
+],
+"SO quarter debt": [
+"right",
+"with Securities due within one year"
+],
+"CSX year equity": [
+"right",
+"the total less noncontrolling interest"
+],
+"CSX quarter equity": [
+"right",
+"the total less noncontrolling interest"
+],
+"KRUS year eps": [
+"right",
+"my reader took the line with the number of shares"
+],
+"KRUS quarter eps": [
+"right",
+"my reader took the line with the number of shares"
+],
+"IHT year netIncome": [
+"right",
+"without the part of others"
+],
+"IHT year capitalSpending": [
+"right",
+"Improvements and Additions to Hotel Properties"
+],
+"IHT year freeCash": [
+"right",
+"with that line"
+],
+"IHT year debt": [
+"right",
+"with the note to a related party"
+],
+"IHT quarter netIncome": [
+"right",
+"without the part of others"
+],
+"IHT quarter capitalSpending": [
+"right",
+"Improvements and Additions to Hotel Properties"
+],
+"IHT quarter freeCash": [
+"right",
+"with that line"
+],
+"IHT quarter debt": [
+"unknown",
+"a report of December, read from its page: not clear there"
+],
+"RXST year netIncome": [
+"right",
+"the line Net loss"
+],
+"MSIF year netIncome": [
+"right",
+"Net increase in net assets from operations"
+],
+"MSIF year eps": [
+"unknown",
+"the filing has it under a tag of its own; the first run showed net investment income per share instead"
+],
+"MSIF year equity": [
+"right",
+"Total net assets"
+],
+"MSIF quarter netIncome": [
+"right",
+"Net increase in net assets from operations"
+],
+"MSIF quarter eps": [
+"unknown",
+"the filing has it under a tag of its own; the first run showed net investment income per share instead"
+],
+"MSIF quarter equity": [
+"right",
+"Total net assets"
+],
+"ROLR year revenue": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year operatingIncome": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year netIncome": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year eps": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year operatingCash": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year capitalSpending": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year freeCash": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year cash": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year debt": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"ROLR year equity": [
+"unknown",
+"SEC's file has the report without amounts"
+],
+"TLRY year netIncome": [
+"right",
+"Stockholders of Tilray Brands"
+],
+"TLRY quarter netIncome": [
+"right",
+"Stockholders of Tilray Brands"
+],
+"CXAI year netIncome": [
+"right",
+"the line Net loss"
+],
+"MYE quarter netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"ECOR year debt": [
+"unknown",
+"the notes show more debt than the sheet"
+],
+"ITP year debt": [
+"unknown",
+"a mixed line, Other long-term payable"
+],
+"ITP quarter debt": [
+"unknown",
+"a mixed line, Other long-term payable"
+],
+"AZIO year netIncome": [
+"right",
+"the line Net loss"
+],
+"AZIO quarter debt": [
+"unknown",
+"the notes show more debt than the sheet"
+],
+"DKL year eps": [
+"unknown",
+"a partnership, for each unit"
+],
+"DKL quarter eps": [
+"unknown",
+"a partnership, for each unit"
+],
+"DFDV year netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"DFDV quarter netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"ORBS year capitalSpending": [
+"unknown",
+"two lines for property, of continuing and discontinued operations"
+],
+"ORBS year freeCash": [
+"unknown",
+"two lines for property, of continuing and discontinued operations"
+],
+"BSBK year netIncome": [
+"right",
+"the line Net income"
+],
+"WTW year operatingCash": [
+"right",
+"the line Net cash from operating activities"
+],
+"WTW year freeCash": [
+"right",
+"with that line"
+],
+"WTW quarter operatingCash": [
+"right",
+"the line Net cash from operating activities"
+],
+"WTW quarter freeCash": [
+"right",
+"with that line"
+],
+"SRCE year operatingCash": [
+"right",
+"the line Net change in operating activities"
+],
+"SRCE year freeCash": [
+"right",
+"with that line"
+],
+"SRCE quarter netIncome": [
+"right",
+"the line Net income"
+],
+"SRCE quarter operatingCash": [
+"right",
+"the line Net change in operating activities"
+],
+"SRCE quarter freeCash": [
+"right",
+"with that line"
+],
+"BRBS year netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"BRBS quarter netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"FGC year netIncome": [
+"right",
+"the line Net loss"
+],
+"FGC year operatingCash": [
+"right",
+"in thousands; my reader took millions"
+],
+"FGC quarter netIncome": [
+"right",
+"the line Net loss"
+],
+"ZBAO year netIncome": [
+"right",
+"in yuan, the company's currency; without the part of others"
+],
+"ZBAO year eps": [
+"right",
+"in yuan, the company's currency"
+],
+"ZBAO year operatingCash": [
+"right",
+"in yuan, the company's currency"
+],
+"ZBAO year equity": [
+"right",
+"in yuan, the total less noncontrolling interest"
+],
+"CLIK year operatingCash": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"CLIK year capitalSpending": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"CLIK year freeCash": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"CLIK year cash": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"CLIK year equity": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SBS year capitalSpending": [
+"unknown",
+"one line for contract assets, intangibles and property"
+],
+"SBS year freeCash": [
+"unknown",
+"one line for contract assets, intangibles and property"
+],
+"SBS year debt": [
+"wrong",
+"3,326 million owed to public-private partnerships (PPP) are taken for a loan of the Paycheck Protection Program"
+],
+"JZ year shares": [
+"unknown",
+"two classes; the cover gives one sum for them"
+],
+"SUGP year revenue": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SUGP year grossProfit": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SUGP year operatingIncome": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SUGP year netIncome": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SUGP year operatingCash": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SUGP year capitalSpending": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SUGP year freeCash": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SUGP year cash": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"SUGP year debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"SUGP year equity": [
+"right",
+"in Hong Kong dollars, the company's currency"
+],
+"NAK year operatingIncome": [
+"right",
+"a loss, shown there without a sign"
+],
+"NAK year netIncome": [
+"right",
+"a loss, shown there without a sign"
+],
+"NAK year eps": [
+"unknown",
+"under a tag of its own"
+]
+}
