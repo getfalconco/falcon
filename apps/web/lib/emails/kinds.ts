@@ -3,7 +3,7 @@
 export const KINDS = {
   trades: { name: "Trades of your workflows", words: "When one of them bought, shorted or closed something", of: "emails about trades" },
   notices: { name: "Notices of your workflows", words: "When an event reached “Only notify me”", of: "emails with notices" },
-  companies: { name: "Important events", words: "When a company you follow or hold filed something strong", of: "emails about companies" },
+  companies: { name: "Important events", words: "When a company you follow or hold filed something important", of: "emails about companies" },
   letter: { name: "A letter on Saturday", words: "What your workflows did in the week, and what comes in the next", of: "the Saturday letter" },
 } as const;
 export type Kind = keyof typeof KINDS;
