@@ -18,5 +18,6 @@ import "./skipped/skipped.module.css";
 import "./feedback/Feedback.module.css";
 import "./Search.module.css";
 import "./Welcome.module.css";
+import "./first/first.module.css";
 import "./workflows/workflows.module.css";
 import "./Shapes.module.css";

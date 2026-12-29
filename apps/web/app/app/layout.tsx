@@ -18,6 +18,7 @@ import Rail from "./Rail";
 import Shapes from "./Shapes";
 import { AccountProvider } from "./SignOut";
 import TopBar from "./TopBar";
+import Welcome from "./Welcome";
 import { decisionsAreFor } from "./decisions/my-decisions";
 import Usage from "./usage/Usage";
 
@@ -59,7 +60,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AccountProvider email={user.email} owner={owner} prices={prices} decisions={decisions} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>
-        <Going rail={<Rail />} topBar={<TopBar />}>
+        <Going
+          rail={<Rail />}
+          topBar={
+            <>
+              <TopBar />
+              <Welcome />
+            </>
+          }
+        >
           {/* Not a loading.tsx: that one is new with every page, and React then holds the page back for up to half a second so that it does not flicker. */}
           <Suspense fallback={<Shapes />}>{children}</Suspense>
         </Going>

@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback, demo_follows, demo_decisions and demo_decision_notes: migrations and rollbacks
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback, demo_follows, demo_decisions, demo_decision_notes and demo_first_answers: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -94,6 +94,10 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- First questions (`app/app/first`, over any page in an account's first days): each can be skipped. From the answers ONE ready
+  workflow of a fixed table (`ready.ts`, results in `research/first-workflows`), only here and not on the Workflows page. Only
+  the user's click makes it and turns it on. Its past is the Workflows page's own count (`look.ts`), always with what it
+  lost, and for others than those of `maySeePrices` without numbers. The answers are in `demo_first_answers`, one row for each user.
 - "Why did it not buy?" (`app/app/skipped`, `/skipped` and POST `/workflows/skipped`): why each signal led to no trade. The count itself
   tells it, through the `Tally` of `workflows/stops.ts`: never work a reason out a second time. A new box or rule that can stop a signal
   must tell it too, for signals = trades + skipped (`stops.test.ts` counts every example). It is counted only when somebody opens the list. The numbers a

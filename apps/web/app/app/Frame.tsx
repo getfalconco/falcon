@@ -1,7 +1,6 @@
 import FlaskConicalIcon from "@hugeicons/core-free-icons/FlaskConicalIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
-import Welcome from "./Welcome";
 import styles from "./app.module.css";
 
 /** The dark line around the whole page, thicker at the top to hold the notice. */
@@ -13,7 +12,6 @@ export default function Frame({ className, children }: { className: string; chil
         Early Access Mode
       </div>
       {children}
-      <Welcome />
     </div>
   );
 }

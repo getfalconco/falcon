@@ -30,6 +30,11 @@ export function useFollow(cik: string, known: Known) {
   return { on, problem: problem && WORDS[problem], click: () => void keeper.click(cik, known) };
 }
 
+/** Follows a company from another place than its button. Followed already it stays so. */
+export function followNow(cik: string, known: Known) {
+  if (!shownOf(keeper.of(cik), known, cik).on) void keeper.click(cik, known);
+}
+
 type Props = { cik: string; name: string; known: Known | null; id?: string; /** In a list that keeps the focus itself and says what went wrong (Search.tsx). */ inList?: boolean; /** At the right edge of a head. */ atEnd?: boolean };
 
 /** "Follow", or "Following" when it is pressed. Without `known` there is none: the list cannot be read, or its table is not there yet. */

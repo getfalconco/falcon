@@ -36,6 +36,8 @@ const APP_PAGES = new Map([
   ["/search", "/app/search"],
   // Not a page: follows a company, or no longer. Only answers POST.
   ["/follow", "/app/follow"],
+  // Not a page: the first questions of a new account, and the past of the ready workflow for the answers.
+  ["/first", "/app/first"],
   // Not pages, and they only answer POST: what somebody wrote with the Feedback button, what was used, and an error in the browser.
   ["/feedback", "/app/feedback"],
   ["/usage", "/app/usage"],
