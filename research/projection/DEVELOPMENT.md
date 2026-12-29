@@ -1,6 +1,6 @@
 # Falcon projection: the development period
 
-Start days from 6 January to 29 September 2025, by the rules of [PLAN.md](PLAN.md). The final period has not been opened. These are results on the period on which the free things were chosen, so they say little about how good version 1 is. All numbers: `development.json`.
+Start days from 6 January to 29 September 2025, by the rules of [PLAN.md](PLAN.md). These are results on the period on which the free things were chosen, so they say little about how good version 1 is. All numbers: `development.json`.
 
 ## What was decided
 

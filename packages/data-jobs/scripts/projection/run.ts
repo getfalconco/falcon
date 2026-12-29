@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import type { Shares } from "../../src/buyback.ts";
 import { readMarket, withOutside } from "../../src/market.ts";
 import type { Ended, OutsideRow } from "../../src/pack.ts";
-import { FEATURES, figuresAt, type Filings, type Financials, type Known, type Trades } from "../../src/projection-v2.ts";
+import { FEATURES, readFigures, readSignals } from "../../src/projection-v2.ts";
 import { type Params } from "../../src/projection.ts";
 import { readRates } from "../../src/treasury.ts";
 import { DEVELOPMENT, openFinal, openPeriod, startDays } from "./guard.ts";
@@ -44,43 +44,20 @@ export function sharesIn(dir: string): Shares {
 
 const json = <T>(file: string): T => JSON.parse(fs.readFileSync(file, "utf8")) as T;
 
-/**
- * The companies' figures as they were filed, by the site's own reader and its `known`. Loaded at run time: the site's
- * files are not in the jobs' image, and nothing in src may need them.
- */
-export async function readFigures(file: string, ciks: readonly number[]): Promise<Financials> {
-  const site = (await import(new URL("../../../../apps/web/lib/falcon/financials.ts", import.meta.url).href)) as { readFinancials: (file: string, cik: number) => Promise<Filings | null>; known: Known };
-  const all = new Map<number, Filings>();
-  const [figures, months] = [new Set(["revenue", "operatingIncome", "netIncome", "cash", "debt"]), new Set([0, 3, 12])];
-  for (const cik of ciks) {
-    const f = await site.readFinancials(file, cik);
-    // Without the addresses, or it would not fit into the memory.
-    if (f) all.set(cik, { foreign: f.foreign, reports: f.reports.map(({ at, end }) => ({ at, end })), rows: f.rows.flatMap(({ figure, end, months: m, value, currency, at }) => (figures.has(figure) && months.has(m) ? [{ figure, end, months: m, value, currency, at }] : [])) });
-  }
-  return (cik, at) => figuresAt(all.get(cik) ?? null, at, site.known);
-}
-
 export async function load(pack: string, left: string | undefined, figures?: string) {
   let market = readMarket(pack);
   const { closes } = json<{ closes: number[] }>(path.join(pack, "pack.json"));
-  const ciks = market.firms.map((f) => f.cik);
-  const today = new Set(ciks);
+  const today = new Set(market.firms.map((f) => f.cik));
   let gone = new Set<number>();
   if (left) {
     const ended = json<Ended[]>(path.join(left, "ended.json"));
     market = withOutside(market, json<OutsideRow[]>(path.join(left, "prices.json")), ended);
     gone = new Set([...ended.map((e) => e.cik), ...market.firms.map((f) => f.cik).filter((c) => !today.has(c))]);
   }
-  const by = <T>(add: (put: (cik: number, v: T) => void) => void) => {
-    const map = new Map<number, T[]>();
-    add((cik, v) => void (map.get(cik)?.push(v) ?? map.set(cik, [v])));
-    return map;
-  };
-  const insider = json<{ company: number[]; at: number[]; side: number[]; value: number[] }>(path.join(pack, "insider.json"));
-  const bought: Trades = by((put) => insider.company.forEach((c, i) => insider.side[i] === 0 && put(ciks[c]!, { at: insider.at[i]!, value: insider.value[i]! })));
-  const upcoming = json<{ company: number[]; at: number[] }>(path.join(pack, "upcoming.json"));
-  const releases = by<number>((put) => upcoming.company.forEach((c, i) => put(ciks[c]!, upcoming.at[i]!)));
-  const extra: Extra = { financials: figures ? await readFigures(figures, market.firms.map((f) => f.cik)) : () => null, bought, releases, closes, gone };
+  const signals = figures ? await readSignals(pack, figures) : { financials: () => null, bought: new Map(), releases: new Map(), closes };
+  // The pack does not know the companies that left; the figures can.
+  if (figures && left) signals.financials = await readFigures(figures, market.firms.map((f) => f.cik));
+  const extra: Extra = { ...signals, gone };
   return { market, extra };
 }
 

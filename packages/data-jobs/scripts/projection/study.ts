@@ -5,8 +5,8 @@
 
 import type { Shares } from "../../src/buyback.ts";
 import { printed, splitsBetween, type Firm, type Market } from "../../src/market.ts";
-import { betaOf, freeze, LEVELS, middleMove, movesOf, ownWidth, pulled, reasonFor, shapeFor, sizeOn, SIZES, usualWidths, type Params, type Reason, type Size } from "../../src/projection.ts";
-import { FEATURES, figureFeatures, insidersOf, ranksOf, reactionOf, ridge, shiftOf, trendOf, type Financials, type Trades, type Weights } from "../../src/projection-v2.ts";
+import { betaOf, freeze, LEVELS, middleMove, movesOf, ownWidth, pulled, reasonFor, shapeFor, SIZES, usualWidths, type Params, type Reason, type Size } from "../../src/projection.ts";
+import { FEATURES, featuresOn, ranksOf, ridge, shiftOf, type Signals, type Weights } from "../../src/projection-v2.ts";
 import type { Rates } from "../../src/treasury.ts";
 import { checkDays, type Opened } from "./guard.ts";
 
@@ -41,7 +41,7 @@ export type Row = {
 };
 export type Rows = { rows: Row[]; reasons: Partial<Record<Reason, number>>; /** Outcomes across an unclear split. */ unclear: number; early: number; /** For each feature of version 2, for how many rows it is known. */ known: number[] };
 
-export type Extra = { financials: Financials; bought: Trades; /** Earnings releases by company, seconds, oldest first. */ releases: ReadonlyMap<number, readonly number[]>; /** The exchange's closing instants. */ closes: readonly number[]; /** Who is no longer listed today: only to show how much today's list flatters. */ gone: ReadonlySet<number> };
+export type Extra = Signals & { /** Who is no longer listed today: only to show how much today's list flatters. */ gone: ReadonlySet<number> };
 
 export function buildRows(m: Market, days: readonly string[], shares: Shares, rates: Rates, extra: Extra | null, opened: Opened | null, year = false): Rows {
   checkDays(days, opened);
@@ -71,10 +71,7 @@ export function buildRows(m: Market, days: readonly string[], shares: Shares, ra
         y3: then.move, y12: later?.move ?? null, early: then.early, gone: extra?.gone.has(f.cik) ?? false, ranks: [],
       });
       if (extra) {
-        const now = extra.closes[day]!;
-        const { value } = sizeOn(m, f, day, i.closes.findLast((c) => c !== null)!, shares);
-        const figures = figureFeatures(extra.financials(f.cik, now), value);
-        const more = { ...figures, trend: trendOf(moves), "insider buying": insidersOf(extra.bought, f.cik, extra.closes[Math.max(0, day - 126)]!, now, value), "last results": reactionOf((extra.releases.get(f.cik) ?? []).filter((t) => t <= now), extra.closes.slice(0, day + 1), moves, market, plain) };
+        const more = featuresOn(m, f, day, i, moves, shares, extra);
         values.push(FEATURES.map((x) => more[x]));
         FEATURES.forEach((x, n) => (out.known[n]! += more[x] === null ? 0 : 1));
       }
