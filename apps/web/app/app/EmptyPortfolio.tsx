@@ -1,6 +1,7 @@
 import ArrowRight02Icon from "@hugeicons/core-free-icons/ArrowRight02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import Following, { Corrections } from "./Following";
 import TradeLog, { passedLog } from "./TradeLog";
 import Value from "./Value";
@@ -13,7 +14,7 @@ const WAYS = [
 ];
 
 /** The page before the first trade: how to get one, or what the workflows that are on still wait for. */
-export default function EmptyPortfolio({ portfolio }: { portfolio: Overview }) {
+export default function EmptyPortfolio({ portfolio, following }: { portfolio: Overview; /** The list of followed companies. */ following?: ReactNode }) {
   const { value, waiting, coming, corrected, passed, passedCount } = portfolio;
   return (
     <div className={styles.page}>
@@ -39,6 +40,7 @@ export default function EmptyPortfolio({ portfolio }: { portfolio: Overview }) {
           <Following portfolio={portfolio} />
         </section>
       )}
+      {following}
       {waiting.length === 0 && (
         <div className={styles.ways}>
           {WAYS.map(({ name, text }) => (

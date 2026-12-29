@@ -6,7 +6,7 @@ import { report } from "@/lib/report";
 import { emptyOverview, overviewOf, type Overview } from "./overview";
 import { correctionsOf, loadShown, saveShown, withShown, type Kept } from "./shown-store";
 import { seenAsShown } from "./workflows/follow";
-import { packNow } from "./workflows/pack-files";
+import { packNow, type FilesPack } from "./workflows/pack-files";
 import { loadTimes } from "./workflows/saved";
 import { countRates, countTogether } from "./workflows/together-count";
 
@@ -42,16 +42,20 @@ export async function loadMyPortfolio(): Promise<Overview> {
   return overviewOf({ times, pack, count, rates: new Map(on.map((t, i) => [t, rates[i]])), corrected: kept ? correctionsOf(kept.period) : [], owner: isOwner(user, process.env), now });
 }
 
-/** The tickers of the stocks it holds, for the marks on other pages. Those do not wait long for it. */
-export async function myHeldTickers(longest = 2_000): Promise<string[]> {
+/** What `of` says of each company it holds now, for other pages. Those do not wait long for it. */
+async function heldNow(of: (pack: FilesPack, company: number) => string, longest: number): Promise<string[]> {
   const { id } = await requireUser();
   const times = await loadTimes(serverClient(), id);
   if (times.length === 0) return [];
   const held = packOrFail().then(async (pack) => {
     const { placed } = await countTogether(id, times, pack);
-    return [...new Set(placed.filter((p) => p.position.closed === null).map((p) => pack.tickers[p.position.company]))];
+    return [...new Set(placed.filter((p) => p.position.closed === null).map((p) => of(pack, p.position.company)))];
   });
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("not counted in time")), longest)));
   return Promise.race([held, late]).finally(() => clearTimeout(timer));
 }
+
+export const myHeldTickers = (longest = 2_000) => heldNow((pack, company) => pack.tickers[company], longest);
+/** SEC's numbers of the same companies. */
+export const myHeldCiks = (longest = 2_000) => heldNow((pack, company) => pack.cikOf(company), longest);

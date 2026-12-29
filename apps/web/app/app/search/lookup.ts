@@ -1,13 +1,15 @@
 /** The top bar's search in the browser, without its look: when it asks, and which answer counts. */
+import type { Known } from "../follow/known";
 
-export type Found = { ticker: string; name: string; sector: string | null };
+export type Found = { cik: string; ticker: string; name: string; sector: string | null };
 
 const LONGEST = 80;
 
 /** What somebody typed, as it may be asked. Postgres takes no zero character in a text. */
 export const tidy = (text: string) => text.replaceAll("\0", "").trim().slice(0, LONGEST).trim();
 
-export type Answer = { text: string; companies: Found[] } | { text: string; companies: null };
+/** `known`: which companies are followed, null when nobody can say. */
+export type Answer = { text: string; companies: Found[]; known: Known | null } | { text: string; companies: null; known: null };
 
 /**
  * Asks for the newest text once nobody has typed for a moment. Only the answer to the newest text is ever told; null
@@ -25,15 +27,15 @@ export function asker(told: (answer: Answer) => void, get: (url: string, init: {
     if (!q) return;
     const ask = async () => {
       stop = new AbortController();
-      const companies = await get(`/search?${new URLSearchParams({ q })}`, { signal: stop.signal })
+      const answer = await get(`/search?${new URLSearchParams({ q })}`, { signal: stop.signal })
         .then(async (res) => {
           if (!res.ok) throw new Error(String(res.status));
-          const { companies } = (await res.json()) as { companies: Found[] };
+          const { companies, known = null } = (await res.json()) as { companies: Found[]; known?: Known | null };
           if (!Array.isArray(companies)) throw new Error("no list");
-          return companies;
+          return { companies, known };
         })
-        .catch(() => null);
-      if (mine === newest) told({ text: q, companies });
+        .catch(() => ({ companies: null, known: null }));
+      if (mine === newest) told({ text: q, ...answer });
     };
     if (now) void ask();
     else timer = setTimeout(ask, wait);

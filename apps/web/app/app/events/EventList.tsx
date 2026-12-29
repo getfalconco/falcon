@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { opens } from "../SignalDetail";
+import type { Known } from "../follow/known";
 import shared from "../portfolio.module.css";
 import EventPanel from "./EventPanel";
 import { dayName, timeOf } from "./days";
@@ -29,8 +30,8 @@ function byDay(groups: EventGroup[]) {
   return days;
 }
 
-/** Events in rows under a heading for each day, and the panel that a row opens. `held`: tickers of open positions in the reader's demo portfolio. `companyLinks`: false on a company's own page. */
-export default function EventList({ groups, held, companyLinks = true }: { groups: EventGroup[]; held: string[]; companyLinks?: boolean }) {
+/** Events in rows under a heading for each day, and the panel that a row opens. `held`: tickers of open positions in the reader's demo portfolio. `known`: the companies they follow. `companyLinks`: false on a company's own page. */
+export default function EventList({ groups, held, known = null, companyLinks = true }: { groups: EventGroup[]; held: string[]; known?: Known | null; companyLinks?: boolean }) {
   const [open, setOpen] = useState<EventGroup | null>(null);
 
   const row = (group: EventGroup) => {
@@ -106,7 +107,7 @@ export default function EventList({ groups, held, companyLinks = true }: { group
           ))}
         </table>
       </div>
-      {open && <EventPanel key={open.key} group={open} held={isHeld(open.events[0].ticker, held)} companyLink={companyLinks} onClose={() => setOpen(null)} />}
+      {open && <EventPanel key={open.key} group={open} held={isHeld(open.events[0].ticker, held)} known={known} companyLink={companyLinks} onClose={() => setOpen(null)} />}
     </>
   );
 }

@@ -55,7 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const path = headers().get(PATH_HEADER) ?? "";
   if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!maySeePrices(user, process.env) && /^\/projection(\?|$)/.test(path))) notFound();
   return (
-    <AccountProvider email={user.email} owner={owner} isNew={since !== null && Date.now() - since.getTime() < NEW}>
+    <AccountProvider email={user.email} owner={owner} prices={maySeePrices(user, process.env)} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>
         <Going rail={<Rail />} topBar={<TopBar />}>
           {/* Not a loading.tsx: that one is new with every page, and React then holds the page back for up to half a second so that it does not flicker. */}

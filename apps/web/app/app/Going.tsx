@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useTransition, type MouseEvent, type ReactNode, type UIEvent } from "react";
 import Shapes from "./Shapes";
 import styles from "./app.module.css";
-import { isSaving, onSaved, takeSaved } from "./saved-now";
+import { isSaving, isShownAt, onSaved, takeSaved } from "./saved-now";
 
 /** `at`: the address that is open or was clicked last, `going`: it is on its way. `go` opens one: from a part of the page that is no longer shown it does nothing. */
 const Context = createContext<{ at: string; going: boolean; go: (href: string, from?: Element | null) => void; arrive: () => void }>({ at: "/", going: false, go: () => {}, arrive: () => {} });
@@ -115,7 +115,7 @@ export default function Going({ rail, topBar, children }: { rail: ReactNode; top
     const look = () => {
       if (isSaving()) return;
       setSaving(false);
-      if (window.location.pathname === "/workflows" || !takeSaved()) return;
+      if (window.location.pathname === "/workflows" || isShownAt(window.location.href) || !takeSaved()) return;
       setTo({ path, anew: true });
       setLate(true);
       start(() => router.refresh());

@@ -22,8 +22,12 @@ const APP_PAGES = new Map([
   ["/events", "/app/events"],
   // Not a page: how many events are newer than the ones on the page.
   ["/events/new", "/app/events/new"],
+  // Not a page: what came after past events of one kind. Only for those who may see what comes from prices.
+  ["/events/after", "/app/events/after"],
   // Not a page: the companies that the top bar's search finds.
   ["/search", "/app/search"],
+  // Not a page: follows a company, or no longer. Only answers POST.
+  ["/follow", "/app/follow"],
   // Not pages, and they only answer POST: what somebody wrote with the Feedback button, what was used, and an error in the browser.
   ["/feedback", "/app/feedback"],
   ["/usage", "/app/usage"],

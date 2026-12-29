@@ -6,10 +6,10 @@ import { guarded } from "../data/read";
 import { find } from "./find";
 import { asker, isSlash, tidy, type Answer } from "./lookup";
 
-const apple = { ticker: "AAPL", name: "Apple Inc.", sector: "Information Technology" };
+const apple = { cik: "320193", ticker: "AAPL", name: "Apple Inc.", sector: "Information Technology" };
 
-test("the route's answer has the ticker, the name and the sector, and nothing else", async () => {
-  const query = (async () => [{ ...apple, cik: "320193", symbols: ["AAPL"] }]) as unknown as Query;
+test("a company in the answer has SEC's number, the ticker, the name and the sector, and nothing else", async () => {
+  const query = (async () => [{ ...apple, symbols: ["AAPL"] }]) as unknown as Query;
   assert.deepEqual(await find(query, "aapl"), [apple]);
 });
 
@@ -64,7 +64,7 @@ test("an old answer never replaces a newer one, not even when it could not be ca
   await later();
   calls[0].reply([{ ...apple, ticker: "A" }]);
   await later();
-  assert.deepEqual(told, [{ text: "ap", companies: [apple] }]);
+  assert.deepEqual(told, [{ text: "ap", companies: [apple], known: null }]);
   // An emptied field wants no answer at all.
   ask("app", true);
   ask("");

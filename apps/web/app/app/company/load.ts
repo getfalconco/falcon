@@ -1,9 +1,10 @@
 /**
  * Everything the page of one company shows. The questions come in from the page, which asks who it is before each of
- * them. Closes are only ever read for the owner: the licence of the prices allows nobody else to see them, so for
- * anybody else they are not in what this returns, and nothing says that they could be.
+ * them. Closes, and what is worked out from them, are only read for those who may see that (lib/auth/price-views.ts), by
+ * the licence of the prices. For anybody else they are not in what this returns, and nothing says that they could be.
  */
 import type { Query } from "@/lib/falcon/db";
+import { kindsOf } from "../after/company";
 import { LAST_PAGE } from "../data/filters";
 import { companyOf, type CompanyRow } from "../data/read";
 import { collectedSince, readCompanyEvents } from "../events/read";
@@ -22,6 +23,8 @@ export type CompanyData = {
   /** Null when the files cannot be read, "none" when the company is not in them. `from`: the first day they cover. */
   records: (CompanyRecords & { from: { insider: string; buybacks: string } }) | "none" | null;
   closes?: Closes;
+  /** Kinds of events it had, for what came after such events (../after). */
+  after?: { cik: string; kinds: ReturnType<typeof kindsOf> };
 };
 
 /** The ticker in an address, or null when it cannot be one. Next hands it over as it stands in the address. */
@@ -61,25 +64,26 @@ export function closesOf(pack: Pick<FilesPack, "days" | "first" | "length" | "st
 const filedDays = (query: Query, cik: string) =>
   query<Filed>("select (accepted_at at time zone 'America/New_York')::date::text as day, array_agg(distinct type) as types from falcon.events where cik = $1 group by 1 order by 1", [cik]);
 
-type Asked = { ticker: string; page: number; owner: boolean; query: Query; pack: () => Promise<FilesPack | null>; failed: (what: string) => (error: unknown) => null | Promise<null> };
+type Asked = { ticker: string; page: number; /** Whether this person may see what comes from prices. */ prices: boolean; query: Query; pack: () => Promise<FilesPack | null>; failed: (what: string) => (error: unknown) => null | Promise<null> };
 
 /** Null when no company has this ticker. Throws when the database does not answer that. */
-export async function loadCompany({ ticker, page, owner, query, pack, failed }: Asked): Promise<CompanyData | null> {
+export async function loadCompany({ ticker, page, prices, query, pack, failed }: Asked): Promise<CompanyData | null> {
   const found = await companyOf(query, ticker);
   if (!found) return null;
   const { cik, ...company } = found;
   const [events, files, filed] = await Promise.all([
     Promise.all([readCompanyEvents(query, cik, page), collectedSince(query)]).then(([shown, since]) => ({ ...shown, since }), failed("events")),
     pack().catch(failed("files")),
-    owner ? filedDays(query, cik).catch(failed("marks")) : null,
+    prices ? filedDays(query, cik).catch(failed("marks")) : null,
   ]);
   const place = files?.placeOf(cik) ?? -1;
   const from = (kind: "insider" | "buyback") => files!.periods?.[kind]?.from ?? files!.days[0];
-  const closes = owner && files && place >= 0 ? closesOf(files, place, filed ?? []) : null;
+  const closes = prices && files && place >= 0 ? closesOf(files, place, filed ?? []) : null;
   return {
     company,
     events,
     records: !files ? null : place < 0 ? "none" : { ...files.recordsOf(place), from: { insider: from("insider"), buybacks: from("buyback") } },
     ...(closes && { closes }),
+    ...(prices && files && place >= 0 && { after: { cik, kinds: kindsOf(files, place) } }),
   };
 }

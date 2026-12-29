@@ -15,7 +15,7 @@ const PORT = given > 0 ? process.argv[given + 1] : "3000";
 const SITE = `localhost:${PORT}`;
 const APP = `app.${SITE}`;
 const PAGES = [
-  ...["", "/usage", "/events", "/workflows", "/company/AAPL", "/projection", "/search", "/events/new", "/workflows/run", "/workflows/save", "/data", "/data/testers", "/feedback"].map((path) => [SITE, `/app${path}`]),
+  ...["", "/usage", "/events", "/workflows", "/company/AAPL", "/projection", "/search", "/follow", "/events/new", "/events/after", "/workflows/run", "/workflows/save", "/data", "/data/testers", "/feedback"].map((path) => [SITE, `/app${path}`]),
   [APP, "/account"],
   [APP, "/sign-in"],
 ];
