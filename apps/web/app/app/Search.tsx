@@ -2,7 +2,7 @@
 
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useGoing } from "./Going";
 import styles from "./app.module.css";
 import css from "./Search.module.css";
@@ -10,10 +10,22 @@ import { companyPath } from "./events/types";
 import Follow, { useFollow } from "./follow/Follow";
 import type { Known } from "./follow/known";
 import shared from "./portfolio.module.css";
+import { searchHere } from "./search/here";
 import { asker, isSlash, tidy, type Answer, type Found } from "./search/lookup";
 import { useEscape } from "./useEscape";
 
 const NOBODY: Known = { at: 0, ciks: [] };
+
+/** Once the page and what it shows are there, so that nothing on it waits for this. */
+function whenQuiet(work: () => void): () => void {
+  const soon = () => (window.requestIdleCallback ? window.requestIdleCallback(work, { timeout: 2_000 }) : setTimeout(work, 500));
+  if (document.readyState === "complete") soon();
+  else window.addEventListener("load", soon, { once: true });
+  return () => window.removeEventListener("load", soon);
+}
+
+/** One for the open page and all its search fields. */
+const here = searchHere();
 
 /**
  * Finds a company by its ticker or name and opens its page, or follows it: an ARIA combobox with a grid of two columns.
@@ -54,8 +66,9 @@ export default function Search({ onChoose }: { onChoose?: (company: Found) => vo
       hurry.current = false;
     };
   });
-  const [ask] = useState(() => asker((next) => told.current(next)));
+  const [ask] = useState(() => asker((next) => told.current(next), here));
   useEffect(() => () => ask(""), [ask]);
+  useEffect(() => whenQuiet(here.ready), []);
 
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
@@ -71,7 +84,8 @@ export default function Search({ onChoose }: { onChoose?: (company: Found) => vo
   const q = tidy(text);
   const shown = open && q !== "" && answer !== null;
   const companies = (shown && answer.companies) || [];
-  const known = onChoose ? null : (answer?.known ?? null);
+  const followed = useSyncExternalStore(here.listen, here.known, () => null);
+  const known = onChoose ? null : followed;
   const current = answer?.text === q;
   const chosen = companies[active];
   const follow = useFollow(chosen?.cik ?? "", known ?? NOBODY);
@@ -144,7 +158,7 @@ export default function Search({ onChoose }: { onChoose?: (company: Found) => vo
           aria-activedescendant={companies.length > 0 ? `${id}${active}${onFollow ? "follow" : ""}` : undefined}
           value={text}
           onChange={(e) => type(e.target.value)}
-          onFocus={() => setOpen(true)}
+          onFocus={() => (setOpen(true), here.ready())}
           onClick={() => setOpen(true)}
           onKeyDown={onKeyDown}
         />

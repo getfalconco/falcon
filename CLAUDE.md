@@ -121,6 +121,9 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   database counts. `<Follow>` is the one button; it needs `known` from `myFollows()`, which is null while the table is not
   there: then nothing about following is shown. "Mine" on the Events page is what is followed and what `myHeldCiks` says.
   Days of results come from `expected.ts` on every page, never from a second rule.
+- Search (`app/app/search`): the browser gets the list of companies once (`/search/list`, only SEC number, ticker, name, sector
+  and symbols) after the page is there, and searches in it by itself; until then `/search` answers. Both rank with `rank.ts`:
+  never write a second order. The server keeps the list for an hour.
 - Usage (`lib/usage.ts`, table `demo_usage`): only the events of that fixed list, which is also in the table and on the
   privacy page: change all three together. Never what somebody typed, a ticker, a search or an IP address, and no
   service from outside. Pages call `track()`; nobody waits for it and it can fail nothing.
