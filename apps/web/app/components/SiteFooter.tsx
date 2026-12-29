@@ -5,7 +5,7 @@ const SANS = "var(--font-inter), sans-serif";
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 
 /**
- * Light site footer: the mark at the far right, the copyright line, and a giant wordmark running off the bottom of the page.
+ * Light site footer: the mark at the far right, the copyright line with the two legal pages, and a giant wordmark running off the bottom of the page.
  */
 export default function SiteFooter({ background = "#fdfdfd" }: { background?: string }) {
   return (
@@ -20,7 +20,16 @@ export default function SiteFooter({ background = "#fdfdfd" }: { background?: st
           </Link>
         </div>
 
-        <p className="mt-28 text-[13px] text-[#a3a39f]">&copy; 2026 Falcon</p>
+        {/* Darker than the line: they are there to be read. */}
+        <p className="mt-28 flex gap-5 text-[13px] text-[#a3a39f]">
+          <span>&copy; 2026 Falcon</span>
+          <Link href="/terms" className="text-[#6b6b6b] transition-colors hover:text-[#1d1b1b]">
+            Terms
+          </Link>
+          <Link href="/privacy" className="text-[#6b6b6b] transition-colors hover:text-[#1d1b1b]">
+            Privacy
+          </Link>
+        </p>
       </div>
 
       {/* The wordmark: huge, barely-there, and cut off by the bottom edge. */}
