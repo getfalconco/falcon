@@ -4,6 +4,7 @@ import { read } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
 import { guarded } from "../../data/read";
 import { readFilters } from "../filters";
+import { myCompanies } from "../mine";
 import { countNew, isMark } from "../read";
 
 export const runtime = "nodejs";
@@ -20,7 +21,9 @@ export async function GET(request: Request): Promise<Response> {
   const since = params.since ?? "";
   if (!isMark(since)) return answer(400, { problem: "Not a mark" });
   try {
-    return answer(200, { count: await countNew(guarded(requireUser, read), readFilters(params), since) });
+    const filters = readFilters(params);
+    const { ciks } = filters.mine ? await myCompanies() : { ciks: [] };
+    return answer(200, { count: await countNew(guarded(requireUser, read), filters, since, ciks) });
   } catch (e) {
     await report("Events page, new ones", e);
     return answer(503, { problem: "Could not read the database" });

@@ -3,6 +3,7 @@ import { currentUser, requireUser } from "@/lib/auth/server";
 import { read as readAny } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
 import { guarded } from "../data/read";
+import { myFollows } from "../follow/my-follows";
 import { find } from "./find";
 
 export const runtime = "nodejs";
@@ -17,7 +18,8 @@ export async function GET(request: Request): Promise<Response> {
   if (user === "unknown") return answer(503, { problem: "The sign-in service did not answer" });
   if (!user) return answer(401, { problem: "Signed out" });
   try {
-    return answer(200, { companies: await find(read, new URL(request.url).searchParams.get("q") ?? "") });
+    const [companies, known] = await Promise.all([find(read, new URL(request.url).searchParams.get("q") ?? ""), myFollows().catch((e) => report("Search, followed companies", e))]);
+    return answer(200, { companies, known });
   } catch (e) {
     await report("Search", e);
     return answer(503, { problem: "The database did not answer" });

@@ -28,13 +28,14 @@ replace(require.resolve("next/headers"), stand);
 /** The database that the owner's pages and the alerts use. */
 let claims: string[] = [];
 let picture: Buffer | null = null;
+let companies: string[] = [];
 let reads = 0;
 replace(require.resolve("../../lib/falcon/db"), {
-  read: async () => (reads++, [{ picture }]),
+  read: async (sql: string, params: string[]) => (reads++, sql.includes("falcon.companies") ? companies.filter((cik) => cik === params[0]) : [{ picture }]),
   claimAlert: async (what: string) => (claims.includes(what) ? null : claims.push(what) && 1),
 });
 
-let answers: { rest: unknown; discord: number } = { rest: true, discord: 204 };
+let answers: { rest: unknown; discord: number; code?: string } = { rest: true, discord: 204 };
 let calls: { path: string; body: any }[] = [];
 let messages: { to: string; text: string }[] = [];
 globalThis.fetch = (async (input: string, init?: { body?: string }) => {
@@ -45,11 +46,13 @@ globalThis.fetch = (async (input: string, init?: { body?: string }) => {
   }
   if (url.pathname.endsWith("/user")) return Response.json(person());
   if (url.pathname.endsWith("/account_terms")) return Response.json([{ version: TERMS_VERSION, accepted_at: "2026-12-29T00:00:00Z" }]);
-  calls.push({ path: url.pathname, body: JSON.parse(init!.body!) });
+  calls.push({ path: url.pathname, body: init!.body ? JSON.parse(init!.body) : url.search });
+  if (answers.code) return Response.json({ code: answers.code, message: "secret" }, { status: 400 });
   return answers.rest === "down" ? Response.json({ code: "57P01", message: "secret" }, { status: 500 }) : Response.json(answers.rest);
 }) as typeof fetch;
 
 const { POST: feedback } = require("./feedback/route") as typeof import("./feedback/route");
+const { POST: follow } = require("./follow/route") as typeof import("./follow/route");
 const { POST: usage } = require("./usage/route") as typeof import("./usage/route");
 const { POST: problem } = require("./problem/route") as typeof import("./problem/route");
 const { GET: screenshot } = require("./data/testers/screenshot/route") as typeof import("./data/testers/screenshot/route");
@@ -63,12 +66,12 @@ process.on("exit", () => (console.error = quiet));
 beforeEach(() => {
   account = "tester@example.com";
   answers = { rest: true, discord: 204 };
-  [claims, calls, messages, logged, picture, reads] = [[], [], [], [], null, 0];
+  [claims, calls, messages, logged, picture, companies, reads] = [[], [], [], [], null, ["320193"], 0];
 });
 const FORM = { body: "It is slow", page: "/workflows?id=mine", version: "v1", screenshot: null };
 
-test("all three refuse a visitor, a stranger, another site, another format and too much", async () => {
-  for (const [route, body] of [[feedback, FORM], [usage, { event: "company" }], [problem, { page: "events" }]] as const) {
+test("all of them refuse a visitor, a stranger, another site, another format and too much", async () => {
+  for (const [route, body] of [[feedback, FORM], [usage, { event: "company" }], [follow, { cik: "320193", follow: true }], [problem, { page: "events" }]] as const) {
     account = "stranger@example.com";
     assert.equal((await route(ask(body))).status, 401);
     account = "";
@@ -117,6 +120,30 @@ test("usage: only the events that a page may send, and nothing beside them", asy
   assert.equal((await usage(ask({ event: "company" }))).status, 429);
   answers.rest = "down";
   assert.equal((await usage(ask({ event: "company" }))).status, 503);
+});
+
+test("follow: a company that Falcon has, for whoever is signed in, and a browser can name nobody else", async () => {
+  const began = Date.now();
+  const res = await follow(ask({ cik: "320193", follow: true, user_id: "1" }));
+  assert.equal(res.status, 200);
+  assert.ok(((await res.json()) as { at: number }).at >= began);
+  assert.deepEqual(calls, [{ path: "/rest/v1/demo_follows", body: { cik: 320193 } }]);
+  assert.equal((await follow(ask({ cik: "7", follow: true }))).status, 404, "no such company");
+  for (const body of [{}, { cik: 320193, follow: true }, { cik: "320193" }, { cik: "0", follow: true }, { cik: "1); drop", follow: true }]) assert.equal((await follow(ask(body))).status, 400, JSON.stringify(body));
+  assert.equal(calls.length, 1);
+  // To stop, nobody has to ask whether there is such a company.
+  assert.equal((await follow(ask({ cik: "7", follow: false }))).status, 200);
+  assert.equal(calls[1].body, "?user_id=eq.22222222-2222-4222-8222-222222222222&cik=eq.7");
+});
+
+test("follow: no room is said, and without its table or its database nothing is said to be saved", async () => {
+  answers.code = "FAL03";
+  assert.equal((await follow(ask({ cik: "320193", follow: true }))).status, 409);
+  assert.deepEqual(messages, []);
+  answers.code = "PGRST205";
+  assert.equal((await follow(ask({ cik: "320193", follow: true }))).status, 503);
+  assert.deepEqual(claims, ["Following a company: PGRST205"]);
+  assert.doesNotMatch(logged.join(), /secret|320193/);
 });
 
 test("an error in the browser is noted and told once, and nothing that was sent with it gets through", async () => {
