@@ -76,7 +76,7 @@ function market(change: (pack: Pack) => void = () => {}): FilesPack {
   const prices = Object.fromEntries([...rises].map(([c, from]) => [COMPANIES[c], DAYS.map((_, d): [number, number] => (d < from ? [10, 10] : d === from ? [10, 10.5] : [10.5, 10.5]))]));
   const pack = { ...small(events, { prices, more: COMPANIES }, DAYS), sessions: DAYS, offer: { boxes: Object.fromEntries(["event:buyback", "event:late", "event:impairment", "rule:size"].map((k) => [k, "real" as const])), sectors: ["Energy"], details: false } };
   change(pack);
-  return { ...pack, built: String(Math.random()), placeOf: () => -1, recordsOf: () => assert.fail("not asked") };
+  return { ...pack, built: String(Math.random()), placeOf: () => -1, cikOf: () => assert.fail("not asked"), recordsOf: () => assert.fail("not asked") };
 }
 const place = (pack: Pack, ticker: string) => pack.tickers.indexOf(ticker);
 const last = evening(DAYS.length - 1);
@@ -198,7 +198,7 @@ test("an event's panel has it for those who may see what comes from prices, and 
   const { AccountProvider } = await import("../SignOut");
   const event = { accession: "1", cik: "1", ticker: "A", company: "A Co", form: "8-K", items: ["2.06"], type: "impairment", strength: "strong", evidence: "x", url: "https://www.sec.gov/a", happenedOn: null, acceptedAt: "2026-12-22T15:00:00Z", seenAt: null } as FiledEvent;
   const show = (prices: boolean, events = [event]) => {
-    const panel = createElement(EventPanel, { group: { key: "k", day: "2026-12-22", events }, held: false, companyLink: false, onClose: () => {} });
+    const panel = createElement(EventPanel, { group: { key: "k", day: "2026-12-22", events }, held: false, known: null, companyLink: false, onClose: () => {} });
     return renderToStaticMarkup(createElement(AccountProvider, { email: "", owner: false, prices, isNew: false } as Parameters<typeof AccountProvider>[0], panel));
   };
   assert.match(show(true), /After events like this one.*Counting past events/);
