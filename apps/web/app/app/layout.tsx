@@ -6,6 +6,7 @@ import { isLetIn } from "@/lib/auth/access";
 import { agreementOf } from "@/lib/auth/agreement";
 import { PATH_HEADER, hostOf, signInPath, siteUrl } from "@/lib/auth/paths";
 import { isOwner } from "@/lib/auth/owner";
+import { maySeePrices } from "@/lib/auth/price-views";
 import { accountUser } from "@/lib/auth/server";
 import Agree from "../account/Agree";
 import NotOpen from "../account/NotOpen";
@@ -51,7 +52,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
   const owner = isOwner(user, process.env);
   // The page says so itself, but by then its shapes are on their way, and with them that all is well.
-  if (!owner && /^\/data(\/|\?|$)/.test(headers().get(PATH_HEADER) ?? "")) notFound();
+  const path = headers().get(PATH_HEADER) ?? "";
+  if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!maySeePrices(user, process.env) && /^\/projection(\?|$)/.test(path))) notFound();
   return (
     <AccountProvider email={user.email} owner={owner} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>

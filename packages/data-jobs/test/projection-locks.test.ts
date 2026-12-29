@@ -304,6 +304,26 @@ test("the record counts from what was locked, and the simple method on the same 
   assert.deepEqual(second, { ...r, version: "2", in50: 1, in80: 3 });
 });
 
+test("the pages read the locked week and the record, as falcon_reader", async () => {
+  type Read = { projectionOf: (cik: number, o: object) => Promise<Record<string, unknown> | null>; readRecord: (o: object) => Promise<{ weeks: number; missed: number; first: object; outcomes: Array<Record<string, unknown>> }> };
+  const { projectionOf, readRecord } = (await import(new URL("../../../apps/web/app/app/projection/read.ts", import.meta.url).href)) as Read;
+  const { owner, as, store, at } = await setup();
+  const asked = { prices: true, query: (sql: string, params?: unknown[]) => as("falcon_reader", sql, params), env: { NODE_ENV: "production" }, now: night(DAY) };
+  assert.deepEqual(await projectionOf(1, asked), { none: "No projections are locked yet." });
+  assert.deepEqual(await readRecord(asked), { weeks: 0, missed: 0, since: null, first: null, outcomes: [] });
+  await publish(owner, store, DAY, { more: signalFiles("2027-02-07") });
+  await at(night(DAY));
+  const [row] = await owner("select close, points from falcon.projections where cik = 1");
+  const [p10, p25, p50, p75, p90] = row.points.slice(12);
+  const got = (await projectionOf(1, asked))!;
+  assert.deepEqual([got.version, got.day, got.close, got.months3], ["2", DAY, row.close, { p10, p25, p50, p75, p90 }]);
+  assert.deepEqual(await projectionOf(5, asked), { none: "It is a fund, or SEC lists no industry for it." });
+  await publish(owner, store, QUARTER);
+  await at(night(QUARTER));
+  const record = await readRecord(asked);
+  assert.deepEqual([record.weeks, record.missed > 5, record.first, record.outcomes.map((o) => [o.version, o.sessions, o.finished, o.unknown])], [2, true, { 63: QUARTER, 252: YEAR }, [["1", 63, 28, 1], ["2", 63, 28, 1]]]);
+});
+
 test("a failure is a failed run, tried again and told after the second", async () => {
   const { owner, d, store, at } = await setup();
   await publish(owner, store, DAY);

@@ -53,7 +53,8 @@ globalThis.fetch = (async (input: string) => {
 
 const files = (dir: string, name: RegExp): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`, name) : name.test(e.name) ? [`${dir}/${e.name}`] : []));
 const load = (file: string) => require(`${process.cwd()}/${file}`) as Record<string, unknown>;
-const OWNERS = /^app\/app\/data\//;
+/** The projections: only for those who may see what comes from prices, which is the owner unless FALCON_PRICE_VIEWS says otherwise. */
+const OWNERS = /^app\/app\/(data|projection)\//;
 /** Null for an answer, else what Next.js was told to do instead. */
 const thrown = (work: () => unknown) => Promise.resolve().then(work).then(() => null, (e: { digest?: string }) => e.digest?.split(";").slice(0, 3).join(";") ?? String(e));
 
