@@ -91,6 +91,8 @@ GitHub Actions `.github/workflows/deploy-web.yml` builds on Linux and publishes
 to Netlify on pushes to main that touch the site. Never deploy from a Windows
 build (the Netlify Next.js handler breaks); `scripts/netlify-windows/` is the
 manual fallback. Nothing else runs on a schedule.
+The run ends with a check that getfalcon.co/version and app.getfalcon.co/version show
+its commit (`app/version`), so an old version that stays live is a failed run.
 
 `apps/web/middleware.ts` serves the web app on app.getfalcon.co and sends every
 other path there to its `/`, sends getfalcon.co/app, /sign-in and /sign-up to it and
