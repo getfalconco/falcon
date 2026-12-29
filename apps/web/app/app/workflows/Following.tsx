@@ -35,7 +35,7 @@ export function SinceSaid({ period: { since, seen }, run, flow, data }: Props) {
   const enough = judged(run.total);
   return (
     <>
-      <b>{verdictOf(run.total)}</b> {plural(signalsOf(seen), "signal")}
+      <b>{verdictOf(run.total)}</b> {signalsOf(seen).toLocaleString("en-US")} reached an action
       {waiting > 0 && `, ${waiting.toLocaleString("en-US")} waiting`}, {run.open.toLocaleString("en-US")} still open, {plural(run.total.trades, "closed trade")}
       {enough && (
         <>
@@ -70,7 +70,7 @@ export function SinceFacts({ period: { since, seen }, run, flow, data }: Props) 
           {by !== null && Date.parse(timeNow()) > by && ", its data is late"}
         </Fact>
       )}
-      {seen && <Fact label="Signals">{count(signalsOf(seen))}</Fact>}
+      {seen && <Fact label="Reached an action">{count(signalsOf(seen))}</Fact>}
       {waiting > 0 && <Fact label="Waiting">{count(waiting)}</Fact>}
       {notices.length > 0 && <Fact label="Notices">{count(sum("done", notices))}</Fact>}
       {seen && (

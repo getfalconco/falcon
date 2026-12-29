@@ -285,6 +285,14 @@ dialog.panel {
   }
 }
 
+/* What can be done with the company of an event */
+.does {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (max-width: 640px) {
   .caution {
     padding-inline: 14px;

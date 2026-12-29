@@ -60,16 +60,19 @@ export class Stopped extends Error {
 /** So long the server works on a count before it looks after everything else. */
 const TURN = 12;
 
+/** The part of the time that was asked for. */
+export const partOf = ({ before, since, until }: Omit<Question, "flow">, flow: Flow, pack: RealPack): Part =>
+  since === undefined ? (before === undefined ? {} : { before: Date.parse(before) }) : { after: Date.parse(since), to: settledDays(flow, pack), ...(until !== undefined && { until: Date.parse(until) }) };
+
 /** Counts what was asked. All of it together has to be done in time. */
-export async function count({ flow, before, since, until, shown }: Question, pack: RealPack, signal: AbortSignal, longest = LONGEST): Promise<Run<Priced>> {
+export async function count({ flow, shown, ...moments }: Question, pack: RealPack, signal: AbortSignal, longest = LONGEST): Promise<Run<Priced>> {
   const started = performance.now();
   const counted = async (part: Part, most = MOST) => (await inTurns(counting(flow, pack, most, part), started, signal, longest)).run;
-  if (since === undefined) return counted(before === undefined ? {} : { before: Date.parse(before) });
-  const to = settledDays(flow, pack);
-  const part: Part = { after: Date.parse(since), to, ...(until !== undefined && { until: Date.parse(until) }) };
+  const part = partOf(moments, flow, pack);
+  const { to } = part;
   const run = await counted(part);
   const days = pack.days.indexOf(shown ?? "") + 1;
-  if (days === 0 || days > to) return run;
+  if (to === undefined || days === 0 || days > to) return run;
   const { seen } = days === to ? run : await counted({ ...part, to: days }, { trades: 0, others: 0, stopped: 0 });
   return seen ? { ...run, then: seen } : run;
 }

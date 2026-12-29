@@ -1,7 +1,7 @@
 import "server-only";
 import { requireUser, serverClient } from "@/lib/auth/server";
 import { report } from "@/lib/report";
-import { loadTimes } from "../workflows/saved";
+import { tradesOf } from "../my-portfolio";
 import { countTogether } from "../workflows/together-count";
 import type { Later } from "./load";
 import { Empty, ValuationTable, YoursView } from "./parts";
@@ -15,12 +15,12 @@ export async function LaterValuation({ pack, place, f }: Later) {
   return <ValuationTable valuation={valuationOf(pack, place, f, sectors)} />;
 }
 
-/** The reader's own workflows and this company. Whose they are comes from the session alone. */
+/** The reader's own workflows and trades by hand, and this company. Whose they are comes from the session alone. */
 export async function LaterYours({ pack, place, prices }: Later & { prices: boolean }) {
   const yours = await (async () => {
-    const { id } = await requireUser();
-    const times = await loadTimes(serverClient(), id);
-    return yoursOf(times, pack, times.length > 0 ? await countTogether(id, times, pack) : { placed: [] }, place, prices);
+    const user = await requireUser();
+    const times = (await tradesOf(serverClient(), user)).timesIn(pack);
+    return yoursOf(times, pack, times.length > 0 ? await countTogether(user.id, times, pack) : { placed: [] }, place, prices);
   })().catch(async (e) => (await report("Company page, own workflows", e), null));
   return yours ? <YoursView yours={yours} /> : <Empty>Could not count your workflows right now. Reload the page in a moment.</Empty>;
 }

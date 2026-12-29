@@ -18,7 +18,7 @@ import { loadCompany, readShown, tickerIn, type CompanyData } from "./load";
 import { closesOf, lastCloseOf } from "./prices";
 import { CAP, TESTED, fanOf, inTodaysShares, inWords, projectedOf } from "./projection";
 import { FORECAST_WARNING, forecastFor, moveAfter, releasesOf } from "./results";
-import { positionsIn, reactsOf } from "./yours";
+import { positionsIn, reactsOf, yoursOf } from "./yours";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.invalid";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
@@ -334,6 +334,9 @@ test("own positions: what they are worth only with the right to see prices", () 
   const position = { company: 0, side: 1, opened: 5, closed: null, shares: 10, last: 53.31, profit: 77.7 };
   const placed = [{ time: 0, position }, { time: 0, position: { ...position, company: 1 } }, { time: 0, position: { ...position, closed: 9 } }] as unknown as Placed[];
   const times = [{ workflow: "w", name: "Mine" }] as unknown as Time[];
+  const byHand = [{ workflow: "d", name: "You", hand: { company: 0, reason: "x" }, flow: { boxes: [], lines: [] } }] as unknown as Time[];
+  const { positions, reacts, on } = yoursOf(byHand, { days: DAYS, sectors: ["Energy"] }, { placed: placed.slice(0, 1) }, 0, true);
+  assert.deepEqual([positions[0].hand, positions[0].name, reacts, on], [true, "You", [], 0], "a trade by hand is no workflow");
   assert.deepEqual(positionsIn(times, { days: DAYS }, { placed }, 0, false), [{ workflow: "w", name: "Mine", side: "bought", opened: DAYS[5] }]);
   assert.deepEqual(positionsIn(times, { days: DAYS }, { placed }, 0, true), [{ workflow: "w", name: "Mine", side: "bought", opened: DAYS[5], worth: 533, profit: 78 }]);
 });

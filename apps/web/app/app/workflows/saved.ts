@@ -74,8 +74,8 @@ export async function loadWorkflows(db: SupabaseClient, userId: string): Promise
   return rows.map((row) => entryOf(row, times)).sort((a, b) => a.id.localeCompare(b.id, "en"));
 }
 
-/** One time a workflow was on: a version of it, from `since` to `until`, or until now. */
-export type Time = { workflow: string; /** Its latest name. */ name: string; deleted: boolean; version: number; flow: Flow; since: string; until?: string };
+/** One time a workflow was on: a version of it, from `since` to `until`, or until now. `hand`: it is no workflow but a trade by hand (../decisions/store.ts), with the user's own reason. */
+export type Time = { workflow: string; /** Its latest name. */ name: string; deleted: boolean; version: number; flow: Flow; since: string; until?: string; hand?: { company: number; reason: string } };
 
 /**
  * Every time any workflow of a user was on, the first one first, also of deleted workflows and earlier versions. This is

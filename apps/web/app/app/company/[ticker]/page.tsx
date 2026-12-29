@@ -8,6 +8,7 @@ import { report } from "@/lib/report";
 import app from "../../app.module.css";
 import data from "../../data/data.module.css";
 import { guarded } from "../../data/read";
+import Decide from "../../decisions/Decide";
 import Follow from "../../follow/Follow";
 import { followHere } from "../../follow/my-follows";
 import shared from "../../portfolio.module.css";
@@ -71,7 +72,14 @@ async function Content({ params, searchParams }: Props) {
     <Company
       data={shownNow}
       shown={shown}
-      buttons={here && <Follow {...here} atEnd />}
+      buttons={
+        here && (
+          <>
+            {prices && <Decide cik={here.cik} name={here.name} />}
+            <Follow {...here} atEnd />
+          </>
+        )
+      }
       {...(prices &&
         later && {
           valuation: (

@@ -38,7 +38,7 @@ export default function Following({ portfolio: { waiting, coming, next, days } }
               {s.ticker} {coming.day ? `at the open on ${shortDate(coming.day)}` : "at the next open"}
             </b>
             <p>
-              {s.reason.text}. {s.by.name} wants to {s.short ? "short" : "buy"} it, if there is room.
+              {s.by.hand ? `You decided to ${s.short ? "short" : "buy"} it. It is opened then, if there is room.` : `${s.reason.text}. ${s.by.name} wants to ${s.short ? "short" : "buy"} it, if there is room.`}
             </p>
           </li>
         ))}

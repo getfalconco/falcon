@@ -81,7 +81,7 @@ export function YoursView({ yours: { positions, reacts, on } }: { yours: Yours }
       ) : (
         positions.map((p) => (
           <p key={`${p.workflow} ${p.opened}`}>
-            <Link href={`/workflows?id=${encodeURIComponent(p.workflow)}`} prefetch={false}>
+            <Link href={p.hand ? "/decisions" : `/workflows?id=${encodeURIComponent(p.workflow)}`} prefetch={false}>
               {p.name}
             </Link>{" "}
             {p.side} it on {fullDate(p.opened)}

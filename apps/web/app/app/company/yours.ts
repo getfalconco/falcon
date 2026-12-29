@@ -5,7 +5,7 @@ import type { Time } from "../workflows/saved";
 import type { Placed, Together } from "../workflows/together";
 
 /** `worth` and `profit` in dollars, only for those who may see prices. */
-export type Mine = { workflow: string; name: string; side: "bought" | "shorted"; opened: string; worth?: number; profit?: number };
+export type Mine = { /** A trade by hand, no workflow. */ hand?: true; workflow: string; name: string; side: "bought" | "shorted"; opened: string; worth?: number; profit?: number };
 /** `events`: what it waits for, of the things that can happen to this company. `asks`: what it looks at then, before it does something. */
 export type Reacts = { workflow: string; name: string; events: EventType[]; asks: Rule["rule"][] };
 export type Yours = { positions: Mine[]; reacts: Reacts[]; /** How many workflows are on. */ on: number };
@@ -15,6 +15,7 @@ export function positionsIn(times: Time[], pack: Pick<Pack, "days">, { placed }:
     .filter((p: Placed) => p.position.closed === null && p.position.company === company)
     .map(({ time, position: { side, opened, shares, last, profit } }) => ({
       ...{ workflow: times[time].workflow, name: times[time].name, side: side === -1 ? ("shorted" as const) : ("bought" as const), opened: pack.days[opened] },
+      ...(times[time].hand && { hand: true as const }),
       ...(prices && { worth: Math.round(shares * last), profit: Math.round(profit) }),
     }));
 }
@@ -50,7 +51,7 @@ export function reactsOf({ boxes, lines }: Flow, sector: string): { events: Even
 }
 
 export function yoursOf(times: Time[], pack: Pick<Pack, "days" | "sectors">, count: Pick<Together, "placed">, company: number, prices: boolean): Yours {
-  const on = times.filter((t) => t.until === undefined);
+  const on = times.filter((t) => t.until === undefined && !t.hand);
   return {
     positions: positionsIn(times, pack, count, company, prices),
     reacts: on.flatMap((t) => {

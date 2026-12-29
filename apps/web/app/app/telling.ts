@@ -107,7 +107,12 @@ export type Facts = Told & {
   resultsAt: number;
   /** Only those from RULE.sale dollars on that the filing does not mark as planned, oldest first. */
   sales: Sale[];
+  /** Of a trade by hand. */
+  proof?: Proof | null;
 };
+/** Something that a user said would prove a trade by hand wrong, and that has happened. A sentence of its own. */
+export type Proof = { text: string; /** The filing. */ url?: string };
+export const PROVED = "This is what you said would prove you wrong";
 export type Card = { id: string; title: string; text: string; /** The filing it is about. */ url?: string };
 
 export const RULE = {
@@ -130,6 +135,7 @@ export function cardsOf(positions: Facts[], today: number): Card[] {
   const [last] = positions.filter((p) => p.profit <= -WORTH).sort((a, b) => a.profit - b.profit);
   const trade = (p: Facts) => (p.short ? "The short" : "The trade");
   const rules: ((p: Facts) => Omit<Card, "id"> | null)[] = [
+    (p) => (p.proof ? { title: PROVED, text: `${p.proof.text}${p.ends ? ` ${trade(p)} still runs until ${longDate(p.ends)}.` : ""}`, ...(p.proof.url && { url: p.proof.url }) } : null),
     (p) => {
       const gap = p.ends && p.results ? daysBetween(p.ends, p.results) : -1;
       if (gap < 0 || gap > RULE.missed) return null;
