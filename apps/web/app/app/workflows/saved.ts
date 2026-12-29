@@ -83,13 +83,18 @@ export type Time = { workflow: string; /** Its latest name. */ name: string; del
  * which the market never opened is left out, and so is one whose boxes could not be counted.
  */
 export async function loadTimes(db: SupabaseClient, userId: string): Promise<Time[]> {
-  type Full = Omit<TimeRow, "shown"> & { user_id: string; name: string; flow: unknown };
   const [times, rows] = await Promise.all([
-    every<Full>("read when workflows were on", (from, to) => db.from(TIMES).select("user_id, workflow_id, name, version, flow, since, until").eq("user_id", userId).order("since").order("workflow_id").range(from, to)),
+    every<FullTime & { user_id: string }>("read when workflows were on", (from, to) => db.from(TIMES).select("user_id, workflow_id, name, version, flow, since, until").eq("user_id", userId).order("since").order("workflow_id").range(from, to)),
     every<{ id: string }>("read the workflows", (from, to) => db.from(TABLE).select("id").eq("user_id", userId).order("id").range(from, to)),
   ]);
   if (times.some((t) => t.user_id !== userId)) throw new Error("A workflow belongs to another user");
-  const here = new Set(rows.map((r) => r.id));
+  return timesFrom(times, rows.map((r) => r.id));
+}
+
+type FullTime = Omit<TimeRow, "shown"> & { name: string; flow: unknown };
+/** The same from rows that were read already: the job that sends emails has them from a function of its own (lib/emails). `ids`: the workflows that are still there. */
+export function timesFrom(times: FullTime[], ids: string[]): Time[] {
+  const here = new Set(ids);
   return times.flatMap(({ workflow_id: workflow, name, version, flow, ...row }) => {
     const [since, until] = [iso(row.since), row.until === null ? undefined : iso(row.until)];
     const reading = readQuestion(JSON.stringify({ flow }));

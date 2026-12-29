@@ -8,6 +8,10 @@ WORKDIR /app
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/collectors packages/collectors
 COPY packages/data-jobs packages/data-jobs
+# Emails count with the web app's own files (packages/data-jobs/EMAILS.md). They need no package of it.
+COPY apps/web/tsconfig.json apps/web/
+COPY apps/web/app/app apps/web/app/app
+COPY apps/web/lib apps/web/lib
 # --ignore-scripts: the repo's own install script sets up git hooks, which are not here.
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter "@falcon/data-jobs..."
 WORKDIR /app/packages/data-jobs

@@ -1,6 +1,6 @@
 /** Where the server catches an error: a line in its log and, from the live site, a message on Discord. Only for the server. */
 import { alerter, discord, isWay, kindOf, spotOf, type Trouble } from "./alerts";
-import { inTime } from "./auth/client";
+import { inTime } from "./in-time";
 
 export const VERSION = process.env.FALCON_VERSION ?? "development";
 /** So long the page that failed waits for the database to say whether this may be told. */

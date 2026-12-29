@@ -1,4 +1,5 @@
 import { createServerClient, type SetAllCookies } from "@supabase/ssr";
+import { WAIT, inTime } from "../in-time";
 import { mayAsk } from "./limit";
 import { isLocalApp } from "./paths";
 
@@ -20,8 +21,6 @@ export function supabaseFor(host: string | null | undefined, visitor: string | n
 /** What the service itself says when there were too many. */
 const TOO_MANY = () => Response.json({ code: 429, error_code: "over_request_rate_limit", msg: "Too many from this visitor" }, { status: 429 });
 
-const WAIT = 6000;
-
 /**
  * Next keeps answers: `no-store` keeps them out of its cache, and a request with a signal is also not merged with an
  * earlier one for the same address, which would answer "no row yet" again after the row was made.
@@ -30,9 +29,4 @@ export const ask: typeof fetch = (input, init) => fetch(input, { ...init, cache:
 
 export const sessionCookie = (host: string | null | undefined) => ({ path: "/", httpOnly: true, sameSite: "lax", secure: !isLocalApp(host) }) as const;
 
-/** The library tries a refresh again for up to half a minute. Nobody waits that long for a page. */
-export async function inTime<T>(work: Promise<T>, ms = WAIT): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("The sign-in service took too long")), ms)));
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
-}
+export { inTime };
