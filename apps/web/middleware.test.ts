@@ -285,3 +285,89 @@ test("app host: with no testers set only the owner comes in, by the user id wher
     process.env.FALCON_TESTERS = FALCON_TESTERS;
   }
 });
+
+/** Ways to say another host. Netlify may hand on what a visitor writes. */
+const FORGED = ["localhost", "localhost:3000", "127.0.0.1", "app.getfalcon.co:80@evil.example", "app.getfalcon.co/@evil.example", "evil.example", "app.getfalcon.co, evil.example", "app.getfalcon.co.evil.example", "", " "];
+
+test("a forged host never opens a page and never leads to another site", async () => {
+  const { NODE_ENV } = process.env;
+  const env = process.env as Record<string, string | undefined>;
+  // The live site, where nothing is a development server.
+  env.NODE_ENV = "production";
+  try {
+    for (const host of [APP, "getfalcon.co", "x--falcon.netlify.app"]) {
+      for (const forged of FORGED) {
+        for (const path of ["/", ...everyAddress().map((p) => `/app${p === "/" ? "" : p}`), "/account/me", "/xyz"]) {
+          const res = await visit(host, path, { "x-forwarded-host": forged, "x-forwarded-proto": "javascript" });
+          const name = `${host} ${path} as ${JSON.stringify(forged)}`;
+          const to = res.headers.get("location");
+          if (to) assert.ok([APP, "getfalcon.co"].includes(new URL(to).host) && to.startsWith("https://"), `${name}: ${to}`);
+          else if (/^\/(app|account)(\/|$)/.test(path)) assert.fail(`${name} is open`);
+          assert.equal(res.headers.get("x-middleware-rewrite"), null, name);
+        }
+      }
+    }
+  } finally {
+    if (NODE_ENV === undefined) delete env.NODE_ENV;
+    else env.NODE_ENV = NODE_ENV;
+  }
+});
+
+test("a header that says the middleware has run already, or asks for the page's data only, opens nothing", async () => {
+  const again = "middleware:middleware:middleware:middleware:middleware";
+  for (const headers of [{ "x-middleware-subrequest": again }, { RSC: "1", "Next-Router-State-Tree": "%5B%22%22%5D" }, { RSC: "1", "Next-Router-Prefetch": "1" }, { "x-nextjs-data": "1" }] as Record<string, string>[]) {
+    for (const path of everyAddress()) {
+      for (const at of [path, `${path}?_rsc=1`]) assert.equal((await visit(APP, at, headers)).status, 307, `${at} ${JSON.stringify(headers)}`);
+    }
+    assert.equal(await outcome("getfalcon.co", "/app/data", headers), APP_HOME);
+  }
+});
+
+test("no way of writing an address gets past: capitals, doubled and coded slashes, dots", async () => {
+  for (const path of ["/APP", "//app", "/app//data", "/app/", "/%61pp", "/app%2fdata", "/./app/data", "/x/../app/data", "/app;x", "/Events", "/events/", "/data//testers", "/%2e%2e/app"]) {
+    for (const cookie of ["", signedIn(3600, { sub: "s", email: "stranger@example.com" })]) {
+      const res = await visit(APP, path, { cookie });
+      assert.ok(res.headers.get("location")?.startsWith("https://app.getfalcon.co/") || res.headers.get("x-middleware-rewrite")?.endsWith("/account/not-open"), path);
+    }
+  }
+});
+
+test("app host: every answer keeps search engines and caches out", async () => {
+  const cookie = signedIn();
+  for (const path of [...everyAddress(), "/sign-in", "/account", "/xyz", "/sw.js"]) {
+    for (const headers of [{}, { cookie }] as Record<string, string>[]) {
+      const res = await visit(APP, path, headers);
+      assert.equal(res.headers.get("x-robots-tag"), "noindex, nofollow", path);
+      if (path !== "/sw.js") assert.match(res.headers.get("cache-control") ?? "", /no-store/, path);
+    }
+  }
+  assert.equal((await visit("getfalcon.co", "/")).headers.get("x-robots-tag"), null);
+  for (const path of ["/app", "/account/me", "/sign-in", "/login"]) assert.match((await visit("getfalcon.co", path)).headers.get("cache-control") ?? "", /no-store/, path);
+});
+
+test("server actions: none on the site, only short ones on the app host, and never a form with parts", async () => {
+  const post = async (host: string, path: string, headers: Record<string, string>) => (await visit(host, path, headers, "POST")).status;
+  const action = { "next-action": "a".repeat(40), "content-type": "text/plain;charset=UTF-8" };
+  const parts = { "content-type": "Multipart/Form-Data; boundary=x" };
+  for (const host of SITES) for (const headers of [action, parts]) assert.equal(await post(host, "/research", headers), 405, host);
+  for (const path of ["/sign-in", "/", "/account"]) {
+    assert.equal(await post(APP, path, { ...parts, cookie: signedIn() }), 415, path);
+    assert.equal(await post(APP, path, { ...action, "content-length": "20001", cookie: signedIn() }), 413, path);
+    assert.equal(await post(APP, path, { ...action, "content-length": "300", cookie: signedIn() }), 200, path);
+  }
+  // Not an action: its route has a limit of its own.
+  assert.equal(await post(APP, "/feedback", { "content-type": "application/json", "content-length": "1400000", cookie: signedIn() }), 200);
+});
+
+test("app host: invented sessions of one visitor do not use up what the service allows everybody", async () => {
+  const spent = async (ip: string) => {
+    calls = 0;
+    for (let i = 0; i < 40; i++) await visit(APP, "/", { cookie: signedIn(-60), "x-nf-client-connection-ip": ip });
+    return calls;
+  };
+  const most = await spent("203.0.113.20");
+  assert.ok(most <= 15, `${most} questions`);
+  const res = await visit(APP, "/", { cookie: signedIn(-60), "x-nf-client-connection-ip": "203.0.113.20" });
+  assert.deepEqual([res.status, res.headers.get("set-cookie")], [503, null], "told to come back, and not signed out");
+  assert.equal((await visit(APP, "/", { cookie: signedIn(-60), "x-nf-client-connection-ip": "198.51.100.20" })).status, 200);
+});

@@ -10,7 +10,8 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://getfalcon.
 /** The web app's address. */
 export const APP_URL = "https://app.getfalcon.co";
 
-const hostName = (host: string | null | undefined) => (host ?? "").split(":")[0].toLowerCase();
+/** Nothing but a name and a port, as in "app.localhost:3000": a header can also hold "app.getfalcon.co:80@evil.com". */
+const hostName = (host: string | null | undefined) => /^([a-z0-9.-]+)(:\d{1,5})?$/i.exec(host ?? "")?.[1].toLowerCase() ?? "";
 
 /** True for app.getfalcon.co and app.localhost (any port). */
 export function isAppHost(host: string | null | undefined): boolean {

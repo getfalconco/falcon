@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { APP_URL, SITE_URL, isAdminHost, isAppHost, isLocalHost } from "./lib/app-host";
-import { AUTH_PAGES, appOrigin } from "./lib/auth/paths";
+import { AUTH_PAGES, appOrigin, hostOf } from "./lib/auth/paths";
 import { withSession } from "./lib/auth/session";
 
 /** The web app's pages in app/app, by the address visitors see on the app host. All of them need an account. */
@@ -62,15 +62,42 @@ const RETIRED = /^\/(sign-in|sign-up|login|signup|welcome|early-access|membershi
  */
 const APP_HOST_FILE = /^\/(sw\.js$|version$|brand\/|cursors\/)/;
 
-/** Temporary (307) on purpose: browsers must not remember it, these addresses may be used again. */
-const redirect = (url: string) => NextResponse.redirect(url, 307);
+/** Temporary (307) on purpose: browsers must not remember it, these addresses may be used again. No cache may keep it either. */
+const redirect = (url: string) => NextResponse.redirect(url, { status: 307, headers: { "Cache-Control": "no-store" } });
+
+/** What our forms send to a server action is a few words. */
+const MOST_BYTES = 20_000;
+
+/**
+ * Next.js reads what is posted to a page before the page or the action can say no, and version 14 can be kept busy with
+ * that. So what no page of ours sends is refused here: the site has no actions at all, and those of the app come as
+ * short text and never as a form with parts.
+ */
+function refused(request: NextRequest, onApp: boolean): number | null {
+  if (request.method !== "POST") return null;
+  const parts = /^\s*multipart\//i.test(request.headers.get("content-type") ?? "");
+  const action = request.headers.has("next-action");
+  if (!onApp) return parts || action ? 405 : null;
+  if (parts) return 415;
+  return action && !(Number(request.headers.get("content-length") ?? 0) <= MOST_BYTES) ? 413 : null;
+}
 
 export async function middleware(request: NextRequest) {
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  const { pathname, protocol } = request.nextUrl;
+  const response = await respond(request);
+  // No search engine shows anything of the app: also said for redirects, routes and files, which have no page to say it.
+  if (isAppHost(hostOf(request.headers))) response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  return response;
+}
+
+async function respond(request: NextRequest): Promise<NextResponse> {
+  const host = hostOf(request.headers);
+  const { pathname } = request.nextUrl;
 
   // The admin is gone: nothing lives on its host. Next answers its 404 page with a 404 status.
   if (isAdminHost(host)) return NextResponse.rewrite(new URL("/404", request.url));
+
+  const no = refused(request, isAppHost(host));
+  if (no) return new NextResponse(null, { status: no, headers: { "Cache-Control": "no-store" } });
 
   // The app host has only the app's pages, for those who are signed in, and the sign-in pages. The marketing pages and
   // the old app's addresses lead to the first of them. Only this host does anything about sessions.
@@ -79,13 +106,12 @@ export async function middleware(request: NextRequest) {
     const page = pageOf(pathname);
     if (page) return withSession(request, { page, open: false, origin: appOrigin(host) });
     if (Object.hasOwn(AUTH_PAGES, pathname)) return withSession(request, { page: AUTH_PAGES[pathname], open: true, origin: appOrigin(host) });
-    // From the Host header: request.url names the server's own address, not the visitor's.
-    const scheme = request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? protocol.replace(":", "");
-    return redirect(`${scheme}://${host}/`);
+    return redirect(`${appOrigin(host)}/`);
   }
 
   if (APP_PATH.test(pathname)) {
-    return isLocalHost(host) && [...APP_PAGES.values()].includes(pathname) ? NextResponse.next() : redirect(`${APP_URL}/`);
+    // Not on the live site, where a header could say that it is a development server.
+    return process.env.NODE_ENV !== "production" && isLocalHost(host) && [...APP_PAGES.values()].includes(pathname) ? NextResponse.next() : redirect(`${APP_URL}/`);
   }
 
   if (ACCOUNT_PATH.test(pathname)) return redirect(`${APP_URL}/`);
