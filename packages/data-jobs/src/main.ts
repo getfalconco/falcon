@@ -22,6 +22,13 @@
  * Once, before `daily` can go on with it: that folder with its cache into the private bucket, and the pack named for the pages.
  *
  *   ... pack-seed [--out ...]
+ *
+ * What companies earned, spent, have and owe (financials.ts). The first time it reads SEC's files since 2021, one after the
+ * other: about 3.5 GB and half an hour, on a disk with 3 GB free. From then on `pack` and `daily` go on with it. Then its part of
+ * the cache into the private bucket, at an hour when no `daily` runs; the rest of the bucket stays as it is.
+ *
+ *   ... financials [--out ...]
+ *   ... financials-seed [--out ...]
  */
 
 import fs from "node:fs";
@@ -29,9 +36,10 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { DatabentoClient, loadEnvFile } from "@falcon/collectors";
 import { discord } from "./alerts.ts";
-import { newYork } from "./calendar.ts";
+import { addDays, newYork } from "./calendar.ts";
 import { companyRows, facts, type CikMap } from "./companies.ts";
 import { connect } from "./db.ts";
+import { FINANCIALS, isKept, makeFinancials } from "./financials.ts";
 import { backfill, companyList, copyPrices, copyReleases, dryRun, fillDays, priceGaps } from "./import.ts";
 import { runDaily, runEvents, type Deps } from "./jobs.ts";
 import { LOGINS, newLogin } from "./login.ts";
@@ -58,8 +66,16 @@ async function main(): Promise<void> {
   const command = positionals[0] ?? "";
   const folder = path.resolve(values.out ?? path.join(import.meta.dirname, "../../../apps/web/.data/workflows"));
   if (command === "pack") return void (await buildPack({ databaseUrl: need("FALCON_READER_DATABASE_URL"), out: folder, keepPrices: !values.full, pricesOnly: values["prices-only"], log }));
+  if (command === "financials") {
+    const { companies, benchmark } = JSON.parse(fs.readFileSync(path.join(folder, "pack.json"), "utf8")) as { companies: { cik: number[] }; benchmark: number };
+    return makeFinancials(path.join(folder, "cache", "balance"), new Set(companies.cik.filter((_, i) => i !== benchmark)), path.join(folder, FINANCIALS), addDays(newYork(Date.now()).date, -1), log);
+  }
+  if (command === "financials-seed") {
+    const kept = await keepCache(packStore(need("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"), need("SUPABASE_SERVICE_ROLE_KEY")), path.join(folder, "cache"), isKept);
+    return log(`${kept.files} files of the financials sent, ${Math.round(kept.bytes / 1e6)} MB`);
+  }
   const byHand = BY_HAND.includes(command);
-  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, pack-seed, ${BY_HAND.join(", ")}`);
+  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, pack-seed, financials, financials-seed, ${BY_HAND.join(", ")}`);
 
   // Somebody is watching a command run by hand: its messages stay on the screen.
   const send = byHand || command === "check" || command === "pack-seed" ? async (text: string) => log(text) : discord(need("ALERTS_DISCORD_WEBHOOK_URL"));
