@@ -22,7 +22,7 @@ import { supabaseStore, type RawStore } from "./raw.ts";
 
 export const BUCKET = "workflow-packs";
 /** The files of a pack. pack.json names the build. */
-const FILES = ["pack.json", "prices.bin", "events.json", "judged.json", "insider.json", "upcoming.json", "buyback.json", "balance.json", "splits.json", "PACK.md"];
+const FILES = ["pack.json", "prices.bin", "events.json", "judged.json", "insider.json", "upcoming.json", "buyback.json", "balance.json", "financials.bin", "splits.json", "PACK.md"];
 /** A page that did not ask for so long gets the next pack instead. */
 const LINK_DAYS = 30;
 const KEEP_PACKS = 2;
@@ -87,13 +87,14 @@ export async function fetchCache(store: PackStore, dir: string, want: (name: str
   return true;
 }
 
-/** Keeps what changed in `dir`. The list is written after all files, and what it no longer names goes last. */
-export async function keepCache(store: PackStore, dir: string): Promise<{ files: number; bytes: number }> {
+/** Keeps what changed in `dir`. The list is written after all files, and what it no longer names goes last. With `only` these files are added and all others stay as they are. */
+export async function keepCache(store: PackStore, dir: string, only?: (name: string) => boolean): Promise<{ files: number; bytes: number }> {
   const before = (await readList(store)) ?? {};
   const had = new Set(Object.values(before).map((f) => f.sha256));
-  const list: Listed = {};
+  const list: Listed = only ? { ...before } : {};
   const sent = { files: 0, bytes: 0 };
   for (const name of filesIn(dir)) {
+    if (only && !only(name)) continue;
     const body = fs.readFileSync(path.join(dir, name));
     const sha256 = sha(body);
     list[name] = { sha256, bytes: body.length };

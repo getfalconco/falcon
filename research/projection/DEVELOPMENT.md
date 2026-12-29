@@ -1,6 +1,6 @@
 # Falcon projection: the development period
 
-Start days from 6 January to 29 September 2025, by the rules of [PLAN.md](PLAN.md). The final period has not been opened. These are results on the period on which the free things were chosen, so they say little about how good version 1 is. All numbers: `development.json`.
+Start days from 6 January to 29 September 2025, by the rules of [PLAN.md](PLAN.md). These are results on the period on which the free things were chosen, so they say little about how good version 1 is. All numbers: `development.json`.
 
 ## What was decided
 
@@ -38,7 +38,21 @@ Of the stocks and days with a price: below $1 15,628, too few sessions 6,155, fu
 
 ## Version 2
 
-Written and tested on invented values. Not fitted yet: valuation, sales growth, margins and net cash come from Task 1. Fit it with `develop2`, then freeze both.
+Fitted with version 1 as it is above. `development-v2.json` has all numbers.
+
+| Feature | known for | weight |
+|---|---|---|
+| Trend of the last year without the last month | 100% | 0.168 |
+| Net cash | 50% | 0.091 |
+| Sales growth | 51% | 0.079 |
+| Valuation | 62% | 0.058 |
+| Change of margins | 45% | -0.019 |
+| Insider buying | 86% | 0.018 |
+| Reaction to the last results | 66% | 0.012 |
+
+- A weight is how many widths the middle moves from the lowest to the highest stock of a day. Penalty 0.03, the best of seven: the losses lie between 0.08336 and 0.08347.
+- **Loss 0.08336 against 0.08351 of version 1:** lower by 0.00015, 90% interval from -0.00031 to +0.00002. It holds 50.0% and 79.8%. It was better in six months and worse in three (April to June).
+- **Why figures are unknown** (27 May 2025, 4,513 stocks): 768 foreign companies are left out, 412 are not in the file of figures, for 613 the number of shares is not known, and banks and insurers (448) have no sales or debt by rule. 403 of the 412 left the market later, so version 2 knows less about those that left than about those that stayed.
 
 ## More years of prices (dry run of 29 December 2026, nothing bought)
 

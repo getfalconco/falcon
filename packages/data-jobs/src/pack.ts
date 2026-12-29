@@ -13,6 +13,7 @@ import path from "node:path";
 import pg from "pg";
 import { addDays, closeMinute, newYork, nyInstant, OPEN_MINUTE, sessionOnOrAfter, sessions } from "./calendar.ts";
 import { balances, readBalances, type Balance } from "./balance.ts";
+import { FINANCIALS, financialsBeside, writeFinancials } from "./financials.ts";
 import { buybackIn, outstandingOn, readBuybackDocs, readShares, settle, type Buyback, type Doc, type Shares } from "./buyback.ts";
 import { ROLES, insidersIn, joined, knownAt, quarterTables, readQuarters, readSingles, type Insider } from "./insider.ts";
 import { expectations, sessionPlaces, withComing } from "./expected.ts";
@@ -539,9 +540,14 @@ export async function buildPack(o: PackOptions): Promise<Built> {
     log(`${programs.rows.length} buyback programs; left out: ${Object.entries(programs.out).map(([reason, n]) => `${n} ${reason}`).join(", ")}`);
     return programs.file;
   });
+  /** The last day whose reports the financials have, once their folder was made by hand. */
+  let figures: string | null = null;
   await kind("balance", "rule:debt", async () => {
-    const got = await readBalances(path.join(cache, "balance"), listedNow, addDays(today, -1), log);
+    const dir = path.join(cache, "balance");
+    const beside = financialsBeside(dir);
+    const got = await readBalances(dir, listedNow, addDays(today, -1), log, beside ?? undefined);
     problem("balance", got.problem);
+    if (beside) figures = got.through;
     const known = balanceFile(balances(got.sheets, got.reports, got.notes), companies, got.through);
     log(`${known.at.length} reports with a balance sheet; both figures in ${known.debt.filter((d, i) => d !== null && known.cash[i] !== null).length}`);
     return known;
@@ -555,6 +561,17 @@ export async function buildPack(o: PackOptions): Promise<Built> {
     if (text) put(path.join(out, `${name}.json`), text);
     else fs.rmSync(path.join(out, `${name}.json`), { force: true });
   }
+  // After the pack's own files are let go of nothing else needs the memory at the same time.
+  if (figures) {
+    try {
+      put(path.join(out, FINANCIALS), writeFinancials(path.join(cache, "balance"), listedNow, built, figures, log));
+      through.financials = figures;
+    } catch (err) {
+      through.financials = null;
+      problem("financials", why(err));
+    }
+  }
+  if (!through.financials) fs.rmSync(path.join(out, FINANCIALS), { force: true });
   put(path.join(out, "PACK.md"), fs.readFileSync(path.join(import.meta.dirname, "../PACK.md"), "utf8") + splitReport(report));
   put(path.join(out, "splits.json"), JSON.stringify({ built, rows: report }, null, 1));
   const column = <K extends keyof Company>(k: K) => companies.map((c) => c[k]);

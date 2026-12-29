@@ -8,11 +8,11 @@ import type { Shares } from "../src/buyback.ts";
 import { sessions } from "../src/calendar.ts";
 import { cutAt, printed, withOutside, type Market } from "../src/market.ts";
 import { layOut, type PriceRow } from "../src/pack.ts";
-import { FEATURES, figureFeatures, insidersOf, moved, ranksOf, reactionOf, ridge, shiftOf, type Weights } from "../src/projection-v2.ts";
+import { FEATURES, figureFeatures, figuresAt, insidersOf, moved, ranksOf, reactionOf, ridge, shiftOf, type FigureRow, type Filings, type Known, type Weights, withRanks } from "../src/projection-v2.ts";
 import { below, freeze, freezeDay, hashOf, movesOf, ownWidth, plain, pulled, run, SIZES, usualWidths, type Inputs, type Params } from "../src/projection.ts";
 import { rateBefore, ratesIn } from "../src/treasury.ts";
 import { checkDays, openFinal, openPeriod, startDays } from "../scripts/projection/guard.ts";
-import { buildRows, dice, fitV2, interval, judge, leftOut, lossesOf, measure, outcomeOf, pinball, pointsOf, saidByA, saidByB, saidByV1, shapeOf, TRIED, type Row } from "../scripts/projection/study.ts";
+import { buildRows, dice, fitV2, interval, judge, leftOut, lossesOf, measure, outcomeOf, pinball, pointsOf, saidByA, saidByB, saidByV1, saidByV2, shapeOf, TRIED, type Row } from "../scripts/projection/study.ts";
 
 // Invented prices of invented companies.
 const DAYS = sessions("2024-07-01", "2026-03-31");
@@ -267,6 +267,28 @@ describe("projection, version 2", () => {
     assert.deepEqual(Object.values(figureFeatures(null, 200)), [null, null, null, null]);
   });
 
+  it("adds up four quarters of the last report known at the moment, never a later one", async () => {
+    const { known } = (await import(new URL("../../../apps/web/lib/falcon/financials.ts", import.meta.url).href)) as { known: Known };
+    const day = (s: string) => Date.parse(s);
+    const ends = ["2023-06-30", "2023-09-30", "2023-12-31", "2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31", "2025-03-31"];
+    const row = (figure: string, end: string, value: number, more: Partial<FigureRow> = {}): FigureRow => ({ figure, end, months: 3, value, currency: "USD", at: day(end) + 40 * 86_400_000, ...more });
+    const f: Filings = {
+      foreign: false,
+      reports: ends.map((end) => ({ end, at: day(end) + 40 * 86_400_000 })),
+      rows: [...ends.flatMap((end, i) => [row("revenue", end, 10 + i), row("netIncome", end, 1)]), row("operatingIncome", "2025-03-31", 9, { months: 12 }), row("cash", "2025-03-31", 5, { months: 0 }), row("debt", "2024-12-31", 7, { months: 0 })],
+    };
+    const at = day("2025-06-02T20:00:00Z") / 1000;
+    const now = figuresAt(f, at, known);
+    // Debt was only in the report before: not known. Operating income is there as a year.
+    assert.deepEqual(now, { sales: 62, salesBefore: 46, operatingIncome: 9, operatingIncomeBefore: null, netIncome: 4, cash: 5, debt: null });
+    const later = { ...f, reports: [...f.reports, { end: "2025-06-30", at: at * 1000 }], rows: [...f.rows, row("revenue", "2025-03-31", 1e9, { at: at * 1000 }), row("revenue", "2025-06-30", 1e9, { at: at * 1000 + 1 })] };
+    assert.deepEqual(figuresAt(later, at, known), now);
+    assert.equal(figuresAt({ ...f, foreign: true }, at, known), null);
+    assert.equal(figuresAt({ ...f, rows: f.rows.map((r) => ({ ...r, currency: "EUR" })) }, at, known)!.sales, null);
+    assert.equal(figuresAt(f, day("2025-12-01") / 1000, known), null);
+    assert.equal(figuresAt(null, at, known), null);
+  });
+
   it("counts insiders and results only up to the day", () => {
     const bought = new Map([[1, [{ at: 10, value: 5 }, { at: 20, value: 7 }, { at: 31, value: 1000 }]]]);
     assert.equal(insidersOf(bought, 1, 10, 30, 100), 0.07);
@@ -295,6 +317,26 @@ describe("projection, version 2", () => {
     assert.deepEqual(row(1), row(1e12));
     // Only company 1 has a market value: its sales grew least of all.
     assert.equal(row(1)[2], -0.5);
+  });
+
+  it("gives a stock the ranks and the points in the daily job that it had in the test", () => {
+    const m = marketOf([{ cik: 1 }, { cik: 2, name: "Invented Acquisition Corp." }, ...others]);
+    const signals = {
+      financials: (cik: number) => ({ sales: 100 + cik, salesBefore: 100, operatingIncome: 1, operatingIncomeBefore: 2, netIncome: 5, cash: 1, debt: 2 }),
+      bought: new Map([[1, [{ at: Date.parse(`${DAYS[D - 3]}T21:00:00Z`) / 1000, value: 1e6 }]]]), releases: new Map(), closes: DAYS.map((d) => Date.parse(`${d}T21:00:00Z`) / 1000),
+    };
+    const inputs = withRanks(m, D, freezeDay(m, D, shares, rates, params), shares, signals);
+    assert.deepEqual(inputs.find((i) => i.cik === 2)!.ranks, {});
+    const { rows } = buildRows(m, [DAYS[D]!], shares, rates, { ...signals, gone: new Set() }, null);
+    assert.equal(rows.length, inputs.length - 1);
+    for (const r of rows) assert.deepEqual(FEATURES.map((f) => inputs.find((i) => i.cik === r.cik)!.ranks![f]), r.ranks);
+    const model = moved(params, { ...weights, "sales growth": 0.3 });
+    const i = inputs.find((x) => x.cik === 1)!;
+    const got = run(model, i);
+    const said = saidByV2(rows, saidByV1(rows, params), () => ({ ...weights, "sales growth": 0.3 }));
+    const k = rows.findIndex((r) => r.cik === 1);
+    assert.ok("months3" in got && Math.abs(got.months3.p50 / i.closes.at(-1)! - Math.exp(said.middle[k]!)) < 1e-12);
+    assert.ok("none" in model.project(inputs.find((x) => x.cik === 2)!));
   });
 
   it("finds a feature that matters, and the verdict lets it replace version 1 only when it is clearly better", () => {

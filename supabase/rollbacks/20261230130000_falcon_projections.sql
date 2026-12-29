@@ -5,7 +5,7 @@
 
 begin;
 
-drop function if exists falcon.projection_record(), falcon.verify_projections(), falcon.lock_projections(text, text, date, jsonb, jsonb), falcon.projection_key(text, text, date), falcon.projection_now();
+drop function if exists falcon.projection_record(), falcon.verify_projections(), falcon.lock_projections(date, jsonb, jsonb), falcon.projection_key(date), falcon.projection_now();
 drop table if exists falcon.projection_results;
 drop function if exists falcon.projection_text(falcon.projections);
 drop table if exists falcon.projections;

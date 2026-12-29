@@ -25,7 +25,7 @@ import { buySnapshots, snapshotReady, type OptionsDeps } from "./options.ts";
 import { readShares } from "./buyback.ts";
 import { readMarket } from "./market.ts";
 import { buySession, confirmSplits, markSplits, newestPrices } from "./prices.ts";
-import { dueWork, lockWeek, projectDay, settleWeek, writeMissed } from "./projection-locks.ts";
+import { dueWork, lockWeek, projectDay, settleWeek, SIGNAL_FILES, signalsIn, writeMissed } from "./projection-locks.ts";
 import { assertKept, paidClient, type Purchases, type RawStore } from "./raw.ts";
 import { openDays, withRun, type Job, type RunCounts } from "./runs.ts";
 import { readRates, type Rates } from "./treasury.ts";
@@ -245,14 +245,14 @@ export async function runProjection(d: Deps): Promise<void> {
   const pack = (await d.db.query(`select last_day::text as day, folder, files from falcon.packs order by built desc limit 1`))[0] as { day: string; folder: string; files: PackFile[] } | undefined;
   if (!pack) return;
   const due = await dueWork(d.db, pack.day, now);
-  for (const week of due.missed) {
-    await writeMissed(d.db, week);
-    await tell(d, () => alertMissed(d.db, "projection", week.day, "Its week is over, so it stays without projections.", d.send));
+  for (const day of due.missed) {
+    await writeMissed(d.db, day);
+    await tell(d, () => alertMissed(d.db, "projection", day, "Its week is over, so it stays without projections.", d.send));
   }
   // Once for each pack: a stock without a price today has none an hour later.
   if ((!due.lock && !due.settle.length) || !(await openDays(d.db, "projection", [pack.day])).length) return;
   if ((await d.db.query(`select count(*)::int as n from falcon.runs where job = 'projection' and status = 'failed' and started_at > now() - interval '20 hours'`))[0]!.n >= PROJECTION_TRIES) return;
-  await withRun(d.db, "projection", pack.day, async ({ counts }) => {
+  await withRun(d.db, "projection", pack.day, async ({ id, counts }) => {
     const { store } = d.pack!;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "projection-"));
     const note = (text: string) => (counts.note = counts.note ? `${counts.note}; ${text}` : text);
@@ -260,17 +260,19 @@ export async function runProjection(d: Deps): Promise<void> {
       await fetchPack(store, pack, ["pack.json", "prices.bin"], dir);
       const market = readMarket(dir);
       if (due.lock) {
-        const { day, models } = due.lock;
+        const day = due.lock;
         await fetchCache(store, path.join(dir, "cache"), (name) => name.startsWith("shares/"));
         const shares = await readShares(path.join(dir, "cache", "shares"), day, false);
         if (!shares.size) throw new Error("the numbers of shares are not among the kept files");
         const rates = await (d.rates ?? readRates)(path.join(dir, "rates"), Number(addDays(day, -10).slice(0, 4)), day);
-        for (const model of models) {
-          const stocks = projectDay(market, day, shares, rates, model);
-          const seq = await lockWeek(d.db, model, day, stocks);
-          if (seq !== null) counts.rowsSaved += stocks.length;
-          note(seq === null ? `${day} was locked already` : `${stocks.filter((s) => !s.reason).length} of ${stocks.length} stocks with a projection locked for ${day}`);
-        }
+        await fetchPack(store, pack, SIGNAL_FILES.filter((name) => pack.files.some((f) => f.name === name)), dir);
+        const signals = await signalsIn(dir, day);
+        const week = projectDay(market, day, shares, rates, typeof signals === "string" ? null : signals);
+        const seq = await lockWeek(d.db, week);
+        if (seq !== null) counts.rowsSaved += week.stocks.length;
+        note(seq === null ? `${day} was locked already` : `${week.stocks.filter((s) => !s.reason).length} of ${week.stocks.length} stocks with a projection locked for ${day}`);
+        // A week is locked once, so this is said once for each.
+        if (seq !== null && typeof signals === "string") await tell(d, () => sendFor(d.db, id, "projection-v1-only", `Falcon data: only version 1 of the projections is locked for the week of ${day}, version 2 is not. ${signals}`, d.send));
       }
       for (const week of due.settle) {
         const { saved, waiting } = await settleWeek(d.db, market, week);
