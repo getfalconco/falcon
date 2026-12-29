@@ -16,13 +16,19 @@ const APP_PAGES = new Map([
   ["/workflows", "/app/workflows"],
   // Not a page: counts a workflow on the server's price data. Only answers POST.
   ["/workflows/run", "/app/workflows/run"],
+  // Not a page: why the signals of one led to no trade. Only answers POST.
+  ["/workflows/skipped", "/app/workflows/skipped"],
   // Not a page: gives, saves and deletes the workflows of the account.
   ["/workflows/save", "/app/workflows/save"],
+  // Only for those who may see what comes from prices: the page itself checks that.
+  ["/projection", "/app/projection"],
   ["/events", "/app/events"],
   // Not a page: how many events are newer than the ones on the page.
   ["/events/new", "/app/events/new"],
   // Not a page: what came after past events of one kind. Only for those who may see what comes from prices.
   ["/events/after", "/app/events/after"],
+  // Not a page: why the signals of all workflows of the account led to no trade.
+  ["/skipped", "/app/skipped"],
   // Trades that somebody decided on by hand.
   ["/decisions", "/app/decisions"],
   // Not a page: keeps one, and what is added to it afterwards. Only answers POST.
@@ -31,6 +37,8 @@ const APP_PAGES = new Map([
   ["/search", "/app/search"],
   // Not a page: follows a company, or no longer. Only answers POST.
   ["/follow", "/app/follow"],
+  // Not a page: the first questions of a new account, and the past of the ready workflow for the answers.
+  ["/first", "/app/first"],
   // Not pages, and they only answer POST: what somebody wrote with the Feedback button, what was used, and an error in the browser.
   ["/feedback", "/app/feedback"],
   ["/usage", "/app/usage"],

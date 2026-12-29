@@ -5,11 +5,13 @@ import { test } from "node:test";
 import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RULES } from "./engine";
+import { countAll, pageOf } from "./skipped/count";
 import { emptyOverview, overviewOf, rateIn, type Overview } from "./overview";
 import { packOf, sampleData } from "./workflows/fixtures/invented";
 import { DAYS, HOUR, at, flow, small } from "./workflows/fixtures/small";
 import type { Body, TradeBox } from "./workflows/model";
 import type { Pack } from "./workflows/pack";
+import type { RealPack } from "./workflows/pack-files";
 import type { Time } from "./workflows/saved";
 import { together, type Rate, type Together } from "./workflows/together";
 
@@ -46,13 +48,13 @@ const sample = (): Time[] => [
 ];
 
 const render = async (portfolio: Overview) => {
-  const [{ default: PortfolioOverview }, { default: EmptyPortfolio }, { default: TradeLog, logOf, passedLog }] = await Promise.all([import("./PortfolioOverview"), import("./EmptyPortfolio"), import("./TradeLog")]);
+  const [{ default: PortfolioOverview }, { default: EmptyPortfolio }, { default: TradeLog, logOf }] = await Promise.all([import("./PortfolioOverview"), import("./EmptyPortfolio"), import("./TradeLog")]);
   // Without a day there is no chart, and the page is the empty one.
   const chart = portfolio.days.length > 0;
   return {
     page: chart ? renderToStaticMarkup(createElement(PortfolioOverview, { portfolio, analyst: false })) : "",
     empty: renderToStaticMarkup(createElement(EmptyPortfolio, { portfolio })),
-    log: renderToStaticMarkup(createElement(TradeLog, { log: logOf(portfolio) })) + renderToStaticMarkup(createElement(TradeLog, { log: passedLog(portfolio.passed) })),
+    log: renderToStaticMarkup(createElement(TradeLog, { log: logOf(portfolio) })),
     logged: logOf(portfolio),
   };
 };
@@ -124,8 +126,7 @@ test("no price and no number of shares is sent to the browser, for the owner and
     const of = ["by", "id", "name", "reason", "short", "ticker"];
     assert.deepEqual(fields(p.positions).filter((k) => !["early", "results", "staleSince"].includes(k)), [...of, "day", "days", "ends", "invested", ...(owner ? ["line"] : []), "opened", "profit", "share", "value"].sort());
     assert.deepEqual(fields(p.closed), [...of, "closed", "costs", "invested", "note", "opened", "profit", "share"].sort());
-    assert.deepEqual(fields(p.passed), [...of, "day", "note"].sort());
-    assert.deepEqual(fields([p]), ["cards", "cash", "closed", "closedCount", "coming", "corrected", "days", "invested", "lastDay", "lines", "next", "notes", "passed", "passedCount", "positions", "said", "sources", "value", "waiting"]);
+    assert.deepEqual(fields([p]), ["cards", "cash", "closed", "closedCount", "coming", "corrected", "days", "everOn", "invested", "lastDay", "lines", "next", "notes", "positions", "said", "sources", "value", "waiting"]);
     // What is said in words has whole dollars, of positions that are on the page and of the filings' own amounts.
     assert.deepEqual([fields(p.said.flat()), fields(p.cards), fields(p.sources.parts), fields([p.sources]), fields(Object.values(p.notes).flat())].map((x) => x.join(" ")), ["text tone", "id text title", "amount id label name", "parts total without", "date text"]);
     assert.doesNotMatch(JSON.stringify([p.said, p.cards.map((c) => c.text.replace(/[\d.]+%/g, "")), p.sources]), /\d\.\d/);
@@ -200,30 +201,30 @@ test("results and officers' sales: on the chart while held, in the cards, and al
   assert.deepEqual(card, { id: "trade 0", title: "The CFO sold, and the filing does not call it planned", text: "It was $522,960, filed on June 4.", url: "https://www.sec.gov/Archives/AAA" });
 });
 
-test("the trade log: every trade twice, when it was opened and when it ended, and the signals without one apart", async () => {
+test("the trade log: every trade twice, when it was opened and when it ended", async () => {
   const p = viewOf(sample(), pack);
   const { logged, log } = await render(p);
   assert.equal(logged.length, p.positions.length + 2 * p.closed.length);
   assert.equal(new Set(logged.map((t) => t.id)).size, logged.length);
   assert.deepEqual(logged.map((t) => t.day), logged.map((t) => t.day).sort().reverse());
-  assert.equal(log.match(/<tr/g)!.length, logged.length + 1 + p.passed.length + 1);
-  assert.ok(p.passed.length > 0);
+  assert.equal(log.match(/<tr/g)!.length, logged.length + 1);
 });
 
-test("a signal on a stock that another workflow has says whose it is", () => {
+test("a signal on a stock that another workflow has says whose it is", async () => {
   const market = small([["AAA", at(0, 8)], ["AAA", at(1, 8), "late"]]);
-  const p = viewOf([time("Write-downs", flow({ e: E, a: BUY }, "ea"), at(0, 1)), time("Late ones", flow({ e: L, a: { ...BUY, do: "short" } }, "ea"), at(0, 2))], market);
-  assert.deepEqual(p.passed.map((s) => [s.ticker, s.short, s.day, s.note]), [["AAA", true, DAYS[2], "Already long this stock: Write-downs opened it"]]);
+  const times = [time("Write-downs", flow({ e: E, a: BUY }, "ea"), at(0, 1)), time("Late ones", flow({ e: L, a: { ...BUY, do: "short" } }, "ea"), at(0, 2))];
+  const { rows } = pageOf(await countAll("me", times, market as RealPack), market, {}, false);
+  assert.deepEqual(rows.map((r) => [r.ticker, r.by, r.day, r.text]), [["AAA", "Late ones", DAYS[1], "Already long this stock: Write-downs opened it"]]);
 });
 
-test("before any workflow is on: all the money, and two ways to begin", async () => {
+test("before any workflow is on: all the money, and the place for what can be done first", async () => {
   const p = emptyOverview(NOW);
   assert.deepEqual([p.value, p.cash, p.days, p.positions, p.closed, p.waiting], [100_000, 100_000, [], [], [], []]);
   const { empty } = await render(p);
   const text = textOf(empty);
   assert.match(text, /Portfolio \$100,000 \.00 All of it is cash, and virtual money\. Your line starts with the first trade\./);
-  assert.deepEqual(empty.match(/href="[^"]*"/g), ['href="/workflows"', 'href="/workflows"']);
-  assert.match(text, /Turn on a workflow .* Start from an example/);
+  // That comes from first/First.tsx (first/first.test.ts).
+  assert.equal(empty.match(/href="[^"]*"/g), null);
   assert.doesNotMatch(text, /[—–·]/);
 });
 

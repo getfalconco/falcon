@@ -19,6 +19,7 @@ import Rail from "./Rail";
 import Shapes from "./Shapes";
 import { AccountProvider } from "./SignOut";
 import TopBar from "./TopBar";
+import Welcome from "./Welcome";
 import { decisionsAreFor } from "./decisions/my-decisions";
 import Usage from "./usage/Usage";
 
@@ -56,11 +57,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // The page says so itself, but by then its shapes are on their way, and with them that all is well.
   const prices = maySeePrices(user, process.env);
   const path = headers().get(PATH_HEADER) ?? "";
-  if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!prices && /^\/decisions(\/|\?|$)/.test(path))) notFound();
+  if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!prices && /^\/(decisions|projection)(\/|\?|$)/.test(path))) notFound();
   return (
     <AccountProvider email={user.email} owner={owner} prices={prices} decisions={decisions} emailsOff={off} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>
-        <Going rail={<Rail />} topBar={<TopBar />}>
+        <Going
+          rail={<Rail />}
+          topBar={
+            <>
+              <TopBar />
+              <Welcome />
+            </>
+          }
+        >
           {/* Not a loading.tsx: that one is new with every page, and React then holds the page back for up to half a second so that it does not flicker. */}
           <Suspense fallback={<Shapes />}>{children}</Suspense>
         </Going>

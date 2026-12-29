@@ -91,7 +91,7 @@ async function strongAt(query: Query, ciks: string[], from: number, now: number)
 
 function countAll(times: Time[], pack: FilesPack, from: number) {
   const heard: Heard = { from, notices: [], skipped: [] };
-  const work = together(times, pack, undefined, heard);
+  const work = together(times, pack, undefined, undefined, heard);
   const began = Date.now();
   for (;;) {
     const { done, value } = work.next();

@@ -55,7 +55,7 @@ const files = (dir: string, name: RegExp): string[] => readdirSync(dir, { withFi
 const load = (file: string) => require(`${process.cwd()}/${file}`) as Record<string, unknown>;
 const OWNERS = /^app\/app\/data\//;
 /** All of it is worked out from prices, which is the owner's until FALCON_PRICE_VIEWS says otherwise (lib/auth/price-views.ts). */
-const PRICED = /^app\/app\/decisions\//;
+const PRICED = /^app\/app\/(decisions|projection)\//;
 const isRefused = (file: string) => who !== "owner" && (who !== "tester" || OWNERS.test(file) || PRICED.test(file));
 /** Null for an answer, else what Next.js was told to do instead. */
 const thrown = (work: () => unknown) => Promise.resolve().then(work).then(() => null, (e: { digest?: string }) => e.digest?.split(";").slice(0, 3).join(";") ?? String(e));

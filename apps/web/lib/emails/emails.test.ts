@@ -65,7 +65,7 @@ function count(events: Parameters<typeof small>[0], more: Parameters<typeof smal
     time("sees", "Sees <all>", { e: { kind: "event", event: "impairment" }, n: { kind: "action", do: "notify" } }, "en"),
   ];
   const heard: Heard = { from: 0, notices: [], skipped: [] };
-  const work = together(times, pack, undefined, heard);
+  const work = together(times, pack, undefined, undefined, heard);
   let step = work.next();
   while (!step.done) step = work.next();
   return { times, pack, count: step.value, heard, titles: new Map([["0000000900-26-000000", "Reported a write-down in the value of assets"]]) };

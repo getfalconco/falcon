@@ -94,6 +94,16 @@ export function sessionOnOrAfter(ymd: string): string {
   return d;
 }
 
+/** The first session of the week that a day is in: Monday, or Tuesday after a holiday. */
+export const firstOfWeek = (ymd: string): string => sessionOnOrAfter(addDays(ymd, -((weekday(ymd) + 6) % 7)));
+
+/** The nth session after a session. */
+export function sessionsAfter(ymd: string, n: number): string {
+  let d = ymd;
+  for (let i = 0; i < n; i++) d = sessionOnOrAfter(addDays(d, 1));
+  return d;
+}
+
 export const closeMinute = (ymd: string) => (isEarlyClose(ymd) ? 13 : 16) * 60;
 export const OPEN_MINUTE = 9 * 60 + 30;
 /** The daily option snapshot: 15 minutes before the close. */

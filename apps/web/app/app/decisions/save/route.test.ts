@@ -213,7 +213,7 @@ test("for whoever may not see what is worked out from prices there is none of it
     assert.equal(await decisionsAreFor(whoItIs()), false);
     assert.equal(await loadMyDecisions(read as never), null);
     const portfolio = await loadMyPortfolio();
-    assert.deepEqual([portfolio.positions, portfolio.coming.signals, portfolio.passed, await myHeldTickers()], [[], [], [], []]);
+    assert.deepEqual([portfolio.positions, portfolio.coming.signals, portfolio.everOn, await myHeldTickers()], [[], [], false, []]);
     assert.doesNotMatch(JSON.stringify(portfolio), /unanswered|hand|forgets/);
     assert.ok(!asked.some((table) => table.includes("decision")), "nobody even asks for them");
     assert.equal(rows.length, 1, "and they are kept");

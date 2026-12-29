@@ -40,7 +40,8 @@ import { Account, type Ask, type Position, type StopCode } from "./account";
 import { inOrder, withoutData } from "./flow";
 import { checkRule, dateOf, tradingDaysIn, valueOf, valueText, type Check } from "./known";
 import { MOST, TOO_CHEAP, TOO_THIN } from "./limits";
-import { EVENTS, isTrade, type ActionBox, type Box, type EventType, type Flow, type Output, type Results, type Seen } from "./model";
+import { EVENTS, isTrade, type ActionBox, type Box, type EventType, type Flow, type Output, type Results, type Rule, type Seen } from "./model";
+import { OFF, Tally, type Stops, type Why } from "./stops";
 import { coveredOpens, closeOf, comparable, filingOf, happeningsAt, hasLeft, idOf, inTime, known, lastClose, leftWith, nextOpen, openOf, printedOpen, sharesSince, sizeOf, textOf, typicalOf, type Happening, type Pack } from "./pack";
 
 /** An event as the page shows it. */
@@ -228,9 +229,10 @@ type Walk = {
 /**
  * One flow on its way through the days, with an account that others may use as well (together.ts). For every day, in
  * this order: `ask` says what it wants to trade at the open, the account trades, and `book` notes what became of it.
- * `wanted`: the events whose way is to be written down with every reason. `by`: its number in the account.
+ * `wanted`: the events whose way is to be written down with every reason. `by`: its number in the account. `tally`: is
+ * told what becomes of every signal (stops.ts), for whoever asks why there was no trade.
  */
-export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<Happening>, others: number, part: Part, by = 0) {
+export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<Happening>, others: number, part: Part, by = 0, tally?: Tally) {
   const { days, opens, sessions = days } = pack;
   const { after, before, until = Infinity } = part;
   const nodes = nodesOf(flow, pack, part);
@@ -249,6 +251,21 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
     if (wanted.has(t.h)) result.steps.get(t.h)!.push({ box: box.id, at: t.at, passed, checks: why(), ...(output && { output }) });
   };
 
+  /** The ways out of the boxes that lead on. */
+  const led = new Set(nodes.flatMap((n) => n.inputs.map((i) => `${i.id} ${i.output}`)));
+  const stopAt = (box: Box, t: Token, day: number, why: Why, text: string) => tally?.stop(t.h, day, why, box, () => text);
+  /** A condition that did not let it through: the first rule that stopped it, or with "or" all of them. */
+  const stopBy = (box: Box, t: Token, day: number, rules: Rule[], checks: Check[], join: "and" | "or", output?: Output) => {
+    if (!tally) return;
+    const failed = checks.flatMap((check, i) => (check.ok ? [] : [{ check, rule: rules[i] }]));
+    const undecided = failed.filter(({ check }) => check.unknown);
+    // As it is counted: what could still have let it through decides nothing with "or", and with "and" one that failed does.
+    const those = join === "or" ? (undecided.length > 0 ? undecided : failed) : failed.filter((f) => undecided.length === failed.length || !f.check.unknown).slice(0, 1);
+    const words = (of: (c: Check) => string) => () => those.map(({ check }) => of(check)).join(". ");
+    const missing = those.length > 0 && those.every(({ check }) => check.unknown || check.noData);
+    tally.stop(t.h, day, missing ? "data" : "rule", box, words((c) => c.say()), { rules: those.map((f) => f.rule), ...(those.some((f) => f.check.plain) && { plain: words((c) => (c.plain ?? c.say)()) }), ...(output && { output }) });
+  };
+
   /** Takes what has come to a box since the last open through it. */
   const pass = (node: Node, day: number, reached: { node: Node; t: Token }[]) => {
     const { box, inputs, out, count } = node;
@@ -259,7 +276,10 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
       const from = node.next;
       while (node.next < events.length && events[node.next].day <= day) node.next++;
       out.all = events.slice(from, node.next).map((h) => ({ h, at: h.at }));
-      for (const t of out.all) note(node, t, true, () => []);
+      for (const t of out.all) {
+        note(node, t, true, () => []);
+        tally?.signal(t.h);
+      }
       return;
     }
     if (box.kind === "logic" && box.do === "both") return both(node, box.days, day);
@@ -280,7 +300,10 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
         // Once it is off only a close of a position it has can still do something.
         if (t.at > until) {
           const kind = box.do === "close" ? kindOf(account.held(t.h.company, by)) : null;
-          if (kind === null || (box.do === "close" && box.of && box.of !== kind)) continue;
+          if (kind === null || (box.do === "close" && box.of && box.of !== kind)) {
+            stopAt(box, t, day, "off", OFF);
+            continue;
+          }
         }
         note(node, t, true, () => []);
         result.acted.add(t.h);
@@ -297,6 +320,7 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
         // Rules that are decided can settle it alone: a failed one with "and", a passed one with "or".
         if (!ok && checks.some((c) => c.unknown) && (box.join === "or" || checks.every((c) => c.ok || c.unknown))) count.unknown++;
         note(node, t, ok, () => checks.map(inWords));
+        if (!ok) stopBy(box, t, day, box.rules, checks, box.join);
         return ok;
       });
       return;
@@ -311,10 +335,12 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
           if (check.unknown) {
             count.unknown++;
             note(node, t, false, () => [inWords(check)]);
+            stopBy(box, t, day, [box.rule], [check], "and");
             continue;
           }
           const output = check.ok ? "yes" : "no";
           note(node, t, true, () => [inWords(check)], output);
+          if (tally && !led.has(`${box.id} ${output}`)) stopBy(box, t, day, [box.rule], [{ ...check, ok: false }], "and", output === "yes" ? "no" : "yes");
           out[output].push(t);
         }
         return;
@@ -323,7 +349,10 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
         const then = day + box.days;
         if (then < end && came.length > 0) node.later.set(then, came.map((t) => ({ h: t.h, at: opens[then] - 1 })).sort(inTurn));
         for (const t of came) {
-          if (then >= end) count.waiting++;
+          if (then >= end) {
+            count.waiting++;
+            tally?.wait(t.h);
+          }
           note(node, t, then < end, () => [then < end ? { ok: true, text: `Waited ${tradingDaysIn(box.days)}, until the open on ${fullDate(days[then])}` } : { ok: false, text: LATER }]);
         }
         out.all = node.later.get(day) ?? NOTHING;
@@ -336,7 +365,9 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
           const since = day - (node.last.get(t.h.company) ?? -Infinity);
           const ok = since >= box.days;
           if (ok) node.last.set(t.h.company, day);
-          note(node, t, ok, () => [{ ok, text: ok ? `None at this company went on in the ${tradingDaysIn(box.days)} before` : since === 0 ? "One at this company already went on for that open" : `One at this company went on ${tradingDaysIn(since)} before` }]);
+          const before = () => (since === 0 ? "One at this company already went on for that open" : `One at this company went on ${tradingDaysIn(since)} before`);
+          note(node, t, ok, () => [{ ok, text: ok ? `None at this company went on in the ${tradingDaysIn(box.days)} before` : before() }]);
+          if (!ok) tally?.stop(t.h, day, "once", box, before);
           return ok;
         });
         return;
@@ -344,7 +375,10 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
       case "top": {
         if (day >= end) {
           count.waiting += came.length;
-          for (const t of came) note(node, t, false, () => [{ ok: false, text: LATER }]);
+          for (const t of came) {
+            note(node, t, false, () => [{ ok: false, text: LATER }]);
+            tally?.wait(t.h);
+          }
           return;
         }
         const moment = opens[day] - 1;
@@ -356,10 +390,9 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
         ranked.sort((a, b) => rank(b.value) - rank(a.value) || 0);
         ranked.forEach(({ t, value }, i) => {
           const ok = i < box.keep;
-          note(node, t, ok, () => {
-            const place = `Number ${i + 1} of ${came.length.toLocaleString("en-US")} for that open, with ${Number.isNaN(value) ? "too little history to rank it" : valueText(box.by, value)}. ${box.keep === 1 ? "Only the best goes on" : `The best ${box.keep} go on`}`;
-            return [{ ok, text: many ? place : `${came.length === 1 ? "The only one" : `One of ${came.length}`} for that open, and up to ${box.keep} go on` }];
-          });
+          const place = (measured = true) => `Number ${i + 1} of ${came.length.toLocaleString("en-US")} for that open${Number.isNaN(value) ? ", with too little history to rank it" : measured ? `, with ${valueText(box.by, value)}` : ""}. ${box.keep === 1 ? "Only the best goes on" : `The best ${box.keep} go on`}`;
+          note(node, t, ok, () => [{ ok, text: many ? place() : `${came.length === 1 ? "The only one" : `One of ${came.length}`} for that open, and up to ${box.keep} go on` }]);
+          if (!ok) tally?.stop(t.h, day, "top", box, place, { plain: () => place(false) });
         });
         out.all = ranked.slice(0, box.keep).map(({ t }) => ({ h: t.h, at: moment })).sort(inTurn);
       }
@@ -403,6 +436,7 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
         return [{ ok: !!other, text: here ?? `The other input had nothing at this company in the ${tradingDaysIn(within)} before${after !== undefined && day - within < from ? ", counted from when it was turned on" : known(node, side, day - within, day) ? "" : ", but there is no data for all of them"}` }];
       };
       const had = node.seen.get(t.h);
+      if (!other && !had) tally?.stop(t.h, day, "both", node.box, () => why()[0].text);
       if (had) continue;
       if (had === undefined) note(node, t, !!other, why);
       else if (other) {
@@ -425,7 +459,7 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
       const box = node.box as Box & ActionBox;
       const outcome: Outcome = { h: t.h, node, status: "skipped", note: "" };
       if (isTrade(box)) {
-        if (opensAt(day) > until) Object.assign(outcome, { code: "off", note: "It was turned off before that open" });
+        if (opensAt(day) > until) Object.assign(outcome, { code: "off", note: OFF });
         else if (day >= end) outcome.status = "waiting";
         else if (day === 0) Object.assign(outcome, { code: "first-day", note: "It came before the first day" });
         else asks.push({ company: t.h.company, at: t.at, box, event: t.h, by, outcome });
@@ -449,6 +483,7 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
     for (const { outcome, skipped, code, position } of asks) Object.assign(outcome, { position, note: skipped ?? "", ...(code && { code }) });
     for (const o of outcomes) {
       if (wanted.has(o.h)) result.steps.get(o.h)!.find((s) => s.box === o.node.box.id)!.outcome = o;
+      if (tally) tell(o, day);
       if (o.position) result.made.push(o);
       else {
         result.otherCount++;
@@ -460,9 +495,24 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
     if (result.others.length > 2 * others) result.others = newest(result.others, others);
   };
 
+  const tell = ({ h, node, status, note, code, position }: Outcome, day: number) => {
+    const box = node.box as Box & ActionBox;
+    if (status === "waiting") tally!.wait(h);
+    else if (!isTrade(box)) tally!.stop(h, day, box.do === "close" ? "close" : "notice", box, () => (box.do === "notify" ? "It was put on the list. This box trades nothing" : position ? "It closed the position in this stock. This box opens none" : `${note}. This box only closes positions`));
+    else if (position) tally!.trade(h, day, box);
+    else {
+      const holder = code === "held" ? account.ownerOf(h.company) : undefined;
+      tally!.stop(h, day, code!, box, () => note, holder !== undefined && holder !== by ? { holder } : {});
+    }
+  };
+
   const ask = (day: number) => {
     const reached: { node: Node; t: Token }[] = [];
-    for (const node of nodes) pass(node, day, reached);
+    for (const node of nodes) {
+      pass(node, day, reached);
+      const { box, out } = node;
+      if (tally && box.kind !== "action" && !(box.kind === "logic" && box.do === "split") && !led.has(`${box.id} all`)) for (const t of out.all) stopAt(box, t, day, "end", "Nothing that can be counted comes after this box");
+    }
     return act(day, reached);
   };
   /** After the last day: what "both happen" still waited for will not come any more. */
@@ -475,12 +525,15 @@ export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<H
   return { result, lastOpen, ask, book, finish };
 }
 
+/** Whether a workflow that was on until then does nothing at the open after the last day that is counted. */
+export const offBy = ({ days, opens, sessions = days }: Pack, until: number | undefined, end: number) => until !== undefined && (opens[end] ?? (sessions[end] ? openAt(sessions[end]) : Infinity)) > until;
+
 /** One open after the other, with an account of its own. */
-function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, part: Part): Generator<void, Walk> {
+function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, part: Part, tally?: Tally): Generator<void, Walk> {
   // Boxes with different sizes cannot run together; the list of what is missing says so.
   const sizes = new Set(flow.boxes.filter(isTrade).map((b) => b.size));
   const account = new Account(pack, sizes.size === 1 ? [...sizes][0] / 100 : 0, part.after !== undefined);
-  const { result, lastOpen, ask, book, finish } = follower(flow, pack, account, wanted, others, part);
+  const { result, lastOpen, ask, book, finish } = follower(flow, pack, account, wanted, others, part, 0, tally);
   const { from, end } = result;
   for (let day = from; day <= lastOpen; day++) {
     const acted = ask(day);
@@ -491,6 +544,13 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
   }
   finish();
   return result;
+}
+
+/** The same count once more, for whoever asks what became of every signal. */
+export function* stopsOf(flow: Flow, pack: Pack, part: Part = {}): Generator<void, Stops> {
+  const tally = new Tally(flow, part.until);
+  const { end } = yield* walk(flow, pack, new Set(), 0, part, tally);
+  return tally.end(offBy(pack, part.until, end));
 }
 
 /** The run, and for whoever wants more of it than the page: its positions, and the moves of the companies similar to one of them. */
@@ -653,19 +713,25 @@ const MONDAY = Date.parse("2024-01-01");
 const weekOf = (day: string) => Math.floor((Date.parse(day) - MONDAY) / (WEEK * 86_400_000));
 
 /** One closed trade: the week it was opened in, its result less that of the middle similar company, and for how many days it was meant. */
-type Compared = { week: number; difference: number; costs: number; held: number };
+export type Compared = { week: number; difference: number; costs: number; held: number };
+
+/** Null while it is open, when nobody knows what came of it, and without similar companies. */
+export function comparedOf(p: Position, movesOf: Counted["movesOf"], days: string[]): Compared | null {
+  if (p.closed === null || p.lost) return null;
+  const all = movesOf(p);
+  return all.length === 0 ? null : { week: weekOf(days[p.opened]), difference: p.profit / p.invested - p.side * quantile(inSize(all), 0.5), costs: (p.costs + p.fees) / p.invested, held: p.box.days };
+}
 
 export function* middleOf({ positions, movesOf }: Pick<Counted, "positions" | "movesOf">, { days }: Pack): Generator<void, Middle | null> {
   const compared: Compared[] = [];
   for (const [i, p] of positions.entries()) {
     if (i % 100 === 99) yield;
-    if (p.closed === null || p.lost) continue;
-    const all = movesOf(p);
-    if (all.length > 0) compared.push({ week: weekOf(days[p.opened]), difference: p.profit / p.invested - p.side * quantile(inSize(all), 0.5), costs: (p.costs + p.fees) / p.invested, held: p.box.days });
+    const one = comparedOf(p, movesOf, days);
+    if (one) compared.push(one);
   }
   if (compared.length === 0) return null;
   const differences = inSize(compared.map((c) => c.difference));
-  const enough = new Set(compared.map((c) => c.week)).size >= FEWEST_WEEKS;
+  const enough = weeksOf(compared) >= FEWEST_WEEKS;
   const clear = !enough ? null : byChance(compared)[0] > 0 ? "ahead" : byChance(compared.map((c) => ({ ...c, difference: c.difference + c.costs })))[1] < 0 ? "behind" : null;
   return { cases: compared.length, middle: quantile(differences, 0.5), low: quantile(differences, 0.25), high: quantile(differences, 0.75), costs: average(compared.map((c) => c.costs))!, clear };
 }
@@ -675,6 +741,7 @@ const DRAWS = 2_000;
 const SURE = 0.99;
 /** Trades from fewer different weeks than this are never clear: there is too little to draw from. */
 const FEWEST_WEEKS = 10;
+const weeksOf = (cases: Compared[]) => new Set(cases.map((c) => c.week)).size;
 
 /**
  * Between which two values the middle one would lie if other weeks had come. Companies announce in the same weeks and
@@ -682,13 +749,27 @@ const FEWEST_WEEKS = 10;
  * most of its days with one opened a week later, as many weeks in a row as a trade is held. The seed is fixed: the same
  * data always gives the same answer.
  */
-function byChance(cases: Compared[]): [number, number] {
-  const ordered = [...cases].sort((a, b) => a.difference - b.difference);
+const byChance = (cases: Compared[]) => surely(cases, [cases], ([middle]) => middle);
+
+/**
+ * How far the middle one of some trades is ahead of the middle one of others, by the same weeks for both: null when
+ * chance could have done it. The costs are taken off both, so they need no second look.
+ */
+export function aheadOf(some: Compared[], others: Compared[]): number | null {
+  if (weeksOf(some) < FEWEST_WEEKS || weeksOf(others) < FEWEST_WEEKS) return null;
+  const [low, high] = surely([...some, ...others], [some, others], ([a, b]) => a - b);
+  const middle = (all: Compared[]) => quantile(inSize(all.map((c) => c.difference)), 0.5);
+  return low > 0 || high < 0 ? middle(some) - middle(others) : null;
+}
+
+/** Between which two values what follows from the middle ones of these groups would lie. A draw that leaves one of them without a trade says nothing. */
+function surely(cases: Compared[], groups: Compared[][], of: (middles: number[]) => number): [number, number] {
+  const ordered = groups.map((group) => [...group].sort((a, b) => a.difference - b.difference));
   const first = Math.min(...cases.map((c) => c.week));
   const weeks = Math.max(...cases.map((c) => c.week)) - first + 1;
   const inARow = Math.ceil(Math.max(...cases.map((c) => c.held)) / 5);
   const random = seeded(1);
-  const middles: number[] = [];
+  const results: number[] = [];
   const drawn = new Uint16Array(weeks);
   for (let draw = 0; draw < DRAWS; draw++) {
     drawn.fill(0);
@@ -696,18 +777,19 @@ function byChance(cases: Compared[]): [number, number] {
       const from = Math.floor(random() * weeks);
       for (let w = 0; w < Math.min(inARow, weeks - n); w++) drawn[(from + w) % weeks]++;
     }
-    let half = 0;
-    for (const c of cases) half += drawn[c.week - first] / 2;
-    if (half === 0) continue;
-    for (const c of ordered) {
-      half -= drawn[c.week - first];
-      if (half <= 0) {
-        middles.push(c.difference);
-        break;
+    const middles = ordered.flatMap((group) => {
+      let half = 0;
+      for (const c of group) half += drawn[c.week - first] / 2;
+      if (half === 0) return [];
+      for (const c of group) {
+        half -= drawn[c.week - first];
+        if (half <= 0) return [c.difference];
       }
-    }
+      return [];
+    });
+    if (middles.length === groups.length) results.push(of(middles));
   }
-  const all = inSize(middles);
+  const all = inSize(results);
   return [quantile(all, (1 - SURE) / 2), quantile(all, (1 + SURE) / 2)];
 }
 

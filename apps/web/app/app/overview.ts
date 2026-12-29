@@ -61,9 +61,6 @@ export type Closed = Of & {
   note: string;
 };
 
-/** A signal that led to no trade, and why. */
-export type Passed = Of & { day: string; note: string };
-
 /** A workflow that is on. */
 export type Waiting = { id: string; name: string; /** What it waits for, one sentence for each event. */ waits: string[]; /** How often it traded in the last year. */ rate: string | null };
 
@@ -89,8 +86,8 @@ export type Overview = {
   /** The newest first, and how many there are in all. */
   closed: Closed[];
   closedCount: number;
-  passed: Passed[];
-  passedCount: number;
+  /** Whether a workflow was ever on: then there can be signals without a trade, which the page asks for when they are opened (skipped/route.ts). */
+  everOn: boolean;
   /** Signals for the open after the last day that was counted. */
   coming: { day: string | null; signals: Of[] };
   waiting: Waiting[];
@@ -113,7 +110,7 @@ export const tenth = (n: number) => Math.round(n * 1000) / 1000;
 export const emptyOverview = (now = new Date().toISOString()): Overview => ({
   ...{ value: RULES.startCash, lastDay: 0, cash: RULES.startCash, invested: { long: 0, short: 0 }, days: [], positions: [], lines: false },
   ...{ said: [], cards: [], notes: notesFor([], []), sources: { total: 0, parts: [], without: null } },
-  ...{ closed: [], closedCount: 0, passed: [], passedCount: 0, coming: { day: null, signals: [] }, waiting: [], next: firstNewDay(now), corrected: [] },
+  ...{ closed: [], closedCount: 0, everOn: false, coming: { day: null, signals: [] }, waiting: [], next: firstNewDay(now), corrected: [] },
 });
 
 /** "It would have opened about 3 trades a month in the last year": from its own count on past days, never a promise. */
@@ -200,8 +197,7 @@ export function overviewOf({ times, pack, count, rates, corrected, owner, now, p
     positions,
     lines: owner,
     ...{ closed: ended.slice(0, MOST_CLOSED).map(closed), closedCount: ended.length },
-    passed: count.skipped.map((s, i) => ({ ...of(s.time, s.event, s.short, `passed ${i}`), day: sessions[s.day], note: s.holder === undefined ? s.note : `${s.note}: ${times[s.holder].hand ? "you" : times[s.holder].name} opened it` })).reverse(),
-    passedCount: count.skippedCount,
+    everOn: times.some((t) => !t.hand),
     coming: { day: sessions[end] ?? null, signals: count.coming.map((c, i) => of(c.time, c.event, c.short, `coming ${i}`)) },
     waiting: on.map((t) => ({ id: t.workflow, name: t.name, waits: t.flow.boxes.flatMap((b) => (b.kind === "event" ? [readOut(sentenceOf(b, { offer: pack.offer }))] : [])), rate: rateIn(t.flow, rates.get(t)) })),
     next: firstNewDay(now),

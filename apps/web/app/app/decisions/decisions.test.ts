@@ -9,11 +9,13 @@ import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/a
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Financials, Row } from "@/lib/falcon/financials";
 import { overviewOf } from "../overview";
+import { countAll, pageOf } from "../skipped/count";
 import { PROVED } from "../telling";
 import { packAfter } from "../workflows/fixtures/cut";
 import { DAYS, HOUR, at, flow, small } from "../workflows/fixtures/small";
 import type { Body, TradeBox } from "../workflows/model";
 import type { Pack } from "../workflows/pack";
+import type { RealPack } from "../workflows/pack-files";
 import type { Time } from "../workflows/saved";
 import { together, type Together } from "../workflows/together";
 import { PROBLEMS, REASON, isOver, lastChance, lengthOf, mayClose, mayTakeBack, problemOf, readWish, tidy, wrongIn, type Decision } from "./decision";
@@ -75,7 +77,7 @@ test("a trade by hand is opened at the next open, pays the same as a workflow's 
   assert.deepEqual(trades(run(pack, [], [hand(0, at(0, 2))]), pack), [["hand", "AAA", 1, 4]]);
 });
 
-test("one stock: a workflow that holds it comes first, and the reason names it", () => {
+test("one stock: a workflow that holds it comes first, and the reason names it", async () => {
   const pack = small([["AAA", at(0, 8)]]);
   const holds = [workflow("Bad news", at(0, 1))];
   const late = hand(0, at(1, 8));
@@ -86,8 +88,9 @@ test("one stock: a workflow that holds it comes first, and the reason names it",
   // The other way round the workflow is told that it was the user.
   const first = run(small([["AAA", at(1, 8)]]), holds, [hand(0, at(0, 8))]);
   assert.deepEqual(trades(first, pack), [["hand", "AAA", 1, 4]]);
-  const p = overviewOf({ ...first, pack: small([["AAA", at(1, 8)]]), rates: new Map(), corrected: [], owner: false, now: iso(NOW) });
-  assert.deepEqual(p.passed.map((s) => [s.by.name, s.note]), [["Bad news", "Already long this stock: you opened it"]]);
+  const market = small([["AAA", at(1, 8)]]);
+  const { signals, trades: made, rows } = pageOf(await countAll("me", first.times, market as RealPack), market, {}, false);
+  assert.deepEqual([signals, made, rows.map((r) => r.text)], [1, 0, ["Already long this stock: you opened it"]]);
 });
 
 test("at the same open the moment decides: of the decision against that of the event, also at one stock", () => {

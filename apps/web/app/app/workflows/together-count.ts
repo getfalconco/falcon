@@ -1,4 +1,5 @@
 /** Counts what all workflows of a user did together, within the same limits as the Workflows page (run/answer.ts), and keeps the latest answers. */
+import { markOf } from "./flow";
 import { isTrade, type Flow } from "./model";
 import type { RealPack } from "./pack-files";
 import { Stopped, inLine, inTurns } from "./run/answer";
@@ -25,7 +26,7 @@ function once<T>(key: string, count: () => Promise<T>): Promise<T> {
 }
 
 /** As soon as this person has fewer than allowed at the same time. */
-async function whenFree<T>(person: string, longest: number, work: (started: number) => Promise<T>): Promise<T> {
+export async function whenFree<T>(person: string, longest: number, work: (started: number) => Promise<T>): Promise<T> {
   const began = performance.now();
   for (;;) {
     const done = await inLine(person, async () => ({ value: await work(performance.now()) }));
@@ -59,3 +60,7 @@ export async function countRates(person: string, flows: Flow[], pack: RealPack, 
   }
   return rates;
 }
+
+/** Another count of one flow, within the same limits and kept like the others. `what` names the kind of count. */
+export const countOnce = <T>(person: string, what: string, flow: Flow, pack: RealPack, work: () => Generator<void, T>, longest = LONGEST): Promise<T> =>
+  once(`${dataOf(pack)} ${what} ${markOf(flow)}`, () => whenFree(person, longest, (started) => inTurns(work(), started, nobodyStops, longest)));

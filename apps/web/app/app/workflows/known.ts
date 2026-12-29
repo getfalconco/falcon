@@ -9,8 +9,12 @@ import { fullTime } from "../portfolio";
 import { SIZES, type PositionKind, type Ranking, type Rule } from "./model";
 import { USUAL, closeOf, comparable, filingOf, known, lastClose, reaches, sharesOf, sizeOf, whole, type Happening, type Pack } from "./pack";
 
-/** `unknown`: there is no telling whether the rule holds, so `ok` is false but it did not fail either. */
-export type Check = { ok: boolean; unknown?: true; say: () => string };
+/**
+ * `unknown`: there is no telling whether the rule holds, so `ok` is false but it did not fail either. `noData`: it counts
+ * as failed, and only because a figure is missing. `plain`: the same words without what was measured on prices, for lists
+ * of whoever may not see that (stops.ts).
+ */
+export type Check = { ok: boolean; unknown?: true; noData?: true; say: () => string; plain?: () => string };
 
 /** Closes whose average is the market's trend. */
 const TREND = 200;
@@ -47,11 +51,11 @@ export function checkRule(rule: Rule, h: Happening, at: number, pack: Pack, hold
   switch (rule.rule) {
     case "size": {
       const size = sizeOf(pack, company, lastClose(pack, at));
-      return { ok: size === rule.is, say: () => (size === null ? "Not enough history: its size needs 60 trading days" : `The dollars traded in it a day were ${SIZES[size]}${size === rule.is ? "" : `, not ${SIZES[rule.is]}`}`) };
+      return { ok: size === rule.is, ...(size === null && { noData: true as const }), say: () => (size === null ? "Not enough history: its size needs 60 trading days" : `The dollars traded in it a day were ${SIZES[size]}${size === rule.is ? "" : `, not ${SIZES[rule.is]}`}`) };
     }
     case "sector": {
       const sector = pack.sectors[company];
-      return { ok: sector === rule.is, say: () => `Its sector is ${sector === "Unknown" ? "not known" : sector}${sector === rule.is ? "" : `, not ${rule.is}`}` };
+      return { ok: sector === rule.is, ...(sector === "Unknown" && { noData: true as const }), say: () => `Its sector is ${sector === "Unknown" ? "not known" : sector}${sector === rule.is ? "" : `, not ${rule.is}`}` };
     }
     case "news": {
       const newsAt = filingOf(pack, h)?.newsAt;
@@ -66,19 +70,20 @@ export function checkRule(rule: Rule, h: Happening, at: number, pack: Pack, hold
     }
     case "move": {
       const change = changeAt(pack, company, lastClose(pack, at), rule.days);
-      if (Number.isNaN(change)) return { ok: false, say: () => `There is no price from ${rule.days} trading days before to compare with` };
+      if (Number.isNaN(change)) return { ok: false, noData: true, say: () => `There is no price from ${rule.days} trading days before to compare with` };
       const ok = reaches(rule.way === "fell" ? -change : change, rule.percent);
-      return { ok, say: () => `Its price ${change < 0 ? "fell" : "rose"} ${whole(change)} in ${tradingDaysIn(rule.days)}${ok ? "" : `, and had to ${rule.way === "fell" ? "fall" : "rise"} at least ${rule.percent}%`}` };
+      const had = `had to ${rule.way === "fell" ? "fall" : "rise"} at least ${rule.percent}%`;
+      return { ok, say: () => `Its price ${change < 0 ? "fell" : "rose"} ${whole(change)} in ${tradingDaysIn(rule.days)}${ok ? "" : `, and ${had}`}`, plain: () => `Its price ${ok ? rule.way : had}${ok ? ` at least ${rule.percent}%` : ""} in ${tradingDaysIn(rule.days)}` };
     }
     case "volume": {
       const dollars = dollarsAt(pack, company, lastClose(pack, at), USUAL);
-      if (Number.isNaN(dollars)) return { ok: false, say: () => `Not enough history: it needs ${USUAL} days of trading before` };
+      if (Number.isNaN(dollars)) return { ok: false, noData: true, say: () => `Not enough history: it needs ${USUAL} days of trading before` };
       const ok = Math.round(dollars) >= Math.round(rule.millions * 1e6);
-      return { ok, say: () => `${millions(dollars / 1e6)} of its shares traded a day${ok ? "" : `, and it had to be at least ${millions(rule.millions)}`}` };
+      return { ok, say: () => `${millions(dollars / 1e6)} of its shares traded a day${ok ? "" : `, and it had to be at least ${millions(rule.millions)}`}`, plain: () => `${ok ? "At" : "The dollars traded in it a day had to be at"} least ${millions(rule.millions)}${ok ? " of its shares traded a day" : ""}` };
     }
     case "trend": {
       const { last, mean, closes } = trendAt(pack, lastClose(pack, at));
-      if (closes < TREND) return { ok: false, say: () => `Not enough history: only ${count(closes, "close")} of the S&P 500, and it needs ${TREND}` };
+      if (closes < TREND) return { ok: false, noData: true, say: () => `Not enough history: only ${count(closes, "close")} of the S&P 500, and it needs ${TREND}` };
       const is = last > mean ? "above" : last < mean ? "below" : "at";
       return { ok: is === rule.is, say: () => `${pack.benchmark === null ? "The S&P 500" : `${pack.tickers[pack.benchmark]}, a fund that follows the S&P 500,`} was ${is} its ${TREND}-day average` };
     }
