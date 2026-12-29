@@ -94,6 +94,9 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- Projections: the `daily` job locks them once a week for all stocks (`packages/data-jobs/src/projection-locks.ts`), both versions, and
+  measures them after 63 and 252 sessions. Pages show only what is locked, through `app/app/projection/read.ts`, which also has the switch
+  (`SHOWN`); never one counted now, never a change of a lock, never a missed week made up for. `/projection` is the record.
 - Followed companies (`app/app/follow`, table `demo_follows`): by SEC's number, never by ticker, 100 at most, which the
   database counts. `<Follow>` is the one button; it needs `known` from `myFollows()`, which is null while the table is not
   there: then nothing about following is shown. "Mine" on the Events page is what is followed and what `myHeldCiks` says.

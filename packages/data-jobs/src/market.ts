@@ -60,6 +60,25 @@ export function printed(m: Market, f: Firm, day: number): number {
   return Math.round(v * unit) / unit;
 }
 
+/** `price`: the last one up to that day, in the shares of the start day, whose own close is `from`. `early`: it left the market or stopped trading before. */
+export type Later = { from: number; price: number; on: string; early: boolean };
+/**
+ * What a stock cost `sessions` after a day, as research/projection/PLAN.md counts it. "unclear": a day in between cannot
+ * be compared. Null when that day is not over yet, or the stock had no price up to the start day. Pure.
+ */
+export function laterPrice(m: Market, f: Firm, day: number, sessions: number): Later | "unclear" | null {
+  const end = day + sessions;
+  if (end >= m.days.length) return null;
+  if (f.breaks.some((d) => d > day && d <= end)) return "unclear";
+  const last = (from: number) => {
+    for (let d = Math.min(from, f.first + f.length - 1); d >= f.first; d--) if (m.close[f.start + d - f.first]! > 0) return d;
+    return -1;
+  };
+  const [a, b] = [last(day), last(end)];
+  if (a < 0) return null;
+  return { from: printed(m, f, a), price: printed(m, f, b) * splitsBetween(f, a, b), on: m.days[b]!, early: f.first + f.length - 1 < end };
+}
+
 /** The market as it was known after the close of `last`. Pure. */
 export function cutAt(m: Market, last: string): Market {
   const end = m.days.findLastIndex((d) => d <= last);
