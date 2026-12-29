@@ -1056,7 +1056,7 @@
   }
 
   .page .table thead th:first-child {
-    width: 72%;
+    width: 76%;
   }
 
   .table tr > :is(.text, .small, .worth) {

@@ -9,8 +9,8 @@ const WORDS: Record<string, string> = Object.fromEntries(["JPMorgan", "UnitedHea
 const cased = (word: string, ticker: string, first: boolean) => {
   const known = WORDS[word];
   if (known && !(first && known === known.toLowerCase())) return known;
-  // Initials: the ticker itself, "CVS", "AT&T", "II".
-  if (word === ticker || (word.length === 3 && ticker.startsWith(word)) || !/[AEIOUY]/.test(word) || /[\d&.]/.test(word) || /^[IVX]+$/.test(word)) return word;
+  // Initials: "KLA", "CVS", "AT&T", "II". A longer word that is the ticker as well is a word: "Five Below".
+  if ((word.length < 4 && ticker.startsWith(word)) || !/[AEIOUY]/.test(word) || /[\d&.]/.test(word) || /^[IVX]+$/.test(word)) return word;
   return word.toLowerCase().replace(/(^|-)([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
 };
 

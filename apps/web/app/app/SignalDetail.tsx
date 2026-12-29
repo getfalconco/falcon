@@ -58,7 +58,7 @@ export default function SignalDetail({ detail, onClose }: { detail: Detail; onCl
           <div>
             <h3 id="signal-detail">
               <span className={`${styles.ticker} ${styles.flat}`}>{ticker}</span>
-              <Link href={companyPath(ticker)} prefetch={false}>{company}</Link>
+              {company}
             </h3>
             <p>{heading}</p>
           </div>
@@ -94,6 +94,14 @@ export default function SignalDetail({ detail, onClose }: { detail: Detail; onCl
               </dd>
             </div>
           )}
+          <div>
+            <dt>Company</dt>
+            <dd>
+              <Link href={companyPath(ticker)} prefetch={false}>
+                All its events
+              </Link>
+            </dd>
+          </div>
         </dl>
       </div>
     </dialog>

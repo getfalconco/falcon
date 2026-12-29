@@ -143,6 +143,7 @@ test("names as one says them", () => {
     ["UNITEDHEALTH GROUP INC", "UNH", "UnitedHealth Group"],
     ["KLA CORP", "KLAC", "KLA"],
     ["Gamma Motors, Inc.", "GAM", "Gamma Motors"],
+    ["FIVE BELOW, INC", "FIVE", "Five Below"],
     ["INC", "INC", "INC"],
   ];
   for (const [filed, ticker, name] of cases) assert.equal(companyName(filed, ticker), name);
