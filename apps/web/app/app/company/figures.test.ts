@@ -7,6 +7,7 @@ import { figuresOf, isOld, lastOf, twelveMonths } from "./figures";
 import { DAYS, LAST, dayAt, market, reports, row, series } from "./invented";
 import { countSectors } from "./sectors";
 import { sheetOf } from "./sheet";
+import { newerOf, upTo } from "./reach";
 import { multiplesOn, pastOf, sectorsOf, valuationOf, whyNone, type Valuation } from "./valuation";
 
 const Q = "2026-09-30";
@@ -111,6 +112,32 @@ test("a split changes the price and the shares, not the valuation, and one that 
   const unclear = market([{ close: () => 4, breaks: [split] }]);
   assert.equal(multiplesOn(unclear, 0, reports(TEN), LAST), null);
   assert.match((valuationOf(unclear, 0, reports(TEN), null) as { none: string }).none, /not sure, because of a split/);
+});
+
+test("the report that the figures end with is named, and the valuation names the one that was known at its close", () => {
+  assert.equal(upTo(reports([])), null);
+  const f = reports([...TEN, row("netIncome", "2026-12-31", 12, 1, { at: Date.parse("2026-12-26T15:00:00Z") })]);
+  assert.equal(upTo(f), "the report for the year to Dec 2026, filed on Dec 26, 2026");
+  const { upTo: known } = shown(valuationOf(market([{ close: () => 4 }]), 0, f, null));
+  assert.equal(known, "the report for the quarter to Sep 2026, filed on Nov 3, 2026");
+  // A correction of the same report is not a newer one.
+  assert.equal(upTo(reports([...TEN, row("netIncome", Q, 3, 2, { at: Date.parse("2026-12-20T15:00:00Z"), form: "10-Q/A" })])), known);
+});
+
+test("newer results than the figures have are said, and nothing is said when that is not sure", () => {
+  const f = reports([row("revenue", "2026-07-31", 3, 1)]);
+  const release = (day: string) => [{ at: Date.parse(`${day}T21:00:00Z`), url: "" }];
+  const sheet = (end: string) => ({ at: Date.parse("2026-12-08T03:00:00Z"), end, until: "2027-06-30", debt: 1, cash: 1, currency: "USD", url: null });
+  // Its next quarter ended with October: results from November on are of that one.
+  assert.equal(newerOf(f, release("2026-11-19"), null), "It published newer results on Nov 19, 2026. Their figures are not in SEC's data yet, so they are not on this page.");
+  // The report itself, by the evening of its day in New York.
+  assert.match(newerOf(f, release("2026-11-19"), sheet("2026-10-31"))!, /^It filed a newer report on Dec 7, 2026\. /);
+  for (const day of ["2026-08-20", "2026-09-10", "2026-10-31"]) assert.equal(newerOf(f, release(day), sheet("2026-07-31")), null, day);
+  assert.equal(newerOf(f, [], null), null);
+  // The same quarter, whose end is told some days apart.
+  assert.equal(newerOf(f, [], sheet("2026-08-02")), null);
+  assert.equal(newerOf(null, release("2026-11-19"), sheet("2026-10-31")), null);
+  assert.equal(newerOf({ ...f, foreign: true }, release("2026-11-19"), sheet("2026-10-31")), null);
 });
 
 test("why there is no valuation is said in one sentence", () => {

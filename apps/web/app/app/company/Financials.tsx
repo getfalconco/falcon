@@ -10,6 +10,7 @@ import { money } from "../workflows/known";
 import { barsOf, endName } from "./bars";
 import styles from "./company.module.css";
 import type { Figures, Period, Told } from "./figures";
+import type { CompanyData } from "./load";
 
 const signed = (n: number, currency: string) => (n < 0 ? `-${money(-n, currency)}` : money(n, currency));
 /** For the side of a chart: "$1.5 b". */
@@ -67,7 +68,7 @@ function Bars({ chart: { name, of, say, axis }, periods, on, yearly }: { chart: 
 const FEW = 4;
 
 /** What it earned and spent, by quarter and by year: bars, and every number with its filing in the table below. */
-export default function Financials({ figures, name }: { figures: Figures; name: string }) {
+export default function Financials({ figures, reach, name }: { figures: Figures; reach: CompanyData["reach"]; name: string }) {
   const [yearly, setYearly] = useState(figures.quarters.length === 0);
   const [all, setAll] = useState(false);
   const periods = yearly ? figures.years : figures.quarters;
@@ -112,6 +113,7 @@ export default function Financials({ figures, name }: { figures: Figures; name: 
   const rows = periods.toReversed();
   return (
     <>
+      {reach.newer && <p className={styles.say}>{reach.newer}</p>}
       {figures.quarters.length > 0 && figures.years.length > 0 && (
         <div className={shared.joined} role="group" aria-label="Periods">
           <button type="button" aria-pressed={!yearly} onClick={choose(false)}>
@@ -163,6 +165,7 @@ export default function Financials({ figures, name }: { figures: Figures; name: 
       <p className={`${styles.note} ${data.section}`}>
         {figures.note && `${figures.note} `}
         {currency !== "USD" && `The amounts are in ${currency}. `}
+        {reach.upTo && `Up to ${reach.upTo}. `}
         As the company first filed it. Each number opens its filing. {charts.some((c) => c.name === "Free cash flow") && "Free cash flow is cash from operations less what went into property, equipment and the like, as the company's own line has it. "}
         {charts.some((c) => c.name === "Net margin") && "Net margin is net income as a share of sales."}
       </p>
