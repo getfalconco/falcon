@@ -30,7 +30,7 @@ const notes = (data: DataState | null) => [
   },
   {
     title: "Trades",
-    text: `Each workflow starts with its own ${money(startCash, { decimals: 0 })} of virtual money. It trades at the first open after an event was public, and what became public after the open waits for the next session. There is room for ${maxPositions} positions, and for shorts up to ${share(maxShortShare)} of the portfolio. A position is a share of the portfolio at that open, in whole shares, and money from shorts is not spent on buying. One that grows past ${share(trimAbove)} of it is cut back to its size. Of several trades in one stock at one open only the last is made. What does not fit is skipped, with its reason. Events that came at the very same moment are taken in an order drawn by lot, the same each time.`,
+    text: `Each workflow starts with its own ${money(startCash, { decimals: 0 })}. It trades at the first open after an event was public, and what became public after the open waits for the next session. There is room for ${maxPositions} positions, and for shorts up to ${share(maxShortShare)} of the portfolio. A position is a share of the portfolio at that open, in whole shares, and money from shorts is not spent on buying. One that grows past ${share(trimAbove)} of it is cut back to its size. Of several trades in one stock at one open only the last is made. What does not fit is skipped, with its reason. Events that came at the very same moment are taken in an order drawn by lot, the same each time.`,
   },
   {
     title: "Costs",
@@ -98,7 +98,7 @@ const notes = (data: DataState | null) => [
   { title: "Older versions", text: "Results marked as from invented prices were saved before this page had real ones. They say nothing about real companies." },
   {
     title: "On and off",
-    text: `Turning a workflow on keeps its version and the moment. From then on it is counted apart from the past test, and the boxes keep showing that test. It starts with a new ${money(startCash, { decimals: 0 })} of virtual money and no positions. Only events that became known after that moment count, and trades open at the next open after them. Logic boxes start anew as well: Both happen needs both signals after it. The first day is the next one the market opens. It is counted anew whenever you open the page, so it does not matter how often you do. Days are added once everything the workflow asks for is known about them.`,
+    text: `Turning a workflow on keeps its version and the moment. From then on it is counted apart from the past test, and the boxes keep showing that test. It starts with a new ${money(startCash, { decimals: 0 })} and no positions. Only events that became known after that moment count, and trades open at the next open after them. Logic boxes start anew as well: Both happen needs both signals after it. The first day is the next one the market opens. It is counted anew whenever you open the page, so it does not matter how often you do. Days are added once everything the workflow asks for is known about them.`,
   },
   {
     title: "Turning off or changing",

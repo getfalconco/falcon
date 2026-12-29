@@ -9,7 +9,7 @@ const share = (n: number) => percent(Math.abs(n), { decimals: 1 });
 /** When it would have acted last. Null: never in the data. */
 export const lastSaid = (last: Last | null) => (last ? `The last time this happened: ${fullDate(last.day)}, at ${last.name}.` : "This has not happened yet in the data that Falcon has.");
 
-export const NOT_COUNTED = "What it did in the past could not be counted right now. It can lose money, and all of it is virtual.";
+export const NOT_COUNTED = "What it did in the past could not be counted right now. It can lose money.";
 
 /** What it did in the past, the bad side first after how often. */
 export function pastSaid({ times, from, through, past }: Look): string[] {

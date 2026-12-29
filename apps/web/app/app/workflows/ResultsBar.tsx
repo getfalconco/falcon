@@ -218,7 +218,7 @@ export default function ResultsBar({ run: past, view, since, onView, valid, noDa
             <Fact label="Versions tested">{count(tested)}</Fact>
           </div>
           <div className={styles.caution}>
-            <p>Virtual money. {DISCLAIMER}</p>
+            <p>{DISCLAIMER}</p>
             {run && run.left > 0 && !noData && <p className={styles.luck}>{leftOut(run.left, enough)}</p>}
             {following && <SinceNotes period={since.period} data={data} />}
             {tested >= MANY_TESTED && <p className={styles.luck}>The more versions you try, the more likely one looks good by luck.</p>}

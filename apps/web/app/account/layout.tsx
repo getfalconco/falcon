@@ -3,7 +3,7 @@ import Shell from "./Shell";
 
 /** The pages for signing in, at /sign-in, /sign-up and so on of the app host (lib/auth/paths.ts). */
 /** Also what a chat shows under a link that somebody was invited with: the site's own words are about another Falcon. */
-const description = "A test version, by invitation, with virtual money.";
+const description = "By invitation.";
 export const metadata: Metadata = {
   title: "Falcon",
   description,

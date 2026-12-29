@@ -225,7 +225,7 @@ test("before any workflow is on: all the money, and the place for what can be do
   assert.deepEqual([p.value, p.cash, p.days, p.positions, p.closed, p.waiting], [100_000, 100_000, [], [], [], []]);
   const { empty } = await render(p);
   const text = textOf(empty);
-  assert.match(text, /Portfolio \$100,000 \.00 All of it is cash, and virtual money\. Your line starts with the first trade\./);
+  assert.match(text, /Portfolio \$100,000 \.00 Your line starts with the first trade\./);
   // That comes from first/First.tsx (first/first.test.ts).
   assert.equal(empty.match(/href="[^"]*"/g), null);
   assert.doesNotMatch(text, /[—–·]/);

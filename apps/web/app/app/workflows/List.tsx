@@ -196,9 +196,6 @@ export default function List({ keeper }: { keeper: Keeper }) {
         <Notice problem={problem && PROBLEMS[problem]} />
         {!none && (
           <div className={styles.about}>
-            <span className={shared.label}>
-              <span className={shared.note}>Virtual money</span>
-            </span>
             <p>
               {DISCLAIMER} {data && `${period(data)}, for ${data.companies.toLocaleString("en-US")} US companies.`}
             </p>

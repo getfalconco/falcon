@@ -54,7 +54,7 @@ export function mailOf(waiting: { kind: Kind; item: Item }[], code: string): Mai
   const { title, subject, parts } = partsOf(waiting);
   const kinds = ALL_KINDS.filter((k) => waiting.some((w) => w.kind === k));
   const stop = (of: Kind[]) => APP_URL + stopPath(code, of);
-  const why = "You switched these emails on in Falcon. The trades are virtual, and nothing here is advice.";
+  const why = "You switched these emails on in Falcon. Nothing here is advice.";
   const links = (e: Entry) => [...(e.sec ? [{ href: e.sec, words: "Filing at SEC" }] : []), { href: APP_URL + e.path, words: pathName(e.path) }];
   const more = (n: number) => `And ${n.toLocaleString("en-US")} more, in Falcon.`;
 
