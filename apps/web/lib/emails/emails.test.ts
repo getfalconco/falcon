@@ -227,3 +227,27 @@ test("who gets emails is who may open the app: the lists mean the same as in lib
     assert.deepEqual(asked.sort(), mayOpen, JSON.stringify(env));
   }
 });
+
+test("trades by hand are in the letter only of those who may see prices", async () => {
+  const { pack } = count([]);
+  const now = utc("2026-06-13T08:30");
+  const decisions = [{ id: "d", cik: 900, side: "buy", size: 5, days: 3, decided_at: new Date(at(6, -1)).toISOString(), taken_back_at: null, closed_at: null }];
+  const lettersFor = async (env: Record<string, string>) => {
+    const letters: string[] = [];
+    const query = async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("to_regprocedure")) return [{ there: true }];
+      if (sql.includes("email_people")) return (params[0] as string[]).includes("ann@example.com") ? [{ id: "a", zone: "UTC", kinds: { letter: "2026-01-01" }, counted: null, held: {}, letter_on: null, letter_through: null }] : [];
+      if (sql.includes("email_rows")) return [{ r: { times: [], workflows: [], decisions, follows: [] } }];
+      if (sql.includes("falcon.packs")) return [{ built: pack.built }];
+      if (sql.includes("note_emails")) return letters.push(String(params[1])), [{ n: 0 }];
+      return [];
+    };
+    const ran = await runEmails({ query, env, now, log: () => {}, pack: async () => pack, sender: async () => assert.fail("sent") });
+    assert.deepEqual(ran!.failed, []);
+    return letters.join();
+  };
+  assert.match(await lettersFor({ ADMIN_EMAILS: "ann@example.com" }), /Your own trades.*Bought AAA/);
+  const tester = { FALCON_TESTERS: "ann@example.com" };
+  assert.doesNotMatch(await lettersFor(tester), /AAA|own trade/);
+  assert.match(await lettersFor({ ...tester, FALCON_PRICE_VIEWS: "testers" }), /Bought AAA/);
+});

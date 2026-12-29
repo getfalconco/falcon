@@ -136,14 +136,17 @@ function standIn() {
   }) as typeof fetch;
 }
 /** What the server sends: async components run, also those that come later, and what each component of the browser is given. */
-async function sent(node: ReactNode, given: unknown[]): Promise<ReactNode> {
-  if (Array.isArray(node)) return Promise.all(node.map((n) => sent(n, given)));
+async function sent(node: ReactNode, given: unknown[], late: unknown[] = []): Promise<ReactNode> {
+  if (Array.isArray(node)) return Promise.all(node.map((n) => sent(n, given, late)));
   if (!isValidElement(node)) return node;
   const { type, props } = node as ReactElement<Record<string, unknown>>;
-  if (typeof type === "function" && type.constructor.name === "AsyncFunction") return sent(await (type as (p: object) => Promise<ReactNode>)(props), given);
-  if (type === Suspense) return sent(props.children as ReactNode, given);
+  if (typeof type === "function" && type.constructor.name === "AsyncFunction") {
+    if ("prices" in props) late.push(props.prices);
+    return sent(await (type as (p: object) => Promise<ReactNode>)(props), given, late);
+  }
+  if (type === Suspense) return sent(props.children as ReactNode, given, late);
   const done: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(props)) done[key] = isValidElement(value) || (key === "children" && Array.isArray(value)) ? await sent(value as ReactNode, given) : value;
+  for (const [key, value] of Object.entries(props)) done[key] = isValidElement(value) || (key === "children" && Array.isArray(value)) ? await sent(value as ReactNode, given, late) : value;
   if (typeof type === "function") given.push(Object.fromEntries(Object.entries(done).filter(([, v]) => !isValidElement(v))));
   return createElement(type as string, { ...done, key: node.key });
 }
@@ -154,13 +157,15 @@ test("the real page: a tester gets neither a number nor a word of it, not in the
   const open = async (email: string) => {
     who = email;
     questions = [];
-    const given: unknown[] = [];
-    const page = await sent(await Page({ params: { ticker: "A" }, searchParams: {} }), given);
-    return { html: plain(renderToStaticMarkup(router(page))), given: JSON.stringify(given), questions };
+    const [given, late]: unknown[][] = [[], []];
+    const page = await sent(await Page({ params: { ticker: "A" }, searchParams: {} }), given, late);
+    return { late, html: plain(renderToStaticMarkup(router(page))), given: JSON.stringify(given), questions };
   };
   const owner = await open("owner@example.com");
   for (const words of [/\$53\.31/, /In 3 months: middle \$43\.23/, /Price to earnings/, /After events like these/, /a move of about 6\.1%/, /\+7\.8%/]) assert.match(owner.html, words);
   const tester = await open("tester@example.com");
+  // "Yours" is empty here. What a position is worth depends on what it is told of the right.
+  assert.deepEqual([owner.late, tester.late], [[true], [false]]);
   for (const text of [tester.html, tester.given]) {
     assert.doesNotMatch(text, FROM_PRICES);
     assert.doesNotMatch(text, WORDS);

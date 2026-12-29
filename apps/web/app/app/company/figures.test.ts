@@ -98,7 +98,7 @@ test("price against profit: all shares at the close over four quarters, a loss i
 test("a figure that became known later changes nothing before", () => {
   const pack = market([{ close: () => 4 }]);
   const day = dayAt("2026-06-30");
-  const wrong = [row("netIncome", "2026-03-31", 3, 1e9, { at: pack.closes[day] }), row("shares", "2026-05-15", 0, 1e9, { at: pack.closes[day] }), row("netIncome", "2026-06-30", 3, -1e9)];
+  const wrong = [row("netIncome", "2026-03-31", 3, 1e9, { at: pack.closes[day] }), row("shares", "2026-05-15", 0, 1e9, { at: pack.closes[day] }), row("shares", "2026-12-15", 0, 1e9), row("netIncome", "2026-06-30", 3, -1e9)];
   assert.deepEqual(multiplesOn(pack, 0, reports([...TEN, ...wrong]), day), multiplesOn(pack, 0, reports(TEN), day));
   // One millisecond earlier it was known.
   assert.notDeepEqual(multiplesOn(pack, 0, reports([...TEN, { ...wrong[0], at: pack.closes[day] - 1 }]), day), multiplesOn(pack, 0, reports(TEN), day));
