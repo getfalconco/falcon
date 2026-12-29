@@ -192,8 +192,8 @@
 "a borrowing without its amount"
 ],
 "ATXG quarter debt": [
-"wrong",
-"909,445 owed to related parties are counted twice"
+"right",
+"the 909,445 owed to related parties once; wrong before the rules for debt were mended"
 ],
 "RBBN quarter operatingCash": [
 "right",
@@ -478,5 +478,9 @@
 "DKI year netIncome": [
 "right",
 "the line Net (loss) income"
+],
+"VST year debt": [
+"right",
+"with the accounts receivable financing, 1,225 million, which the words here leave out"
 ]
 }

@@ -1,0 +1,537 @@
+{
+"why": "companies whose debt the mended rules changed in a report of the last two years: looked at, so not drawn",
+"companies": [
+{
+"cik": 4904,
+"ticker": "AEP"
+},
+{
+"cik": 19871,
+"ticker": "CVR"
+},
+{
+"cik": 40211,
+"ticker": "GATX"
+},
+{
+"cik": 66004,
+"ticker": "MSEX"
+},
+{
+"cik": 75362,
+"ticker": "PCAR"
+},
+{
+"cik": 78150,
+"ticker": "PHI"
+},
+{
+"cik": 314227,
+"ticker": "TOMZ"
+},
+{
+"cik": 797542,
+"ticker": "QXL"
+},
+{
+"cik": 798528,
+"ticker": "AOMC"
+},
+{
+"cik": 811809,
+"ticker": "BHP"
+},
+{
+"cik": 844551,
+"ticker": "WDS"
+},
+{
+"cik": 879585,
+"ticker": "ATNI"
+},
+{
+"cik": 883107,
+"ticker": "SLSN"
+},
+{
+"cik": 888746,
+"ticker": "CCU"
+},
+{
+"cik": 899715,
+"ticker": "SKT"
+},
+{
+"cik": 901832,
+"ticker": "AZN"
+},
+{
+"cik": 906709,
+"ticker": "NKTR"
+},
+{
+"cik": 909037,
+"ticker": "SQM"
+},
+{
+"cik": 912593,
+"ticker": "SUI"
+},
+{
+"cik": 920760,
+"ticker": "LEN"
+},
+{
+"cik": 922864,
+"ticker": "AIV"
+},
+{
+"cik": 925261,
+"ticker": "AKO-A"
+},
+{
+"cik": 1013131,
+"ticker": "BVN"
+},
+{
+"cik": 1022321,
+"ticker": "GEL"
+},
+{
+"cik": 1026980,
+"ticker": "APWC"
+},
+{
+"cik": 1046568,
+"ticker": "PRDO"
+},
+{
+"cik": 1055160,
+"ticker": "MFA"
+},
+{
+"cik": 1061983,
+"ticker": "CYTK"
+},
+{
+"cik": 1065696,
+"ticker": "LKQ"
+},
+{
+"cik": 1075880,
+"ticker": "KZIA"
+},
+{
+"cik": 1091667,
+"ticker": "CHTR"
+},
+{
+"cik": 1109357,
+"ticker": "EXC"
+},
+{
+"cik": 1114448,
+"ticker": "NVS"
+},
+{
+"cik": 1117057,
+"ticker": "PLAG"
+},
+{
+"cik": 1156041,
+"ticker": "AGIG"
+},
+{
+"cik": 1162896,
+"ticker": "PROP"
+},
+{
+"cik": 1170858,
+"ticker": "SBS"
+},
+{
+"cik": 1178253,
+"ticker": "SCYX"
+},
+{
+"cik": 1178670,
+"ticker": "ALNY"
+},
+{
+"cik": 1221029,
+"ticker": "CPAC"
+},
+{
+"cik": 1260221,
+"ticker": "TDG"
+},
+{
+"cik": 1358190,
+"ticker": "ITP"
+},
+{
+"cik": 1385280,
+"ticker": "CNK"
+},
+{
+"cik": 1392694,
+"ticker": "SURG"
+},
+{
+"cik": 1427925,
+"ticker": "TLPH"
+},
+{
+"cik": 1468091,
+"ticker": "VEON"
+},
+{
+"cik": 1487197,
+"ticker": "BRFH"
+},
+{
+"cik": 1492691,
+"ticker": "KNX"
+},
+{
+"cik": 1506307,
+"ticker": "KMI"
+},
+{
+"cik": 1515673,
+"ticker": "RARE"
+},
+{
+"cik": 1565025,
+"ticker": "ABEV"
+},
+{
+"cik": 1580864,
+"ticker": "VRM"
+},
+{
+"cik": 1589061,
+"ticker": "GYRO"
+},
+{
+"cik": 1597835,
+"ticker": "CMCM"
+},
+{
+"cik": 1630212,
+"ticker": "CHGA"
+},
+{
+"cik": 1642380,
+"ticker": "IMDX"
+},
+{
+"cik": 1650101,
+"ticker": "ATXG"
+},
+{
+"cik": 1659939,
+"ticker": "ENIC"
+},
+{
+"cik": 1668717,
+"ticker": "BUD"
+},
+{
+"cik": 1671927,
+"ticker": "IMCR"
+},
+{
+"cik": 1684425,
+"ticker": "PETZ"
+},
+{
+"cik": 1687187,
+"ticker": "METC"
+},
+{
+"cik": 1687542,
+"ticker": "FRGT"
+},
+{
+"cik": 1692819,
+"ticker": "VST"
+},
+{
+"cik": 1701108,
+"ticker": "SPRO"
+},
+{
+"cik": 1714899,
+"ticker": "DNLI"
+},
+{
+"cik": 1721484,
+"ticker": "LGVN"
+},
+{
+"cik": 1725123,
+"ticker": "CANG"
+},
+{
+"cik": 1729173,
+"ticker": "UXIN"
+},
+{
+"cik": 1734005,
+"ticker": "NIKI"
+},
+{
+"cik": 1735041,
+"ticker": "GTEC"
+},
+{
+"cik": 1739016,
+"ticker": "ELVR"
+},
+{
+"cik": 1742341,
+"ticker": "BDAI"
+},
+{
+"cik": 1774675,
+"ticker": "SKIL"
+},
+{
+"cik": 1786909,
+"ticker": "SBSW"
+},
+{
+"cik": 1807887,
+"ticker": "LASE"
+},
+{
+"cik": 1809616,
+"ticker": "UPC"
+},
+{
+"cik": 1826660,
+"ticker": "WETH"
+},
+{
+"cik": 1829247,
+"ticker": "BFRG"
+},
+{
+"cik": 1840229,
+"ticker": "INKT"
+},
+{
+"cik": 1842556,
+"ticker": "EONR"
+},
+{
+"cik": 1843586,
+"ticker": "OTLY"
+},
+{
+"cik": 1847409,
+"ticker": "HITI"
+},
+{
+"cik": 1848763,
+"ticker": "RNW"
+},
+{
+"cik": 1849380,
+"ticker": "ONMD"
+},
+{
+"cik": 1878057,
+"ticker": "SGHC"
+},
+{
+"cik": 1879726,
+"ticker": "SIDU"
+},
+{
+"cik": 1882198,
+"ticker": "AGXI"
+},
+{
+"cik": 1884082,
+"ticker": "PSNY"
+},
+{
+"cik": 1886894,
+"ticker": "SNAL"
+},
+{
+"cik": 1888525,
+"ticker": "MF"
+},
+{
+"cik": 1892292,
+"ticker": "MSS"
+},
+{
+"cik": 1897087,
+"ticker": "SUPX"
+},
+{
+"cik": 1932072,
+"ticker": "LOBO"
+},
+{
+"cik": 1941500,
+"ticker": "MWG"
+},
+{
+"cik": 1944399,
+"ticker": "PDC"
+},
+{
+"cik": 1944552,
+"ticker": "ANL"
+},
+{
+"cik": 1944885,
+"ticker": "APLM"
+},
+{
+"cik": 1948864,
+"ticker": "HOST"
+},
+{
+"cik": 1949257,
+"ticker": "RADX"
+},
+{
+"cik": 1951089,
+"ticker": "CRML"
+},
+{
+"cik": 1951229,
+"ticker": "RITR"
+},
+{
+"cik": 1952853,
+"ticker": "MAMO"
+},
+{
+"cik": 1956648,
+"ticker": "NOEM"
+},
+{
+"cik": 1957001,
+"ticker": "FEBO"
+},
+{
+"cik": 1966983,
+"ticker": "LAC"
+},
+{
+"cik": 1969401,
+"ticker": "UZX"
+},
+{
+"cik": 1971828,
+"ticker": "ENGS"
+},
+{
+"cik": 1978057,
+"ticker": "TWG"
+},
+{
+"cik": 1983550,
+"ticker": "TDTH"
+},
+{
+"cik": 1985273,
+"ticker": "TOYO"
+},
+{
+"cik": 2001699,
+"ticker": "HPAI"
+},
+{
+"cik": 2015502,
+"ticker": "LPAA"
+},
+{
+"cik": 2015691,
+"ticker": "ELPW"
+},
+{
+"cik": 2018529,
+"ticker": "NCT"
+},
+{
+"cik": 2023311,
+"ticker": "AAPG"
+},
+{
+"cik": 2023676,
+"ticker": "LPBB"
+},
+{
+"cik": 2030522,
+"ticker": "MWYN"
+},
+{
+"cik": 2030763,
+"ticker": "MEDS"
+},
+{
+"cik": 2030829,
+"ticker": "PGAC"
+},
+{
+"cik": 2030954,
+"ticker": "XHLD"
+},
+{
+"cik": 2034313,
+"ticker": "OBA"
+},
+{
+"cik": 2034520,
+"ticker": "GIBO"
+},
+{
+"cik": 2035697,
+"ticker": "PLBL"
+},
+{
+"cik": 2042460,
+"ticker": "HAVA"
+},
+{
+"cik": 2062440,
+"ticker": "KYIV"
+},
+{
+"cik": 2065636,
+"ticker": "MWH"
+},
+{
+"cik": 2067767,
+"ticker": "NXB"
+},
+{
+"cik": 2073515,
+"ticker": "ARCL"
+},
+{
+"cik": 2081532,
+"ticker": "BLRK"
+},
+{
+"cik": 2083125,
+"ticker": "FTW"
+},
+{
+"cik": 2085659,
+"ticker": "SVAQ"
+},
+{
+"cik": 2090646,
+"ticker": "BRUN"
+}
+]
+}

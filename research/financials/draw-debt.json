@@ -1,0 +1,375 @@
+{
+ "seed": 20270102,
+ "drawnFrom": {
+  "interest-bearing": 4,
+  "sold income and financing": 168,
+  "receivables, equipment, stock": 45,
+  "related parties": 170,
+  "convertible": 229,
+  "banks": 368,
+  "notes, bonds and other debt": 1987,
+  "no such line": 1202
+ },
+ "companies": [
+  {
+   "kind": "interest-bearing",
+   "cik": 924613,
+   "ticker": "NOK",
+   "name": "NOKIA CORP",
+   "accession": "0001628280-26-015034",
+   "form": "20-F",
+   "end": "2025-12-31"
+  },
+  {
+   "kind": "interest-bearing",
+   "cik": 708781,
+   "ticker": "CASS",
+   "name": "CASS INFORMATION SYSTEMS INC",
+   "accession": "0000708781-26-000031",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "interest-bearing",
+   "cik": 1913510,
+   "ticker": "VFS",
+   "name": "VinFast Auto Ltd.",
+   "accession": "0001104659-26-052266",
+   "form": "20-F",
+   "end": "2025-12-31"
+  },
+  {
+   "kind": "interest-bearing",
+   "cik": 1801198,
+   "ticker": "LEGN",
+   "name": "Legend Biotech Corp",
+   "accession": "0001801198-26-000022",
+   "form": "6-K",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "sold income and financing",
+   "cik": 1046179,
+   "ticker": "TSM",
+   "name": "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD",
+   "accession": "0001628280-26-025362",
+   "form": "20-F",
+   "end": "2025-12-31"
+  },
+  {
+   "kind": "sold income and financing",
+   "cik": 1650664,
+   "ticker": "EDIT",
+   "name": "Editas Medicine, Inc.",
+   "accession": "0001650664-26-000083",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "sold income and financing",
+   "cik": 1526119,
+   "ticker": "VSTM",
+   "name": "Verastem, Inc.",
+   "accession": "0001104659-26-092007",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "sold income and financing",
+   "cik": 882796,
+   "ticker": "BCRX",
+   "name": "BIOCRYST PHARMACEUTICALS INC",
+   "accession": "0001628280-26-053300",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "sold income and financing",
+   "cik": 1070081,
+   "ticker": "PTCT",
+   "name": "PTC THERAPEUTICS, INC.",
+   "accession": "0001070081-26-000017",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "sold income and financing",
+   "cik": 1607962,
+   "ticker": "LFWD",
+   "name": "Lifeward Ltd.",
+   "accession": "0001178913-26-004143",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "receivables, equipment, stock",
+   "cik": 1031203,
+   "ticker": "GPI",
+   "name": "GROUP 1 AUTOMOTIVE INC",
+   "accession": "0001031203-26-000123",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "receivables, equipment, stock",
+   "cik": 1175454,
+   "ticker": "CPAY",
+   "name": "CORPAY, INC.",
+   "accession": "0001175454-26-000050",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "receivables, equipment, stock",
+   "cik": 1287213,
+   "ticker": "PLOW",
+   "name": "DOUGLAS DYNAMICS, INC",
+   "accession": "0001437749-26-025435",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "receivables, equipment, stock",
+   "cik": 90896,
+   "ticker": "SKY",
+   "name": "Champion Homes, Inc.",
+   "accession": "0001193125-26-335147",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "receivables, equipment, stock",
+   "cik": 1971532,
+   "ticker": "TELO",
+   "name": "Telomir Pharmaceuticals, Inc.",
+   "accession": "0001493152-26-037854",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "related parties",
+   "cik": 1877971,
+   "ticker": "POM",
+   "name": "POMDOCTOR Ltd",
+   "accession": "0001213900-26-104640",
+   "form": "6-K",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "related parties",
+   "cik": 2030834,
+   "ticker": "ONEG",
+   "name": "OneConstruction Group Ltd",
+   "accession": "0001213900-26-080881",
+   "form": "20-F",
+   "end": "2026-03-31"
+  },
+  {
+   "kind": "related parties",
+   "cik": 73290,
+   "ticker": "BMRA",
+   "name": "BIOMERICA INC",
+   "accession": "0001493152-26-040851",
+   "form": "10-K",
+   "end": "2026-05-31"
+  },
+  {
+   "kind": "related parties",
+   "cik": 2030617,
+   "ticker": "PMI",
+   "name": "Picard Medical, Inc.",
+   "accession": "0001437749-26-028565",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "related parties",
+   "cik": 2065708,
+   "ticker": "ANDG",
+   "name": "Andersen Group Inc.",
+   "accession": "0001193125-26-346921",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "convertible",
+   "cik": 876167,
+   "ticker": "PRGS",
+   "name": "PROGRESS SOFTWARE CORP /MA",
+   "accession": "0000876167-26-000111",
+   "form": "10-Q",
+   "end": "2026-08-31"
+  },
+  {
+   "kind": "convertible",
+   "cik": 730272,
+   "ticker": "RGEN",
+   "name": "REPLIGEN CORP",
+   "accession": "0001193125-26-323773",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "convertible",
+   "cik": 1773751,
+   "ticker": "HIMS",
+   "name": "Hims & Hers Health, Inc.",
+   "accession": "0001773751-26-000163",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "convertible",
+   "cik": 1364954,
+   "ticker": "CHGG",
+   "name": "CHEGG, INC",
+   "accession": "0001364954-26-000088",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "convertible",
+   "cik": 1340677,
+   "ticker": "SVM",
+   "name": "SILVERCORP METALS INC",
+   "accession": "0001104659-26-079021",
+   "form": "40-F",
+   "end": "2026-03-31"
+  },
+  {
+   "kind": "banks",
+   "cik": 1966678,
+   "ticker": "ZDAI",
+   "name": "DirectBooking Technology Co., Ltd.",
+   "accession": "0001493152-26-038674",
+   "form": "20-F",
+   "end": "2026-03-31"
+  },
+  {
+   "kind": "banks",
+   "cik": 7623,
+   "ticker": "ARTW",
+   "name": "ARTS WAY MANUFACTURING CO INC",
+   "accession": "0001437749-26-023597",
+   "form": "10-Q",
+   "end": "2026-05-31"
+  },
+  {
+   "kind": "banks",
+   "cik": 899629,
+   "ticker": "AKR",
+   "name": "ACADIA REALTY TRUST",
+   "accession": "0001193125-26-323776",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "banks",
+   "cik": 910606,
+   "ticker": "REG",
+   "name": "REGENCY CENTERS CORP",
+   "accession": "0001193125-26-330021",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "banks",
+   "cik": 724004,
+   "ticker": "MLAB",
+   "name": "MESA LABORATORIES INC /CO/",
+   "accession": "0001437749-26-026808",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "notes, bonds and other debt",
+   "cik": 2091467,
+   "ticker": "BGSI",
+   "name": "Boyd Group Services Inc.",
+   "accession": "0001193125-26-112466",
+   "form": "40-F",
+   "end": "2025-12-31"
+  },
+  {
+   "kind": "notes, bonds and other debt",
+   "cik": 884624,
+   "ticker": "OFIX",
+   "name": "Orthofix Medical Inc.",
+   "accession": "0001193125-26-333822",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "notes, bonds and other debt",
+   "cik": 2040290,
+   "ticker": "LGPS",
+   "name": "LOGPROSTYLE INC.",
+   "accession": "0001493152-26-032936",
+   "form": "20-F",
+   "end": "2026-03-31"
+  },
+  {
+   "kind": "notes, bonds and other debt",
+   "cik": 792987,
+   "ticker": "ASTE",
+   "name": "ASTEC INDUSTRIES INC",
+   "accession": "0000792987-26-000044",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "notes, bonds and other debt",
+   "cik": 1733998,
+   "ticker": "NWN",
+   "name": "Northwest Natural Holding Co",
+   "accession": "0001733998-26-000127",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "no such line",
+   "cik": 1599298,
+   "ticker": "SMMT",
+   "name": "Summit Therapeutics Inc.",
+   "accession": "0001599298-26-000068",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "no such line",
+   "cik": 1696556,
+   "ticker": "OFRM",
+   "name": "Once Upon a Farm, PBC",
+   "accession": "0001696556-26-000025",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "no such line",
+   "cik": 1907085,
+   "ticker": "ODD",
+   "name": "Oddity Tech Ltd",
+   "accession": "0001104659-26-029490",
+   "form": "20-F",
+   "end": "2025-12-31"
+  },
+  {
+   "kind": "no such line",
+   "cik": 1719714,
+   "ticker": "MREO",
+   "name": "Mereo BioPharma Group plc",
+   "accession": "0001193125-26-343533",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  },
+  {
+   "kind": "no such line",
+   "cik": 1658551,
+   "ticker": "AMLX",
+   "name": "Amylyx Pharmaceuticals, Inc.",
+   "accession": "0001193125-26-336682",
+   "form": "10-Q",
+   "end": "2026-06-30"
+  }
+ ]
+}

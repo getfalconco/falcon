@@ -1,12 +1,13 @@
 /**
  * Draws the companies for the check of the financial figures, before any figure is looked at. What a draw takes: the
  * seed, the list of companies, SEC's lists of filings, the industry codes, and how much is traded (for the size only).
- * Run: node --import tsx research/financials/draw.ts <workflow data folder> <seed> <file to write>
+ * Run: node --import tsx research/financials/draw.ts <workflow data folder> <seed> <file to write> [earlier draws, whose companies are left out]
  */
 import fs from "node:fs";
 import path from "node:path";
 
 const [data, seed, out] = [process.argv[2]!, Number(process.argv[3]), process.argv[4]!];
+const before = new Set(process.argv.slice(5).flatMap((f) => (JSON.parse(fs.readFileSync(f, "utf8")) as { companies: Array<{ cik: number }> }).companies.map((c) => c.cik)));
 const json = (f: string) => JSON.parse(fs.readFileSync(path.join(data, f), "utf8"));
 const lines = <T>(f: string): T[] => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as T);
 
@@ -28,7 +29,7 @@ for (const f of fs.readdirSync(sheets).filter((f) => f >= "2025q4").sort()) for 
 
 const all = pack.companies.cik.flatMap((cik, i) => {
   const { year, quarter } = newest.get(cik) ?? {};
-  if (!year || i === pack.benchmark || !sic.has(cik) || !(typical(i) > 0)) return [];
+  if (!year || i === pack.benchmark || before.has(cik) || !sic.has(cik) || !(typical(i) > 0)) return [];
   const code = sic.get(cik) ?? 0;
   const foreign = year.form !== "10-K";
   if (!foreign && !quarter) return [];
