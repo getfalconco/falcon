@@ -132,7 +132,8 @@ export function pick(lines: readonly FaceLine[], end: number, sic: number | null
   for (const figure of LINED) {
     if ((lender || fund) && (figure === "revenue" || figure === "grossProfit" || figure === "operatingIncome")) continue;
     const mine = lines.filter((l) => STATEMENTS[figure].test(l.statement) || l.statement === "");
-    const now = mine.filter((l) => at(l, end) !== undefined);
+    // Some funds put what their investments paid for each share under the tag for earnings per share.
+    const now = mine.filter((l) => at(l, end) !== undefined && !(figure === "eps" && /investment income/.test(plain(l.label))));
     const of = (tag: string) => now.find((l) => l.tag === tag && !l.own);
     const some = (tags: readonly string[]) => tags.flatMap((t) => (at(of(t) ?? NONE, end) ? [of(t)!] : []));
     const set = (l: FaceLine | undefined, v = l?.values) => {
@@ -140,8 +141,11 @@ export function pick(lines: readonly FaceLine[], end: number, sic: number | null
     };
     const { first, alone = [] } = TAGS[figure];
     const known = before?.[figure];
-    if (known && !known.out && of(known.tag)) {
-      set(of(known.tag));
+    // That list also has totals out of the notes: only the very lines of the last statement count, the rest waits for SEC's next file.
+    if (before) {
+      const [whole, part] = known?.tag.split(" - ").map(of) ?? [];
+      if (whole && !known!.out) set(whole);
+      else if (whole && part) out[figure] = { ...known!, v: less(whole, [part]) };
       continue;
     }
     if (figure === "revenue") {
@@ -165,8 +169,9 @@ export function pick(lines: readonly FaceLine[], end: number, sic: number | null
     if (figure === "netIncome" || figure === "equity") {
       set(first.map(of).find(Boolean));
       if (out[figure]) continue;
-      const theirs = some(OTHERS[figure]);
       const whole = of(alone[0]!) ?? (figure === "equity" ? (of(alone[1]!) ?? of(alone[2]!)) : undefined);
+      // Under the general tag of the international rules a line above the part of others does not hold it.
+      const theirs = some(OTHERS[figure]).filter((l) => !(whole?.tag === "Equity" && l.place > whole.place));
       if (whole && !theirs.length) set(whole);
       else if (whole && theirs.length === 1) {
         const v = less(whole, theirs);
@@ -225,14 +230,14 @@ function currencyOf(units: Iterable<string>): string {
 export type Raw = { end: number; months: number; value: number; unit: string };
 type Head = Omit<Filed, "figures" | "currency">;
 type RawLine = Omit<FaceLine, "values"> & { raw: Raw[] };
-export function filedFrom(head: Head, lines: readonly RawLine[], before?: Filed): Filed {
+export function filedFrom(head: Head, lines: readonly RawLine[], before?: Filed["figures"]): Filed {
   const currency = currencyOf([...new Set(lines.map((l) => l.raw))].flatMap((raw) => raw.map((r) => r.unit)));
   const own = lines.map(({ raw, ...l }): FaceLine => ({ ...l, values: raw.filter((r) => r.unit === currency).map((r) => [r.end, r.months, r.value]) }));
   // Some name a wrong day for their own period: then it is the newest one with a value that can be true.
   const ends = own.flatMap((l) => l.values.map((v) => v[0])).filter((e) => e <= monthOf(head.filed));
   const end = ends.includes(head.end) || !ends.length ? head.end : Math.max(...ends);
   const figures: Filed["figures"] = {};
-  for (const [figure, p] of Object.entries(pick(own, end, head.sic, before?.figures)) as Array<[Lined, Picked]>) {
+  for (const [figure, p] of Object.entries(pick(own, end, head.sic, before)) as Array<[Lined, Picked]>) {
     const v = usable(p.v, { ...head, end }, figure === "equity");
     if (v.length) figures[figure] = { ...p, v };
   }
@@ -274,19 +279,21 @@ export function figuresAlong(): Along & { drafts: () => Array<[Head, RawLine[]]>
       if (!d || r("coreg") || r("value") === "") return;
       const value = Number(r("value"));
       if (r("tag") === COUNT && r("uom") === "shares" && monthOf(dayOf(r("ddate"))) === d.head.end) {
-        if (!part) d.head.issued = value;
-        else if (/Class/.test(part) && value > 0) d.classes.set(part, value);
+        if (!part) d.head.issued ??= value;
+        else if (/Class/.test(part) && value > 0 && !d.classes.has(part)) d.classes.set(part, value);
         return;
       }
       const raw = part || !/^[A-Z]{3}$/.test(r("uom")) ? undefined : d.raw.get(`${r("tag")}|${r("version")}`);
-      raw?.push({ end: monthOf(dayOf(r("ddate"))), months: Number(r("qtrs")) * 3, value, unit: r("uom") });
+      const [end, months, unit] = [monthOf(dayOf(r("ddate"))), Number(r("qtrs")) * 3, r("uom")];
+      // The monthly files have a figure again as the text rounds it, after the exact one.
+      if (raw && !raw.some((x) => x.end === end && x.months === months && x.unit === unit)) raw.push({ end, months, value, unit });
     },
     drafts: read,
     filed: () => read().map(([head, lines]) => filedFrom(head, lines)),
   };
 }
 
-/** A report of the running month, from SEC's list of all figures of its company. `before`: the company's last one out of SEC's files. Pure. */
+/** A report of the running month, from SEC's list of all figures of its company. `before`: the company's last one out of SEC's files; without one every figure waits for the next file. Pure. */
 export function filedIn({ facts }: Facts, report: { cik: number; accession: string; form: string; filed: string; end: string }, sic: number | null, before?: Filed): Filed | null {
   const lines: RawLine[] = [];
   for (const family of ["us-gaap", "ifrs-full"]) {
@@ -299,7 +306,7 @@ export function filedIn({ facts }: Facts, report: { cik: number; accession: stri
     }
   }
   const { cik, accession, form, filed } = report;
-  return lines.length ? filedFrom({ cik, accession, form, filed, at: knownAt(filed), end: nearestMonth(report.end), sic }, lines, before) : null;
+  return lines.length ? filedFrom({ cik, accession, form, filed, at: knownAt(filed), end: nearestMonth(report.end), sic }, lines, before?.figures ?? {}) : null;
 }
 
 /** Shares outstanding from the covers of a company's reports, by filing: the day they were counted and how many. Pure. */
@@ -517,7 +524,7 @@ export function financialsBeside(dir: string): Beside | null {
         Object.assign(oldNotes, notesOf(facts, old));
       }
       for (const r of reports) {
-        last ??= new Map(filesHere(dir, r.filed).names.slice(-6).flatMap((name) => readLines<Filed>(at(`${name}.ndjson`))).sort((a, b) => a.at - b.at).map((f) => [f.cik, f]));
+        last ??= new Map(filesHere(dir, r.filed).names.slice(-6).flatMap((name) => readLines<Filed>(at(`${name}.ndjson`))).filter((f) => !f.form.endsWith("/A")).sort((a, b) => a.at - b.at).map((f) => [f.cik, f]));
         const filed = r.form.startsWith("6-K") ? null : filedIn(facts, r, r.sic, last.get(r.cik));
         singles.set(r.accession, filed);
         fs.appendFileSync(at("singles.ndjson"), `${JSON.stringify({ accession: r.accession, filed })}\n`);

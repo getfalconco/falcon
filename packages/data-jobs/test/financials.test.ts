@@ -40,12 +40,15 @@ test("net income and equity: what belongs to the company's own shareholders", ()
   assert.equal(value("netIncome", [line("IS", "ProfitLoss", "Net income", 100)]), 100);
   assert.equal(value("netIncome", [line("IS", "NetIncomeLossAvailableToCommonStockholdersBasic", "for common shares", 80), line("IS", "PreferredStockDividendsIncomeStatementImpact", "Preferred dividends", 20)]), null);
   assert.equal(value("equity", [line("BS", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "Total equity", 500), line("BS", "MinorityInterest", "of others", 50)]), 450);
+  assert.equal(value("equity", [line("BS", "Equity", "Shareholders' equity", 500), line("BS", "NoncontrollingInterests", "of others", 50, { place: 1 })]), 500, "the part of others stands below it");
+  assert.equal(value("equity", [line("BS", "NoncontrollingInterests", "of others", 50), line("BS", "Equity", "Total equity", 500, { place: 1 })]), 450);
 });
 
 test("earnings per share: diluted, and of continuing operations only without others", () => {
   assert.equal(value("eps", [line("IS", "EarningsPerShareBasic", "Basic", 2), line("IS", "EarningsPerShareDiluted", "Diluted", 1.9)]), 1.9);
   assert.equal(value("eps", [line("IS", "EarningsPerShareBasic", "Basic", 2)]), null);
   assert.equal(value("eps", [line("IS", "EarningsPerShareBasic", "Basic and diluted", 2)]), 2);
+  assert.equal(value("eps", [line("IS", "EarningsPerShareDiluted", "Net investment income per share, diluted", 1.3)]), null, "only a part of a fund's earnings");
   const going = line("IS", "IncomeLossFromContinuingOperationsPerDilutedShare", "Diluted", 1.5);
   assert.equal(value("eps", [going]), 1.5);
   assert.equal(value("eps", [going, line("IS", "IncomeLossFromDiscontinuedOperationsNetOfTax", "Sold business", 40)]), null);
@@ -199,6 +202,7 @@ const SET = {
     `${A}|Assets|us-gaap/2025|20250331|0|USD|||900`,
     `${A}|StockholdersEquity|us-gaap/2025|20250331|0|USD|||500`,
     `${A}|Revenues|us-gaap/2025|20250331|1|USD|||100`,
+    `${A}|Revenues|us-gaap/2025|20250331|1|USD|||99`,
     `${A}|Revenues|us-gaap/2025|20250331|1|USD|Segments=North;||60`,
     `${A}|Revenues|us-gaap/2025|20250331|1|USD||SubsidiaryCo|30`,
     `${A}|Revenues|us-gaap/2025|20250331|4|USD|||390`,
@@ -208,7 +212,7 @@ const SET = {
   ),
 };
 
-test("SEC's file: whole companies only, the moment of acceptance, no trailing year of a quarterly report, nothing of the future", async () => {
+test("SEC's file: whole companies only, the moment of acceptance, the exact one of two, no trailing year of a quarterly report, nothing of the future", async () => {
   const along = figuresAlong();
   const sheets = await sheetsIn(zip(SET), along);
   assert.equal(sheets.length, 1);
@@ -223,12 +227,16 @@ test("a report of the running month, from SEC's list of one company, by the line
   const facts = { facts: { "us-gaap": {
     Revenues: { units: { USD: [fact("2025-06-29", "2025-09-27", 5), { ...fact("2025-03-30", "2025-06-28", 4), accn: "old" }] } },
     [SALES]: { units: { USD: [fact("2025-06-29", "2025-09-27", 90), fact("2024-12-29", "2025-09-27", 250)] } },
+    OperatingIncomeLoss: { units: { USD: [fact("2025-06-29", "2025-09-27", 33)] } },
     EarningsPerShareDiluted: { units: { "USD/shares": [fact("2025-06-29", "2025-09-27", 0.4)] } },
   }, dei: { EntityCommonStockSharesOutstanding: { units: { shares: [{ end: "2025-10-20", val: 55, accn: "new" }] } } } } };
   const next = { cik: 1, accession: "new", form: "10-Q", filed: "2025-10-28", end: "2025-09-27" };
-  const last = filed("10-Q", "2025-08-01", Q2, { revenue: [[Q2, 3, 80]] });
+  const last = filed("10-Q", "2025-08-01", Q2, { revenue: [[Q2, 3, 80]], eps: [[Q2, 3, 0.3]] });
   last.figures.revenue!.tag = SALES;
+  last.figures.eps!.tag = "EarningsPerShareDiluted";
   const got = filedIn(facts, next, 3571, last)!;
+  assert.equal(got.figures.operatingIncome, undefined, "not on the last statement, so maybe the sum of its segments");
+  assert.deepEqual(filedIn(facts, next, 3571)!.figures, {}, "nothing to go by");
   assert.deepEqual([got.end, got.figures.revenue, got.figures.eps?.v], [Q3, { tag: SALES, v: [[Q3, 3, 90], [Q3, 9, 250]] }, [[Q3, 3, 0.4]]]);
   assert.equal(got.at, nyInstant("2025-10-28", 22 * 60) / 1000, "the hour is not known: the end of the day");
   assert.deepEqual(coversIn(facts), { new: ["2025-10-20", 55] });

@@ -303,11 +303,14 @@ const stampOf = async (folder: string) => {
   return folder + (await Promise.all([at("pack.json"), at("prices.bin"), ...["events", ...Object.keys(OWN)].map((f) => at(`${f}.json`).catch(() => null))])).map((s) => `${s?.mtimeMs} ${s?.size}`).join();
 };
 
+/** The folder with the newest set, for a reader of another file in it (lib/falcon/financials.ts). */
+export const folderNow = () => packFolder(PACK_FOLDER, (folder) => readPack(folder));
+
 /** One reading at a time, and the same answer until a file changes. Null when there is nothing that can be used. */
 function keeper<T>(read: (folder: string) => Promise<T>) {
   let kept: { stamp: string; value: Promise<T | null> } | undefined;
   return async () => {
-    const folder = await packFolder(PACK_FOLDER, (folder) => readPack(folder));
+    const folder = await folderNow();
     const stamp = await stampOf(folder).catch(() => null);
     if (stamp === null) return null;
     if (kept?.stamp !== stamp) {
