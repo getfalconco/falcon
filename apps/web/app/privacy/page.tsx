@@ -28,7 +28,12 @@ const PARTS: Part[] = [
           <li>Your workflows, and the times when each was turned on, with its rules at that moment and the results you were shown. If you delete a workflow, the times it was on stay, because its past virtual trades do.</li>
           <li>The companies you follow, and since when. If you stop following one, this is deleted at once.</li>
           <li>The trades you decide on yourself, if your account can do that: the company, the filing if it was one, buy or short, the share and the days, your reason, what would prove you wrong, your answer at the end, your notes, and when each of these was. You cannot change or delete a single one, because the record is only worth something if nobody can. All of it is deleted with your account.</li>
+          <li>Which emails about your workflows and companies you switched on and since when, your time zone, and a random code for the links that stop them. While one is on, also up to when we have looked for something to tell you, and which companies your workflows held then.</li>
           <li>What your virtual portfolio showed you last: its newest trades, with their days and results, and what was corrected in them. The portfolio itself is counted anew each time you open it.</li>
+        </List>
+        <p>For 14 days, then a job at night deletes it, or earlier with your account:</p>
+        <List>
+          <li>What we told you by email, so that you do not get it twice: which workflow or company it was about, the day, and when the email went out. The words of an email are deleted from our database as soon as it is sent.</li>
         </List>
         <p>For 90 days, then a job at night deletes it, or earlier with your account:</p>
         <List>
@@ -51,7 +56,7 @@ const PARTS: Part[] = [
     title: "Why we keep it",
     body: (
       <>
-        <p>To let you sign in, to show you your own work on every device, to fix errors, and to learn from the test what helps people and what does not.</p>
+        <p>To let you sign in, to show you your own work on every device, to send you the emails you switched on, to fix errors, and to learn from the test what helps people and what does not.</p>
         <p>
           <Check>the legal basis for each of these, for example contract, legitimate interest or consent</Check>
         </p>
@@ -71,6 +76,7 @@ const PARTS: Part[] = [
           <li>Supabase: accounts, sign-in and the database. The database is in the European Union, in Ireland.</li>
           <li>Netlify: runs this site and the app, so every request passes through it.</li>
           <li>Discord: a private channel of ours gets the text of the feedback you send, with the page, the version of the app and the first part of your account&apos;s number, but not your email address or your screenshot. It also gets a note when an error happens, with nothing about you in it.</li>
+          <li>Resend: sends the emails about your workflows and companies, only if you switch them on. It gets your address and the email, and keeps them for some time. These emails have no prices in them, no pictures, and nothing that tells us whether you opened them.</li>
           <li>
             <Check>the service that sends the emails with the codes: Resend or Supabase itself</Check>
           </li>

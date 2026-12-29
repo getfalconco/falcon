@@ -16,6 +16,7 @@ import SplitIcon from "@hugeicons/core-free-icons/SplitIcon";
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { memo, useEffect, useState, type ReactNode } from "react";
+import EmailsOff from "../EmailsOff";
 import { direction, fullDate, money, percent } from "../portfolio";
 import { STILL, Select, Sentence, type Change } from "./Fields";
 import { NO_DATA, dayOf, judged, period, plural } from "./Numbers";
@@ -357,6 +358,7 @@ export default function BoxCard({ box, tools, port, children }: Props) {
         <div className={styles.inside}>
           <Sentence parts={sentenceOf(box, { offer, several: flow.boxes.filter(isTrade).length > 1 })} typing={typing} onChange={change} />
           {hint && <p className={styles.hint}>{hint}</p>}
+          {look === "notify" && <EmailsOff kind="notices" className={STILL} />}
           {picture}
         </div>
         {split && <Ways id={id} count={count} run={run} step={replay ? (step ?? null) : undefined} port={port} />}

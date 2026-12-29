@@ -22,7 +22,7 @@ What Falcon tells somebody by email, and how. The design in ten lines:
 | `trades` | a workflow bought, shorted or closed | the same |
 | `letter` | the week | Saturday from 8:00 in the person's time zone |
 
-"Strong" is the strength the rules of `falcon.events` give a filing. An amendment (`8-K/A`) of an event that Falcon has is not told again. One filing is told once, as an event or as a notice, whichever is first. More than 20 notices of one workflow for one day are one line.
+"Strong" is the strength the rules of `falcon.events` give a filing. An amendment (`8-K/A`) of an event that Falcon has is not told again. One filing is told once, as an event or as a notice, whichever is first. More than 20 notices of one workflow for one day are one line, and a mail shows at most 12 things and how many more there are.
 
 The letter covers the trading days since the last one. East of Europe Friday's prices are not in yet at 8:00: the letter says up to which day it counts, and Friday comes in the next one. When nothing happened and nothing is coming there is no letter.
 
@@ -41,7 +41,7 @@ On Netlify: `FALCON_EMAILS` = `on` shows the switches on `/account` and the line
 
 ## Trying it
 
-`node --import tsx scripts/replay-emails.ts <folder>` plays ten past days for invented people on the local price data and an empty database in memory, writes the mails into the folder, and plays the days once more: the second time writes none. It sends nothing and asks no network.
+`node --import tsx scripts/replay-emails.ts <folder>` plays ten past days for invented people and companies with an empty database in memory, writes the mails into the folder, and plays the days once more: the second time writes none. With `--pack ../../apps/web/.data/workflows` it does that on the local price data; those mails name real companies and stay out of git. It sends nothing and asks no network.
 
 ## Resend's limits
 

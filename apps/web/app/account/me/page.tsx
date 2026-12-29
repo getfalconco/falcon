@@ -1,10 +1,13 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { hostOf, siteUrl } from "@/lib/auth/paths";
-import { accountUser } from "@/lib/auth/server";
+import { accountUser, currentUser, serverClient } from "@/lib/auth/server";
+import { loadEmailSettings } from "@/lib/emails/settings";
+import { report } from "@/lib/report";
 import BackToFalcon from "../BackToFalcon";
 import Card from "../Card";
 import DeleteAccount from "../DeleteAccount";
+import EmailChoices from "../EmailChoices";
 import Unavailable from "../Unavailable";
 import styles from "../account.module.css";
 
@@ -14,6 +17,8 @@ export default async function AccountPage() {
   if (user === "unknown") return <Unavailable />;
   if (!user) redirect("/sign-in");
   const host = hostOf(headers());
+  // Only who uses the app has something to be told.
+  const emails = (await currentUser()) ? await loadEmailSettings(serverClient(), user.id).catch((e) => report("Account page, the email settings", e)) : null;
   return (
     <Card title="Your account">
       <p className={styles.text}>
@@ -36,6 +41,7 @@ export default async function AccountPage() {
           Sign out
         </button>
       </form>
+      {emails && <EmailChoices {...emails} />}
       <DeleteAccount userId={user.id} />
     </Card>
   );

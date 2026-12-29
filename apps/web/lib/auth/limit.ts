@@ -1,5 +1,5 @@
 /**
- * How often one visitor may ask the sign-in service. The service has limits for each address that asks, and that is our
+ * How often one visitor may ask the sign-in service, and switch emails off from a link. The service has limits for each address that asks, and that is our
  * server's for everybody: without this, one visitor with 30 wrong passwords keeps all others from signing in. It counts
  * in this process only, so it slows an attack from one address down and does not end one from many.
  */
@@ -11,6 +11,8 @@ const LIMITS: readonly { asks: RegExp; most: number }[] = [
   { asks: /^POST \/auth\/v1\/token\?/, most: 15 },
   { asks: /^\w+ \/auth\/v1\/verify\b/, most: 10 },
   { asks: /^(POST \/auth\/v1\/(signup|resend|recover|otp)|PUT \/auth\/v1\/user)\b/, most: 10 },
+  // The links in our emails, open without an account. One mail program may ask for many people from one address.
+  { asks: /^POST \/rest\/v1\/rpc\/stop_demo_emails\b/, most: 60 },
 ];
 /** So many visitors are remembered; the oldest goes first. */
 const REMEMBERED = 10_000;

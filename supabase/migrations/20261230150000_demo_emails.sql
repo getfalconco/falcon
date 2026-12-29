@@ -23,7 +23,7 @@ create table public.demo_email_settings (
 
 -- A row is a kind that is on.
 create table public.demo_email_kinds (
-  user_id uuid not null references public.demo_email_settings (user_id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
   kind text not null check (kind in ('notices', 'trades', 'companies', 'letter')),
   since timestamptz not null default now(),
   primary key (user_id, kind)

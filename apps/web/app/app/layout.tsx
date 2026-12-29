@@ -7,7 +7,8 @@ import { agreementOf } from "@/lib/auth/agreement";
 import { PATH_HEADER, hostOf, signInPath, siteUrl } from "@/lib/auth/paths";
 import { isOwner } from "@/lib/auth/owner";
 import { maySeePrices } from "@/lib/auth/price-views";
-import { accountUser } from "@/lib/auth/server";
+import { accountUser, serverClient } from "@/lib/auth/server";
+import { emailsOff } from "@/lib/emails/settings";
 import Agree from "../account/Agree";
 import NotOpen from "../account/NotOpen";
 import Shell from "../account/Shell";
@@ -43,7 +44,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <NotOpen email={user.email} />
       </Shell>
     );
-  const [{ agreed, since }, decisions] = await Promise.all([agreementOf(user.id), decisionsAreFor(user)]);
+  const [{ agreed, since }, decisions, off] = await Promise.all([agreementOf(user.id), decisionsAreFor(user), emailsOff(serverClient(), user.id)]);
   const host = hostOf(headers());
   if (!agreed)
     return (
@@ -57,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const path = headers().get(PATH_HEADER) ?? "";
   if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!prices && /^\/decisions(\/|\?|$)/.test(path))) notFound();
   return (
-    <AccountProvider email={user.email} owner={owner} prices={prices} decisions={decisions} isNew={since !== null && Date.now() - since.getTime() < NEW}>
+    <AccountProvider email={user.email} owner={owner} prices={prices} decisions={decisions} emailsOff={off} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>
         <Going rail={<Rail />} topBar={<TopBar />}>
           {/* Not a loading.tsx: that one is new with every page, and React then holds the page back for up to half a second so that it does not flicker. */}

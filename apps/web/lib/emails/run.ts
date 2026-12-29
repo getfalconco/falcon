@@ -34,8 +34,8 @@ export type Options = {
 /** What a run did. `failed`: what the owner should hear, without a name or an address. */
 export type Ran = { noted: number; sent: number; left: number; failed: string[] };
 
-/** So long one person's workflows are counted at most, and so long mails are sent in one run. */
-const [COUNTING, SENDING] = [60_000, 4 * 60_000];
+/** So long one person's workflows are counted at most, all people's together, and so long mails are sent. A run has 14 minutes, also for the filings. */
+const [COUNTING, ALL_COUNTING, SENDING] = [60_000, 5 * 60_000, 3 * 60_000];
 const kindOf = (e: unknown) => (e instanceof Error ? ((e as { code?: string }).code ?? e.name) : "unknown");
 
 /** The one that the settings name, or null: then nothing is done at all. */
@@ -71,7 +71,8 @@ async function peopleOf(query: Query, env: Env): Promise<Person[]> {
   };
   const first = await read(owners, ids);
   const others = await read(testers, []);
-  return [...first, ...others.filter((p) => !first.some((f) => f.id === p.id))];
+  // Whose last count is the oldest comes first, so that nobody is left out twice when a run has no time for all.
+  return [...first, ...others.filter((p) => !first.some((f) => f.id === p.id))].sort((a, b) => a.counted - b.counted);
 }
 
 /** Strong events of the last days at these companies, without amendments of one that is there. Only columns that every page may show. */
@@ -198,7 +199,12 @@ export async function runEmails(options: Options): Promise<Ran | null> {
   const events = await strongAt(query, [...new Set(all)], now - OLDEST, now);
   const getPack = options.pack ?? newestPack(query);
 
+  const began = Date.now();
   for (const person of people) {
+    if (Date.now() - began > ALL_COUNTING) {
+      log("emails: the rest is counted in the next run");
+      break;
+    }
     try {
       const saturday = person.since.letter === undefined ? null : letterDue(person.zone, now, person.letterOn);
       const { follows } = rows.get(person.id)!;
