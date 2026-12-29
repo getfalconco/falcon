@@ -26,7 +26,6 @@ export function spotOf(stack: unknown): string | null {
   }
   return null;
 }
-export const isSpot = (value: unknown): value is string => typeof value === "string" && /^[\w.-]{1,60}\.[cm]?[jt]sx?:\d{1,7}:\d{1,7}$/.test(value);
 
 /** Whether Next.js threw it to show another page. */
 export const isWay = (error: unknown) => /^(NEXT_|DYNAMIC_|BAILOUT_)/.test(String((error as { digest?: unknown } | null)?.digest ?? ""));
