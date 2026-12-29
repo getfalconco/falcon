@@ -60,7 +60,7 @@ test("bars: up from zero, down below it, one line at zero alone, and a place for
   assert.equal(endName(Q), "Sep 2026");
 });
 
-test("debt and cash: one place for the whole page, the newest report alone, the older file only where the reports have neither", () => {
+test("debt and cash: one place for the whole page, the newest report alone, the older file only where the reports have neither or an older sheet", () => {
   const older = { at: 1, end: "2026-06-30", until: "2026-12-31", debt: 999, cash: 888, currency: "USD", url: null };
   const told = reports([row("debt", "2026-06-30", 0, 70), row("cash", "2026-06-30", 0, 7), row("debt", Q, 0, 50), row("cash", Q, 0, 5), row("revenue", Q, 3, 1)]);
   const { debt, cash, end, old } = sheetOf(told, older, "2026-12-24")!;
@@ -68,6 +68,10 @@ test("debt and cash: one place for the whole page, the newest report alone, the 
   // The newest report leaves the debt open: then it is not known, not the one of the quarter before and not the older file's.
   assert.equal(sheetOf(reports([row("debt", "2026-06-30", 0, 70), row("cash", Q, 0, 5)]), older, "2026-12-24")!.debt, null);
   assert.equal(sheetOf(reports([row("revenue", Q, 3, 1)]), older, "2026-12-24")!.debt, 999);
+  // The other file has a newer one: the workflows' debt rule goes by it, so the page does too. Some days apart is the same quarter.
+  const newer = sheetOf(told, { ...older, end: "2026-12-05", until: "2027-06-01" }, "2026-12-24")!;
+  assert.deepEqual([newer.debt, newer.cash, newer.end], [999, 888, "2026-12-05"]);
+  assert.equal(sheetOf(told, { ...older, end: "2026-10-04" }, "2026-12-24")!.debt, 50);
   assert.equal(sheetOf(null, older, "2027-01-01")!.old, true);
   assert.equal(sheetOf(told, null, "2027-06-01")!.old, true);
   assert.equal(sheetOf(null, null, "2026-12-24"), null);
