@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Query } from "@/lib/falcon/db";
+import { AT_ONCE, WAITING } from "@/lib/falcon/turns";
 import { address, readFilters } from "./filters";
 import { against, dueDays, isFilingDay, isSession, missingDays, statusOf, type Job, type Runs } from "./health";
 import { browse, eventTypes, firstWithData, guarded, readChain, readHealth } from "./read";
@@ -104,6 +105,30 @@ test("nobody but the owner gets an answer: every function asks first, and the da
   await browse(guarded(async () => void checks++, never), readFilters({ table: "prices", q: "AAPL" }));
   assert.equal(checks, 3, "asked again for each of the three questions");
   assert.equal(asked, 3);
+});
+
+test("one person has two questions at the database at a time, and the others do not wait for them", async () => {
+  const ends: (() => void)[] = [];
+  const slow = (() => new Promise((done) => ends.push(() => done([])))) as Query;
+  const as = (id: string) => guarded(async () => ({ id }), slow);
+  const settle = () => new Promise((r) => setImmediate(r));
+  const many = Array.from({ length: AT_ONCE + WAITING }, () => as("a")("select"));
+  await settle();
+  assert.equal(ends.length, AT_ONCE);
+  await assert.rejects(as("a")("select"), { code: "TOO_MANY_AT_ONCE" });
+  const other = as("b")("select");
+  await settle();
+  assert.equal(ends.length, AT_ONCE + 1);
+  ends[AT_ONCE]();
+  await other;
+  for (let i = 0; i < ends.length; i++) {
+    ends[i]();
+    await settle();
+  }
+  assert.equal((await Promise.all(many)).length, AT_ONCE + WAITING);
+  // A question that fails makes room as well.
+  const broken = guarded(async () => ({ id: "a" }), (async () => Promise.reject(new Error("broken"))) as Query);
+  for (let i = 0; i <= AT_ONCE; i++) await assert.rejects(broken("select"), /^Error: broken$/);
 });
 
 test("a ticker also finds the companies whose name begins with it, other words are looked for anywhere", async () => {

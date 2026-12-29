@@ -1,5 +1,6 @@
 import "server-only";
 import pg from "pg";
+import { SUPABASE_CA } from "./supabase-ca";
 
 /** One read of the falcon schema. Values only ever go in `params`. */
 export type Query = <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]>;
@@ -14,8 +15,9 @@ function connection(): pg.Pool {
   const at = new URL(url);
   const local = at.hostname === "localhost" || at.hostname === "127.0.0.1";
   // pg takes sslmode in the address for a check against public CAs; Supabase signs with its own.
+  // One connection more than one person can have at a time (turns.ts).
   at.searchParams.delete("sslmode");
-  pool = new pg.Pool({ connectionString: at.toString(), ssl: local ? false : { rejectUnauthorized: false }, max: 2, connectionTimeoutMillis: 8_000, idleTimeoutMillis: 10_000, query_timeout: 10_000 });
+  pool = new pg.Pool({ connectionString: at.toString(), ssl: local ? false : { ca: SUPABASE_CA }, max: 3, connectionTimeoutMillis: 8_000, idleTimeoutMillis: 10_000, query_timeout: 10_000 });
   // An idle connection that drops is replaced by the next query; without a listener it would end the process.
   pool.on("error", () => undefined);
   return pool;

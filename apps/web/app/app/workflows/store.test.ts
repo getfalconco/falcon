@@ -6,7 +6,7 @@ import { EXAMPLES } from "./fixtures/examples";
 import { NEW_BOXES, RULES_OFFERED, arrange, cannotConnect, eventsOffered, lacks, markOf, missing, newRule } from "./flow";
 import { EVENTS, SCHEMA, newWorkflow, readWorkflow, type Flow, type Workflow } from "./model";
 import { READY, keyOf, loadAll, put, type Storage } from "./store";
-import { AT_ONCE, MOST_BYTES, fromApp, inLine, readBody, readQuestion } from "./run/answer";
+import { ALL_AT_ONCE, AT_ONCE, MOST_BYTES, fromApp, inLine, readBody, readQuestion } from "./run/answer";
 import { turnOn, withFlow } from "./versions";
 
 const RESULTS = { trades: 40, result: -0.01, against: null };
@@ -330,6 +330,11 @@ test("one person has only so many counts at once, and others are not held up", a
   assert.equal(ends.length, AT_ONCE + 1);
   ends.forEach((end) => end());
   assert.deepEqual(await Promise.all([...busy, other]), Array(AT_ONCE + 1).fill("done"));
+  // Everybody together has a limit too.
+  const many = Array.from({ length: ALL_AT_ONCE }, (_, i) => inLine(`p${i}`, work));
+  assert.equal(await inLine("one more", work), null);
+  ends.forEach((end) => end());
+  assert.deepEqual(await Promise.all(many), Array(ALL_AT_ONCE).fill("done"));
   // One that fails makes room as well.
   for (let i = 0; i <= AT_ONCE; i++) await assert.rejects(inLine("a", () => Promise.reject(new Error("no"))));
 });

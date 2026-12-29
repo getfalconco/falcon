@@ -1,15 +1,16 @@
 /** The Data page's questions to the database. The connection comes from the caller, so tests can give their own. */
 import type { Query } from "@/lib/falcon/db";
+import { inTurn } from "@/lib/falcon/turns";
 import { fullDate } from "../portfolio";
 import { LAST_PAGE, PAGE_ROWS, TABLES, type Filters, type Table } from "./filters";
 import { against, missingDays, statusOf, type DayRows, type Job, type Runs, type Status } from "./health";
 
-/** `query`, with `allow` asked before every single question. It throws when the answer is no, and nothing is read. */
+/** `query`, with `allow` asked before every single question. It throws when the answer is no, and nothing is read. Whom it lets in has two answers at a time. */
 export const guarded =
-  (allow: () => Promise<unknown>, query: Query): Query =>
+  (allow: () => Promise<{ id: string } | void>, query: Query): Query =>
   async (sql, params) => {
-    await allow();
-    return query(sql, params);
+    const user = await allow();
+    return user ? inTurn(user.id, () => query(sql, params)) : query(sql, params);
   };
 
 /** The table a source fills. Later parts of the schema may not be there yet, which is no error. */

@@ -15,6 +15,8 @@ const MOST_RULES = 20;
 export const LONGEST = 20_000;
 /** One person's counts at the same time. The list asks for two at once. */
 export const AT_ONCE = 2;
+/** Everybody's together in one process. More of them only make all of them slower; the page asks again by itself. */
+export const ALL_AT_ONCE = 8;
 
 /**
  * A flow alone is counted on all days. `before`: only up to that moment. `since`: what it did from that moment on, up to
@@ -101,14 +103,17 @@ export async function answer({ flow, ...moments }: Question, pack: RealPack, sig
 }
 
 const running = new Map<string, number>();
-/** Runs `work` unless this person already has as many as allowed. */
+let all = 0;
+/** Runs `work` unless this person, or everybody together, already has as many as allowed. */
 export async function inLine<T>(person: string, work: () => Promise<T>): Promise<T | null> {
   const now = running.get(person) ?? 0;
-  if (now >= AT_ONCE) return null;
+  if (now >= AT_ONCE || all >= ALL_AT_ONCE) return null;
+  all++;
   running.set(person, now + 1);
   try {
     return await work();
   } finally {
+    all--;
     const left = running.get(person)! - 1;
     if (left > 0) running.set(person, left);
     else running.delete(person);
