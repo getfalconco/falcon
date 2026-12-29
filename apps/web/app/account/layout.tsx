@@ -7,4 +7,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** Made for each request: Netlify keeps a page that is not for as long as it can. */
+export const dynamic = "force-dynamic";
+
 export default Shell;
