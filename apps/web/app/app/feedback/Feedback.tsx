@@ -65,7 +65,17 @@ function Form({ text, onText, onSent }: { text: string; onText: (text: string) =
     <form className={styles.form} onSubmit={submit}>
       <label htmlFor={id}>What works, what does not, what is missing?</label>
       {/* The attribute and not React's autoFocus: a dialog that opens looks for it. */}
-      <textarea id={id} ref={(field) => field?.setAttribute("autofocus", "")} rows={6} maxLength={MOST_LETTERS} value={text} onChange={(e) => onText(e.target.value)} />
+      <textarea
+        id={id}
+        ref={(field) => field?.setAttribute("autofocus", "")}
+        rows={6}
+        maxLength={MOST_LETTERS}
+        value={text}
+        onChange={(e) => {
+          onText(e.target.value);
+          setProblem(null);
+        }}
+      />
       <div className={styles.picture}>
         <input
           ref={picker}
