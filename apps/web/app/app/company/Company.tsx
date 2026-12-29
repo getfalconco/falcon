@@ -234,7 +234,7 @@ function Projection({ projection, name }: { projection: Prices["projection"]; na
         </p>
       </div>
       {fan && <FanChart fan={fan} name={name} />}
-      {fan?.capped && <Note>The fan is wider than the drawing, which ends at {price(fan.capped)}, about {CAP} times the close. The sentences above have the whole range.</Note>}
+      {fan?.capped && <Note>The fan is wider than the drawing, which ends at {price(fan.capped)}, more than {CAP} times the close. The sentences above have the whole range.</Note>}
       <details className={styles.how}>
         <summary>How this is made</summary>
         <div>

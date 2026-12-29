@@ -8,7 +8,7 @@ import { newShares, type Splits } from "@/lib/falcon/financials";
 import { monthsBefore } from "../chart-range";
 import { fullDate } from "../portfolio";
 import type { Points, Projection } from "../projection/read";
-import { price, stepOf } from "./bars";
+import { about, stepOf } from "./bars";
 import type { Closes } from "./prices";
 
 /** What was locked for one company, in the shares of its day. `none`: why there is no projection. */
@@ -21,7 +21,7 @@ export type { Points };
  */
 export const TESTED = { half: 0.48, most: 0.79, outcomes: 175_795, better: 0.01 };
 
-export const inWords = (when: string, p: Points) => `In ${when}: middle ${price(p.p50)}. Half of the outcomes lie between ${price(p.p25)} and ${price(p.p75)}, 8 of 10 between ${price(p.p10)} and ${price(p.p90)}.`;
+export const inWords = (when: string, p: Points) => `In ${when}: middle ${about(p.p50)}. Half of the outcomes lie between ${about(p.p25)} and ${about(p.p75)}, 8 of 10 between ${about(p.p10)} and ${about(p.p90)}.`;
 
 /** The same in the shares of the last day of the prices, or null when a split since then is not known. */
 export function inTodaysShares(locked: Extract<Locked, { close: number }>, splits: Splits) {

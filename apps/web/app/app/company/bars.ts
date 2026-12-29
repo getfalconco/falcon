@@ -4,6 +4,8 @@ import { money } from "../portfolio";
 
 /** Below a dollar two digits are not enough. */
 export const price = (n: number) => money(n, { decimals: n < 1 ? 4 : 2 });
+/** Nobody knows a range to a hundredth of a cent. */
+export const about = (n: number) => money(n, { decimals: n < 0.1 ? 4 : 2 });
 export const level = (n: number, step: number) => money(n, { decimals: Number.isInteger(step) ? 0 : step > 0.1 ? 2 : 4 });
 
 /** "Sep 2026", for a quarter and a year alike: many years do not end in December. */

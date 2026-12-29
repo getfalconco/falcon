@@ -3,11 +3,11 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { fullDate } from "../portfolio";
 import shared from "../portfolio.module.css";
-import { level, price } from "./bars";
+import { about, level, price } from "./bars";
 import styles from "./company.module.css";
 import type { Fan, Points } from "./projection";
 
-const range = ({ p10, p25, p50, p75, p90 }: Points) => [`Middle ${price(p50)}`, `Half: ${price(p25)} to ${price(p75)}`, `8 of 10: ${price(p10)} to ${price(p90)}`];
+const range = ({ p10, p25, p50, p75, p90 }: Points) => [`Middle ${about(p50)}`, `Half: ${about(p25)} to ${about(p75)}`, `8 of 10: ${about(p10)} to ${about(p90)}`];
 
 /** The last year as a line, then the projection opening from its day on: half of the outcomes darker, 8 of 10 lighter. */
 export default function FanChart({ fan, name }: { fan: Fan; name: string }) {
