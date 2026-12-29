@@ -71,6 +71,7 @@ test("without an account there is nothing, and nothing but the answers of the li
   await save(db, A, "results", null);
   for (const sql of ["select * from demo_first_answers", "delete from demo_first_answers", "insert into demo_first_answers (interest) values ('bad')"]) await assert.rejects(db.as(null, sql), DENIED, sql);
   await assert.rejects(db.as(A, "truncate demo_first_answers"), DENIED);
-  for (const [interest, hold] of [["Apple", null], [null, "days"], ["", "weeks"], [null, null]]) await assert.rejects(save(db, B, interest, hold), /check constraint/, `${interest} ${hold}`);
+  const wrong: [string | null, string | null][] = [["Apple", null], [null, "days"], ["", "weeks"], [null, null]];
+  for (const [interest, hold] of wrong) await assert.rejects(save(db, B, interest, hold), /check constraint/, `${interest} ${hold}`);
   assert.deepEqual(await all(db, B), []);
 });

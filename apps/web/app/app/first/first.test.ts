@@ -170,7 +170,7 @@ test("the route: what comes from prices is only in the answer for those who may 
   user = { id: "2", email: "owner@example.com", verified: true };
   const { body } = await ask("interest=results&hold=weeks");
   assert.ok(body.past!.trades >= 30);
-  for (const query of ["interest=Apple&hold=weeks", "interest=results", "interest=results&hold=days"]) assert.equal((await ask(query)).status, 400, query);
+  for (const query of ["interest=Apple&hold=weeks", "interest=results", "interest=results&hold=days", "cik=abc"]) assert.equal((await ask(query)).status, 400, query);
   user = null;
   assert.equal((await ask("interest=results&hold=weeks")).status, 401);
 });
