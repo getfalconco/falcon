@@ -661,6 +661,10 @@
   }
 
   /* The tables are small: with two lines in a cell they fit without scrolling sideways. */
+  .section [aria-label$=" table"] {
+    margin-inline: -4px;
+  }
+
   .section [aria-label$=" table"] table {
     font-size: 12px;
     table-layout: auto;
@@ -679,22 +683,32 @@
 
   .section [aria-label$=" table"] table th,
   .section [aria-label$=" table"] table td {
-    padding: 4px;
+    padding: 4px 3px;
     line-height: 1.35;
   }
 
   .section [aria-label$=" table"] table tr > :first-child {
-    min-width: 56px;
-    padding-left: 7px;
+    min-width: 52px;
+    padding-left: 6px;
   }
 
   .section [aria-label$=" table"] table .toFiling,
   .section [aria-label$=" table"] table td span {
-    font-size: 11.5px;
+    font-size: 11px;
   }
 
   .section [aria-label$=" table"] svg {
     display: none;
+  }
+
+  .section [aria-label$=" table"] table td [class*="percentChip"] {
+    min-width: 0;
+    padding-inline: 3px;
+  }
+
+  /* Six columns: "SEC" says by itself what the last one is. */
+  .section [aria-label="Insider trades table"] th:last-child span {
+    font-size: 0;
   }
 
   .page .section .beside {
