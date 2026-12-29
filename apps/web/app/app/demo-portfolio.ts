@@ -1,5 +1,6 @@
 /**
- * What is saved of a user's demo portfolio: the inputs only. The engine computes every number from them.
+ * Signals of a demo portfolio written by hand, as `data` of its row. Nothing in the app makes them: the Portfolio page
+ * shows what the user's workflows did (my-portfolio.ts), and only what it showed last is kept in that row.
  * Saved as one JSON object in public.demo_portfolios, with SCHEMA_VERSION beside it. A user can write their own
  * row without this app, so it is checked whenever it is loaded.
  */

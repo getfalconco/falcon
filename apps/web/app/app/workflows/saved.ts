@@ -159,6 +159,12 @@ async function change(db: SupabaseClient, userId: string, sent: Workflow, base: 
 
 /** As much as the database takes, with room for how it writes JSON. */
 const MOST_SHOWN = 170_000;
+/** What was shown, as it is saved: without the oldest corrections when all of them would be too much. */
+export function fitting({ seen, corrected = [], done }: Period) {
+  const data = () => ({ seen, ...(corrected.length > 0 && { corrected }), ...(done && { done }) });
+  while (corrected.length > 0 && JSON.stringify(data()).length > MOST_SHOWN) corrected = corrected.slice(1);
+  return data();
+}
 
 /** Notes what the page showed of a time on, and what was corrected since. Only words come of it: no result is ever read from here. */
 async function note(db: SupabaseClient, userId: string, { id, since, asked, run }: Request & { do: "shown" }, now: string): Promise<Reply> {
@@ -172,10 +178,7 @@ async function note(db: SupabaseClient, userId: string, { id, since, asked, run 
   if (!seen || was.seen?.through !== asked) return { ok: true };
   const next = shown(was, { seen, then, done: run.done === true && was.until !== undefined ? true : undefined }, now);
   if (next === was) return { ok: true };
-  let corrected = next.corrected ?? [];
-  const data = () => ({ seen: next.seen, ...(corrected.length > 0 && { corrected }), ...(next.done && { done: true }) });
-  while (corrected.length > 0 && JSON.stringify(data()).length > MOST_SHOWN) corrected = corrected.slice(1);
-  const { error: unsaved } = await db.from(TIMES).update({ shown: data() }).eq("user_id", userId).eq("workflow_id", id).eq("since", since);
+  const { error: unsaved } = await db.from(TIMES).update({ shown: fitting(next) }).eq("user_id", userId).eq("workflow_id", id).eq("since", since);
   if (unsaved) throw failed("save what was shown", unsaved);
   return { ok: true };
 }

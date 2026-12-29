@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { Query } from "@/lib/falcon/db";
-import type { DemoPortfolio } from "../demo-portfolio";
-import { firstDemoPortfolio } from "../sample-trades";
-import { secondSample } from "../sample-trades.fixture";
 import { dayName, dayOf, newLabel, noneToday, timeOf } from "./days";
 import { NO_FILTERS, toggled, type EventFilters } from "./filters";
 import { heldSymbols } from "./held";
@@ -76,37 +73,19 @@ test("only SEC's own pages become links", () => {
   assert.equal(companyPath("A/B"), "/company/A%2FB");
 });
 
-/** Answers the two questions of `heldSymbols` and keeps what was asked. */
-const database = (day: string | null, companies: Record<string, string[]>, asked: string[] = []) =>
-  (async (sql: string, params: unknown[] = []) => {
-    asked.push(sql);
-    return sql.includes("companies") ? (params[0] as string[]).filter((t) => companies[t]).map((ticker) => ({ ticker, symbols: companies[ticker] })) : [{ day }];
-  }) as unknown as Query;
-const trade = (id: string, ticker: string, lockedAt: string, horizonDays: number, direction: "long" | "short" = "long") => ({ id, ticker, company: ticker, direction, horizonDays, lockedAt, reason: "x" });
-
-test("held is what is open on the last day with prices, under every symbol of the company", async () => {
-  const demo: DemoPortfolio = {
-    startingCash: 100_000,
-    startDate: "2026-12-01",
-    signals: [
-      trade("1", "BRK.B", "2026-12-02T21:30:00Z", 40),
-      trade("2", "ENDED", "2026-12-02T21:30:00Z", 3),
-      trade("3", "TURNED", "2026-12-02T21:30:00Z", 40),
-      trade("4", "TURNED", "2026-12-09T21:30:00Z", 2, "short"),
-      trade("5", "UNKNOWN", "2026-12-02T21:30:00Z", 40),
-      trade("6", "LATER", "2026-12-23T21:30:00Z", 40),
-    ],
-  };
-  const companies = { "BRK-B": ["BRK-B", "BRK-A"], ENDED: ["ENDED"], TURNED: ["TURNED"], LATER: ["LATER"] };
+test("held is every symbol of the companies in the portfolio, and nothing is asked without any", async () => {
+  const companies: Record<string, string[]> = { "BRK-B": ["BRK-B", "BRK-A"], LATER: ["LATER"] };
   const asked: string[] = [];
-  const held = await heldSymbols(database("2026-12-23", companies, asked), demo);
-  assert.deepEqual(held, ["BRK-B", "BRK-A"]);
+  const query = (async (sql: string, params: unknown[] = []) => {
+    asked.push(sql);
+    return (params[0] as string[]).filter((t) => companies[t]).map((ticker) => ({ ticker, symbols: companies[ticker] }));
+  }) as unknown as Query;
+  const held = await heldSymbols(query, ["BRK.B", "UNKNOWN"]);
+  assert.deepEqual(held, ["BRK-B", "BRK-A", "UNKNOWN"]);
   assert.ok(isHeld("BRK.A", held) && isHeld("brk-b", held) && !isHeld("BRK", held));
-  for (const sql of asked) assert.doesNotMatch(sql, /\b(open|close|high|low|volume)\b/);
-  assert.deepEqual(await heldSymbols(database("2026-12-24", companies), demo), ["BRK-B", "BRK-A", "LATER"]);
-  assert.deepEqual(await heldSymbols(database(null, companies), demo), []);
-  assert.deepEqual(await heldSymbols(database("2026-11-01", companies), secondSample()), []);
-  assert.deepEqual(await heldSymbols(database("2026-12-24", companies), await firstDemoPortfolio()), []);
+  for (const sql of asked) assert.doesNotMatch(sql, /\b(open|close|high|low|volume|prices)\b/);
+  assert.deepEqual(await heldSymbols(query, []), []);
+  assert.equal(asked.length, 1);
 });
 
 test("new events are asked for every two minutes, only while the tab is seen, and at once when it is seen again", () => {

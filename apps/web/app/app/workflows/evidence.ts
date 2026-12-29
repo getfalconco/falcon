@@ -145,8 +145,11 @@ const ALL: Most = { trades: Infinity, others: Infinity, stopped: Infinity };
 type Token = { h: Happening; at: number };
 const inTurn = (a: Token, b: Token) => a.at - b.at || inTime(a.h, b.h);
 
+/** What the actions of a flow did at one open, and what they ask of the account. */
+type Acted = { asks: (Ask & { outcome: Outcome })[]; outcomes: Outcome[] };
+
 /** What an action did with one event. */
-type Outcome = { h: Happening; node: Node; status: Entry["status"]; note: string; /** For a close, the position it ended. */ position?: Position };
+export type Outcome = { h: Happening; node: Node; status: Entry["status"]; note: string; /** For a close, the position it ended. */ position?: Position };
 
 type Node = {
   box: Box;
@@ -173,7 +176,7 @@ const NOTHING: Token[] = [];
 const noCount = (): BoxCount => ({ arrived: 0, passed: 0, trades: 0, open: 0, unknown: 0, skipped: 0, waiting: 0, done: 0, results: { trades: 0, result: null, against: null } });
 const LATER = "The prices end before this is decided";
 const average = (values: number[]) => (values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : null);
-const newest = <T>(list: T[], n: number) => (list.length > n ? list.slice(list.length - n) : list);
+export const newest = <T>(list: T[], n: number) => (list.length > n ? list.slice(list.length - n) : list);
 
 /** With several boxes before it, only where all of them are covered. What waits comes so much later. */
 function coveredBy(box: Box, inputs: Node["inputs"], pack: Pack): Node["covered"] {
@@ -218,10 +221,11 @@ type Walk = {
 };
 
 /**
- * One open after the other. `wanted`: the events whose way is to be written down with every reason. With hundreds of
- * thousands of events that is done in a second go, for the few that are shown.
+ * One flow on its way through the days, with an account that others may use as well (together.ts). For every day, in
+ * this order: `ask` says what it wants to trade at the open, the account trades, and `book` notes what became of it.
+ * `wanted`: the events whose way is to be written down with every reason. `by`: its number in the account.
  */
-function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, part: Part): Generator<void, Walk> {
+export function follower(flow: Flow, pack: Pack, account: Account, wanted: Set<Happening>, others: number, part: Part, by = 0) {
   const { days, opens, sessions = days } = pack;
   const { after, before, until = Infinity } = part;
   const nodes = nodesOf(flow, pack, part);
@@ -230,9 +234,6 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
   // What was public by then waits for its open, also when a session was running.
   const lastOpen = before === undefined ? end : Math.max(end, nextOpen(pack, before));
   const opensAt = (day: number) => opens[day] ?? (sessions[day] ? openAt(sessions[day]) : Infinity);
-  // Boxes with different sizes cannot run together; the list of what is missing says so.
-  const sizes = new Set(flow.boxes.filter(isTrade).map((b) => b.size));
-  const account = new Account(pack, sizes.size === 1 ? [...sizes][0] / 100 : 0, after !== undefined);
   const result: Walk = { nodes, account, made: [], others: [], otherCount: 0, reasons: new Map(), acted: new Set(), from, end, signals: 0, coming: 0, steps: new Map([...wanted].map((h) => [h, []])) };
 
   /** Counts an event at a box, and writes it down if it is one of the wanted. */
@@ -273,7 +274,7 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
       for (const t of came) {
         // Once it is off only a close of a position it has can still do something.
         if (t.at > until) {
-          const kind = box.do === "close" ? kindOf(account.held(t.h.company)) : null;
+          const kind = box.do === "close" ? kindOf(account.held(t.h.company, by)) : null;
           if (kind === null || (box.do === "close" && box.of && box.of !== kind)) continue;
         }
         note(node, t, true, () => []);
@@ -285,7 +286,7 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
 
     if (box.kind === "condition") {
       out.all = came.filter((t) => {
-        const holds = kindOf(account.held(t.h.company));
+        const holds = kindOf(account.held(t.h.company, by));
         const checks = box.rules.map((r) => checkRule(r, t.h, t.at, pack, holds));
         const ok = checks.length > 0 && (box.join === "and" ? checks.every((c) => c.ok) : checks.some((c) => c.ok));
         // Rules that are decided can settle it alone: a failed one with "and", a passed one with "or".
@@ -301,7 +302,7 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
       case "split":
         [out.yes, out.no] = [[], []];
         for (const t of came) {
-          const check = checkRule(box.rule, t.h, t.at, pack, kindOf(account.held(t.h.company)));
+          const check = checkRule(box.rule, t.h, t.at, pack, kindOf(account.held(t.h.company, by)));
           if (check.unknown) {
             count.unknown++;
             note(node, t, false, () => [inWords(check)]);
@@ -411,10 +412,10 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
   };
 
   /** What the actions do with the events that reached them for one open. */
-  const act = (day: number, reached: { node: Node; t: Token }[]) => {
+  const act = (day: number, reached: { node: Node; t: Token }[]): Acted => {
     // Stable: at one moment and for one event in the order of the boxes.
     reached.sort((a, b) => inTurn(a.t, b.t));
-    const asks: (Ask & { outcome: Outcome })[] = [];
+    const asks: Acted["asks"] = [];
     const outcomes = reached.map(({ node, t }): Outcome => {
       const box = node.box as Box & ActionBox;
       const outcome: Outcome = { h: t.h, node, status: "skipped", note: "" };
@@ -422,10 +423,10 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
         if (opensAt(day) > until) outcome.note = "It was turned off before that open";
         else if (day >= end) outcome.status = "waiting";
         else if (day === 0) outcome.note = "It came before the first day";
-        else asks.push({ company: t.h.company, at: t.at, box, event: t.h, outcome });
+        else asks.push({ company: t.h.company, at: t.at, box, event: t.h, by, outcome });
       } else if (box.do === "notify") outcome.status = "done";
       else {
-        const held = account.held(t.h.company);
+        const held = account.held(t.h.company, by);
         const kind = kindOf(held);
         if (!held) outcome.note = "It was not in the portfolio";
         else if (box.of && box.of !== kind) outcome.note = `Its position was ${kind}, and this box only closes ${box.of} ones`;
@@ -434,7 +435,11 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
       }
       return outcome;
     });
-    if (day > 0 && day < end) account.trade(day, asks);
+    return { asks, outcomes };
+  };
+
+  /** What became of it once the account has traded. */
+  const book = (day: number, { asks, outcomes }: Acted) => {
     result[day < end ? "signals" : "coming"] += new Set(outcomes.map((o) => o.h)).size;
     for (const { outcome, skipped, position } of asks) {
       outcome.position = position;
@@ -453,17 +458,36 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
     if (result.others.length > 2 * others) result.others = newest(result.others, others);
   };
 
-  for (let day = from; day <= lastOpen; day++) {
+  const ask = (day: number) => {
     const reached: { node: Node; t: Token }[] = [];
     for (const node of nodes) pass(node, day, reached);
-    act(day, reached);
+    return act(day, reached);
+  };
+  /** After the last day: what "both happen" still waited for will not come any more. */
+  const finish = () => {
+    for (const node of nodes) {
+      const { box, sides } = node;
+      if (box.kind === "logic" && box.do === "both") sides.forEach((lists, s) => lists.forEach((list) => list.forEach((t) => alone(node, s, box.days, t))));
+    }
+  };
+  return { result, lastOpen, ask, book, finish };
+}
+
+/** One open after the other, with an account of its own. */
+function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, part: Part): Generator<void, Walk> {
+  // Boxes with different sizes cannot run together; the list of what is missing says so.
+  const sizes = new Set(flow.boxes.filter(isTrade).map((b) => b.size));
+  const account = new Account(pack, sizes.size === 1 ? [...sizes][0] / 100 : 0, part.after !== undefined);
+  const { result, lastOpen, ask, book, finish } = follower(flow, pack, account, wanted, others, part);
+  const { from, end } = result;
+  for (let day = from; day <= lastOpen; day++) {
+    const acted = ask(day);
+    if (day > 0 && day < end) account.trade(day, acted.asks);
+    book(day, acted);
     if (day < end) account.settle(day);
     yield;
   }
-  for (const node of nodes) {
-    const { box, sides } = node;
-    if (box.kind === "logic" && box.do === "both") sides.forEach((lists, s) => lists.forEach((list) => list.forEach((t) => alone(node, s, box.days, t))));
-  }
+  finish();
   return result;
 }
 

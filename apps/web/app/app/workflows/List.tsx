@@ -265,6 +265,7 @@ export default function List({ keeper }: { keeper: Keeper }) {
         <Dialog title="Delete this workflow?" onClose={() => (setDeleting(null), setUndeleted(false))}>
           <div className={shared.detailText}>
             <p>{nameOf(deleting)} will be deleted from your account with all its versions, on every device. This cannot be undone.</p>
+            {"workflow" in deleting && [deleting.workflow, ...deleting.workflow.history].some((v) => v.followed?.length) && <p>Trades it made stay in your portfolio, and those still open run to their planned end.</p>}
             {undeleted && <p role="alert">Falcon could not be reached, so it is not deleted. Try again in a moment.</p>}
           </div>
           <div className={styles.answers}>

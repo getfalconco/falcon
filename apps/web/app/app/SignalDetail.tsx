@@ -4,12 +4,14 @@ import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import LinkSquare02Icon from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef } from "react";
-import { fullTime, webAddress, type Signal } from "./portfolio";
 import styles from "./portfolio.module.css";
 import { useEscape } from "./useEscape";
+import type { Reason } from "./workflows/reasons";
 
 export type Detail = {
-  signal: Signal;
+  ticker: string;
+  company: string;
+  reason: Reason;
   /** What happened and when, like "Sell on Nov 17, 2026". */
   heading: string;
   /** Anything to say besides the reason for the trade. */
@@ -27,14 +29,12 @@ export const opens = (show: () => void) => ({
   },
 });
 
-/** The signal behind a trade or a position. Escape, the button and a click beside the panel close it. */
+/** What is known about a trade. Escape, the button and a click beside the panel close it. */
 export default function SignalDetail({ detail, onClose }: { detail: Detail; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   /** Text selected with the mouse may end outside the panel; only a press that also began there closes it. */
   const pressedOutside = useRef(false);
-  const { signal, heading, note, facts } = detail;
-  const { sourceUrl } = signal;
-  const source = sourceUrl ? webAddress(sourceUrl) : null;
+  const { ticker, company, reason, heading, note, facts } = detail;
 
   // The dialog closes by itself; nothing behind it may.
   useEscape(true, () => {});
@@ -55,8 +55,8 @@ export default function SignalDetail({ detail, onClose }: { detail: Detail; onCl
         <div className={styles.detailHead}>
           <div>
             <h3 id="signal-detail">
-              <span className={`${styles.ticker} ${styles.flat}`}>{signal.ticker}</span>
-              {signal.company}
+              <span className={`${styles.ticker} ${styles.flat}`}>{ticker}</span>
+              {company}
             </h3>
             <p>{heading}</p>
           </div>
@@ -72,32 +72,23 @@ export default function SignalDetail({ detail, onClose }: { detail: Detail; onCl
         )}
         <div className={styles.detailText}>
           <h4>Reason</h4>
-          <p>{signal.reason}</p>
+          <p>{reason.text}.</p>
         </div>
         <dl className={styles.detailFacts}>
-          {[
-            { name: "Direction", value: signal.direction === "long" ? "Long" : "Short" },
-            { name: "Horizon", value: `${signal.horizonDays} trading days` },
-            { name: "Decided", value: `${fullTime(signal.lockedAt)} New York` },
-            ...facts,
-          ].map(({ name, value, tone }: Detail["facts"][number]) => (
+          {facts.map(({ name, value, tone }) => (
             <div key={name}>
               <dt>{name}</dt>
               <dd className={tone}>{value}</dd>
             </div>
           ))}
-          {sourceUrl && (
+          {reason.url && (
             <div>
               <dt>Source</dt>
               <dd>
-                {source ? (
-                  <a href={source.href} target="_blank" rel="noopener noreferrer">
-                    {source.host + source.pathname}
-                    <HugeiconsIcon icon={LinkSquare02Icon} size={13} strokeWidth={1.75} aria-hidden />
-                  </a>
-                ) : (
-                  sourceUrl
-                )}
+                <a href={reason.url} target="_blank" rel="noopener noreferrer">
+                  Filing at the SEC
+                  <HugeiconsIcon icon={LinkSquare02Icon} size={13} strokeWidth={1.75} aria-hidden />
+                </a>
               </dd>
             </div>
           )}

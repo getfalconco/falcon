@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
+import { Suspense } from "react";
 import { requireUser } from "@/lib/auth/server";
 import { report } from "@/lib/report";
 import EmptyPortfolio from "./EmptyPortfolio";
@@ -19,15 +20,33 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+async function Content() {
+  const portfolio = await loadMyPortfolio().catch((error) => report("Portfolio page", error));
+  if (!portfolio) return <LoadFailed />;
+  return portfolio.positions.length + portfolio.closedCount > 0 ? <PortfolioOverview portfolio={portfolio} /> : <EmptyPortfolio portfolio={portfolio} />;
+}
+
 export default async function AppPage() {
   await requireUser();
-  const portfolio = await loadMyPortfolio().catch((error) => report("Portfolio page", error));
   return (
     <Frame className={GeistSans.className}>
       <div className={styles.app}>
         <Rail />
         <TopBar />
-        <main className={`${styles.canvas} ${overview.panel}`}>{!portfolio ? <LoadFailed /> : portfolio.trades.length > 0 ? <PortfolioOverview portfolio={portfolio} /> : <EmptyPortfolio value={portfolio.value} />}</main>
+        <main className={`${styles.canvas} ${overview.panel}`}>
+          <Suspense
+            fallback={
+              <div className={overview.page}>
+                <h1>Portfolio</h1>
+                <p className={overview.none} role="status">
+                  Counting your trades
+                </p>
+              </div>
+            }
+          >
+            <Content />
+          </Suspense>
+        </main>
         <Analyst />
       </div>
     </Frame>
