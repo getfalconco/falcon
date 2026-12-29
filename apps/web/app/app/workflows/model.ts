@@ -414,6 +414,16 @@ function readFollowed(value: unknown, what: string): { followed?: Period[] } {
   return { followed };
 }
 
+/** The same check for a single time on, or null when it is not one. Never throws. */
+export function readPeriodOnly(value: unknown): Period | null {
+  try {
+    return readPeriod(value, "The time");
+  } catch (e) {
+    if (e instanceof Wrong) return null;
+    throw e;
+  }
+}
+
 /** Checks boxes and lines that come without a workflow around them, by the same rules. Never throws. */
 export function readFlowOnly(value: unknown, connects: Connects): { flow: Flow } | { problem: string } {
   try {

@@ -155,7 +155,7 @@ test("moving boxes, a note, another order of the lines and a new name change not
   const more = [...boxes, { id: "f", kind: "event", event: "impairment" }];
   await change(db, A, on("w-1", { version: 2, flow: { boxes: more, lines: two } }));
   const before = await times(db);
-  await change(db, A, on("w-1", { version: 2, flow: { boxes: more, lines: two.toReversed() } }));
+  await change(db, A, on("w-1", { version: 2, flow: { boxes: more, lines: [two[1], two[0]] } }));
   assert.deepEqual(await times(db), before);
 });
 
