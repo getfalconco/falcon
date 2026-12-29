@@ -1,16 +1,56 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOwner } from "@/lib/auth/owner";
 import { requireUser, serverClient } from "@/lib/auth/server";
-import { dailyPrices } from "@/lib/prices";
-import { loadDemoPortfolio } from "./demo-store";
-import { loadOverview, type Overview } from "./overview";
-import { keepPrices } from "./prices";
-import { firstDemoPortfolio } from "./sample-trades";
+import { emptyOverview, overviewOf, type Overview } from "./overview";
+import { correctionsOf, loadShown, saveShown, withShown, type Kept } from "./shown-store";
+import { packNow } from "./workflows/pack-files";
+import { loadTimes } from "./workflows/saved";
+import { countRates, countTogether } from "./workflows/together-count";
 
-const prices = keepPrices(dailyPrices);
+/** Whose it is comes from the session alone. Without the data it fails: nothing is made up. */
+async function packOrFail() {
+  const pack = await packNow();
+  if (!pack) throw new Error("the data of the workflows cannot be read");
+  return pack;
+}
 
-/** The signed-in user's demo portfolio: whose it is comes from the session alone. Without prices it fails: none are made up. */
+const failed = (what: string) => (error: Error) => {
+  console.error(`portfolio, ${what}:`, error.message);
+  return null;
+};
+
+async function keep(db: SupabaseClient, userId: string, was: Kept, count: Parameters<typeof withShown>[1], now: string): Promise<Kept> {
+  const kept = withShown(was, count, now);
+  if (kept !== was) await saveShown(db, userId, kept).catch(failed("what was shown"));
+  return kept;
+}
+
+/** What all workflows of the signed-in user did together, counted now. */
 export async function loadMyPortfolio(): Promise<Overview> {
   const user = await requireUser();
-  return loadOverview(await loadDemoPortfolio(serverClient(), user.id, firstDemoPortfolio), prices, isOwner(user, process.env));
+  const db = serverClient();
+  const now = new Date().toISOString();
+  const times = await loadTimes(db, user.id);
+  if (times.length === 0) return emptyOverview(now);
+  // The page can do without what was shown before: then it only cannot say what was corrected.
+  const [pack, was] = await Promise.all([packOrFail(), loadShown(db, user.id, times[0].since).catch(failed("what was shown before"))]);
+  const count = await countTogether(user.id, times, pack, was?.period.seen?.through);
+  const on = times.filter((t) => t.until === undefined);
+  const [rates, kept] = await Promise.all([countRates(user.id, on.map((t) => t.flow), pack), was && keep(db, user.id, was, count, now)]);
+  return overviewOf({ times, pack, count, rates: new Map(on.map((t, i) => [t, rates[i]])), corrected: kept ? correctionsOf(kept.period) : [], owner: isOwner(user, process.env), now });
+}
+
+/** The tickers of the stocks it holds, for the marks on other pages. Those do not wait long for it. */
+export async function myHeldTickers(longest = 2_000): Promise<string[]> {
+  const { id } = await requireUser();
+  const times = await loadTimes(serverClient(), id);
+  if (times.length === 0) return [];
+  const held = packOrFail().then(async (pack) => {
+    const { placed } = await countTogether(id, times, pack);
+    return [...new Set(placed.filter((p) => p.position.closed === null).map((p) => pack.tickers[p.position.company]))];
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("not counted in time")), longest)));
+  return Promise.race([held, late]).finally(() => clearTimeout(timer));
 }

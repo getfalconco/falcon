@@ -429,10 +429,79 @@
 
 .table tr > .why {
   padding-right: 16px;
-  width: 45%;
+  width: 40%;
   max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.table td small {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+}
+
+.why > :is(a, span) {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+/* Above the link that covers the row. */
+.filing {
+  position: relative;
+  z-index: 1;
+}
+
+.filing:hover {
+  text-decoration: underline;
+}
+
+/* What was corrected, and what the workflows wait for */
+.corrections {
+  margin-top: 26px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: #fafaf8;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.07);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.corrections summary {
+  margin-top: 6px;
+  color: var(--label);
+  cursor: var(--cursor-pointing-hand);
+}
+
+.corrections details p {
+  margin-top: 8px;
+}
+
+.waiting {
+  margin-top: 12px;
+}
+
+.waiting li {
+  padding: 13px 0;
+  border-top: 1px solid var(--row-line);
+}
+
+.waiting b {
+  font-weight: 500;
+}
+
+.waiting a:hover {
+  text-decoration: underline;
+}
+
+.waiting p {
+  margin-top: 2px;
+  color: var(--label);
+  font-size: 14px;
 }
 
 /* The first day */

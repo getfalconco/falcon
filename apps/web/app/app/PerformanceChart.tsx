@@ -3,10 +3,12 @@
 import { useId, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { BOX, drawLine } from "./chart-line";
 import { indexAt, type DayValue } from "./chart-range";
-import type { Opening } from "./overview";
 import styles from "./overview.module.css";
 import { longDate, money, shortDate } from "./portfolio";
 import shared from "./portfolio.module.css";
+
+/** Where a position was opened. */
+export type Opening = { id: string; name: string; short: boolean; opened: string; /** Still held. */ open: boolean };
 
 /** Dates under the chart. */
 const DATES = 6;

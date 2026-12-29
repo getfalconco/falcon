@@ -29,7 +29,7 @@ export default async function AppPage() {
       <div className={styles.app}>
         <Rail />
         <TopBar />
-        <main className={`${styles.canvas} ${overview.panel}`}>{!portfolio ? <LoadFailed /> : portfolio.trades.length > 0 ? <PortfolioOverview portfolio={portfolio} /> : <EmptyPortfolio value={portfolio.value} />}</main>
+        <main className={`${styles.canvas} ${overview.panel}`}>{!portfolio ? <LoadFailed /> : portfolio.positions.length + portfolio.closedCount > 0 ? <PortfolioOverview portfolio={portfolio} /> : <EmptyPortfolio portfolio={portfolio} />}</main>
         <Analyst />
       </div>
     </Frame>

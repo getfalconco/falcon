@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Following, { Corrections } from "./Following";
 import PerformanceChart from "./PerformanceChart";
 import Positions from "./Positions";
-import TradeLog from "./TradeLog";
+import TradeLog, { logOf } from "./TradeLog";
 import Value from "./Value";
 import { RANGES, daysIn, summaryOf, type Range } from "./chart-range";
 import type { Overview } from "./overview";
@@ -17,7 +18,10 @@ export default function PortfolioOverview({ portfolio }: { portfolio: Overview }
   const [log, setLog] = useState(false);
   const days = daysIn(range, portfolio.days);
   const said = summaryOf(days, portfolio.lastDay);
-  const count = log ? portfolio.trades.length : portfolio.positions.length;
+  const { positions, closed, closedCount, passedCount } = portfolio;
+  const count = log ? positions.length + 2 * closedCount + passedCount : positions.length;
+  const openings = [...closed.map((t) => ({ ...t, open: false })), ...positions.map((p) => ({ ...p, open: true }))].sort((a, b) => a.opened.localeCompare(b.opened));
+  const listed = logOf(portfolio);
   return (
     <div className={styles.page}>
       <div className={styles.top}>
@@ -36,7 +40,8 @@ export default function PortfolioOverview({ portfolio }: { portfolio: Overview }
           ))}
         </div>
       </div>
-      <PerformanceChart key={range} days={days} openings={portfolio.openings} picked={picked} onPick={setPicked} />
+      <PerformanceChart key={range} days={days} openings={openings} picked={picked} onPick={setPicked} />
+      <Corrections texts={portfolio.corrected} />
       <section aria-label={log ? "Trade log" : "Positions"}>
         <div className={styles.title}>
           <h2>
@@ -47,8 +52,10 @@ export default function PortfolioOverview({ portfolio }: { portfolio: Overview }
           </button>
           <span>{money(portfolio.cash, { decimals: 0 })} in cash</span>
         </div>
-        {log ? <TradeLog trades={portfolio.trades} /> : <Positions positions={portfolio.positions} lines={portfolio.lines} picked={picked} onPick={setPicked} />}
+        {log ? <TradeLog log={listed} /> : <Positions positions={positions} lines={portfolio.lines} picked={picked} onPick={setPicked} />}
+        {log && listed.length < count && <p className={styles.none}>The newest {listed.length.toLocaleString("en-US")} are listed.</p>}
       </section>
+      <Following portfolio={portfolio} />
     </div>
   );
 }
