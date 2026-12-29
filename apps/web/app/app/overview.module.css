@@ -1,8 +1,12 @@
-/* The Portfolio page. The frame, the rail and the panel around it are in app.module.css. */
-.panel {
-  box-shadow:
-    0 0 0 1px rgba(20, 20, 20, 0.05),
-    0 1px 2px rgba(20, 20, 20, 0.03);
+/* The Portfolio page: panels on the grey of the frame. The frame, the rail and the top bar around them are in app.module.css. */
+.canvas {
+  grid-area: 2 / 2;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  margin: -1px 0 8px;
+  overflow: hidden;
+  border-radius: 12px 0 0 12px;
 }
 
 .page {
@@ -16,15 +20,70 @@
   --gain-line: #2c8a45;
   --loss-line: #c2432f;
   --row-line: #efefeb;
+  --empty: #e9e9e5;
+  --side: 34px;
 
   flex: 1;
-  min-height: 0;
-  /* At the bottom, room for the button that floats over the page. */
-  padding: 30px 34px 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  /* The scrollbar has the rest of the 8px beside the panels, and the panels' own line is not cut. */
+  padding: 1px 2px 1px 1px;
+  margin-left: -1px;
   overflow: hidden auto;
-  background: #ffffff;
+  scrollbar-gutter: stable;
   font-size: 15px;
   line-height: 20px;
+}
+
+/* At the bottom, room for the button that floats over the page. */
+.page[data-chat] {
+  padding-bottom: 76px;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .page {
+    padding-right: 8px;
+    scrollbar-gutter: auto;
+  }
+}
+
+.panel {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 26px var(--side) 24px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.05),
+    0 1px 2px rgba(20, 20, 20, 0.03);
+}
+
+.panel h2 {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 23px;
+}
+
+.panel h2 span {
+  margin-left: 4px;
+  color: var(--label);
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.under {
+  margin-top: 6px;
+  color: var(--label);
+}
+
+/* The value, and why it is what it is */
+.panel.main {
+  padding-top: 28px;
 }
 
 .page h1 {
@@ -38,7 +97,7 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 20px 56px;
 }
 
 .value {
@@ -63,25 +122,50 @@
   font-weight: 500;
 }
 
-.gain {
+.said {
+  flex: 0 1 620px;
+  margin-top: 2px;
+  color: var(--label);
+  font-size: 21px;
+  letter-spacing: -0.012em;
+  line-height: 31px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.said > :first-child {
+  color: var(--text);
+}
+
+.said b {
+  font-weight: inherit;
+}
+
+.page .gain {
   color: var(--gain);
 }
 
-.loss {
+.page .loss {
   color: var(--loss);
 }
 
-.flat {
+.page .flat {
   color: var(--label);
 }
 
-.ranges {
+.ranges,
+.views {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
-  margin-top: 4px;
 }
 
-.ranges button {
+.ranges {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.pill {
   height: 32px;
   padding: 0 13px;
   border-radius: 999px;
@@ -90,20 +174,29 @@
   font-weight: 500;
 }
 
-.ranges button:hover {
+.pill:hover {
   background: #f4f4f1;
 }
 
-.ranges button[aria-pressed="true"] {
+.pill[aria-pressed="true"] {
   background: #f0f0ec;
   color: var(--text);
 }
 
 /* Chart */
+.chartBox {
+  position: relative;
+  margin-top: 4px;
+}
+
+/* Room for the labels of the markers (PerformanceChart.tsx). */
+.chartBox:has(.notes) {
+  padding-top: 50px;
+}
+
 .chart {
   position: relative;
   height: 268px;
-  margin-top: 21px;
   background: radial-gradient(#dadad4 1px, transparent 1px) -5px -5px / 12px 12px;
 }
 
@@ -246,6 +339,46 @@
   transform: translate(-50%, -50%);
 }
 
+/* Results and officers' trades: a line from the top down to the value, and its words beside it. */
+.notes {
+  position: absolute;
+  inset: 0;
+}
+
+.notes li {
+  position: absolute;
+  top: 0;
+  max-width: min(230px, 50%);
+  padding-left: 9px;
+  border-left: 1px solid #a9a9a3;
+  font-size: 13px;
+  line-height: 18px;
+  visibility: hidden;
+  white-space: nowrap;
+}
+
+.notes li[data-side] {
+  visibility: visible;
+}
+
+.notes li[data-side="left"] {
+  padding: 0 9px 0 0;
+  border-width: 0 1px 0 0;
+  border-right: 1px solid #a9a9a3;
+  text-align: right;
+}
+
+.notes :is(i, span) {
+  display: block;
+  overflow: hidden;
+  font-style: normal;
+  text-overflow: ellipsis;
+}
+
+.notes i {
+  color: var(--label);
+}
+
 .dates {
   display: flex;
   justify-content: space-between;
@@ -256,45 +389,143 @@
   white-space: nowrap;
 }
 
+/* Look at these first */
+.first {
+  flex: none;
+}
+
+.first h2 {
+  margin: 18px 0 12px 10px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 21px;
+}
+
+.first > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 20px 22px 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.05),
+    0 1px 2px rgba(20, 20, 20, 0.03);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardHead .name {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.card h3 {
+  margin-top: 16px;
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 25px;
+  text-wrap: balance;
+}
+
+.card p {
+  margin-top: 8px;
+  color: #55554f;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.cardLinks {
+  display: flex;
+  gap: 18px;
+  margin-top: 4px;
+}
+
+.cardLinks > * {
+  height: 44px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 44px;
+  text-decoration: underline;
+  text-decoration-color: #b9b9b3;
+  text-underline-offset: 4px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.cardLinks > :hover {
+  text-decoration-color: currentColor;
+}
+
+.page .cardLinks > :focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--muted);
+  outline-offset: 0;
+}
+
+/* The owner's cards end with a drawing, all others with the links. */
+.card > :last-child:not(.cardLinks) {
+  margin: auto -22px 0;
+}
+
+.card > .cardLinks:last-child {
+  margin-top: auto;
+  padding: 4px 0 8px;
+}
+
+.area {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+
+.area path {
+  fill: currentColor;
+  opacity: 0.09;
+}
+
+.area path + path {
+  fill: none;
+  opacity: 1;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
 /* Positions and trades */
+.panel.positions {
+  margin-top: 10px;
+  padding-bottom: 14px;
+}
+
+.main + .panel.positions {
+  margin-top: 0;
+}
+
 .title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  justify-content: space-between;
   gap: 4px 16px;
-  margin-top: 34px;
-}
-
-.title h2 {
-  font-size: 18px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  line-height: 23px;
-}
-
-.title h2 span {
-  margin-left: 4px;
-  color: var(--label);
-  font-size: 15px;
-  font-weight: 400;
-}
-
-.title button {
-  border-radius: 4px;
-  color: var(--label);
-  font-size: 14px;
-}
-
-.title button:hover {
-  color: var(--text);
-}
-
-.title button:focus-visible {
-  outline-offset: 2px;
 }
 
 .title > span {
-  margin-left: auto;
   color: var(--label);
   font-size: 14px;
 }
@@ -304,11 +535,30 @@
   color: var(--label);
 }
 
+/* Where the table does not fit it scrolls sideways, not the page. */
+.wide {
+  position: relative;
+  margin: 14px -10px 0;
+  overflow-x: auto;
+}
+
 .table {
-  width: calc(100% + 20px);
-  margin: 12px -10px 0;
+  width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
+}
+
+.positions .table {
+  min-width: 740px;
+}
+
+.positions .table[data-lines] {
+  min-width: 880px;
+}
+
+.more .table {
+  width: calc(100% + 20px);
+  margin: 14px -10px 0;
 }
 
 .table thead th {
@@ -338,11 +588,30 @@
   padding-right: 10px;
 }
 
+.table tr > * + * {
+  padding-left: 14px;
+}
+
 .table tr > .text {
   text-align: left;
 }
 
-.table tbody .text {
+/* With room to spare: the name, what comes next, and at the end the profit. */
+@media (min-width: 641px) {
+  .positions .table th:nth-child(1) {
+    width: 21%;
+  }
+
+  .positions .table th:nth-child(2) {
+    width: 28.7%;
+  }
+
+  .positions .table th:last-child {
+    width: 12.7%;
+  }
+}
+
+.more .table tbody .text {
   color: var(--label);
   font-size: 14px;
 }
@@ -358,6 +627,42 @@
 
 .table tbody tr[data-on] {
   background: #f6f6f3;
+}
+
+.when {
+  display: inline-block;
+  width: 60px;
+  color: var(--label);
+  font-size: 14px;
+}
+
+.stale {
+  margin-left: 10px;
+  color: var(--label);
+  font-size: 13px;
+}
+
+.time {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--label);
+  font-size: 14px;
+}
+
+/* The days that are over, of all */
+.time > span {
+  width: 84px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--empty);
+}
+
+.time > span > span {
+  display: block;
+  height: 100%;
+  background: var(--text);
 }
 
 .stock {
@@ -390,7 +695,7 @@
 .ticker {
   flex: none;
   min-width: 44px;
-  padding: 3px 2px;
+  padding: 3px 4px;
   border-radius: 7px;
   background: #f2f2ef;
   font-size: 12px;
@@ -403,6 +708,15 @@
 .name {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* A very long name ends in dots, and what comes behind it stays. */
+.company {
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
 }
 
 /* On phones it stands here instead of in a column of its own. */
@@ -428,11 +742,210 @@
 }
 
 .table tr > .why {
-  padding-right: 16px;
-  width: 45%;
+  width: 40%;
   max-width: 0;
+  padding-right: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Where the profit came from, and how much is in the market */
+.halves {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sources {
+  flex: 3 1 620px;
+}
+
+.market {
+  display: flex;
+  flex: 2 1 360px;
+  flex-direction: column;
+}
+
+.steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  gap: 10px;
+  height: 236px;
+  margin-top: 22px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+}
+
+/* With few of them the bars stay bars. */
+.steps li {
+  position: relative;
+  justify-self: center;
+  width: 100%;
+  max-width: 110px;
+}
+
+/* Between the highest and the lowest value there are 164px, and 24px over them for an amount. */
+.stepBar {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(24px + 164px * var(--top));
+  height: max(3px, 164px * var(--size));
+  border-radius: 3px;
+}
+
+.stepAmount {
+  position: absolute;
+  top: calc(4px + 164px * var(--top));
+  left: 50%;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.stepName {
+  position: absolute;
+  inset: auto -4px 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+
+.steps [data-tone="gain"] {
+  --bar: var(--gain-line);
+  --ink: var(--gain);
+}
+
+.steps [data-tone="loss"] {
+  --bar: var(--loss-line);
+  --ink: var(--loss);
+}
+
+.steps [data-tone="total"] {
+  --bar: var(--text);
+  --ink: var(--text);
+}
+
+.steps [data-tone="flat"] {
+  --bar: #a9a9a3;
+  --ink: var(--label);
+}
+
+.stepBar {
+  background: var(--bar);
+}
+
+.stepAmount {
+  color: var(--ink);
+}
+
+/* Where the portfolio began, when some of the bars are below it */
+.steps[data-below]::before {
+  position: absolute;
+  inset: calc(24px + 164px * var(--zero)) 0 auto;
+  border-top: 1px dashed #a9a9a3;
+  content: "";
+}
+
+.squares {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 30px;
+}
+
+.squares span {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--empty);
+}
+
+.squares [data-kind="long"],
+.legend [data-kind="long"]::before {
+  background: var(--text);
+}
+
+.squares [data-kind="short"],
+.legend [data-kind="short"]::before {
+  border: 1.5px solid var(--text);
+  background: #ffffff;
+}
+
+.legend {
+  margin-top: auto;
+  padding-top: 22px;
+  color: var(--label);
+  font-size: 13px;
+  line-height: 17px;
+}
+
+.legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 10px;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend li::before {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--empty);
+  content: "";
+}
+
+/* What was corrected, and what the workflows wait for */
+.panel.corrections {
+  padding-block: 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.corrections summary {
+  margin-top: 6px;
+  color: var(--label);
+  cursor: var(--cursor-pointing-hand);
+}
+
+.corrections details p {
+  margin-top: 8px;
+}
+
+.panel.more {
+  padding-bottom: 14px;
+}
+
+.waiting {
+  margin-top: 14px;
+}
+
+.waiting li {
+  padding: 13px 0;
+  border-top: 1px solid var(--row-line);
+}
+
+.waiting b {
+  font-weight: 500;
+}
+
+.waiting a:hover {
+  text-decoration: underline;
+}
+
+.waiting p {
+  margin-top: 2px;
+  color: var(--label);
+  font-size: 14px;
 }
 
 /* The first day */
@@ -440,6 +953,10 @@
 .still span::after {
   position: absolute;
   content: "";
+}
+
+.main .still {
+  margin-top: 68px;
 }
 
 .still span::before {
@@ -457,20 +974,11 @@
   box-shadow: 0 0 0 4px #ffffff;
 }
 
-.first {
-  max-width: 520px;
-  margin-top: 62px;
-  font-size: 26px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 34px;
-}
-
 .ways {
   display: grid;
+  flex: none;
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-  gap: 12px;
-  margin-top: 26px;
+  gap: 8px;
 }
 
 .ways a {
@@ -479,16 +987,18 @@
   justify-content: space-between;
   gap: 20px;
   padding: 20px 22px;
-  border-radius: 16px;
-  background: #fafaf8;
-  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.07);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.05),
+    0 1px 2px rgba(20, 20, 20, 0.03);
   color: var(--label);
   line-height: 24px;
   cursor: var(--cursor-pointing-hand);
 }
 
 .ways a:hover {
-  background: #f4f4f1;
+  background: #fafaf8;
 }
 
 .ways a:focus-visible {
@@ -509,45 +1019,96 @@
   color: var(--text);
 }
 
-/* Phones: what a row says beside the name goes under it, and the percentage under the dollars. */
+/* The table fits beside the rail of a small window. */
+@media (max-width: 1100px) {
+  .company {
+    max-width: 180px;
+  }
+
+  .time > span {
+    width: 54px;
+  }
+
+  .share {
+    width: 58px;
+  }
+}
+
+/* Phones: what a row says beside the name goes under it, the percentage under the dollars, and the bars lie down. */
 @media (max-width: 640px) {
   .page {
+    --side: 16px;
+
+    /* The scrollbar lies over the page there. */
+    padding-right: 8px;
+    scrollbar-gutter: auto;
+  }
+
+  .panel,
+  .panel.main {
+    padding-top: 20px;
+  }
+
+  .said {
+    font-size: 18px;
+    line-height: 26px;
+  }
+
+  .card {
     padding-inline: 16px;
   }
 
-  .table {
+  .card > :last-child:not(.cardLinks) {
+    margin-inline: -16px;
+  }
+
+  .page .table,
+  .page .table[data-lines] {
+    min-width: 0;
     table-layout: fixed;
   }
 
-  .table thead th:first-child {
-    width: 60%;
+  .page .table thead th:first-child {
+    width: 76%;
   }
 
-  .table tr > :is(.text, .small) {
+  .table tr > :is(.text, .small, .worth) {
     display: none;
   }
 
   .table tbody :is(th, td) {
     height: 58px;
     padding-block: 8px;
+    vertical-align: top;
+  }
+
+  .table tr > * + * {
+    padding-left: 0;
+  }
+
+  .table tbody td {
+    font-size: 14px;
   }
 
   .stock {
+    align-items: flex-start;
     gap: 10px;
   }
 
-  .name {
+  .stock .name {
     white-space: normal;
+  }
+
+  .company {
+    display: inline;
   }
 
   .name small {
     display: block;
-    overflow: hidden;
     color: var(--label);
     font-size: 13px;
     font-weight: 400;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 18px;
   }
 
   .share {
@@ -555,9 +1116,48 @@
     width: auto;
     font-size: 13px;
   }
+
+  .steps {
+    display: block;
+    height: auto;
+    margin-top: 14px;
+  }
+
+  .steps li {
+    display: grid;
+    grid-template-columns: 58px 1fr 62px;
+    align-items: center;
+    max-width: none;
+    height: 30px;
+  }
+
+  .stepName {
+    position: static;
+    text-align: left;
+  }
+
+  .stepBar {
+    position: static;
+    width: max(3px, 100% * var(--size));
+    height: 16px;
+    margin-left: calc(100% * (1 - var(--top) - var(--size)));
+  }
+
+  .stepAmount {
+    position: static;
+    text-align: right;
+    transform: none;
+  }
+
+  .steps[data-below]::before {
+    inset: 0 auto 0 calc(58px + (100% - 120px) * (1 - var(--zero)));
+    border-width: 0 0 0 1px;
+    border-left: 1px dashed #a9a9a3;
+  }
 }
 
-@media (max-width: 380px) {
+/* Every other date, so that none touches the next. */
+@media (max-width: 480px) {
   .dates span:nth-child(even):not(:last-child) {
     display: none;
   }

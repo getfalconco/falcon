@@ -1,7 +1,7 @@
 // Run: pnpm --filter web test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closes, direction, fullTime, longDate, money, percent, toRows, webAddress, type Point, type Portfolio } from "./portfolio";
+import { closes, direction, fullTime, longDate, money, percent, toRows, type Point, type Portfolio } from "./portfolio";
 
 const point = (date: string, time: string, value: number): Point => ({ date, time, at: `${date}T${time}:00.000Z`, value, cash: value, longs: 0, shorts: 0 });
 
@@ -69,9 +69,4 @@ test("times of day are New York's, in summer and in winter", () => {
   assert.equal(fullTime("2026-07-14T13:30:00Z"), "Jul 14, 2026, 09:30");
   assert.equal(fullTime("2026-12-08T04:20:00Z"), "Dec 7, 2026, 23:20");
   assert.equal(longDate("2026-06-22"), "June 22");
-});
-
-test("only web pages become links", () => {
-  assert.equal(webAddress("https://example.com/sample/a")?.host, "example.com");
-  for (const url of ["javascript:alert(1)", "data:text/html,x", "ftp://example.com", "example.com", ""]) assert.equal(webAddress(url), null, url);
 });

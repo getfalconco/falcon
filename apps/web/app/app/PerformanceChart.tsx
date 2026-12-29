@@ -1,12 +1,15 @@
 "use client";
 
-import { useId, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { BOX, drawLine } from "./chart-line";
 import { indexAt, type DayValue } from "./chart-range";
-import type { Opening } from "./overview";
+import { placeNotes, type Note, type Side } from "./notes";
 import styles from "./overview.module.css";
 import { longDate, money, shortDate } from "./portfolio";
 import shared from "./portfolio.module.css";
+
+/** Where a position was opened. */
+export type Opening = { id: string; name: string; short: boolean; opened: string; /** Still held. */ open: boolean };
 
 /** Dates under the chart. */
 const DATES = 6;
@@ -28,10 +31,40 @@ function Pointer({ x, side, children }: { x: string; side: "left" | "right"; chi
   );
 }
 
-type Props = { days: DayValue[]; openings: Opening[]; /** The trade that is pointed at, here or in the table. */ picked: string | null; onPick: (id: string | null) => void };
+/** Room for the labels of the markers, over the drawing. */
+const ROOM = 50;
+
+/** Results and officers' trades at companies held on that day: a line down to the value, and its label at the top where it fits. */
+function Notes({ notes, left, height }: { notes: Note[]; /** The place of a day, as a share and in pixels. */ left: (date: string) => number; height: (date: string) => number }) {
+  const box = useRef<HTMLUListElement>(null);
+  /** Nothing is shown before the widths are known. */
+  const [sides, setSides] = useState<(Side | null)[]>([]);
+  useEffect(() => {
+    const list = box.current!;
+    const labels = [...list.children] as HTMLElement[];
+    // It tells the sizes at once, and again when the page or its font changes them.
+    const sizes = new ResizeObserver(() => setSides(placeNotes(labels.map((label, i) => ({ x: left(notes[i].date) * list.clientWidth, width: label.offsetWidth })), list.clientWidth)));
+    for (const element of [list, ...labels]) sizes.observe(element);
+    return () => sizes.disconnect();
+    // The places of the days are the same as long as the notes are.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes]);
+  return (
+    <ul ref={box} className={styles.notes} aria-label="Events at companies you held">
+      {notes.map(({ date, text }, i) => (
+        <li key={`${date} ${text}`} data-side={sides[i] ?? undefined} style={{ ...(sides[i] === "left" ? { right: `${100 - 100 * left(date)}%` } : { left: `${100 * left(date)}%` }), height: ROOM + height(date) }}>
+          <i>{shortDate(date)}</i>
+          <span>{text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type Props = { days: DayValue[]; notes: Note[]; openings: Opening[]; /** The trade that is pointed at, here or in the table. */ picked: string | null; onPick: (id: string | null) => void };
 
 /** The value at every close against that of the first day, and a square on each day with a new position. Drawn in shares of its box, so it needs no measuring. */
-export default function PerformanceChart({ days, openings, picked, onPick }: Props) {
+export default function PerformanceChart({ days, notes, openings, picked, onPick }: Props) {
   const id = useId();
   /** The day under the pointer or the arrow keys. */
   const [at, setAt] = useState<number | null>(null);
@@ -41,6 +74,8 @@ export default function PerformanceChart({ days, openings, picked, onPick }: Pro
   const { sides, x, y, start, top, bottom } = drawLine(values);
   const left = (i: number) => percent(x(i), BOX.width);
   const height = (i: number) => percent(y(values[i]), BOX.height);
+
+  const dayOf = (date: string) => days.findIndex((d) => d.date === date);
 
   const marks = days.flatMap(({ date }, i) => {
     const opened = openings.filter((o) => o.opened === date);
@@ -69,6 +104,8 @@ export default function PerformanceChart({ days, openings, picked, onPick }: Pro
   const dates = [...new Set(Array.from({ length: DATES }, (_, i) => Math.round((i * last) / (DATES - 1))))];
   return (
     <>
+      <div className={styles.chartBox}>
+      {notes.length > 0 && <Notes notes={notes} left={(date) => x(dayOf(date)) / BOX.width} height={(date) => y(values[dayOf(date)])} />}
       <div className={styles.chart}>
         <svg viewBox={`0 0 ${BOX.width} ${BOX.height}`} preserveAspectRatio="none" aria-hidden>
           <defs>
@@ -141,6 +178,7 @@ export default function PerformanceChart({ days, openings, picked, onPick }: Pro
             </button>
           );
         })}
+      </div>
       </div>
       <div className={styles.dates} aria-hidden>
         {dates.map((i) => (

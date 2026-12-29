@@ -89,7 +89,7 @@ type Open = {
 };
 
 /** The price at one of the portfolio's points, if there is one. */
-export const priceAt = (prices: Record<string, Quote>, { date, time }: Point): number | null => {
+const priceAt = (prices: Record<string, Quote>, { date, time }: Point): number | null => {
   const quote = prices[date];
   // Only the closes are not at half past.
   const price = time === "09:30" ? quote?.open : time.endsWith(":30") ? quote?.hours?.[time] : quote?.close;

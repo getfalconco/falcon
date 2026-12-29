@@ -1,6 +1,7 @@
 /**
  * What a workflow does once it is on. From that moment it follows new days: only events that become known later count,
- * and trades open at the next open after them, with a portfolio of its own that starts empty.
+ * and trades open at the next open after them, with money of its own that starts anew. The Portfolio page counts all
+ * workflows of an account together instead (together.ts).
  *
  * Nothing runs in between. The server counts it anew from the saved moment whenever the page is opened (Part in
  * evidence.ts), so it makes no difference how often that is. What the account keeps is what was shown last. When the

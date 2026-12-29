@@ -177,13 +177,3 @@ export const fullDate = dateFormat("en-US", { month: "short", day: "numeric", ye
 const CLOCK = { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
 /** Nov 17, 2026, 16:05 */
 export const fullTime = dateFormat("en-US", { ...CLOCK, month: "short", day: "numeric", year: "numeric" });
-
-/** The address if it may become a link: only web pages do. */
-export function webAddress(url: string): URL | null {
-  try {
-    const address = new URL(url);
-    return /^https?:$/.test(address.protocol) ? address : null;
-  } catch {
-    return null;
-  }
-}

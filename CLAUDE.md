@@ -53,21 +53,25 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   one row for each account and version). `[CHECK]` marks what only the owner can decide: never fill one in.
 - "Delete my account" (`/account`) calls the database's `delete_my_account()`. A new table with a `user_id` needs a
   foreign key to `auth.users` with `on delete cascade` (`packages/data-jobs/test/account-tables.test.ts` checks it).
-- `demo_portfolios` has one row per user. It starts empty: no money, no
-  trades. The Portfolio page's prices are real end-of-day prices, read on the
-  server through `FALCON_READER_DATABASE_URL`. Workflows are counted on the server on real end-of-day prices from
-  `apps/web/.data/workflows` (git-ignored) by POST `/workflows/run`.
+- Workflows trade into the portfolio, with $100,000 of virtual money for every account. Nothing is saved of the trades:
+  `my-portfolio.ts` counts them anew on the server when a page opens, from `loadTimes`, by the rules of the Workflows
+  page (`workflows/together.ts`, `account.ts`: a stock belongs to the workflow that opened it). Never write a second set
+  of rules, never show an invented trade. `demo_portfolios` has one row per user; its column `shown` is what the page
+  showed last, only to say when corrected data changed a trade: never take a number from it, a user can write it.
+- Workflows and the portfolio are counted on real end-of-day prices from `apps/web/.data/workflows` (git-ignored);
+  POST `/workflows/run` counts one workflow by itself. The events and company pages read `FALCON_READER_DATABASE_URL`.
   Databento's licence is for internal use only: never send the price table to the
   browser or pass prices on.
 - `app/app/overview.ts` is all that the Portfolio page sends to the browser: what positions and
   trades are worth, never a price or a number of shares. The small 90 day lines are SVG paths made
   on the server (`chart-line.ts`), for the owner only; `overview.test.ts` watches this.
+  What the page says about these numbers (the sentences, "Look at these first", where the profit came from) are fixed
+  templates and rules in `telling.ts`, no model and no advice. Days of results come from estimates: always "expected".
 - Workflows are in the account: `demo_workflows` has one row for each, `demo_workflow_times` when each version
   was on. Only the database writes those moments, by its own clock and also when a row is deleted: never take one from a
   browser. `workflows/saved.ts` is the server's side (`loadTimes` is what trades may be counted from), `keeper.ts` the
   page's: it saves in order, keeps unsaved changes in the browser and never overwrites a newer revision. Workflows from
   before there were accounts stay in localStorage and are offered to be moved (`Move.tsx`): never delete them.
-- Workflows do not trade into the portfolio yet: no text may say that they do.
 - Analyst chat (`app/app/analyst`): only its look, with fixed samples in `samples.ts`; no model, no
   network, nothing stored. Shown only when the server setting `FALCON_ANALYST_CHAT` is `on`. Server
   code must never import `Chat.tsx`, also not with import(): only `LazyChat.tsx` does, so that the
