@@ -91,7 +91,9 @@ function Form({ cik, accession, typed, onType, onDone }: Of & { typed: Typed; on
         <small id={`${id}-reason`}>{length < REASON.min ? `One sentence of at least ${REASON.min} characters. ${length} so far.` : "You see it again when the trade has ended."}</small>
       </label>
       <label>
-        What would prove you wrong? <small>Optional</small>
+        <span>
+          What would prove you wrong? <small>Optional</small>
+        </span>
         <select value={typed.wrong} onChange={(e) => put({ wrong: e.target.value as Typed["wrong"] })}>
           <option value="">I do not say</option>
           {Object.entries(WRONG(short)).map(([kind, text]) => (

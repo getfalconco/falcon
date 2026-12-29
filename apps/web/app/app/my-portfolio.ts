@@ -25,7 +25,7 @@ export async function packOrFail() {
 export async function tradesOf(db: SupabaseClient, userId: string): Promise<{ since: string | undefined; decisions: Decision[] | null; timesIn: (pack: FilesPack) => Time[] }> {
   const [times, decisions] = await Promise.all([loadTimes(db, userId), loadDecisions(db, userId)]);
   const all = (pack: Pick<FilesPack, "placeOf">) => withDecisions(times, decisions ?? [], pack.placeOf);
-  // The first moment does not depend on which companies have prices, but for one that has none.
+  // Asked for before there is a pack: as if every company had prices.
   return { since: all({ placeOf: () => 0 })[0]?.since, decisions, timesIn: all };
 }
 

@@ -164,7 +164,7 @@ function One({ d }: { d: Shown }) {
     { name: "Decided", value: `${fullTime(d.decidedAt)} New York` },
     { name: "Size and time", value: `${d.size}% of the portfolio for ${plural(d.days, "trading day")}` },
     ...(d.event ? [{ name: "The event", value: <Filing url={d.event.url} text={`${d.event.title}, ${fullDate(d.event.day)}`} /> }] : []),
-    ...(d.wrong ? [{ name: "What would prove you wrong", value: d.wrong }] : []),
+    ...(d.wrong ? [{ name: "What would prove you wrong", value: d.proofNote ? <>{d.wrong}<small>{d.proofNote}</small></> : d.wrong }] : []),
     ...(d.state === "open" ? [{ name: "Value now", value: money(d.value!, { decimals: 0 }) }] : []),
     ...(d.state === "open" || d.state === "closed"
       ? [{ name: d.state === "open" ? "Profit so far, after costs" : "Result after costs", value: d.profit == null ? "Not known" : <Toned text={`${money(d.profit, { plus: true, decimals: 0 })}, ${signed(d.share!)}`} /> }]
@@ -182,19 +182,17 @@ function One({ d }: { d: Shown }) {
           </Link>
         ) : null}
         <span>{d.name}</span>
-        <span className={styles.mark}>{d.short ? "Short by you" : "Bought by you"}</span>
+        <span className={styles.mark}>{d.short ? "Short" : "Buy"}</span>
       </h3>
       <blockquote>{d.reason}</blockquote>
       <p className={styles.standing}>{standing(d)}</p>
-      {d.proof ? (
+      {d.proof && (
         <div className={styles.proof}>
           <b>{PROVED}</b>
           <p>
             {d.proof.text} {d.proof.url && <Filing url={d.proof.url} text="Read the filing at SEC" />}
           </p>
         </div>
-      ) : (
-        d.proofNote && <p className={styles.small}>{d.proofNote}</p>
       )}
       <dl className={shared.detailFacts}>
         {facts.map(({ name, value }) => (
