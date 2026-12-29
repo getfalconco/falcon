@@ -32,6 +32,26 @@
   display: none;
 }
 
+/* In a dialog (first/Questions.tsx): a field with a line around it, and the list in its place below. */
+.inside > label {
+  height: 40px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 8px;
+}
+
+.inside > label:focus-within {
+  border-color: var(--text);
+  outline: 1px solid var(--text);
+}
+
+.inside .list {
+  position: static;
+  width: auto;
+  max-height: 216px;
+  margin-top: 6px;
+  box-shadow: none;
+}
+
 .row {
   display: flex;
   align-items: center;

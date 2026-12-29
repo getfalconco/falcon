@@ -76,7 +76,7 @@ async function Content({ params, searchParams }: Props) {
         here && (
           <>
             {prices && <Decide cik={here.cik} name={here.name} />}
-            <Follow {...here} atEnd />
+            <Follow {...here} atEnd alone />
           </>
         )
       }

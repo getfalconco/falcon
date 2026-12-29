@@ -100,8 +100,14 @@ export function daysOfAll(times: On[], pack: Pack): number {
   return Math.min(pack.days.length, ...times.map((t) => ({ settled: settledDays(t.flow, pack), needed: endsBy(t, pack) })).flatMap(({ settled, needed }) => (needed <= settled ? [] : [settled])));
 }
 
-/** Stops at each day, like `counting`. `shown`: the day up to which it was shown last. `stops`: gets what became of every signal, by the place of its time. */
-export function* together(times: On[], pack: Pack, shown?: string, stops?: Map<number, Stops>): Generator<void, Together> {
+/** For the emails (lib/emails): from the open `from` on, what reached "Only notify me" and all that was skipped. */
+export type Heard = { from: number; notices: { time: number; event: Happening; day: number }[]; skipped: Skipped[] };
+
+/**
+ * Stops at each day, like `counting`. `shown`: the day up to which it was shown last. `stops`: gets what became of every
+ * signal, by the place of its time. `heard` is filled on the way.
+ */
+export function* together(times: On[], pack: Pack, shown?: string, stops?: Map<number, Stops>, heard?: Heard): Generator<void, Together> {
   const { days, tickers } = pack;
   const account = new Account(pack, null, true);
   const end = daysOfAll(times, pack);
@@ -156,6 +162,7 @@ export function* together(times: On[], pack: Pack, shown?: string, stops?: Map<n
   }
 
   function note({ h: event, node, status, note, code, position }: Became, time: number, day: number) {
+    if (heard && day >= heard.from && status === "done" && event.type !== "hand" && node.box.kind === "action" && node.box.do === "notify") heard.notices.push({ time, event, day });
     if (!isTrade(node.box)) return;
     const short = node.box.do === "short";
     if (position) result.placed.push({ time, event, position });
@@ -164,6 +171,7 @@ export function* together(times: On[], pack: Pack, shown?: string, stops?: Map<n
       const holder = code === "held" ? account.ownerOf(event.company) : undefined;
       const skipped = { time, event, short, day, note, code: code!, ...(holder !== undefined && holder !== time && { holder }) };
       result.skipped.push(skipped);
+      if (heard && day >= heard.from) heard.skipped.push(skipped);
       if (event.type === "hand") result.refused.push(skipped);
       result.skippedCount++;
       if (result.skipped.length > 2 * SKIPPED) result.skipped = newest(result.skipped, SKIPPED);

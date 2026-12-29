@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback, demo_follows, demo_decisions and demo_decision_notes: migrations and rollbacks
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback, demo_follows, demo_decisions, demo_decision_notes, demo_first_answers and demo_email_settings, _kinds and _items: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -99,6 +99,10 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   part from prices goes into that key. `stands-out.ts` has the rules of "What stands out" in one table with measured shares: good and bad must stay
   about equally common. Unknown is never zero and breaks a row of quarters. Debt and cash come from `sheet.ts` alone. What the
   browser draws with is in `bars.ts` and `chart-range.ts`: a client file must not import a value from `figures.ts` (it reads files).
+- First questions (`app/app/first`, over any page in an account's first days): each can be skipped. From the answers ONE ready
+  workflow of a fixed table (`ready.ts`, results in `research/first-workflows`), only here and not on the Workflows page. Only
+  the user's click makes it and turns it on. Its past is the Workflows page's own count (`look.ts`), always with what it
+  lost, and for others than those of `maySeePrices` without numbers. The answers are in `demo_first_answers`, one row for each user.
 - "Why did it not buy?" (`app/app/skipped`, `/skipped` and POST `/workflows/skipped`): why each signal led to no trade. The count itself
   tells it, through the `Tally` of `workflows/stops.ts`: never work a reason out a second time. A new box or rule that can stop a signal
   must tell it too, for signals = trades + skipped (`stops.test.ts` counts every example). It is counted only when somebody opens the list. The numbers a
@@ -124,6 +128,10 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   address. The browser draws a screenshot anew as a JPEG; the server and the table take nothing else.
   Users cannot read either table: they write through two functions that count (limits are in the migration).
   `/data/testers` shows both to the owner through `falcon_reader`. The `daily` job of `packages/data-jobs` deletes them after 90 days.
+- Emails about workflows and companies (`lib/emails`, design in `packages/data-jobs/EMAILS.md`): the `events` job loads
+  `lib/emails/run.ts`, so nothing it imports may need a package of the web app, and what it imports has to be in
+  `packages/data-jobs/Dockerfile`. Off until switched on in `/account`; shown only when `FALCON_EMAILS` is `on`. No price,
+  result, percent or share count in a mail, for nobody. The link that stops them (`/emails/stop`) works without an account.
 - Errors: catch them with `report(where, error)` (`lib/report.ts`), never `console.error` with a message: it can carry
   addresses or what was typed. The live app tells the owner on Discord, the same error once an hour (`falcon.site_alerts`).
 - Styles are CSS modules used inside `.frame` (`app.module.css`): nothing may reach the

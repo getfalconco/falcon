@@ -8,6 +8,8 @@ import LoadFailed from "./LoadFailed";
 import PortfolioOverview from "./PortfolioOverview";
 import Analyst, { chatIsOn } from "./analyst/Analyst";
 import { guarded } from "./data/read";
+import First from "./first/First";
+import { LastTime, lastTimes, myAnswers } from "./first/my-first";
 import Followed from "./follow/Followed";
 import { loadFollowed } from "./follow/my-follows";
 import { loadMyPortfolio } from "./my-portfolio";
@@ -34,7 +36,24 @@ async function Content() {
       <Following list={list} />
     </Suspense>
   );
-  return portfolio.positions.length + portfolio.closedCount > 0 ? <PortfolioOverview portfolio={portfolio} analyst={chatIsOn(process.env)} following={following} /> : <EmptyPortfolio portfolio={portfolio} following={following} />;
+  if (portfolio.positions.length + portfolio.closedCount > 0) return <PortfolioOverview portfolio={portfolio} analyst={chatIsOn(process.env)} following={following} />;
+  const times = portfolio.waiting.length > 0 ? lastTimes() : null;
+  return (
+    <EmptyPortfolio
+      portfolio={portfolio}
+      following={following}
+      first={
+        <Suspense fallback={null}>
+          <First list={list} waits={portfolio.waiting.length > 0} answers={myAnswers()} />
+        </Suspense>
+      }
+      last={(id) => (
+        <Suspense fallback={null}>
+          <LastTime times={times} id={id} />
+        </Suspense>
+      )}
+    />
+  );
 }
 
 export default async function AppPage() {

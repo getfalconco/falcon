@@ -1,6 +1,3 @@
-import ArrowRight02Icon from "@hugeicons/core-free-icons/ArrowRight02Icon";
-import { HugeiconsIcon } from "@hugeicons/react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import Following, { Corrections } from "./Following";
 import Value from "./Value";
@@ -8,13 +5,18 @@ import type { Overview } from "./overview";
 import styles from "./overview.module.css";
 import { Without } from "./skipped/SkippedAll";
 
-const WAYS = [
-  { name: "Turn on a workflow", text: "Say what Falcon should watch for. Its trades appear here, with virtual money." },
-  { name: "Start from an example", text: "Three simple workflows you can open, change and turn on." },
-];
+type Props = {
+  portfolio: Overview;
+  /** The list of followed companies. */
+  following?: ReactNode;
+  /** What can be done first (first/First.tsx). */
+  first?: ReactNode;
+  /** When the events of a workflow happened last. */
+  last?: (workflow: string) => ReactNode;
+};
 
 /** The page before the first trade: how to get one, or what the workflows that are on still wait for. */
-export default function EmptyPortfolio({ portfolio, following }: { portfolio: Overview; /** The list of followed companies. */ following?: ReactNode }) {
+export default function EmptyPortfolio({ portfolio, following, first, last }: Props) {
   const { value, waiting, coming, corrected, everOn } = portfolio;
   const waits = waiting.length + coming.signals.length > 0;
   return (
@@ -39,23 +41,11 @@ export default function EmptyPortfolio({ portfolio, following }: { portfolio: Ov
       {waits && (
         <section className={`${styles.panel} ${styles.more}`} aria-label="Waiting for">
           <h2>Waiting for</h2>
-          <Following portfolio={portfolio} />
+          <Following portfolio={portfolio} last={last} />
         </section>
       )}
       {following}
-      {!waits && (
-        <div className={styles.ways}>
-          {WAYS.map(({ name, text }) => (
-            <Link key={name} href="/workflows">
-              <span>
-                <b>{name}</b>
-                {text}
-              </span>
-              <HugeiconsIcon icon={ArrowRight02Icon} size={20} strokeWidth={1.75} aria-hidden />
-            </Link>
-          ))}
-        </div>
-      )}
+      {first}
       {everOn && <Without />}
     </div>
   );

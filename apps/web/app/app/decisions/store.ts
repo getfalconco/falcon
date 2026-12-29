@@ -116,7 +116,7 @@ export async function readFilings(query: Query, accessions: string[]): Promise<M
  * All that trades: the times the workflows were on and the decisions, the first one first. A decision that was taken
  * back is no trade, and one in a company without prices cannot be counted.
  */
-export function withDecisions(times: Time[], decisions: Decision[], placeOf: (cik: string) => number): Time[] {
+export function withDecisions(times: Time[], decisions: Omit<Decision, "wrong" | "accession" | "answer" | "answeredAt" | "notes">[], placeOf: (cik: string) => number): Time[] {
   const byHand = decisions.flatMap((d): Time[] => {
     const company = placeOf(d.cik);
     if (d.takenBackAt !== null || company < 0) return [];

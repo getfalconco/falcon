@@ -1,24 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { useAccount } from "./SignOut";
-import styles from "./Welcome.module.css";
-
-/** Three at most, each read in a few seconds. Nothing here may promise a result. */
-const SCREENS = [
-  {
-    title: "Falcon follows company events",
-    text: "US companies report to the SEC what happens to them: earnings, purchases by insiders, late reports, and more. Falcon collects this under Events. Falcon is a test version with virtual money, and nothing in it is investment advice.",
-  },
-  {
-    title: "A workflow says what to do about them",
-    text: "Under Workflows, open an example or build your own: which events count, and whether to buy or go short. Falcon counts what it would have done in the past, losses too. Then press Turn on. From that moment it waits for new events.",
-  },
-  {
-    title: "Tell us what you think",
-    text: "Is something wrong, missing or hard to understand? Press Feedback at the bottom of the bar on the left and write it down. That is what this test is for.",
-  },
-];
+import { ASKED, onOpen, type Start } from "./first/open";
 
 /** Kept in the browser. Another device shows it again, but only in an account's first days. */
 const SEEN = "falcon.welcome";
@@ -32,23 +16,35 @@ function wasSeen() {
   }
 }
 
-/** The first visit, over any page of the app. Closed in any way, also with Escape, it does not come back. */
+/** Whether the address asks for the questions, which it then does only once. */
+function wereAsked() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(ASKED)) return false;
+  url.searchParams.delete(ASKED);
+  window.history.replaceState(window.history.state, "", url);
+  return true;
+}
+
+type Props = { start: Start; onDone: () => void };
+
+/**
+ * The first visit, over any page of the app: the first questions (first/Questions.tsx). Closed in any way, also with
+ * Escape, they do not come back by themselves. Whoever wants them again opens them from the empty Portfolio page or from
+ * the account page. Their code is loaded only when they open.
+ */
 export default function Welcome() {
   const { isNew } = useAccount();
-  const [open, setOpen] = useState(false);
-  const [at, setAt] = useState(0);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => setOpen(isNew && !wasSeen()), [isNew]);
+  const [start, setStart] = useState<Start | null>(null);
+  const [Questions, setQuestions] = useState<ComponentType<Props> | null>(null);
   useEffect(() => {
-    if (open && !dialog.current!.open) dialog.current!.showModal();
-  }, [open]);
-  // Each screen is read out from its title.
+    if (wereAsked() || (isNew && !wasSeen())) setStart("begin");
+  }, [isNew]);
+  useEffect(() => onOpen(setStart), []);
   useEffect(() => {
-    if (open) title.current!.focus();
-  }, [open, at]);
-  if (!open) return null;
-  const last = at === SCREENS.length - 1;
+    // Without the code there are no questions, and the page is there as it is.
+    if (start) import("./first/Questions").then((part) => setQuestions(() => part.default), () => setStart(null));
+  }, [start]);
+  if (!start || !Questions) return null;
   const done = () => {
     seen = true;
     try {
@@ -56,32 +52,7 @@ export default function Welcome() {
     } catch {
       // Then it comes again on the next visit.
     }
-    setOpen(false);
+    setStart(null);
   };
-  return (
-    <dialog ref={dialog} className={styles.welcome} aria-labelledby="welcome-title" aria-describedby="welcome-text" onClose={done}>
-      <p className={styles.step}>
-        {at + 1} of {SCREENS.length}
-      </p>
-      <h2 id="welcome-title" ref={title} tabIndex={-1}>
-        {SCREENS[at].title}
-      </h2>
-      <p id="welcome-text">{SCREENS[at].text}</p>
-      <div className={styles.buttons}>
-        {!last && (
-          <button type="button" className={styles.skip} onClick={() => dialog.current!.close()}>
-            Skip
-          </button>
-        )}
-        {at > 0 && (
-          <button type="button" onClick={() => setAt(at - 1)}>
-            Back
-          </button>
-        )}
-        <button type="button" className={styles.next} onClick={() => (last ? dialog.current!.close() : setAt(at + 1))}>
-          {last ? "Start" : "Next"}
-        </button>
-      </div>
-    </dialog>
-  );
+  return <Questions start={start} onDone={done} />;
 }

@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 import shared from "../portfolio.module.css";
+import EmailsOff from "../EmailsOff";
 import { savedNow } from "../saved-now";
 import styles from "./follow.module.css";
 import { NotSaved, followKeeper, shownOf } from "./keeper";
@@ -30,14 +31,19 @@ export function useFollow(cik: string, known: Known) {
   return { on, problem: problem && WORDS[problem], click: () => void keeper.click(cik, known) };
 }
 
-type Props = { cik: string; name: string; known: Known | null; id?: string; /** In a list that keeps the focus itself and says what went wrong (Search.tsx). */ inList?: boolean; /** At the right edge of a head. */ atEnd?: boolean };
+/** Follows a company from another place than its button. Followed already it stays so. */
+export function followNow(cik: string, known: Known) {
+  if (!shownOf(keeper.of(cik), known, cik).on) void keeper.click(cik, known);
+}
+
+type Props = { cik: string; name: string; known: Known | null; id?: string; /** In a list that keeps the focus itself and says what went wrong (Search.tsx). */ inList?: boolean; /** At the right edge of a head. */ atEnd?: boolean; /** Where one company is shown: says so when emails about it are off. */ alone?: boolean };
 
 /** "Follow", or "Following" when it is pressed. Without `known` there is none: the list cannot be read, or its table is not there yet. */
 export default function Follow({ known, ...company }: Props) {
   return known && <Button known={known} {...company} />;
 }
 
-function Button({ cik, name, known, id, inList, atEnd }: Props & { known: Known }) {
+function Button({ cik, name, known, id, inList, atEnd, alone }: Props & { known: Known }) {
   const { on, problem, click } = useFollow(cik, known);
   return (
     <span className={atEnd ? `${styles.follow} ${styles.atEnd}` : styles.follow}>
@@ -50,6 +56,7 @@ function Button({ cik, name, known, id, inList, atEnd }: Props & { known: Known 
         </span>
       </button>
       {!inList && <span role="status">{problem}</span>}
+      {alone && on && !problem && <EmailsOff kind="companies" />}
     </span>
   );
 }

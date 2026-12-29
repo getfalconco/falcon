@@ -25,7 +25,7 @@ const SUPABASE = `
   create role supabase_auth_admin nologin; create role project nologin bypassrls createrole;
   create schema auth authorization supabase_auth_admin;
   set role supabase_auth_admin;
-  create table auth.users (id uuid primary key, email text);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
   create table auth.sessions (id uuid primary key, user_id uuid not null references auth.users (id) on delete cascade, created_at timestamptz);
   create table auth.identities (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users (id) on delete cascade);
   create table auth.one_time_tokens (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users (id) on delete cascade);
@@ -106,8 +106,11 @@ async function lived(db: Db) {
     await agree(db, who);
     await db.as(who, "insert into demo_portfolios (schema_version, data) values (2, '{}')");
     await db.as(who, "insert into demo_follows (cik) values (320193)");
+    await db.as(who, "insert into demo_first_answers (interest) values ('results')");
     await db.as(who, "insert into demo_decisions (cik, side, size, days, reason) values (320193, 'buy', 3, 20, 'Its next results will be good')");
     await db.as(who, "insert into demo_decision_notes (decision, body) select id, 'They were' from demo_decisions");
+    await db.as(who, "select set_demo_emails('{trades,letter}', 'Europe/Istanbul')");
+    await db.owner("insert into demo_email_items (user_id, key, kind, noted_at) values ($1, 'x', 'trades', now())", [who]);
     await db.as(who, "select note_demo_usage('page', 'events'), send_demo_feedback('It is slow', '/events', 'v1', null)");
     await db.owner("insert into desk_usage values ($1, '2026-12-01')", [who]);
     await db.owner("insert into twin_trades values (1, $1)", [who]);
@@ -150,7 +153,7 @@ test("deleting an account leaves nothing of it in any table, and everything of t
   const db = await database();
   await lived(db);
   const [mine, theirs] = [await traces(db, A), await traces(db, B)];
-  assert.deepEqual(Object.keys(mine), ["account_terms", "auth.audit_log_entries", "auth.flow_state", "auth.identities", "auth.one_time_tokens", "auth.refresh_tokens", "auth.sessions", "auth.users", "demo_decision_notes", "demo_decisions", "demo_feedback", "demo_follows", "demo_portfolios", "demo_usage", "desk_usage", "twin_trades"]);
+  assert.deepEqual(Object.keys(mine), ["account_terms", "auth.audit_log_entries", "auth.flow_state", "auth.identities", "auth.one_time_tokens", "auth.refresh_tokens", "auth.sessions", "auth.users", "demo_decision_notes", "demo_decisions", "demo_email_items", "demo_email_kinds", "demo_email_settings", "demo_feedback", "demo_first_answers", "demo_follows", "demo_portfolios", "demo_usage", "desk_usage", "twin_trades"]);
   await erase(db, A);
   assert.deepEqual(await traces(db, A), {});
   assert.deepEqual(await traces(db, B), theirs);

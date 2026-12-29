@@ -1,0 +1,23 @@
+.off {
+  color: #636363;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+}
+
+.off a {
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-underline-offset: 3px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.off a:hover {
+  text-decoration-color: currentColor;
+}
+
+.off a:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}

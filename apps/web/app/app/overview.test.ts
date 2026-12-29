@@ -217,14 +217,14 @@ test("a signal on a stock that another workflow has says whose it is", async () 
   assert.deepEqual(rows.map((r) => [r.ticker, r.by, r.day, r.text]), [["AAA", "Late ones", DAYS[1], "Already long this stock: Write-downs opened it"]]);
 });
 
-test("before any workflow is on: all the money, and two ways to begin", async () => {
+test("before any workflow is on: all the money, and the place for what can be done first", async () => {
   const p = emptyOverview(NOW);
   assert.deepEqual([p.value, p.cash, p.days, p.positions, p.closed, p.waiting], [100_000, 100_000, [], [], [], []]);
   const { empty } = await render(p);
   const text = textOf(empty);
   assert.match(text, /Portfolio \$100,000 \.00 All of it is cash, and virtual money\. Your line starts with the first trade\./);
-  assert.deepEqual(empty.match(/href="[^"]*"/g), ['href="/workflows"', 'href="/workflows"']);
-  assert.match(text, /Turn on a workflow .* Start from an example/);
+  // That comes from first/First.tsx (first/first.test.ts).
+  assert.equal(empty.match(/href="[^"]*"/g), null);
   assert.doesNotMatch(text, /[—–·]/);
 });
 

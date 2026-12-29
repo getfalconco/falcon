@@ -125,7 +125,7 @@ export default function EventPanel({ group, held, known, companyLink, onClose }:
         </div>
         {cik && (
           <div className={styles.does}>
-            {companyLink && <Follow cik={cik} name={company} known={known} />}
+            {companyLink && <Follow cik={cik} name={company} known={known} alone />}
             <Decide cik={cik} name={company} accession={events[0].accession} />
           </div>
         )}
