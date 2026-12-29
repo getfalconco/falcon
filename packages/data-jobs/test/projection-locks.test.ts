@@ -1,0 +1,313 @@
+/** A week of projections locked and settled on a database of its own. Prices and companies are invented. */
+
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { test } from "node:test";
+import { addDays, firstOfWeek, nyInstant, sessions, sessionsAfter } from "../src/calendar.ts";
+import { runDaily, runProjection, type Deps } from "../src/jobs.ts";
+import { layOut, type PriceRow } from "../src/pack.ts";
+import type { PackStore } from "../src/pack-store.ts";
+import { lockWeek, MODELS, projectDay, type Stock } from "../src/projection-locks.ts";
+import { startDays } from "../scripts/projection/guard.ts";
+import { dice } from "../scripts/projection/study.ts";
+import { database, deps, fakeDatabento, memoryStore, migration, rollback } from "./helpers.ts";
+
+const MIGRATION = "20261230130000_falcon_projections";
+const DAYS = sessions("2026-01-05", "2028-04-28");
+/** A Monday with a year of prices before it. */
+const DAY = "2027-02-08";
+const D = DAYS.indexOf(DAY);
+const [QUARTER, YEAR] = [sessionsAfter(DAY, 69), sessionsAfter(DAY, 258)];
+
+type Made = { cik: number; name?: string; sector?: string | null; to?: number; splits?: Record<number, number>; breaks?: number[]; price?: number };
+const SPY = 884394;
+const PLAIN: Made[] = Array.from({ length: 25 }, (_, k) => ({ cik: 100 + k }));
+const COMPANIES: Made[] = [{ cik: SPY, name: "SPY", price: 500 }, { cik: 1 }, { cik: 2, splits: { [D + 10]: 10, [D + 100]: 0.5 } }, { cik: 3, to: D + 20 }, { cik: 4, breaks: [D + 30] }, { cik: 5, sector: null }, ...PLAIN];
+/** Each on its own dice, so that the same company has the same prices in every pack. `change` puts another price in. */
+function rowsOf(c: Made, last: string, change: (date: string, close: number) => number = (_, p) => p): PriceRow[] {
+  const next = dice(c.cik);
+  const out: PriceRow[] = [];
+  let price = c.price ?? 50;
+  for (let d = 0; d <= Math.min(c.to ?? Infinity, DAYS.indexOf(last)); d++) {
+    price *= Math.exp(0.02 * (next() * 2 - 1) * 1.7);
+    const split = c.splits?.[d] ?? null;
+    if (split) price /= split;
+    const close = change(DAYS[d]!, Math.round(price * 100) / 100);
+    out.push({ cik: c.cik, date: DAYS[d]!, open: close, close, volume: 1e6, split });
+  }
+  return out;
+}
+const closeOf = (cik: number, date: string) => rowsOf(COMPANIES.find((c) => c.cik === cik)!, date).at(-1)!.close;
+
+const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
+type Owner = Awaited<ReturnType<typeof database>>["owner"];
+/** Puts the pack of a day where `daily` would have. */
+async function publish(owner: Owner, store: PackStore, last: string, o: { companies?: Made[]; change?: (cik: number, date: string, close: number) => number } = {}) {
+  const made = o.companies ?? COMPANIES;
+  const days = DAYS.slice(0, DAYS.indexOf(last) + 1);
+  const { companies, blocks } = layOut(
+    made.flatMap((c) => rowsOf(c, last, o.change && ((date, close) => o.change!(c.cik, date, close)))),
+    new Set(made.flatMap((c) => (c.breaks ?? []).map((d) => `${c.cik} ${DAYS[d]}`))),
+    made.map((c) => ({ cik: c.cik, ticker: `T${c.cik}`, name: c.name ?? "Invented Tools Inc.", sector: c.sector === undefined ? "Industrials" : c.sector, benchmark: c.cik === SPY })),
+    days,
+  );
+  const sectors = ["Industrials", "Unknown"];
+  const column = (k: "cik" | "ticker" | "name" | "first" | "length" | "start" | "splits" | "breaks") => companies.map((c) => c[k]);
+  const pack = { days, sectors, cells: blocks.cells, benchmark: 0, companies: { cik: column("cik"), ticker: column("ticker"), name: column("name"), sector: companies.map((c) => sectors.indexOf(c.sector ?? "Unknown")), first: column("first"), length: column("length"), start: column("start"), splits: column("splits"), breaks: column("breaks") } };
+  const files = { "pack.json": Buffer.from(JSON.stringify(pack)), "prices.bin": Buffer.concat([blocks.open, blocks.close, blocks.volume, blocks.typical].map((b) => Buffer.from(b.buffer, b.byteOffset, b.byteLength))) };
+  for (const [name, body] of Object.entries(files)) await store.put(`packs/${last}/${name}.gz`, zlib.gzipSync(body));
+  await owner(`insert into falcon.packs (built, last_day, through, folder, files) values ($1, $2, '{}', $3, $4)`, [`${last}T23:59:00Z`, last, `packs/${last}`, JSON.stringify(Object.entries(files).map(([name, body]) => ({ name, sha256: sha(body) })))]);
+}
+
+/** The night after a session, when its prices have come. */
+const night = (session: string) => nyInstant(addDays(session, 1), 90);
+
+async function setup({ tables = true } = {}) {
+  const { pg, db, owner, as } = await database();
+  if (tables) await pg.exec(migration(MIGRATION));
+  for (const c of COMPANIES) await owner(`insert into falcon.companies (cik, name, ticker) values ($1, 'x', $2)`, [c.cik, `T${c.cik}`]);
+  const store = { ...memoryStore(), link: async () => "", remove: async () => undefined } as PackStore;
+  const shares = Buffer.from(JSON.stringify(COMPANIES.map((c) => [c.cik, "2026-09-30", 1e8])));
+  await store.put(`cache/${sha(shares)}.gz`, zlib.gzipSync(shares));
+  await store.put("cache/list.json", Buffer.from(JSON.stringify({ "shares/dei-2026q3.json": { sha256: sha(shares) }, "filings.ndjson": { sha256: "not asked for" } })));
+  const d = deps(db, fakeDatabento(), { pack: { store, build: async () => assert.fail("no pack is made here") }, rates: async () => [{ day: "2027-01-01", months3: 0.04, year1: 0.04 }, ...DAYS.map((day) => ({ day, months3: 0.04, year1: 0.04 }))] } as Partial<Deps>);
+  /** `daily`'s own step at a moment, and the database's clock with it. */
+  const at = async (ms: number) => {
+    await owner(`create or replace function falcon.projection_now() returns timestamp language sql stable as $$ select timestamptz '${new Date(ms).toISOString()}' at time zone 'America/New_York' $$`);
+    await runProjection({ ...d, nowMs: ms });
+  };
+  return { pg, db, owner, as, store, d, at };
+}
+const LOCKS = "select seq::int, key, payload from falcon.locks order by seq";
+const STOCKS = "select * from falcon.projections order by lock_seq, cik";
+const near = (a: number, b: number) => assert.ok(Math.abs(a / b - 1) < 1e-5, `${a} is not ${b}`);
+
+test("the first session of a week is the start day of the test", () => {
+  assert.equal(firstOfWeek("2027-01-20"), "2027-01-19", "Monday was a holiday");
+  assert.equal(firstOfWeek("2027-02-14"), DAY, "Sunday belongs to the week before");
+  assert.deepEqual([...new Set(DAYS.map(firstOfWeek))], startDays(DAYS, DAYS[0]!, DAYS.at(-1)!));
+});
+
+test("a week is locked once, with its reasons for none, and a later correction of a price changes nothing", async () => {
+  const { owner, db, store, at } = await setup();
+  await publish(owner, store, addDays(DAY, -3));
+  await at(night(addDays(DAY, -3)));
+  assert.equal((await owner(LOCKS)).length, 1, "the week before, whose first session is there");
+  await publish(owner, store, DAY);
+  await at(night(DAY));
+  const locks = await owner(LOCKS);
+  assert.equal(locks.length, 2);
+  const { payload, seq, key } = locks[1];
+  assert.equal(key, "projection:falcon-projection:1:2027-W06");
+  assert.deepEqual([payload.model, payload.version, payload.day, payload.data_day, payload.late, payload.rows, payload.projected], ["falcon-projection", "1", DAY, DAY, false, 30, 29]);
+  assert.deepEqual(payload.results_from, { 63: QUARTER, 252: YEAR });
+  assert.equal(payload.reasons.fund, "It is a fund, or SEC lists no industry for it.");
+  const stocks = (await owner(STOCKS)).filter((r) => r.lock_seq === seq);
+  assert.equal(stocks.length, 30);
+  const one = stocks.find((r) => r.cik === 1);
+  near(one.close, closeOf(1, DAY));
+  near(one.p50_63, one.close);
+  assert.ok(one.p10_252 < one.p10_63 && one.p90_252 > one.p90_63 && one.own_width > 0.01 && one.inputs.length === 32);
+  const fund = stocks.find((r) => r.cik === 5);
+  assert.deepEqual([fund.reason, fund.p50_63, fund.own_width], ["fund", null, null]);
+
+  await at(night(DAY) + 3_600_000);
+  assert.equal((await owner("select count(*)::int as n from falcon.runs where job = 'projection'"))[0].n, 2, "an hour later there is nothing to do");
+  await publish(owner, store, addDays(DAY, 1), { change: (_, date, close) => (date === DAY ? close * 3 : close) });
+  await at(night(addDays(DAY, 1)));
+  assert.deepEqual((await owner(STOCKS)).filter((r) => r.lock_seq === seq), stocks);
+  assert.deepEqual(await owner(LOCKS), locks);
+  assert.deepEqual((await db.query("select weeks::int, broken_at from falcon.verify_projections()"))[0], { weeks: 2, broken_at: null });
+  assert.deepEqual((await db.query("select checked::int, broken_at from falcon.verify_locks()"))[0], { checked: 2, broken_at: null });
+});
+
+test("wrong prices after the day change nothing", async () => {
+  const locked = async (last: string, change?: (cik: number, date: string, close: number) => number) => {
+    const { owner, store, at } = await setup();
+    // Late in the week: the pack knows more than the projection may.
+    await publish(owner, store, last, { change });
+    await at(night(last));
+    const [lock] = await owner(LOCKS);
+    return { stocks: await owner(STOCKS), late: lock.payload.late, hash: lock.payload.rows_sha256 };
+  };
+  const right = await locked(DAY);
+  const late = await locked("2027-02-12", (cik, date, close) => (date > DAY ? close * (cik % 2 ? 40 : 0.01) : close));
+  assert.deepEqual([right.late, late.late], [false, true], "and it says that it came late");
+  assert.deepEqual(late.stocks, right.stocks);
+  assert.equal(late.hash, right.hash);
+});
+
+test("every change of a projection or a result is refused, for the job and for the owner, and one that gets through is found", async () => {
+  const { owner, db, as, store, at } = await setup();
+  await publish(owner, store, DAY);
+  await at(night(DAY));
+  await db.query("insert into falcon.projection_results (lock_seq, cik, sessions, price, priced_on) values (1, 1, 63, 10, $1)", [QUARTER]);
+  for (const [t, set] of [["projections", "p50_63 = 1"], ["projection_results", "price = 1"]] as const) {
+    for (const sql of [`update falcon.${t} set ${set}`, `delete from falcon.${t}`, `truncate falcon.${t}`]) await assert.rejects(db.query(sql), /permission denied/, sql);
+    for (const setting of ["origin", "replica"]) {
+      await owner(`set session_replication_role = ${setting}`);
+      await assert.rejects(owner(`update falcon.${t} set ${set}`), /insert only: update refused/);
+      await assert.rejects(owner(`delete from falcon.${t}`), /insert only: delete refused/);
+      await assert.rejects(owner(`truncate falcon.${t} cascade`), /insert only: truncate refused/);
+    }
+    await owner("set session_replication_role = origin");
+  }
+  await assert.rejects(db.query("insert into falcon.projections (lock_seq, cik, inputs, reason) values (1, 101, sha256(''), 'fund')"), /permission denied/, "nothing is added to a locked week");
+  await assert.rejects(as("falcon_reader", `select falcon.lock_projections('a', '1', '${DAY}', '{}', '[]')`), /permission denied/);
+  for (const role of ["anon", "authenticated", "service_role"]) for (const t of ["projections", "projection_results"]) await assert.rejects(as(role, `select 1 from falcon.${t}`), /permission denied/);
+  assert.equal(((await as("falcon_reader", "select 1 from falcon.projections limit 1")) as unknown[]).length, 1);
+
+  // Somebody who owns the database switches the protection off.
+  const broken = async () => (await owner("select broken_at::int from falcon.verify_projections()"))[0].broken_at;
+  assert.equal(await broken(), null);
+  await owner("alter table falcon.projections disable trigger refuse_change");
+  const [{ p90_63 }] = await owner("select p90_63::text from falcon.projections where cik = 1");
+  await owner("update falcon.projections set p90_63 = p90_63 * 1.001 where cik = 1");
+  assert.equal(await broken(), 1);
+  await owner("update falcon.projections set p90_63 = $1::real where cik = 1", [p90_63]);
+  assert.equal(await broken(), null);
+  await owner("delete from falcon.projections where cik = 5");
+  assert.equal(await broken(), 1);
+});
+
+test("two runs at the same time lock a week once", async () => {
+  const { owner, db, store, at, d } = await setup();
+  await publish(owner, store, DAY);
+  await Promise.all([at(night(DAY)), at(night(DAY)), runProjection({ ...d, nowMs: night(DAY) })]);
+  assert.equal((await owner(LOCKS)).length, 1);
+  assert.equal((await owner(STOCKS)).length, 30);
+  // Also past the record of runs.
+  const stocks: Stock[] = (await owner(STOCKS)).slice(0, 3).map(({ lock_seq: _, ...s }) => ({ ...s, inputs: `\\x${Buffer.from(s.inputs).toString("hex")}` }));
+  assert.deepEqual(await Promise.all([1, 2].map(() => lockWeek(db, { ...MODELS[0]!, version: "2" }, DAY, stocks))), [2, null], "a later model is locked next to it");
+  assert.equal(await lockWeek(db, MODELS[0]!, addDays(DAY, 0), stocks), null);
+});
+
+test("a missed week is written down and never made up for", async () => {
+  const { owner, db, d, store, at } = await setup();
+  await publish(owner, store, DAY);
+  await at(night(DAY));
+  const [second, third] = ["2027-02-16", "2027-02-22"];
+  // The next prices come when the second week is over. Its first session is a Tuesday.
+  await publish(owner, store, third);
+  await at(night(third));
+  const locks = await owner(LOCKS);
+  assert.deepEqual(locks.map((l) => [l.payload.day, l.payload.missed ?? false]), [[DAY, false], [second, true], [third, false]]);
+  assert.equal(d.sent.filter((s) => s.includes(`projection job saved nothing for ${second}`)).length, 1);
+  await at(night(third) + 3_600_000);
+  assert.equal((await owner(LOCKS)).length, 3);
+  await assert.rejects(lockWeek(db, MODELS[0]!, second, []), /is not this week/, "the database refuses it too");
+  await owner(`create or replace function falcon.projection_now() returns timestamp language sql stable as $$ select timestamp '2027-02-17 03:00' $$`);
+  assert.equal(await lockWeek(db, MODELS[0]!, second, []), null, "also when its clock says that it is still that week");
+  assert.equal((await db.query("select weeks::int, broken_at from falcon.verify_projections()"))[0]!.weeks, 2);
+});
+
+test("what came is written next to it: a split, a company that left, an unclear split, and one without prices", async () => {
+  const { owner, store, at } = await setup();
+  await publish(owner, store, DAY);
+  await at(night(DAY));
+  const before = [await owner(LOCKS), await owner(STOCKS)];
+  const results = (n: number) => owner("select cik, price, priced_on::text as on, early, reason from falcon.projection_results where sessions = $1 order by cik", [n]);
+
+  // Not a session too early. Other weeks in between do not matter here, so nobody runs in them.
+  await publish(owner, store, DAYS[D + 68]!);
+  await at(night(DAYS[D + 68]!));
+  assert.equal((await results(63)).length, 0);
+  const without = COMPANIES.filter((c) => c.cik !== 100);
+  await publish(owner, store, QUARTER, { companies: without });
+  await at(night(QUARTER));
+  const end = DAYS[D + 63]!;
+  const by = new Map((await results(63)).map((r) => [r.cik, r]));
+  assert.equal(by.size, 28, "all but the one that the pack left out");
+  near(by.get(1).price, closeOf(1, end));
+  assert.equal(by.get(1).on, end);
+  // Ten new shares for an old one: ten times the price in the shares of the first day.
+  near(by.get(2).price, closeOf(2, end) * 10);
+  assert.deepEqual([by.get(3).early, by.get(3).on], [true, DAYS[D + 20]]);
+  near(by.get(3).price, closeOf(3, DAYS[D + 20]!));
+  assert.deepEqual(by.get(4), { cik: 4, price: null, on: null, early: false, reason: "unclear split" });
+  assert.ok(!by.has(5) && !by.has(100), "a stock without a projection has no result");
+
+  await publish(owner, store, DAYS[D + 90]!, { companies: without });
+  await at(night(DAYS[D + 90]!));
+  assert.equal((await results(63)).find((r) => r.cik === 100).reason, "no prices", "and it is counted as not known a month later");
+
+  await publish(owner, store, YEAR);
+  await at(night(YEAR));
+  const year = new Map((await results(252)).map((r) => [r.cik, r]));
+  assert.equal(year.size, 29);
+  near(year.get(2).price, closeOf(2, DAYS[D + 252]!) * 5);
+  assert.equal(year.get(3).early, true);
+  const [locks, stocks] = [await owner(LOCKS), await owner(STOCKS)];
+  assert.deepEqual([locks.slice(0, 1), stocks.filter((s) => s.lock_seq === 1)], before);
+  assert.equal((await owner("select broken_at from falcon.verify_projections()"))[0].broken_at, null);
+});
+
+test("the record counts from what was locked, and the simple method on the same stocks", async () => {
+  const { owner, db } = await setup();
+  await owner(`create or replace function falcon.projection_now() returns timestamp language sql stable as $$ select timestamp '${addDays(DAY, 1)} 01:30' $$`);
+  const points = (h: 63 | 252) => ({ [`p10_${h}`]: 80, [`p25_${h}`]: 90, [`p50_${h}`]: 100, [`p75_${h}`]: 110, [`p90_${h}`]: 120, [`above_${h}`]: 0.5 });
+  // Its simple ranges: 100 times e to the power of the points of `b`, for a width of 1 over 63 sessions.
+  const stock = (cik: number): Stock => ({ cik, close: 100, own_width: 1 / Math.sqrt(63), inputs: `\\x${"0".repeat(64)}`, reason: "", ...points(63), ...points(252) });
+  const about = { b: [Math.log(0.7), Math.log(0.95), 0, Math.log(1.05), Math.log(1.3)] };
+  await db.query("select falcon.lock_projections('m', '1', $1, $2, $3)", [DAY, JSON.stringify(about), JSON.stringify([1, 2, 3, 4, 100, 101].map(stock))]);
+  assert.deepEqual(await db.query("select * from falcon.projection_record()"), []);
+  const came: Array<[number, number | null, boolean?]> = [[1, 110], [2, 92], [3, 75, true], [4, null], [100, 104], [101, 125]];
+  for (const [cik, price, early] of came) await db.query("insert into falcon.projection_results (lock_seq, cik, sessions, price, priced_on, early, reason) values (1, $1, 63, $2, $3, $4, $5)", [cik, price, price && QUARTER, early ?? false, price ? "" : "unclear split"]);
+  const [r] = await owner("select model, version, sessions, weeks::int, finished::int, in50::int, in80::int, simple50::int, simple80::int, early::int, unknown::int from falcon.projection_record()");
+  assert.deepEqual(r, { model: "m", version: "1", sessions: 63, weeks: 1, finished: 5, in50: 3, in80: 3, simple50: 1, simple80: 5, early: 1, unknown: 1 });
+});
+
+test("a failure is a failed run, tried again and told after the second", async () => {
+  const { owner, d, store, at } = await setup();
+  await publish(owner, store, DAY);
+  const rates = d.rates;
+  d.rates = async () => Promise.reject(new Error("the Treasury answered 503"));
+  const send = d.send;
+  // `daily` tells after its steps.
+  const { alertFailures } = await import("../src/alerts.ts");
+  for (let i = 0; i < 2; i++) {
+    await at(night(DAY) + i * 3_600_000);
+    await alertFailures(d.db, "projection", send);
+  }
+  assert.deepEqual(d.sent, ["Falcon data: the projection job failed twice in a row. the Treasury answered 503"]);
+  assert.equal((await owner(LOCKS)).length, 0);
+  d.rates = rates;
+  await at(night(DAY) + 7_200_000);
+  assert.equal((await owner(LOCKS)).length, 1);
+});
+
+test("without its tables the daily job goes on and says so once", async () => {
+  const { owner, d } = await setup({ tables: false });
+  const daily = { ...d, nowMs: night(DAY), pack: { ...d.pack!, build: async () => assert.fail("no prices, no pack") } };
+  // Everything else of the day is done.
+  await owner("insert into falcon.runs (job, due_for, status) select job, d::date, 'ok' from unnest(array['prices', 'options', 'results']) job, generate_series('2027-01-20'::date, '2027-02-08', '1 day') d");
+  for (let i = 0; i < 3; i++) await runDaily(daily);
+  assert.equal(d.sent.filter((s) => s.includes(MIGRATION)).length, 1);
+  assert.equal((await owner("select count(*)::int as n from falcon.runs where job = 'projection'"))[0].n, 0);
+});
+
+test("the rollback takes away what the migration brought, keeps the locks, and it can be applied again", async () => {
+  const { pg, owner, db, store, at } = await setup();
+  await publish(owner, store, DAY);
+  await at(night(DAY));
+  const things = () => owner("select relname as name from pg_class where relnamespace = 'falcon'::regnamespace union select proname from pg_proc where pronamespace = 'falcon'::regnamespace order by 1");
+  await owner("select 1");
+  await pg.exec(rollback(MIGRATION));
+  const after = await things();
+  const fresh = await database();
+  assert.deepEqual(after, await fresh.owner("select relname as name from pg_class where relnamespace = 'falcon'::regnamespace union select proname from pg_proc where pronamespace = 'falcon'::regnamespace order by 1"));
+  assert.deepEqual((await db.query("select checked::int, broken_at from falcon.verify_locks()"))[0], { checked: 1, broken_at: null });
+  await assert.rejects(db.query("insert into falcon.runs (job) values ('projection')"), /runs_job_check/);
+  await owner("select 1");
+  await pg.exec(migration(MIGRATION));
+});
+
+test("every stock of the pack is in the week, and a day that the prices do not have is refused", () => {
+  const rows = COMPANIES.flatMap((c) => rowsOf(c, DAY));
+  const { companies, blocks } = layOut(rows, new Set(), COMPANIES.map((c) => ({ cik: c.cik, ticker: `T${c.cik}`, name: "Invented Tools Inc.", sector: "Industrials", benchmark: c.cik === SPY })), DAYS.slice(0, D + 1));
+  const m = { days: DAYS.slice(0, D + 1), firms: companies.map((c) => ({ ...c, sector: c.sector!, sic: null, left: null })), close: blocks.close, typical: blocks.typical, spy: 0 };
+  const rates = [{ day: addDays(DAY, -3), months3: 0.04, year1: 0.04 }];
+  assert.equal(projectDay(m, DAY, new Map(), rates, MODELS[0]!).length, COMPANIES.length - 1);
+  assert.throws(() => projectDay(m, addDays(DAY, 1), new Map(), rates, MODELS[0]!), /do not have/);
+});

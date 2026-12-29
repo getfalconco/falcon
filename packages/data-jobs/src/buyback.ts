@@ -269,8 +269,8 @@ export type Shares = ReadonlyMap<number, ReadonlyArray<readonly [string, number,
 const COUNTS = [["dei", "EntityCommonStockSharesOutstanding", 30], ["us-gaap", "CommonStockSharesOutstanding", 100]] as const;
 const MONTH_DAYS = 31;
 
-/** SEC gives one file per quarter with every company's number. A quarter is read again while it can still change. */
-export async function readShares(dir: string, today: string): Promise<Shares> {
+/** SEC gives one file per quarter with every company's number. A quarter is read again while it can still change; without `ask` only the files that are there count. */
+export async function readShares(dir: string, today: string, ask = true): Promise<Shares> {
   fs.mkdirSync(dir, { recursive: true });
   const all = new Map<number, Array<readonly [string, number, number]>>();
   for (let year = 2023; year <= Number(today.slice(0, 4)); year++) {
@@ -279,7 +279,8 @@ export async function readShares(dir: string, today: string): Promise<Shares> {
       if (addDays(end, -3 * MONTH_DAYS) > today) continue;
       for (const [family, name, known] of COUNTS) {
         const file = `${dir}/${family}-${year}q${quarter}.json`;
-        if (!fs.existsSync(file) || addDays(newYork(fs.statSync(file).mtimeMs).date, -200) < end) {
+        if (!ask && !fs.existsSync(file)) continue;
+        if (ask && (!fs.existsSync(file) || addDays(newYork(fs.statSync(file).mtimeMs).date, -200) < end)) {
           const text = await get(`https://data.sec.gov/api/xbrl/frames/${family}/${name}/shares/CY${year}Q${quarter}I.json`).catch((err) => {
             // The counts of the day before do as well.
             if (fs.existsSync(file)) return undefined;

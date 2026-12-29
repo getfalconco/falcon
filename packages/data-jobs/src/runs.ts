@@ -2,10 +2,10 @@
 
 import type { Db, Query, Row } from "./db.ts";
 
-export type Job = "companies" | "events" | "prices" | "options" | "results" | "pack" | "import" | "backfill";
+export type Job = "companies" | "events" | "prices" | "options" | "results" | "pack" | "projection" | "import" | "backfill";
 
 /** A run still 'running' after this long has crashed: the next one closes it and goes on. */
-const STALE_MINUTES: Record<Job, number> = { companies: 15, events: 15, prices: 120, options: 180, results: 60, pack: 150, import: 60, backfill: 600 };
+const STALE_MINUTES: Record<Job, number> = { companies: 15, events: 15, prices: 120, options: 180, results: 60, pack: 150, projection: 30, import: 60, backfill: 600 };
 
 export type RunCounts = { rowsIn: number; rowsSaved: number; note?: string };
 

@@ -3,7 +3,8 @@
  *
  *   events   every 15 minutes: only while SEC takes filings
  *   daily    every hour: prices, results and options of every session that is still open, the Workflows page's data
- *            with the new day in it, then the overdue check; it also deletes what the web app keeps for 90 days
+ *            with the new day in it, the week's projections and what came of older ones, then the overdue check; it also
+ *            deletes what the web app keeps for 90 days
  *
  * Nothing depends on the hour a run starts in. A session stays open until it has a finished run, so a missed or
  * failed one is done by the next.
@@ -13,17 +14,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { DatabentoClient } from "@falcon/collectors";
-import { alertBudget, alertFailures, alertMissed, type Send } from "./alerts.ts";
+import { alertBudget, alertFailures, alertMissed, sendFor, type Send } from "./alerts.ts";
 import { addDays, filingsOpen, isFilingDay, lastClosedSession, newYork, nyInstant, sessions } from "./calendar.ts";
 import type { Db } from "./db.ts";
 import { eventsJob, type EventsDeps } from "./events.ts";
 import { lockForecasts, measureForecasts } from "./forecast.ts";
 import type { Built, PackOptions } from "./pack.ts";
-import { fetchCache, keepCache, publishPack, type PackStore } from "./pack-store.ts";
+import { fetchCache, fetchPack, keepCache, publishPack, type PackFile, type PackStore } from "./pack-store.ts";
 import { buySnapshots, snapshotReady, type OptionsDeps } from "./options.ts";
+import { readShares } from "./buyback.ts";
+import { readMarket } from "./market.ts";
 import { buySession, confirmSplits, markSplits, newestPrices } from "./prices.ts";
+import { dueWork, lockWeek, projectDay, settleWeek, writeMissed } from "./projection-locks.ts";
 import { assertKept, paidClient, type Purchases, type RawStore } from "./raw.ts";
 import { openDays, withRun, type Job, type RunCounts } from "./runs.ts";
+import { readRates, type Rates } from "./treasury.ts";
 
 /** Prices are looked for again this many calendar days back, options three sessions back (a later forecast is worthless). */
 const PRICE_DAYS_BACK = 45;
@@ -47,6 +52,7 @@ export type Deps = {
   askSplits?: Parameters<typeof confirmSplits>[3];
   /** Without it no pack is made. */
   pack?: { store: PackStore; build: (o: Pick<PackOptions, "out" | "nowMs" | "log">) => Promise<Built> };
+  rates?: (dir: string, from: number, day: string) => Promise<Rates>;
 };
 
 /** An alert that cannot be sent never stops a job; it is tried again after the next run. */
@@ -161,8 +167,10 @@ export async function runDaily(d: Deps): Promise<void> {
 
   // Last, for it takes the longest. A failure to begin is no reason to skip the messages.
   await runPack(d).catch((err) => d.log(`pack: ${err instanceof Error ? err.message : String(err)}`));
+  // From the pack that is there now, also when today's could not be made.
+  await runProjection(d).catch((err) => d.log(`projection: ${err instanceof Error ? err.message : String(err)}`));
 
-  for (const job of ["prices", "options", "results", "pack"] as const) await tell(d, () => alertFailures(d.db, job, d.send));
+  for (const job of ["prices", "options", "results", "pack", "projection"] as const) await tell(d, () => alertFailures(d.db, job, d.send));
   await tell(d, () => alertOverdue(d, now));
 }
 
@@ -221,6 +229,69 @@ export async function runPack(d: Deps): Promise<void> {
       fs.rmSync(out, { recursive: true, force: true });
     }
   }, d.log);
+}
+
+/** Each try fetches some 30 MB: after so many in a day the next day goes on. */
+const PROJECTION_TRIES = 8;
+
+/**
+ * Locks this week's projections, and writes what came of those whose time is over (projection-locks.ts). It reads the
+ * pack from where it is kept, so it does not matter which run made it. Nothing due: nothing is fetched or recorded.
+ */
+export async function runProjection(d: Deps): Promise<void> {
+  if (!d.pack) return;
+  const now = d.nowMs ?? Date.now();
+  if (!(await d.db.query(`select to_regclass('falcon.projection_results') is not null as there`))[0]!.there) return sayNotThere(d);
+  const pack = (await d.db.query(`select last_day::text as day, folder, files from falcon.packs order by built desc limit 1`))[0] as { day: string; folder: string; files: PackFile[] } | undefined;
+  if (!pack) return;
+  const due = await dueWork(d.db, pack.day, now);
+  for (const week of due.missed) {
+    await writeMissed(d.db, week);
+    await tell(d, () => alertMissed(d.db, "projection", week.day, "Its week is over, so it stays without projections.", d.send));
+  }
+  // Once for each pack: a stock without a price today has none an hour later.
+  if ((!due.lock && !due.settle.length) || !(await openDays(d.db, "projection", [pack.day])).length) return;
+  if ((await d.db.query(`select count(*)::int as n from falcon.runs where job = 'projection' and status = 'failed' and started_at > now() - interval '20 hours'`))[0]!.n >= PROJECTION_TRIES) return;
+  await withRun(d.db, "projection", pack.day, async ({ counts }) => {
+    const { store } = d.pack!;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "projection-"));
+    const note = (text: string) => (counts.note = counts.note ? `${counts.note}; ${text}` : text);
+    try {
+      await fetchPack(store, pack, ["pack.json", "prices.bin"], dir);
+      const market = readMarket(dir);
+      if (due.lock) {
+        const { day, models } = due.lock;
+        await fetchCache(store, path.join(dir, "cache"), (name) => name.startsWith("shares/"));
+        const shares = await readShares(path.join(dir, "cache", "shares"), day, false);
+        if (!shares.size) throw new Error("the numbers of shares are not among the kept files");
+        const rates = await (d.rates ?? readRates)(path.join(dir, "rates"), Number(addDays(day, -10).slice(0, 4)), day);
+        for (const model of models) {
+          const stocks = projectDay(market, day, shares, rates, model);
+          const seq = await lockWeek(d.db, model, day, stocks);
+          if (seq !== null) counts.rowsSaved += stocks.length;
+          note(seq === null ? `${day} was locked already` : `${stocks.filter((s) => !s.reason).length} of ${stocks.length} stocks with a projection locked for ${day}`);
+        }
+      }
+      for (const week of due.settle) {
+        const { saved, waiting } = await settleWeek(d.db, market, week);
+        counts.rowsSaved += saved;
+        note(`${saved} results of ${week.day} after ${week.sessions} sessions${waiting ? `, ${waiting} still without a price` : ""}`);
+      }
+      const broken = (await d.db.query(`select broken_at::float8 as broken from falcon.verify_projections()`))[0]!.broken;
+      if (broken !== null) throw new Error(`the projections of lock ${broken} are not what was locked`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, d.log);
+}
+
+/** Said once: on the first good run after which it was noticed. The migration is applied by hand. */
+async function sayNotThere(d: Deps): Promise<void> {
+  const what = "projection-tables";
+  d.log("projection: its tables are not there yet, nothing is locked");
+  if ((await d.db.query(`select 1 from falcon.runs where $1 = any(alerts) limit 1`, [what])).length) return;
+  const run = (await d.db.query(`select id from falcon.runs where status = 'ok' order by id desc limit 1`))[0];
+  if (run) await tell(d, () => sendFor(d.db, run.id, what, "Falcon data: no projections are locked yet. Their tables come with supabase/migrations/20261230130000_falcon_projections.sql, which is not applied.", d.send));
 }
 
 /** Runs `work` and records it as a run of `job` only when it fails. */

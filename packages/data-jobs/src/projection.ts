@@ -203,6 +203,9 @@ export function ownWidth(moves: readonly number[], p: Pick<Params, "measure" | "
   return Math.max(NARROWEST, p.measure === "square" ? Math.sqrt(sum) : sum * Math.sqrt(Math.PI / 2));
 }
 
+/** The plain root of the mean square of its last year: method (b) of the plan, which every model is compared with. Pure. */
+export const plainWidth = (moves: readonly number[]): number => ownWidth(moves, { measure: "square", half: 1, recent: 0 });
+
 /** The width of one day, pulled towards the usual one of the group. Pure. */
 export const pulled = (own: number, usual: number, n: number, pull: number): number => Math.exp((n * Math.log(own) + pull * Math.log(usual)) / (n + pull));
 
@@ -277,7 +280,8 @@ export function projectWith(p: Params, i: Inputs, shift = 0): Answer {
 
 export const plain = (p: Params): Model => ({ name: "falcon-projection", version: "1", project: (i) => projectWith(p, i) });
 
-export const readParams = (): Params => JSON.parse(fs.readFileSync(new URL("../data/projection-v1.params.json", import.meta.url), "utf8")) as Params;
+/** `compared`: the shapes of the two methods to compare with, their 10, 25, 50, 75 and 90 percent points. */
+export const readParams = (): Params & { compared: Record<"a" | "b", number[]> } => JSON.parse(fs.readFileSync(new URL("../data/projection-v1.params.json", import.meta.url), "utf8")) as Params & { compared: Record<"a" | "b", number[]> };
 
 /** The frozen inputs of every stock on a day, each with the usual width of its group. */
 export function freezeDay(m: Market, day: number, shares: Shares, rates: Rates, p: Params): Inputs[] {

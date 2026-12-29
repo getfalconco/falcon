@@ -27,7 +27,7 @@ export function discord(webhook: string, http: typeof fetch = fetch): Send {
 }
 
 /** Sends, then notes it on the run. A message Discord did not take is not noted, so the next run tries again. */
-async function sendFor(db: Db, runId: number, alert: string, text: string, send: Send): Promise<void> {
+export async function sendFor(db: Db, runId: number, alert: string, text: string, send: Send): Promise<void> {
   await send(text);
   await db.query(`update falcon.runs set alerts = array_append(alerts, $2) where id = $1`, [runId, alert]);
 }

@@ -4,8 +4,8 @@
  */
 
 import type { Shares } from "../../src/buyback.ts";
-import { printed, splitsBetween, type Firm, type Market } from "../../src/market.ts";
-import { betaOf, freeze, LEVELS, middleMove, movesOf, ownWidth, pulled, reasonFor, shapeFor, sizeOn, SIZES, usualWidths, type Params, type Reason, type Size } from "../../src/projection.ts";
+import { laterPrice, type Firm, type Market } from "../../src/market.ts";
+import { betaOf, freeze, LEVELS, middleMove, movesOf, ownWidth, plainWidth, pulled, reasonFor, shapeFor, sizeOn, SIZES, usualWidths, type Params, type Reason, type Size } from "../../src/projection.ts";
 import { FEATURES, figureFeatures, insidersOf, ranksOf, reactionOf, ridge, shiftOf, trendOf, type Financials, type Trades, type Weights } from "../../src/projection-v2.ts";
 import type { Rates } from "../../src/treasury.ts";
 import { checkDays, type Opened } from "./guard.ts";
@@ -17,16 +17,8 @@ export const PULLS = [30, 60, 120];
 export type Outcome = { /** The log move, with splits. Null: a day in between cannot be compared. */ move: number | null; /** It left the market or stopped trading before, and its last price counts. */ early: boolean };
 /** What came `sessions` later. Null when that day is not over yet. Pure. */
 export function outcomeOf(m: Market, f: Firm, day: number, sessions: number): Outcome | null {
-  const end = day + sessions;
-  if (end >= m.days.length) return null;
-  if (f.breaks.some((d) => d > day && d <= end)) return { move: null, early: false };
-  const last = (from: number) => {
-    for (let d = Math.min(from, f.first + f.length - 1); d >= f.first; d--) if (m.close[f.start + d - f.first]! > 0) return d;
-    return -1;
-  };
-  const [a, b] = [last(day), last(end)];
-  const close = (d: number) => printed(m, f, d) * splitsBetween(f, a, d);
-  return { move: Math.log(close(b) / close(a)), early: f.first + f.length - 1 < end };
+  const later = laterPrice(m, f, day, sessions);
+  return later && (later === "unclear" ? { move: null, early: false } : { move: Math.log(later.price / later.from), early: later.early });
 }
 
 export type Row = {
@@ -63,7 +55,7 @@ export function buildRows(m: Market, days: readonly string[], shares: Shares, ra
       const market = movesOf(i.market);
       const [then, later] = [outcomeOf(m, f, day, 63), year ? outcomeOf(m, f, day, 252) : null];
       if (!then) throw new Error(`${date}: its outcome is not over`);
-      const plain = ownWidth(moves, { measure: "square", half: 1, recent: 0 });
+      const plain = plainWidth(moves);
       list.push({
         cik: f.cik, day, month: date.slice(0, 7), size: i.size, sector: i.sector, n: moves.length,
         own: Float64Array.from(TRIED, (t) => ownWidth(moves, t)), usual: new Float64Array(TRIED.length), plain, average: 0,
