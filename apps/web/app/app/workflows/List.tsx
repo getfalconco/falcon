@@ -4,22 +4,24 @@ import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Notes } from "../StatsStrip";
 import shared from "../portfolio.module.css";
 import Dialog from "./Dialog";
 import { DISCLAIMER, Fact, NO_DATA, TOO_FEW, Tinted, judged, period, plural, sinceOf } from "./Numbers";
+import Move from "./Move";
 import Notice from "./Notice";
+import { unsavedSaid } from "./Unsaved";
+import { ViewLink, openView } from "./View";
 import { useData } from "./data";
 import type { Run } from "./evidence";
 import { EXAMPLES } from "./examples";
-import { BOX_WIDTH, estimatedHeight, missing, placed, withoutData } from "./flow";
-import { pastOf, questionOf, runningOf, withShown } from "./follow";
+import { BOX_WIDTH, estimatedHeight, markOf, missing, placed, withoutData } from "./flow";
+import { pastOf, questionOf, runningOf } from "./follow";
+import type { Keeper, Shown, View } from "./keeper";
 import { NAME_LENGTH, newWorkflow, type Flow, type Kind, type Workflow } from "./model";
 import { PROBLEMS, problemOf, runOf, timeNow, type Problem } from "./runs";
-import { TROUBLES, browserStorage, load, save, type Entry, type Trouble } from "./store";
+import { ROOM } from "./saving";
 import { withResults } from "./versions";
 import styles from "./workflows.module.css";
 
@@ -50,7 +52,9 @@ function Preview({ flow }: { flow: Flow }) {
   );
 }
 
-function Row({ workflow: w, run, onCopy, onDelete }: { workflow: Workflow; /** Null: it will not come. */ run?: Run | null; onCopy: () => void; onDelete: () => void }) {
+function Row({ view, run, onCopy, onDelete }: { view: View; /** Null: it will not come. */ run?: Run | null; onCopy: () => void; onDelete: () => void }) {
+  const w = view.workflow;
+  const unsaved = unsavedSaid(view);
   const offer = useData()?.offer ?? null;
   const valid = missing(w.flow, offer).length === 0;
   const without = withoutData(w.flow, offer).size > 0;
@@ -63,12 +67,13 @@ function Row({ workflow: w, run, onCopy, onDelete }: { workflow: Workflow; /** N
       <Preview flow={w.flow} />
       <div className={styles.itemName}>
         <h2>
-          <Link href={`?id=${encodeURIComponent(w.id)}`}>{w.name}</Link>
+          <ViewLink to={w.id}>{w.name}</ViewLink>
         </h2>
         <p>
           {contents.length === 0 ? "Empty" : contents.join(", ")}. Version {w.version}
         </p>
         {since && <p className={styles.since}>{since}</p>}
+        {unsaved && <p className={styles.unsaved}>{unsaved}</p>}
         {valid && run && run.left > 0 && <p className={styles.since}>Loss of {plural(run.left, "trade")} not known and not counted</p>}
       </div>
       <Fact label="State" words>
@@ -105,40 +110,33 @@ function Row({ workflow: w, run, onCopy, onDelete }: { workflow: Workflow; /** N
   );
 }
 
-/** Sorts after every one made before. */
-const nextId = () => `w-${Date.now().toString(36)}`;
+/** What has to be counted for a row: its boxes, and the times it was on. */
+const countedBy = (e: Shown) => ("workflow" in e ? [e.id, markOf(e.workflow.flow), e.workflow.on, e.workflow.followed?.[0]?.since, e.workflow.followed?.at(-1)?.since, e.workflow.followed?.at(-1)?.until].join(" ") : e.id);
 
-export default function List({ entries, trouble, onChange }: { entries: Entry[]; trouble: Trouble | null; onChange: () => void }) {
-  const router = useRouter();
+export default function List({ keeper }: { keeper: Keeper }) {
+  const entries = keeper.all();
   const data = useData();
   const built = data?.built;
   const last = data?.last;
   const offer = data?.offer ?? null;
   const [runs, setRuns] = useState<Record<string, Run | null>>({});
-  /** Workflows that are followed, with what they have done up to now. */
-  const [followed, setFollowed] = useState<Record<string, Workflow>>({});
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [deleting, setDeleting] = useState<Entry | null>(null);
-  const [failed, setFailed] = useState<Trouble | null>(trouble);
+  const [deleting, setDeleting] = useState<Shown | null>(null);
+  const [undeleted, setUndeleted] = useState(false);
 
+  const latest = useRef(entries);
+  useEffect(() => {
+    latest.current = entries;
+  });
+  const counted = entries.map(countedBy).join("\n");
   useEffect(() => {
     if (built === undefined || last === undefined) return;
     let here = true;
-    setFollowed({});
-    /** Another tab may have changed it meanwhile, so it is read again before anything is added. */
-    const update = (key: string, change: (w: Workflow) => Workflow) => {
-      const storage = browserStorage();
-      const entry = here && storage ? load(storage, key) : null;
-      if (!entry || !("workflow" in entry)) return;
-      const next = change(entry.workflow);
-      if (next !== entry.workflow) save(storage, next);
-      setFollowed((all) => ({ ...all, [key]: next }));
-    };
-    const asked = entries.flatMap((entry) => {
+    const asked = latest.current.flatMap((entry) => {
       if (!("workflow" in entry)) return [];
-      const { workflow: w } = entry;
+      const { id, workflow: w } = entry;
       const { run, leave } = runOf(w.flow, built, pastOf(w, last));
-      const set = (run: Run | null) => here && setRuns((all) => ({ ...all, [entry.key]: run }));
+      const set = (run: Run | null) => here && setRuns((all) => ({ ...all, [id]: run }));
       run.then(set, (e) => {
         if (!here) return;
         set(null);
@@ -146,12 +144,16 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
       });
       if (missing(w.flow, offer).length > 0) return [leave];
       // One that was on before anything was followed starts now.
-      if (w.on && !runningOf(w)) run.then(({ total }) => update(entry.key, (w) => (w.on && !runningOf(w) ? withResults(w, total, timeNow()) : w)), () => {});
+      const start = (run: Run) => {
+        const now = keeper.of(id);
+        if (here && now && "workflow" in now && now.workflow.on && !runningOf(now.workflow) && markOf(now.workflow.flow) === markOf(w.flow)) keeper.change(withResults(now.workflow, run.total, timeNow()));
+      };
+      if (w.on && !runningOf(w)) run.then(start, () => {});
       const now = w.followed?.at(-1);
       if (!now || now.done) return [leave];
       const since = runOf(w.flow, built, questionOf(now));
       since.run.then(
-        (run) => update(entry.key, (w) => withShown(w, now.since, run, timeNow())),
+        (run) => here && keeper.showed(id, now.since, run),
         (e) => here && setProblem(problemOf(e)),
       );
       return [leave, since.leave];
@@ -160,23 +162,21 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
       here = false;
       for (const leave of asked) leave();
     };
-  }, [entries, built, last, offer]);
+  }, [counted, keeper, built, last, offer]);
 
   const make = (w: Workflow, open: boolean) => {
-    const problem = save(browserStorage(), w);
-    setFailed(problem);
-    if (problem) return;
-    if (open) router.push(`?id=${w.id}`);
-    else onChange();
+    keeper.change(w);
+    if (open) openView(w.id);
   };
   const none = entries.length === 0;
+  const full = entries.length >= ROOM;
   const start = (
-    <button type="button" className={shared.filter} onClick={() => make(newWorkflow(nextId()), true)}>
+    <button type="button" className={shared.filter} disabled={full} onClick={() => make(newWorkflow(keeper.newId()), true)}>
       <HugeiconsIcon icon={PlusSignIcon} size={13} strokeWidth={2} />
       New workflow
     </button>
   );
-  const nameOf = (e: Entry) => ("workflow" in e ? e.workflow.name : e.key);
+  const nameOf = (e: Shown) => ("workflow" in e ? e.workflow.name : e.id);
 
   return (
     <div className={styles.page}>
@@ -185,11 +185,13 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
         {!none && <div className={shared.headControls}>{start}</div>}
       </header>
       <div className={`${shared.body} ${styles.listBody}`}>
-        {failed && (
+        {keeper.failed && (
           <p role="alert" className={styles.trouble}>
-            {failed === "full" && !trouble ? "This browser has no room left, so nothing new can be saved. Delete a workflow first." : TROUBLES[failed]}
+            Your workflows could not be loaded. Reload the page to try again.
           </p>
         )}
+        {full && <p className={styles.trouble}>Your account has room for {ROOM} workflows. Delete one to make a new one.</p>}
+        <Move keeper={keeper} />
         <Notice problem={problem && PROBLEMS[problem]} />
         {!none && (
           <div className={styles.about}>
@@ -206,18 +208,18 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
             {entries.map((entry) =>
               "workflow" in entry ? (
                 <Row
-                  key={entry.key}
-                  workflow={followed[entry.key] ?? entry.workflow}
-                  run={data ? runs[entry.key] : null}
-                  onCopy={() => make(newWorkflow(nextId(), `Copy of ${entry.workflow.name}`.slice(0, NAME_LENGTH), entry.workflow.flow), false)}
+                  key={entry.id}
+                  view={entry}
+                  run={data ? runs[entry.id] : null}
+                  onCopy={() => !full && make(newWorkflow(keeper.newId(), `Copy of ${entry.workflow.name}`.slice(0, NAME_LENGTH), entry.workflow.flow), false)}
                   onDelete={() => setDeleting(entry)}
                 />
               ) : (
-                <li key={entry.key} className={`${styles.item} ${styles.broken}`}>
+                <li key={entry.id} className={`${styles.item} ${styles.broken}`}>
                   <div className={styles.itemName}>
                     <h2>{entry.newer ? "A workflow from a newer version" : "A workflow that cannot be read"}</h2>
                     <p>
-                      {entry.problem}. It is kept in this browser as it is, under {entry.key}.
+                      {entry.problem}. It is kept in your account as it is, under {entry.id}.
                     </p>
                   </div>
                   <div className={styles.itemTools}>
@@ -230,7 +232,7 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
             )}
           </ul>
         )}
-        {none && (
+        {none && !keeper.failed && (
           <>
             <div className={styles.empty}>
               <p>No workflows yet.</p>
@@ -247,7 +249,7 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
                       <h3>{name}</h3>
                       <p>{about}</p>
                     </div>
-                    <button type="button" className={shared.filter} aria-label={`Open a copy: ${name}`} onClick={() => make(newWorkflow(nextId(), name, flow), true)}>
+                    <button type="button" className={shared.filter} aria-label={`Open a copy: ${name}`} onClick={() => make(newWorkflow(keeper.newId(), name, flow), true)}>
                       Open a copy
                     </button>
                   </li>
@@ -258,9 +260,10 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
         )}
       </div>
       {deleting && (
-        <Dialog title="Delete this workflow?" onClose={() => setDeleting(null)}>
+        <Dialog title="Delete this workflow?" onClose={() => (setDeleting(null), setUndeleted(false))}>
           <div className={shared.detailText}>
-            <p>{nameOf(deleting)} will be deleted from this browser with all its versions. This cannot be undone.</p>
+            <p>{nameOf(deleting)} will be deleted from your account with all its versions, on every device. This cannot be undone.</p>
+            {undeleted && <p role="alert">Falcon could not be reached, so it is not deleted. Try again in a moment.</p>}
           </div>
           <div className={styles.answers}>
             <button type="button" className={shared.filter} onClick={() => setDeleting(null)}>
@@ -270,9 +273,11 @@ export default function List({ entries, trouble, onChange }: { entries: Entry[];
               type="button"
               className={`${shared.filter} ${styles.strong}`}
               onClick={() => {
-                browserStorage()?.removeItem(deleting.key);
-                setDeleting(null);
-                onChange();
+                setUndeleted(false);
+                keeper.remove(deleting.id).then(
+                  () => setDeleting(null),
+                  () => setUndeleted(true),
+                );
               }}
             >
               Delete

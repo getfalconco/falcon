@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { EXAMPLES } from "./fixtures/examples";
 import { NEW_BOXES, RULES_OFFERED, arrange, cannotConnect, eventsOffered, lacks, markOf, missing, newRule } from "./flow";
 import { EVENTS, SCHEMA, newWorkflow, readWorkflow, type Flow, type Workflow } from "./model";
-import { READY, keyOf, loadAll, save, type Storage } from "./store";
+import { READY, keyOf, loadAll, put, type Storage } from "./store";
 import { AT_ONCE, MOST_BYTES, fromApp, inLine, readBody, readQuestion } from "./run/answer";
 import { turnOn, withFlow } from "./versions";
 
@@ -16,6 +16,8 @@ function memory(items: Record<string, string> = {}): Storage & { items: Map<stri
   const map = new Map(Object.entries(items));
   return { items: map, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), removeItem: (k) => void map.delete(k), key: (i) => [...map.keys()][i] ?? null, get length() { return map.size; } };
 }
+/** As the page saved them before there were accounts. */
+const save = (storage: Storage | null, w: Workflow) => put(storage, keyOf(w.id), w);
 const read = (value: unknown) => readWorkflow(typeof value === "string" ? value : JSON.stringify(value), cannotConnect);
 const problem = (value: unknown) => {
   const reading = read(value);

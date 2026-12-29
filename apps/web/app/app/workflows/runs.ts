@@ -6,7 +6,7 @@ import type { Flow } from "./model";
 /** Why there is no answer. */
 export type Problem = "signed-out" | "no-data" | "too-long" | "failed";
 export const PROBLEMS: Record<Problem, string> = {
-  "signed-out": "You are signed out. Reload the page to sign in again. Your workflows stay in this browser.",
+  "signed-out": "You are signed out. Reload the page to sign in again. Your workflows are kept.",
   "no-data": "The market data is not there right now, so nothing can be counted.",
   "too-long": "This workflow takes too long to count. A condition right after the event makes it shorter.",
   failed: "The server could not be reached, so this is not counted. Reload the page to try again.",

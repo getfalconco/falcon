@@ -3,7 +3,7 @@
  * and trades open at the next open after them, with a portfolio of its own that starts empty.
  *
  * Nothing runs in between. The server counts it anew from the saved moment whenever the page is opened (Part in
- * evidence.ts), so it makes no difference how often that is. What this browser keeps is what it showed last. When the
+ * evidence.ts), so it makes no difference how often that is. What the account keeps is what was shown last. When the
  * same days come out differently later, the data was corrected, and the page says what it had shown before.
  */
 import { openAt, tradingDays } from "../market";
@@ -74,7 +74,7 @@ export function shown(p: Period, run: Pick<Run, "seen" | "then" | "done">, now: 
 }
 
 /** The same for one of a workflow's times on, of its present version or an earlier one. */
-export function withShown(w: Workflow, since: string, run: Run, now: string): Workflow {
+export function withShown(w: Workflow, since: string, run: Pick<Run, "seen" | "then" | "done">, now: string): Workflow {
   const update = <T extends { followed?: Period[] }>(of: T): T => {
     const followed = of.followed?.map((p) => (p.since === since ? shown(p, run, now) : p));
     return followed?.some((p, i) => p !== of.followed![i]) ? { ...of, followed } : of;
