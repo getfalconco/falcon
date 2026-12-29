@@ -19,6 +19,7 @@ import Shapes from "./Shapes";
 import { AccountProvider } from "./SignOut";
 import TopBar from "./TopBar";
 import Welcome from "./Welcome";
+import { decisionsAreFor } from "./decisions/my-decisions";
 import Usage from "./usage/Usage";
 
 /** Personal pages are made for each request and never kept, whatever a page below says about itself. */
@@ -43,7 +44,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <NotOpen email={user.email} />
       </Shell>
     );
-  const { agreed, since } = await agreementOf(user.id);
+  const [{ agreed, since }, decisions] = await Promise.all([agreementOf(user.id), decisionsAreFor(user)]);
   const host = hostOf(headers());
   if (!agreed)
     return (
@@ -53,10 +54,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
   const owner = isOwner(user, process.env);
   // The page says so itself, but by then its shapes are on their way, and with them that all is well.
+  const prices = maySeePrices(user, process.env);
   const path = headers().get(PATH_HEADER) ?? "";
-  if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!maySeePrices(user, process.env) && /^\/projection(\?|$)/.test(path))) notFound();
+  if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!prices && /^\/(decisions|projection)(\/|\?|$)/.test(path))) notFound();
   return (
-    <AccountProvider email={user.email} owner={owner} prices={maySeePrices(user, process.env)} isNew={since !== null && Date.now() - since.getTime() < NEW}>
+    <AccountProvider email={user.email} owner={owner} prices={prices} decisions={decisions} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>
         <Going
           rail={<Rail />}

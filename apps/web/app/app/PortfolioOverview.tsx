@@ -8,11 +8,13 @@ import PerformanceChart from "./PerformanceChart";
 import Positions, { detailOf } from "./Positions";
 import SignalDetail from "./SignalDetail";
 import Sources from "./Sources";
-import TradeLog, { logOf, passedLog } from "./TradeLog";
+import Unanswered from "./decisions/Unanswered";
+import TradeLog, { logOf } from "./TradeLog";
 import Value from "./Value";
 import { RANGES, daysIn, summaryOf, type Range } from "./chart-range";
 import type { Held, Overview } from "./overview";
 import styles from "./overview.module.css";
+import SkippedAll from "./skipped/SkippedAll";
 
 type Props = { portfolio: Overview; /** Whether the Analyst chat is on. */ analyst: boolean; /** The list of followed companies. */ following?: ReactNode };
 
@@ -56,6 +58,7 @@ export default function PortfolioOverview({ portfolio, analyst, following }: Pro
         </div>
         <PerformanceChart key={range} days={days} notes={portfolio.notes[range]} openings={openings} picked={picked} onPick={setPicked} />
       </section>
+      {portfolio.unanswered && <Unanswered count={portfolio.unanswered} />}
       <Cards portfolio={portfolio} analyst={analyst} onOpen={setOpen} />
       <Positions positions={positions} lines={portfolio.lines} picked={picked} onPick={setPicked} onOpen={setOpen} />
       {following}
@@ -72,12 +75,12 @@ export default function PortfolioOverview({ portfolio, analyst, following }: Pro
 
 /** What else there is to know, quietly at the end: what is waited for, every trade, and the signals that led to none. */
 function More({ portfolio }: { portfolio: Overview }) {
-  const { positions, closedCount, waiting, coming, passed, passedCount } = portfolio;
+  const { positions, closedCount, waiting, coming, everOn } = portfolio;
   const log = logOf(portfolio);
   const views = [
     { name: "Waiting for", count: null, listed: null, there: waiting.length + coming.signals.length > 0, body: <Following portfolio={portfolio} /> },
     { name: "Trade log", count: positions.length + 2 * closedCount, listed: log.length, there: true, body: <TradeLog log={log} /> },
-    { name: "Signals without a trade", count: passedCount, listed: passed.length, there: passedCount > 0, body: <TradeLog log={passedLog(passed)} /> },
+    { name: "Signals without a trade", count: null, listed: null, there: everOn, body: <SkippedAll /> },
   ].filter((v) => v.there);
   const [at, setAt] = useState(views[0].name);
   const { name, count, listed, body } = views.find((v) => v.name === at) ?? views[0];

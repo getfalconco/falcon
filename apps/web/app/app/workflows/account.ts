@@ -16,6 +16,8 @@
  *   only ever ends by the rules of its own workflow.
  * - When several want a stock at the same open, the one turned on first gets it. The next one gets it only if the first
  *   could not trade. Between different stocks the moment of the event decides, as in one workflow.
+ * - A trade by hand has a number of its own as well, and the same rules. It was not turned on, so at one stock too the
+ *   moments decide: when it was decided against when the event became known.
  */
 import { RULES } from "../engine";
 import { fullDate } from "../portfolio";
@@ -62,8 +64,12 @@ type Open = Position & {
   viewChanged: boolean;
 };
 
-/** A buy or short that reaches an open. `skipped` says why nothing came of it, `position` is what did. */
-export type Ask = { company: number; at: number; box: TradeBox; /** One event may ask for several trades. */ event: unknown; /** The number of its workflow, in an account of several. */ by?: number; skipped?: string; position?: Position };
+/** The one rule that stopped a buy or short, for whoever adds them up: every one that was not carried out has exactly one. */
+export type StopCode = "price" | "cheap" | "history" | "thin" | "held" | "places" | "share" | "shorts" | "cash" | "same-event" | "later-signal" | "off" | "first-day";
+type Stop = { code: StopCode; note: string };
+
+/** A buy or short that reaches an open. `skipped` and `code` say why nothing came of it, `position` is what did. */
+export type Ask = { company: number; at: number; box: TradeBox; /** One event may ask for several trades. */ event: unknown; /** The number of its workflow, in an account of several. */ by?: number; /** Somebody decided it, and no workflow. */ hand?: true; skipped?: string; code?: StopCode; position?: Position };
 
 /** Why a position ended with its company. */
 function howItLeft(pack: Pack, company: number) {
@@ -73,8 +79,24 @@ function howItLeft(pack: Pack, company: number) {
   return `${said}, last traded on ${fullDate(pack.days[day])}${at ? `. Counted at ${at}` : ""}`;
 }
 
+/** How far the price went for a position by this close, in percent and before costs: rounded to what single-precision prices can tell, so that exactly a limit counts. */
+export const gainAt = ({ side, entry }: Pick<Position, "side" | "entry">, close: number) => Math.round(side * (close / entry - 1) * 1e6) / 1e4;
+
 const by = (ask: Ask) => ask.by ?? 0;
 const share = (part: number) => `${Math.round(part * 1000) / 10}%`;
+
+/**
+ * Why a stock cannot be traded at this open, whoever asks, or null when it can. Also asked for the last day that is
+ * known, when somebody is about to decide on a trade: by then nobody knows its open.
+ */
+export function cannotTrade(pack: Pack, company: number, day: number): Stop | null {
+  if (!known(openOf(pack, company, day))) return { code: "price", note: "No opening price that day" };
+  if (printedOpen(pack, company, day) < TOO_CHEAP) return { code: "cheap", note: `A share cost less than $${TOO_CHEAP}` };
+  const dollars = typicalOf(pack, company, day - 1);
+  if (Number.isNaN(dollars)) return { code: "history", note: "Not enough history to know how much is traded in it" };
+  if (dollars < TOO_THIN) return { code: "thin", note: `Less than $${TOO_THIN / 1e6} million a day traded in it` };
+  return null;
+}
 
 /** Who trades first: by the moments, but at one stock never before a workflow that was turned on earlier. */
 function inTurn(asks: Ask[]): Ask[] {
@@ -82,8 +104,8 @@ function inTurn(asks: Ask[]): Ask[] {
   const places = new Map<Ask, number>();
   const last = new Map<number, number>();
   for (const [i, ask] of [...sorted.entries()].sort(([, a], [, b]) => by(a) - by(b))) {
-    const place = Math.max(i, last.get(ask.company) ?? 0);
-    last.set(ask.company, place);
+    const place = ask.hand ? i : Math.max(i, last.get(ask.company) ?? 0);
+    if (!ask.hand) last.set(ask.company, place);
     places.set(ask, place);
   }
   return sorted.sort((a, b) => places.get(a)! - places.get(b)! || by(a) - by(b));
@@ -194,7 +216,10 @@ export class Account {
       else views.set(sameAs(ask), [ask]);
     }
     const latest = new Map(asks.filter((ask) => views.get(sameAs(ask))!.at(-1) === ask).map((ask) => [sameAs(ask), ask]));
-    for (const same of views.values()) for (const ask of same.slice(0, -1)) ask.skipped = same.some((a) => a !== ask && a.event === ask.event) ? "Another action took the same event" : "A later signal on the same stock came before the open";
+    const stop = (ask: Ask, { code, note }: Stop) => Object.assign(ask, { code, skipped: note });
+    for (const same of views.values())
+      for (const ask of same.slice(0, -1))
+        stop(ask, same.some((a) => a !== ask && a.event === ask.event) ? { code: "same-event", note: "Another action took the same event" } : { code: "later-signal", note: "A later signal on the same stock came before the open" });
 
     for (const h of [...this.open.values()]) {
       if (hasLeft(pack, h.company, day)) {
@@ -230,29 +255,26 @@ export class Account {
 
     for (const ask of inTurn([...latest.values()])) {
       const result = this.enter(day, ask);
-      if (typeof result === "string") ask.skipped = result;
+      if ("code" in result) stop(ask, result);
       else ask.position = result;
     }
   }
 
   /** Opens a position, or says why not. */
-  private enter(day: number, { company, box, by = 0 }: Ask): Position | string {
+  private enter(day: number, { company, box, by = 0 }: Ask): Position | Stop {
     const { pack } = this;
-    const open = openOf(pack, company, day);
-    if (!known(open)) return "No opening price that day";
-    if (printedOpen(pack, company, day) < TOO_CHEAP) return `A share cost less than $${TOO_CHEAP}`;
-    const dollars = typicalOf(pack, company, day - 1);
-    if (Number.isNaN(dollars)) return "Not enough history to know how much is traded in it";
-    if (dollars < TOO_THIN) return `Less than $${TOO_THIN / 1e6} million a day traded in it`;
+    const never = cannotTrade(pack, company, day);
+    if (never) return never;
+    const [open, dollars] = [openOf(pack, company, day), typicalOf(pack, company, day - 1)];
     const held = this.open.get(company);
-    if (held) return `Already ${held.side === 1 ? "long" : "short"} this stock`;
-    if (this.open.size >= RULES.maxPositions) return `No room: ${RULES.maxPositions} positions are already open`;
+    if (held) return { code: "held", note: `Already ${held.side === 1 ? "long" : "short"} this stock` };
+    if (this.open.size >= RULES.maxPositions) return { code: "places", note: `No room: ${RULES.maxPositions} positions are already open` };
     const value = this.valueNow(day);
     const { one, shares } = this.sharesFor(company, day, value, box);
     const amount = shares * open;
     const rate = COSTS.find((c) => dollars >= c.from)!.share / 2;
     const cost = amount * rate;
-    if (shares < one) return `One share costs more than ${share(this.sizeOf(box))} of the portfolio`;
+    if (shares < one) return { code: "share", note: `One share costs more than ${share(this.sizeOf(box))} of the portfolio` };
     const side = box.do === "buy" ? 1 : -1;
     // What a short brought in, or what buying it back would cost if that is more, is never spent.
     let [free, shorts] = [this.cash, 0];
@@ -262,8 +284,8 @@ export class Account {
       shorts += h.shares * price;
       free -= h.shares * Math.max(h.entry, price);
     }
-    if (side === -1 && shorts + amount > RULES.maxShortShare * value) return `No room: shorts would pass ${share(RULES.maxShortShare)} of the portfolio`;
-    if ((side === 1 ? amount : 0) + cost > free) return "No room: not enough cash";
+    if (side === -1 && shorts + amount > RULES.maxShortShare * value) return { code: "shorts", note: `No room: shorts would pass ${share(RULES.maxShortShare)} of the portfolio` };
+    if ((side === 1 ? amount : 0) + cost > free) return { code: "cash", note: "No room: not enough cash" };
     this.cash -= side * amount + cost;
     const position: Open = {
       ...{ company, side, box, bought: shares, shares, entry: open, opened: day, closed: null, last: open, invested: amount, costs: cost, fees: 0, profit: -cost, by, due: Infinity, why: "", note: "", lost: false },
@@ -299,8 +321,7 @@ export class Account {
   /** Whether this close reaches the loss limit or the profit target. */
   private check(h: Open, day: number, close: number) {
     const { lossLimit, profitTarget } = h.box;
-    // In percent, rounded to what single-precision prices can tell, so that exactly the limit counts.
-    const gain = Math.round(h.side * (close / h.entry - 1) * 1e6) / 1e4;
+    const gain = gainAt(h, close);
     const reached = lossLimit !== null && gain <= -lossLimit ? `loss limit of ${lossLimit}%` : profitTarget !== undefined && gain >= profitTarget ? `profit target of ${profitTarget}%` : null;
     if (!reached) return;
     h.due = day + 1;

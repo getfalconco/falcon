@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback, demo_follows and demo_first_answers: migrations and rollbacks
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback, demo_follows, demo_decisions, demo_decision_notes and demo_first_answers: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -98,6 +98,17 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   workflow of a fixed table (`ready.ts`, results in `research/first-workflows`), only here and not on the Workflows page. Only
   the user's click makes it and turns it on. Its past is the Workflows page's own count (`look.ts`), always with what it
   lost, and for others than those of `maySeePrices` without numbers. The answers are in `demo_first_answers`, one row for each user.
+- "Why did it not buy?" (`app/app/skipped`, `/skipped` and POST `/workflows/skipped`): why each signal led to no trade. The count itself
+  tells it, through the `Tally` of `workflows/stops.ts`: never work a reason out a second time. A new box or rule that can stop a signal
+  must tell it too, for signals = trades + skipped (`stops.test.ts` counts every example). It is counted only when somebody opens the list. The numbers a
+  price condition measured, and the comparison with the trades (`workflows/compare.ts`), are only for whoever `maySeePrices` lets in.
+- Trades by hand (`app/app/decisions`, page `/decisions`): `demo_decisions` keeps what was decided and why, `demo_decision_notes` what was
+  added later. Only the database writes the moments; nobody, also no program with every right, changes a reason, a time, a size or an answer:
+  never add an update or a delete. They are counted as one more `Time` with `hand` in the same `together()` as the workflows (`tradesOf` in
+  `my-portfolio.ts` is what every page counts from), so there is one set of rules, and each wish that was not carried out has one `StopCode`.
+  Falcon only tells that what would prove it wrong has happened (`wrong.ts`), it never closes. The reason is the user's own: never into a
+  log, a message, a usage event or `/data/testers`. All of it, also the positions "By you", is only for whoever `maySeePrices` lets in and needs the
+  tables: for everybody else it is a 404 or absent, and rows from before are kept and not counted.
 - Projections: the `daily` job locks them once a week for all stocks (`packages/data-jobs/src/projection-locks.ts`), both versions, and
   measures them after 63 and 252 sessions. Pages show only what is locked, through `app/app/projection/read.ts`, which also has the switch
   (`SHOWN`); never one counted now, never a change of a lock, never a missed week made up for. `/projection` is the record.

@@ -13,6 +13,8 @@ import "./after/after.module.css";
 import "./data/testers/testers.module.css";
 import "./SignOut.module.css";
 import "./follow/follow.module.css";
+import "./decisions/decisions.module.css";
+import "./skipped/skipped.module.css";
 import "./feedback/Feedback.module.css";
 import "./Search.module.css";
 import "./Welcome.module.css";

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAccount } from "../SignOut";
 import AfterEvent from "../after/After";
+import Decide from "../decisions/Decide";
 import Follow from "../follow/Follow";
 import type { Known } from "../follow/known";
 import { fullDate, fullTime } from "../portfolio";
@@ -122,7 +123,12 @@ export default function EventPanel({ group, held, known, companyLink, onClose }:
             <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={2} />
           </button>
         </div>
-        {companyLink && cik && <Follow cik={cik} name={company} known={known} />}
+        {cik && (
+          <div className={styles.does}>
+            {companyLink && <Follow cik={cik} name={company} known={known} />}
+            <Decide cik={cik} name={company} accession={events[0].accession} />
+          </div>
+        )}
         {events.map((event) => (
           <Filing key={event.accession} event={event} titled={several} />
         ))}

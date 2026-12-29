@@ -15,6 +15,8 @@ const APP_PAGES = new Map([
   ["/workflows", "/app/workflows"],
   // Not a page: counts a workflow on the server's price data. Only answers POST.
   ["/workflows/run", "/app/workflows/run"],
+  // Not a page: why the signals of one led to no trade. Only answers POST.
+  ["/workflows/skipped", "/app/workflows/skipped"],
   // Not a page: gives, saves and deletes the workflows of the account.
   ["/workflows/save", "/app/workflows/save"],
   // Only for those who may see what comes from prices: the page itself checks that.
@@ -24,6 +26,12 @@ const APP_PAGES = new Map([
   ["/events/new", "/app/events/new"],
   // Not a page: what came after past events of one kind. Only for those who may see what comes from prices.
   ["/events/after", "/app/events/after"],
+  // Not a page: why the signals of all workflows of the account led to no trade.
+  ["/skipped", "/app/skipped"],
+  // Trades that somebody decided on by hand.
+  ["/decisions", "/app/decisions"],
+  // Not a page: keeps one, and what is added to it afterwards. Only answers POST.
+  ["/decisions/save", "/app/decisions/save"],
   // Not a page: the companies that the top bar's search finds.
   ["/search", "/app/search"],
   // Not a page: follows a company, or no longer. Only answers POST.

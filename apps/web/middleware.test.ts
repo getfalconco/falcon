@@ -241,7 +241,7 @@ function everyAddress(dir = "app/app", at = ""): string[] {
 
 test("app host: every page and route is for the owner and the testers, and tells everybody else why", async () => {
   const all = everyAddress();
-  for (const path of ["/", "/data", "/events", "/events/new", "/events/after", "/company/AAPL", "/projection", "/search", "/workflows", "/workflows/run", "/data/testers", "/data/testers/screenshot", "/feedback", "/follow", "/first", "/usage", "/problem"]) assert.ok(all.includes(path), path);
+  for (const path of ["/", "/data", "/events", "/events/new", "/events/after", "/company/AAPL", "/search", "/workflows", "/workflows/run", "/workflows/skipped", "/skipped", "/data/testers", "/data/testers/screenshot", "/feedback", "/follow", "/decisions", "/decisions/save", "/usage", "/problem", "/projection", "/first"]) assert.ok(all.includes(path), path);
   const stranger = { sub: "s", email: "stranger@example.com" };
   const shut = {
     stranger,

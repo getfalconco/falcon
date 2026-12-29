@@ -12,6 +12,7 @@ import { useAccount } from "./SignOut";
 import app from "./app.module.css";
 import company from "./company/company.module.css";
 import data from "./data/data.module.css";
+import decisions from "./decisions/decisions.module.css";
 import overview from "./overview.module.css";
 import shared from "./portfolio.module.css";
 import workflows from "./workflows/workflows.module.css";
@@ -130,6 +131,19 @@ const Workflows = () => (
   </div>
 );
 
+const Decisions = () => (
+  <div className={decisions.page}>
+    {several(3).map((i) => (
+      <section key={i} className={`${decisions.card} ${styles.card}`}>
+        <Bar width={220} height={16} />
+        <Bar width="90%" />
+        <Bar width="70%" />
+        <Bar width="45%" />
+      </section>
+    ))}
+  </div>
+);
+
 const Testers = () => (
   <section className={`${shared.positions} ${data.section} ${styles.card}`}>
     <Bar width={240} height={18} />
@@ -148,6 +162,7 @@ const Data = () => (
 const PAGES: Record<string, { name: string; body?: () => JSX.Element }> = {
   "/events": { name: "Events", body: () => <Listed rows={20} /> },
   "/workflows": { name: "Workflows", body: Workflows },
+  "/decisions": { name: "Your decisions", body: Decisions },
   "/projection": { name: "Projection record", body: () => <Listed rows={4} /> },
   "/data": { name: "Data", body: Data },
   "/data/testers": { name: "Testers", body: Testers },

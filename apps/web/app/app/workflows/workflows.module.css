@@ -1353,6 +1353,11 @@
   color: var(--ink);
 }
 
+.which {
+  width: fit-content;
+  margin-bottom: 12px;
+}
+
 /* The result */
 .results {
   position: relative;

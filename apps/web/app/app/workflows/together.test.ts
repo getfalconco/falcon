@@ -15,7 +15,7 @@ import { packOf, sampleData } from "./fixtures/invented";
 import { DAYS, HOUR, at, flow, small } from "./fixtures/small";
 import { correctionOf } from "./follow";
 import { isTrade, type Body, type Flow, type TradeBox } from "./model";
-import type { Pack } from "./pack";
+import type { Happening, Pack } from "./pack";
 import { PACK_FOLDER, readPack, type RealPack } from "./pack-files";
 import { reasonOf } from "./reasons";
 import { inLine } from "./run/answer";
@@ -260,12 +260,12 @@ test("the reason of a trade is its event, with the day in New York and the filin
   // The evening of June 1 there is already June 2 in UTC.
   const pack = small([["AAA", at(0, 11.5)], ["BBB", at(1, 8), "late"]]);
   const r = count([on(buys(), at(0, 1)), on(buys({}, L), at(0, 1))], pack);
-  assert.deepEqual(r.placed.map((p) => reasonOf(pack, p.event)), [
+  assert.deepEqual(r.placed.map((p) => reasonOf(pack, p.event as Happening)), [
     { text: "Impairment filed on June 1", url: "https://www.sec.gov/Archives/AAA" },
     { text: "Notice of a late report filed on June 2", url: "https://www.sec.gov/Archives/BBB" },
   ]);
   const elsewhere: Pack = { ...pack, filing: (n) => ({ ...pack.filing(n), url: "https://example.com/" }) };
-  assert.deepEqual(reasonOf(elsewhere, r.placed[0].event), { text: "Impairment filed on June 1" });
+  assert.deepEqual(reasonOf(elsewhere, r.placed[0].event as Happening), { text: "Impairment filed on June 1" });
 });
 
 test("every kind of event has a sentence, and what is no filing has no link of its own", () => {
@@ -274,7 +274,7 @@ test("every kind of event has a sentence, and what is no filing has no link of i
   for (const event of EVENT_TYPES_UNDER_TEST) {
     const r = count([on(flow({ e: body(event), a: BUY }, "ea"), pack.opens[30] + HOUR)], pack);
     const h = [...r.placed, ...r.skipped][0];
-    if (h) said.set(event, reasonOf(pack, h.event).text);
+    if (h) said.set(event, reasonOf(pack, h.event as Happening).text);
   }
   assert.ok(said.size > 10, [...said].join());
   for (const [event, text] of said) assert.doesNotMatch(text, /undefined|NaN|Invalid|[—–·]/, `${event}: ${text}`);
@@ -316,5 +316,5 @@ test("real prices: together and alone, and well within a second", { skip: exists
   assert.ok(performance.now() - began < 1_000, "slower than a second");
   assert.ok(r.placed.length > 0 && r.placed.every((p) => isTrade(p.position.box) && p.position.opened > D - 120));
   close(r.placed.reduce((sum, p) => sum + p.position.profit, 0), r.values.at(-1)! - RULES.startCash);
-  for (const { event } of r.placed) assert.match(reasonOf(pack, event).url ?? "", /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/\d+\/\d+\/[\d-]+-index\.htm$/);
+  for (const { event } of r.placed) assert.match(reasonOf(pack, event as Happening).url ?? "", /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/\d+\/\d+\/[\d-]+-index\.htm$/);
 });

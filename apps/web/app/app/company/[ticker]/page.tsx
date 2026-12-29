@@ -6,6 +6,7 @@ import { report } from "@/lib/report";
 import app from "../../app.module.css";
 import data from "../../data/data.module.css";
 import { guarded } from "../../data/read";
+import Decide from "../../decisions/Decide";
 import { myHeldSymbols } from "../../events/my-held";
 import Follow from "../../follow/Follow";
 import { followHere } from "../../follow/my-follows";
@@ -63,7 +64,7 @@ async function Content({ params, searchParams }: Props) {
   if (ticker === null) return <Notice heading="Company" title="This is not a ticker" text="Search for a ticker or a name at the top." />;
   if (!found) return <Notice heading="Company" title={`No company with the ticker ${ticker.toUpperCase()}`} text="It may have another ticker now, or Falcon does not follow it. Search for its name at the top." />;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  return <Company data={found} shown={shown} today={today} held={held ?? []} follow={here && <Follow {...here} atEnd />} />;
+  return <Company data={found} shown={shown} today={today} held={held ?? []} follow={here && <><Decide cik={here.cik} name={here.name} /><Follow {...here} atEnd /></>} />;
 }
 
 export default async function CompanyPage(props: Props) {
