@@ -8,17 +8,18 @@ import { useGoing } from "./Going";
 import styles from "./SignOut.module.css";
 import app from "./app.module.css";
 
-const Account = createContext({ email: "", owner: false, prices: false, isNew: false });
+const Account = createContext({ email: "", owner: false, prices: false, decisions: false, isNew: false });
 
 /**
  * Who is signed in. `owner` only decides what the rail shows; the owner's pages check for themselves on the server.
  * `prices`: whether pages may ask for what is worked out from prices (lib/auth/price-views.ts); the answers decide it anew.
+ * `decisions`: whether this user can decide on trades by hand (decisions/my-decisions.ts).
  * `isNew`: the first days of an account (Welcome.tsx).
  */
 export const useAccount = () => useContext(Account);
 
-export function AccountProvider({ email, owner, prices, isNew, children }: { email: string; owner: boolean; prices: boolean; isNew: boolean; children: ReactNode }) {
-  return <Account.Provider value={{ email, owner, prices, isNew }}>{children}</Account.Provider>;
+export function AccountProvider({ children, ...account }: { email: string; owner: boolean; prices: boolean; decisions: boolean; isNew: boolean; children: ReactNode }) {
+  return <Account.Provider value={account}>{children}</Account.Provider>;
 }
 
 /** The last items of the rail, below `children`. A plain form: signing out loads a new page, so nothing of the user stays in memory. */

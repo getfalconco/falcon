@@ -6,6 +6,7 @@ import shared from "../portfolio.module.css";
 import { Average } from "./BoxCard";
 import Method from "./Method";
 import { DISCLAIMER, Fact, NO_DATA, SecLink, TOO_FEW, Tinted, dayOf, judged, leftOut, period, plural, verdictOf } from "./Numbers";
+import SkippedOne from "../skipped/SkippedOne";
 import { useData } from "./data";
 import type { BoxCount, Entry, Run, Way } from "./evidence";
 import { SinceFacts, SinceNotes, SinceSaid } from "./Following";
@@ -127,12 +128,14 @@ function actionSaid(name: string, act: ActionBox["do"], { arrived, trades, open,
 /** Which of the two parts is shown: what it did since it was turned on, or the test on the days before. */
 export type View = "since" | "past";
 
-type Props = { run: Run | null; view: View; /** The last time it was on. */ since?: { period: Period; run: Run | null; flow: Flow }; onView: (view: View) => void; valid: boolean; /** A box has no real data. */ noData: boolean; counting: boolean; /** The numbers will not come. */ uncounted: boolean; tested: number; names: Record<string, string>; /** The kinds of events it starts from. */ events: EventType[]; flow: Flow; onReplay: (way: Way) => void };
+type Props = { run: Run | null; view: View; /** The last time it was on. */ since?: { period: Period; run: Run | null; flow: Flow }; onView: (view: View) => void; valid: boolean; /** A box has no real data. */ noData: boolean; counting: boolean; /** The numbers will not come. */ uncounted: boolean; tested: number; names: Record<string, string>; /** The past test ends there. */ before?: string; /** The kinds of events it starts from. */ events: EventType[]; flow: Flow; onReplay: (way: Way) => void };
 
 /** At the bottom of the editor: one sentence. Opens into all numbers and the list of trades, over the canvas. */
-export default function ResultsBar({ run: past, view, since, onView, valid, noData, counting, uncounted, tested, names, events, flow, onReplay }: Props) {
+export default function ResultsBar({ run: past, view, since, onView, valid, noData, counting, uncounted, tested, names, before, events, flow, onReplay }: Props) {
   const [open, setOpen] = useState(false);
   const [explained, setExplained] = useState(false);
+  /** Instead of the trades: the signals that led to none. */
+  const [without, setWithout] = useState(false);
   const data = useData();
   const shorter = data ? events.flatMap((e) => (data.periods[e] && data.periods[e]!.through < data.last ? [{ name: EVENTS[e].name, through: data.periods[e]!.through }] : [])) : [];
   const following = view === "since" && since !== undefined;
@@ -230,7 +233,18 @@ export default function ResultsBar({ run: past, view, since, onView, valid, noDa
               <p key={b.id}>{actionSaid(names[b.id], b.do, run!.boxes[b.id])}</p>
             ))}
           </div>
-          {run && (
+          {run && valid && !noData && (
+            <div className={`${styles.views} ${styles.which}`} role="group" aria-label="What to list">
+              <button type="button" aria-pressed={!without} onClick={() => setWithout(false)}>
+                Trades
+              </button>
+              <button type="button" aria-pressed={without} onClick={() => setWithout(true)}>
+                Why did it not buy?
+              </button>
+            </div>
+          )}
+          {run && valid && !noData && without && <SkippedOne flow={following ? since.flow : flow} which={following ? { since: since.period.since, ...(since.period.until !== undefined && { until: since.period.until }) } : before === undefined ? undefined : { before }} />}
+          {run && !(without && valid && !noData) && (
             <TradeList
               run={run}
               names={names}

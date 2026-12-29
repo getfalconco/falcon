@@ -2,6 +2,7 @@
 
 import { LINE_BOX } from "./chart-line";
 import type { Detail } from "./SignalDetail";
+import ByYou, { whose } from "./decisions/ByYou";
 import type { Held } from "./overview";
 import styles from "./overview.module.css";
 import { direction, fullDate, money, percent, shortDate } from "./portfolio";
@@ -23,7 +24,7 @@ export function detailOf(p: Held): Detail {
     ...(p.early && { note: { title: "Why it closes early", text: `${p.early}.` } }),
     reason: p.reason,
     facts: [
-      { name: "Workflow", value: `${p.by.name}, version ${p.by.version}${p.by.deleted ? ", deleted" : ""}` },
+      whose(p.by),
       { name: "Amount", value: money(p.invested, { decimals: 0 }) },
       { name: "Value now", value: money(p.value, { decimals: 0 }) },
       { name: "Profit after costs", value: `${profit}, ${percent(p.share, { plus: true, decimals: 1 })}`, tone: shared[direction(profit)] },
@@ -88,6 +89,7 @@ export default function Positions({ positions, lines, picked, onPick, onOpen }: 
                             {p.name}
                           </span>
                           {p.short && ", short"}
+                          <ByYou by={p.by} />
                           <small>
                             {day && shortDate(day)} {text}
                           </small>
