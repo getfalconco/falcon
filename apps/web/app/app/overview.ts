@@ -11,7 +11,7 @@ import { resultsFrom } from "./expected";
 import { companyName, shortName } from "./names";
 import { notesFor, type Note } from "./notes";
 import { RULE, cardsOf, partsOf, sentencesOf, withoutOf, type Card, type Facts, type Part, type Proof, type Sale, type Sentence } from "./telling";
-import type { Position } from "./workflows/account";
+import { endsAt, type Position } from "./workflows/account";
 import { firstNewDay } from "./workflows/follow";
 import { plural } from "./workflows/words";
 import { isTrade, type Flow, type Role } from "./workflows/model";
@@ -133,9 +133,6 @@ export const worthOf = ({ shares, last, profit, invested }: Position) => ({ inve
 export const resultOf = ({ lost, profit, invested }: Position) => (lost ? { profit: null, share: null } : { profit: Math.round(profit), share: tenth(profit / invested) });
 /** The words of one that was bought up end with what a share got. */
 export const endOf = ({ note }: Position) => note.replace(/\. Counted at \$.*$/, "");
-
-/** The open at which it should end: sooner when something ends it, and at the next one when there was no opening price. */
-export const endsAt = ({ opened, box, due }: Position, end: number) => Math.max(end, Math.min(due, opened + box.days));
 
 export function overviewOf({ times, pack, count, rates, corrected, owner, now, proofs = new Map(), unanswered }: Counted): Overview {
   const { days, tickers, names } = pack;

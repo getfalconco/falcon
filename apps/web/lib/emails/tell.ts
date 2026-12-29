@@ -7,6 +7,7 @@ import { titleOf } from "@/app/app/events/plain-words";
 import { companyPath, secPage, type FiledEvent } from "@/app/app/events/types";
 import { resultsFrom } from "@/app/app/expected";
 import { companyName } from "@/app/app/names";
+import { endsAt } from "@/app/app/workflows/account";
 import type { Heard, Placed, Together } from "@/app/app/workflows/together";
 import { filingOf, idOf, type Happening } from "@/app/app/workflows/pack";
 import type { FilesPack } from "@/app/app/workflows/pack-files";
@@ -160,7 +161,7 @@ export function letterOf(counted: Counted, watched: string[], saturday: string, 
   const until = addDays(saturday, 7);
   const isNext = (day: string | null | undefined): day is string => typeof day === "string" && day > saturday && day < until;
   const next: { day: string; entry: Entry }[] = [];
-  const endOf = ({ position: p }: Placed) => sessions[Math.min(p.due, p.opened + p.box.days)];
+  const endOf = ({ position: p }: Placed) => sessions[endsAt(p, count.end)];
   for (const p of open) {
     const [t, day] = [times[p.time], endOf(p)];
     if (isNext(day)) next.push({ day, entry: { title: nameAt(pack, p.position.company), text: `Planned to close at the open on ${dayWords(day)} (${t.hand ? "your own trade" : t.name}).`, path: workflowPath(t), sec: null } });
