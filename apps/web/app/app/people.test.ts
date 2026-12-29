@@ -54,13 +54,16 @@ globalThis.fetch = (async (input: string) => {
 const files = (dir: string, name: RegExp): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`, name) : name.test(e.name) ? [`${dir}/${e.name}`] : []));
 const load = (file: string) => require(`${process.cwd()}/${file}`) as Record<string, unknown>;
 const OWNERS = /^app\/app\/data\//;
+/** All of it is worked out from prices, which is the owner's until FALCON_PRICE_VIEWS says otherwise (lib/auth/price-views.ts). */
+const PRICED = /^app\/app\/decisions\//;
+const isRefused = (file: string) => who !== "owner" && (who !== "tester" || OWNERS.test(file) || PRICED.test(file));
 /** Null for an answer, else what Next.js was told to do instead. */
 const thrown = (work: () => unknown) => Promise.resolve().then(work).then(() => null, (e: { digest?: string }) => e.digest?.split(";").slice(0, 3).join(";") ?? String(e));
 
 /** What a page or route that throws for a refusal has to say. */
 function refusal(file: string): string | null {
   if (who === "signed out") return "NEXT_REDIRECT;replace;/sign-in?next=%2Fevents";
-  return who === "owner" || (who === "tester" && !OWNERS.test(file)) ? null : "NEXT_NOT_FOUND";
+  return isRefused(file) ? "NEXT_NOT_FOUND" : null;
 }
 
 test("every page: refused before anything is read, whoever asks", async () => {
@@ -91,9 +94,8 @@ test("every route: refused before anything is read, whoever asks", async () => {
         let status = 0;
         const said = await thrown(async () => (status = ((await (route[method] as (r: Request) => Promise<Response>)(request)) as Response).status));
         const name = `${method} ${file} for ${who}: ${said ?? status}`;
-        const refused = who !== "owner" && (who !== "tester" || OWNERS.test(file));
-        if (refused) {
-          assert.ok(status === 401 || said === refusal(file), name);
+        if (isRefused(file)) {
+          assert.ok(status === (who === "tester" && PRICED.test(file) ? 404 : 401) || said === refusal(file), name);
           assert.deepEqual(touched, [], name);
         } else assert.ok(said === null && status !== 401 && status !== 403, name);
       }
