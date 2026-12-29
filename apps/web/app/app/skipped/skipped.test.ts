@@ -12,6 +12,7 @@ import { aheadOf, stopsOf } from "../workflows/evidence";
 import type { Body, Flow, TradeBox } from "../workflows/model";
 import { nextOpen, type Pack } from "../workflows/pack";
 import type { RealPack } from "../workflows/pack-files";
+import { reasonOf } from "../workflows/reasons";
 import { LISTED } from "../workflows/stops";
 import { countOne, gather, pageOf } from "./count";
 import { comparedOf, saidOf, sumOf, type Comparison, type Skips } from "./words";
@@ -38,17 +39,19 @@ Object.assign(Module, { _resolveFilename: (name: string, ...rest: unknown[]) => 
 replace("server-only", {});
 (require("react") as { cache?: unknown }).cache = (work: unknown) => work;
 
+/** The third day of the small data, as the sentences say it. */
+const said3 = new Date(`${DAYS[2]}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 const E: Body = { kind: "event", event: "impairment" };
 const BUY: TradeBox = { kind: "action", do: "buy", size: 5, days: 3, lossLimit: null };
 const FELL: Flow = flow({ e: E, c: { kind: "condition", join: "and", rules: [{ rule: "move", way: "fell", percent: 10, days: 1 }] }, a: BUY }, "ec", "ca");
 /** AAA rises 3.7% on the day before its event, BBB falls 20%. */
 const base = small([["AAA", at(2, 8)], ["BBB", at(2, 9)]], { prices: { AAA: DAYS.map((_, d): [number, number] => (d < 2 ? [100, 100] : [103.7, 103.7])), BBB: DAYS.map((_, d): [number, number] => (d < 2 ? [50, 50] : [40, 40])) } });
-let market: Pack = { ...base, offer: { ...base.offer!, boxes: { ...base.offer!.boxes, "rule:move": "real" } } };
+let market: Pack = { ...base, offer: { ...base.offer!, boxes: { ...base.offer!.boxes, "rule:move": "real", "event:jump": "real" } } };
 const real = () => ({ ...market, built: "test", placeOf: () => -1, cikOf: () => "1" }) as unknown as RealPack;
 const files = require("../workflows/pack-files") as typeof import("../workflows/pack-files");
 replace(require.resolve("../workflows/pack-files"), { ...files, packNow: async () => real() });
 
-const TIMES = [{ user_id: ME, workflow_id: "33333333-3333-4333-8333-333333333333", name: "After a fall", version: 1, flow: FELL, since: new Date(at(1, 1)).toISOString(), until: null }];
+const TIMES: { flow: Flow; [more: string]: unknown }[] = [{ user_id: ME, workflow_id: "33333333-3333-4333-8333-333333333333", name: "After a fall", version: 1, flow: FELL, since: new Date(at(1, 1)).toISOString(), until: null }];
 globalThis.fetch = (async (input: string) => {
   const { pathname } = new URL(String(input));
   if (pathname.endsWith("/user")) return Response.json(person());
@@ -76,6 +79,25 @@ test("the owner sees the number of a price condition and may compare; a tester s
     assert.ok(!("compare" in theirs));
     assert.doesNotMatch(JSON.stringify(theirs), /3\.7|rose/);
   }
+});
+
+test("an event that is itself a move or a volume: a tester gets the kind and the day, without what was measured", async () => {
+  const never: Body = { kind: "condition", join: "and", rules: [{ rule: "move", way: "rose", percent: 90, days: 1 }] };
+  const moved = flow({ e: { kind: "event", event: "jump", percent: 10, way: "fell" }, c: never, a: BUY }, "ec", "ca");
+  TIMES[0].flow = moved;
+  for (const ask of [() => all(), () => one({ flow: moved })]) {
+    account = "owner@example.com";
+    const [, mine] = (await ask()) as [number, Skips];
+    assert.deepEqual(mine.rows.map((r) => [r.ticker, r.event]), [["BBB", `Price fell 20% on ${said3}`]]);
+    account = "tester@example.com";
+    const [, theirs] = (await ask()) as [number, Skips];
+    assert.deepEqual(theirs.rows.map((r) => [r.ticker, r.event]), [["BBB", `Large price move on ${said3}`]]);
+    assert.doesNotMatch(JSON.stringify(theirs), /fell|20%|0\.2/);
+  }
+  TIMES[0].flow = FELL;
+  account = "owner@example.com";
+  const busy = { type: "volume", company: 1, at: at(2, 16), day: 3, n: 2, value: 5.2, lot: 0 } as const;
+  assert.deepEqual([reasonOf(market, busy).text, reasonOf(market, busy, false).text], [`5.2 times the usual volume on ${said3}`, `Unusual volume on ${said3}`]);
 });
 
 test("the comparison is there only for whoever may see what comes from prices", async () => {
