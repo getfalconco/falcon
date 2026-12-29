@@ -45,7 +45,8 @@ test("the numbers of the Workflows page are what they were before it could tell 
 test("one trade by hand: after costs, against the middle one of the similar companies and not their average", () => {
   const steady = (from: number, to: number) => Array.from({ length: 10 }, (_, d): [number, number] => (d < 3 ? [from, from] : [to, to]));
   const pack = small([["AAA", at(0, 10)]], { prices: { AAA: steady(100, 110), BBB: steady(50, 58), CCC: steady(20, 20.2) }, more: ["DDD", "EEE"] });
-  const counted = evaluate(flow({ e: { kind: "event", event: "impairment" }, a: { kind: "action", do: "buy", size: 5, days: 2, lossLimit: null } }, "ea"), pack);
+  const bought = flow({ e: { kind: "event", event: "impairment" }, a: { kind: "action", do: "buy", size: 5, days: 2, lossLimit: null } }, "ea");
+  const counted = evaluate(bought, pack);
   const { cases, middle: found, low, high, costs, clear } = middle(counted, pack)!;
   // 50 shares: in 5,000 and out 5,500, less 0.5% of each. The others moved 16%, 1%, 0% and 0%.
   close(counted.run.total.result!, 0.0895);
@@ -53,6 +54,10 @@ test("one trade by hand: after costs, against the middle one of the similar comp
   close(found, 0.0895 - 0.005);
   close(costs, 0.0105);
   assert.deepEqual([cases, low === found, high === found, clear], [1, true, true, null], "one trade is never clear");
+  // Who is similar is asked as of the day before it was opened: one that is large later stays in.
+  const later = { ...pack, typical: pack.typical.slice() } as Pack;
+  (later.typical as Float32Array).fill(900e6, pack.start[1] + 1, pack.start[1] + 10);
+  close(middle(evaluate(bought, later), later)!.middle, 0.0895 - 0.005);
 });
 
 /**
