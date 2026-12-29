@@ -6,7 +6,8 @@
 -- come in through one function, by the database's clock, and only while their week lasts.
 --
 -- The closes and everything worked out from them are licensed for internal use: only falcon_reader reads these tables.
--- Changed: the check on the job names in falcon.runs also takes 'projection', as the packs' migration did for 'pack'.
+-- Only new things: no table, column, check or function that was there before changes. So the job's runs have a table of
+-- their own, falcon.projection_runs, and falcon.runs does not know this job.
 -- To undo: supabase/rollbacks/20261230130000_falcon_projections.sql
 
 begin;
@@ -169,24 +170,42 @@ $$;
 
 -- ------------------------------------------------------------------ the job, and access
 
-alter table falcon.runs drop constraint runs_job_check;
-alter table falcon.runs add constraint runs_job_check check (job in ('companies', 'events', 'prices', 'options', 'results', 'pack', 'projection', 'import', 'backfill'));
+-- The runs of this one job, with the columns of falcon.runs that src/runs.ts and src/alerts.ts use, so that both work with it.
+create table falcon.projection_runs (
+  id bigint generated always as identity primary key,
+  job text not null default 'projection' check (job = 'projection'),
+  -- The last session of the pack that the run read, or the first one of a week that was missed.
+  due_for date,
+  started_at timestamptz not null default now(),
+  ended_at timestamptz,
+  status text not null default 'running' check (status in ('running', 'ok', 'failed', 'missed')),
+  rows_in integer not null default 0 check (rows_in >= 0),
+  rows_saved integer not null default 0 check (rows_saved >= 0),
+  error text,
+  note text,
+  alerts text[] not null default '{}'
+);
+create unique index projection_runs_one_running on falcon.projection_runs (job) where status = 'running';
 
 alter table falcon.projections enable row level security;
 alter table falcon.projection_results enable row level security;
+alter table falcon.projection_runs enable row level security;
 
-revoke all on falcon.projections, falcon.projection_results from public, anon, authenticated, service_role;
+revoke all on falcon.projections, falcon.projection_results, falcon.projection_runs from public, anon, authenticated, service_role;
 revoke all on function falcon.projection_now(), falcon.projection_key(date), falcon.projection_text(falcon.projections),
   falcon.lock_projections(date, jsonb, jsonb), falcon.verify_projections(), falcon.projection_record() from public, anon, authenticated, service_role;
 
-grant select on falcon.projections, falcon.projection_results to falcon_reader, falcon_jobs;
+grant select on falcon.projections, falcon.projection_results, falcon.projection_runs to falcon_reader, falcon_jobs;
 -- No insert on falcon.projections: a week comes whole through the function, and nothing is added to it afterwards.
 grant insert on falcon.projection_results to falcon_jobs;
+grant insert, update on falcon.projection_runs to falcon_jobs;
 grant execute on function falcon.lock_projections(date, jsonb, jsonb), falcon.projection_key(date) to falcon_jobs;
 grant execute on function falcon.projection_text(falcon.projections), falcon.verify_projections(), falcon.projection_record() to falcon_jobs, falcon_reader;
 
 create policy read on falcon.projections for select to falcon_jobs, falcon_reader using (true);
 create policy read on falcon.projection_results for select to falcon_jobs, falcon_reader using (true);
 create policy add on falcon.projection_results for insert to falcon_jobs with check (true);
+create policy read on falcon.projection_runs for select to falcon_reader using (true);
+create policy work on falcon.projection_runs for all to falcon_jobs using (true) with check (true);
 
 commit;

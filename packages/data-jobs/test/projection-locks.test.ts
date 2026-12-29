@@ -132,7 +132,7 @@ test("a week is locked once, with its reasons for none, and a later correction o
   assert.deepEqual([fund.reason, fund.points, fund.own_width], ["fund", null, null]);
 
   await at(night(DAY) + 3_600_000);
-  assert.equal((await owner("select count(*)::int as n from falcon.runs where job = 'projection'"))[0].n, 2, "an hour later there is nothing to do");
+  assert.equal((await owner("select count(*)::int as n from falcon.projection_runs"))[0].n, 2, "an hour later there is nothing to do");
   await publish(owner, store, addDays(DAY, 1), { change: (_, date, close) => (date === DAY ? close * 3 : close) });
   await at(night(addDays(DAY, 1)));
   assert.deepEqual((await owner(STOCKS)).filter((r) => r.lock_seq === seq), stocks);
@@ -329,18 +329,14 @@ test("a failure is a failed run, tried again and told after the second", async (
   await publish(owner, store, DAY);
   const rates = d.rates;
   d.rates = async () => Promise.reject(new Error("the Treasury answered 503"));
-  const send = d.send;
-  // `daily` tells after its steps.
-  const { alertFailures } = await import("../src/alerts.ts");
-  for (let i = 0; i < 2; i++) {
-    await at(night(DAY) + i * 3_600_000);
-    await alertFailures(d.db, "projection", send);
-  }
+  for (let i = 0; i < 3; i++) await at(night(DAY) + i * 3_600_000);
   assert.deepEqual(d.sent, ["Falcon data: the projection job failed twice in a row. the Treasury answered 503"]);
   assert.equal((await owner(LOCKS)).length, 0);
   d.rates = rates;
-  await at(night(DAY) + 7_200_000);
+  await at(night(DAY) + 10_800_000);
   assert.equal((await owner(LOCKS)).length, 1);
+  assert.deepEqual(await owner("select status from falcon.projection_runs order by id"), ["failed", "failed", "failed", "ok"].map((status) => ({ status })));
+  assert.equal((await owner("select count(*)::int as n from falcon.runs"))[0].n, 0, "the other jobs' runs know nothing of it");
 });
 
 test("without its tables the daily job goes on and says so once", async () => {
@@ -350,7 +346,44 @@ test("without its tables the daily job goes on and says so once", async () => {
   await owner("insert into falcon.runs (job, due_for, status) select job, d::date, 'ok' from unnest(array['prices', 'options', 'results']) job, generate_series('2027-01-20'::date, '2027-02-08', '1 day') d");
   for (let i = 0; i < 3; i++) await runDaily(daily);
   assert.equal(d.sent.filter((s) => s.includes(MIGRATION)).length, 1);
-  assert.equal((await owner("select count(*)::int as n from falcon.runs where job = 'projection'"))[0].n, 0);
+  assert.ok(!d.sent.some((x) => /projection job/.test(x)));
+});
+
+/** Every table, column, check, index, trigger, policy, function and right there is, one line for each. */
+const CATALOG = `
+  select concat_ws(' ', 'table', c.oid, n.nspname, c.relname, c.relkind, c.relacl, c.relrowsecurity, c.relforcerowsecurity, c.relnatts, c.relowner, c.reloptions) as x
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'column', c.relname, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attacl, pg_get_expr(d.adbin, d.adrelid))
+    from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum where n.nspname in ('public', 'falcon') and a.attnum > 0
+  union all select concat_ws(' ', 'check', c.oid, conrelid::regclass, conname, convalidated, pg_get_constraintdef(c.oid)) from pg_constraint c join pg_namespace n on n.oid = c.connamespace where n.nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'index', indexrelid, pg_get_indexdef(indexrelid)) from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'trigger', oid, pg_get_triggerdef(oid), tgenabled) from pg_trigger where not tgisinternal
+  union all select concat_ws(' ', 'policy', oid, polname, polrelid::regclass, polcmd, polroles, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)) from pg_policy
+  union all select concat_ws(' ', 'function', p.oid, pg_get_functiondef(p.oid), p.proacl) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'schema', nspname, nspacl) from pg_namespace where nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'role', rolname, rolsuper, rolbypassrls, rolconfig) from pg_roles
+  order by 1`;
+
+test("nothing that was there before changes, by the migration or by its rollback", async () => {
+  const { pg, owner } = await database();
+  await owner("insert into falcon.runs (job, due_for, status) values ('pack', '2027-02-08', 'ok')");
+  await owner("insert into falcon.locks (kind, key, payload) values ('view', 'older', '{}')");
+  const catalog = async () => (await owner(CATALOG)).map((r) => r.x as string);
+  const rows = async () => [await owner("select * from falcon.runs"), await owner("select * from falcon.locks")];
+  const [before, held] = [await catalog(), await rows()];
+  assert.ok(before.length > 300 && before.some((x) => x.includes("runs_job_check")), String(before.length));
+  await pg.exec(migration(MIGRATION));
+  const after = new Set(await catalog());
+  assert.deepEqual(before.filter((x) => !after.has(x)), [], "changed or gone");
+  const old = new Set(before);
+  const come = [...after].filter((x) => !old.has(x));
+  assert.ok(come.length > 40);
+  assert.deepEqual(come.filter((x) => !/projection/.test(x)), [], "everything new has its name");
+  assert.deepEqual(await rows(), held);
+  await owner("insert into falcon.projection_runs default values");
+  await pg.exec(rollback(MIGRATION));
+  assert.deepEqual(await catalog(), before);
+  assert.deepEqual(await rows(), held);
 });
 
 test("the rollback takes away what the migration brought, keeps the locks, and it can be applied again", async () => {
@@ -364,7 +397,6 @@ test("the rollback takes away what the migration brought, keeps the locks, and i
   const fresh = await database();
   assert.deepEqual(after, await fresh.owner("select relname as name from pg_class where relnamespace = 'falcon'::regnamespace union select proname from pg_proc where pronamespace = 'falcon'::regnamespace order by 1"));
   assert.deepEqual((await db.query("select checked::int, broken_at from falcon.verify_locks()"))[0], { checked: 1, broken_at: null });
-  await assert.rejects(db.query("insert into falcon.runs (job) values ('projection')"), /runs_job_check/);
   await owner("select 1");
   await pg.exec(migration(MIGRATION));
 });
