@@ -14,7 +14,7 @@ export default async function DeletedPage() {
     <Card title="Your account is deleted">
       <p className={styles.text}>Your email address, workflows, portfolio, feedback and everything else in your account are gone from our database. You are signed out.</p>
       <p className={styles.text}>
-        Copies of feedback that you sent us stay in our private Discord channel, and backups may keep the rest for a while. The{" "}
+        The text of feedback that you sent us stays in our private Discord channel, and backups may keep the rest for a while. The{" "}
         <a className={styles.link} href={siteUrl(host, "/privacy")}>
           privacy page
         </a>{" "}

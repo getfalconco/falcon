@@ -26,7 +26,7 @@ export const MESSAGES = {
   ticks: "Tick both boxes to go on.",
   notKept: "We could not save this. Try again in a moment.",
   deleteWord: "Type DELETE to go on.",
-  notDeleted: "We could not delete your account. Nothing was deleted. Try again in a moment.",
+  notDeleted: "We could not delete your account. Try again in a moment.",
   expired: "This link has expired or was already used.",
   other: "Something went wrong on our side. Try again later.",
 } as const;

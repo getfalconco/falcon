@@ -6,7 +6,7 @@ import SiteFooter from "./SiteFooter";
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
 const INK = "rgb(29, 27, 27)";
 
-/** Something only a person can decide. It stays on the page like this until somebody has; docs/tasks/check-list-terms.md lists them. */
+/** Something only a person can decide. It stays on the page like this until somebody has. */
 export function Check({ children }: { children: string }) {
   return <mark className="rounded-[3px] bg-[#e9e9e4] px-1 text-inherit">[CHECK: {children}]</mark>;
 }

@@ -68,7 +68,7 @@ const PARTS: Part[] = [
         <List>
           <li>Supabase: accounts, sign-in and the database. The database is in the European Union, in Ireland.</li>
           <li>Netlify: runs this site and the app, so every request passes through it.</li>
-          <li>Discord: a private channel of ours gets a copy of the feedback you send, and a note when an error happens, without anything about you in the note.</li>
+          <li>Discord: a private channel of ours gets the text of the feedback you send, with the page, the version of the app and the first part of your account&apos;s number, but not your email address or your screenshot. It also gets a note when an error happens, with nothing about you in it.</li>
           <li>
             <Check>the service that sends the emails with the codes: Resend or Supabase itself</Check>
           </li>
@@ -88,7 +88,7 @@ const PARTS: Part[] = [
         <p>In the app, open Account at the bottom of the bar on the left, then &quot;Delete my account&quot;. We ask for your password once more. If you cannot sign in, write to us from the address of your account.</p>
         <p>Your account and everything listed under point 2 are then gone from the database at once, on all your devices, and so is what the app kept in that browser. We cannot bring it back.</p>
         <p>
-          Two things stay for longer. Copies of your feedback stay in our Discord channel until we remove them: write to us and we will. And backups of the database can still have your data until they are overwritten. <Check>how many days backups are kept in the Supabase plan</Check>
+          Two things stay for longer. The text of your feedback stays in our Discord channel, also after the 90 days, until we remove it: write to us, say which message it was, and we will. And backups of the database can still have your data until they are overwritten. <Check>how many days backups are kept in the Supabase plan</Check>
         </p>
       </>
     ),
