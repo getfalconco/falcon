@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Query } from "@/lib/falcon/db";
-import { guarded, searchCompanies, companyOf } from "../data/read";
+import { guarded, companyOf } from "../data/read";
+import { readList } from "../search/list";
 import { NO_FILTERS, address, readFilters, strengthsOf } from "./filters";
 import { collectedSince, countNew, isMark, readCompanyEvents, readEvents, readMark } from "./read";
 
@@ -58,12 +59,12 @@ const all = (query: Query) => [
   () => readMark(query),
   () => collectedSince(query),
   () => companyOf(query, EVIL),
-  () => searchCompanies(query, EVIL, 8),
+  () => readList(query),
 ];
 
 test("what is not for anybody's eyes is never asked for, and what somebody types is never a part of the question", async () => {
   const asked: { sql: string; params: unknown[] }[] = [];
-  const query = (async (sql: string, params: unknown[] = []) => (asked.push({ sql, params }), [{}].slice(sql.includes("e.accession") ? 1 : 0))) as unknown as Query;
+  const query = (async (sql: string, params: unknown[] = []) => (asked.push({ sql, params }), [{ name: "" }].slice(sql.includes("e.accession") ? 1 : 0))) as unknown as Query;
   for (const ask of all(query)) await ask();
   assert.ok(asked.length >= 9);
   for (const { sql, params } of asked) {

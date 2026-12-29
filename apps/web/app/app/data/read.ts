@@ -2,6 +2,7 @@
 import type { Query } from "@/lib/falcon/db";
 import { inTurn } from "@/lib/falcon/turns";
 import { fullDate } from "../portfolio";
+import { symbolOf } from "../search/rank";
 import { LAST_PAGE, PAGE_ROWS, TABLES, type Filters, type Table } from "./filters";
 import { against, missingDays, statusOf, type DayRows, type Job, type Runs, type Status } from "./health";
 
@@ -75,8 +76,6 @@ export async function readHealth(query: Query, now: Date): Promise<Health> {
 /** The tab to open: the first one whose source has rows. */
 export const firstWithData = (health: Health): Table => TABLES.find((t) => health.sources.some((s) => s.table === t && s.latest)) ?? "events";
 
-/** A ticker as the tables have it. Class shares are stored with a dash: BRK-B. */
-export const symbolOf = (text: string) => text.toUpperCase().replace(/[./]/g, "-");
 /** For `like`: what somebody typed, with nothing in it that stands for other characters. */
 const literally = (text: string) => text.replace(/[\\%_]/g, "\\$&");
 
@@ -86,14 +85,6 @@ const COMPANY = "select cik::text as cik, ticker, name, sector from falcon.compa
 /** The company that has this ticker, or another paper with this symbol. */
 export const companyOf = async (query: Query, text: string): Promise<CompanyRow | null> =>
   (await query<CompanyRow>(`${COMPANY} where ticker = $1 or $1 = any(symbols) order by ticker = $1 desc, cik limit 1`, [symbolOf(text)]))[0] ?? null;
-
-/** The first few companies for what somebody has typed so far: that ticker, tickers that begin with it, then names, first those with a word that begins with it. */
-export const searchCompanies = (query: Query, text: string, limit: number): Promise<CompanyRow[]> =>
-  query<CompanyRow>(
-    `${COMPANY} where not is_benchmark and ($1 = any(symbols) or ticker like $2 or name ilike $3)
-      order by case when ticker = $1 then 0 when $1 = any(symbols) then 1 when ticker like $2 then 2 when name ilike $4 then 3 when name ilike $5 then 4 else 5 end, length(ticker), ticker limit $6`,
-    [symbolOf(text), `${literally(symbolOf(text))}%`, `%${literally(text)}%`, `${literally(text)}%`, `% ${literally(text)}%`, limit],
-  );
 
 /** The companies a search means: those with the words in their name. For a ticker it is that one, and names that begin with it: GE is also GE Vernova. */
 async function companies(query: Query, q: string): Promise<string[]> {

@@ -1,5 +1,5 @@
 import type { Query } from "@/lib/falcon/db";
-import { symbolOf } from "../data/read";
+import { symbolOf } from "../search/rank";
 
 /** Every symbol of the companies with these tickers, for a company can have several. */
 export async function heldSymbols(query: Query, tickers: string[]): Promise<string[]> {
