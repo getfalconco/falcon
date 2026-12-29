@@ -1,6 +1,7 @@
 // The small routes for feedback, usage and errors, and the owner's picture route, against a service of our own instead of the network.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import { TERMS_VERSION } from "../../lib/terms";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.invalid";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
@@ -43,6 +44,7 @@ globalThis.fetch = (async (input: string, init?: { body?: string }) => {
     return new Response(null, { status: answers.discord });
   }
   if (url.pathname.endsWith("/user")) return Response.json(person());
+  if (url.pathname.endsWith("/account_terms")) return Response.json([{ version: TERMS_VERSION, accepted_at: "2026-12-29T00:00:00Z" }]);
   calls.push({ path: url.pathname, body: JSON.parse(init!.body!) });
   return answers.rest === "down" ? Response.json({ code: "57P01", message: "secret" }, { status: 500 }) : Response.json(answers.rest);
 }) as typeof fetch;
@@ -148,4 +150,9 @@ test("a picture is for the owner only, and is never more than a picture to the b
   assert.equal(reads, 1);
   picture = null;
   assert.equal(((await look("?id=2")) as Response).status, 404);
+});
+
+test("errors: one person cannot use up all messages of an hour", async () => {
+  for (let i = 0; i < 20; i++) assert.equal((await problem(ask({ page: "data", kind: "Error", digest: String(i) }))).status, 200);
+  assert.ok(messages.length <= 10, String(messages.length));
 });

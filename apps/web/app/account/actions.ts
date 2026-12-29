@@ -8,6 +8,7 @@ import { evenly, isUp, noSooner } from "@/lib/auth/even";
 import { accountUser, serverClient } from "@/lib/auth/server";
 import { inTime, sessionCookie, supabaseFor } from "@/lib/auth/client";
 import { CODE_LENGTH, codeDigits, codeProblem, isJustSent, isMixed, passwordProblem, problemOf, readEmail, type AuthFailure, type Problem } from "@/lib/auth/messages";
+import { visitorOf } from "@/lib/auth/limit";
 import { PATH_HEADER, appOrigin, hostOf, safeNext } from "@/lib/auth/paths";
 import { report, tell } from "@/lib/report";
 import { isAgreed, type Ticks } from "@/lib/terms";
@@ -175,7 +176,7 @@ export async function deleteAccount(password: string, word: string): Promise<Ans
     if (user === "unknown") return { problem: "unavailable" };
     if (!user) return { goTo: "/sign-in" };
     const host = hostOf(headers());
-    const proof = supabaseFor(host, { getAll: () => [], setAll: () => {} });
+    const proof = supabaseFor(host, visitorOf(headers()), { getAll: () => [], setAll: () => {} });
     const { data, error } = await proof.auth.signInWithPassword({ email: user.email, password });
     if (error) {
       const problem = problemOf(error);

@@ -11,6 +11,8 @@ process.env.FALCON_TESTERS = "tester@example.com";
 
 /** One request: its cookies and headers. */
 const jar = new Map<string, string>();
+/** The visitor's address, where a test is about it. */
+let from = "";
 const stand = {
   cookies: () => ({
     getAll: () => [...jar].map(([name, value]) => ({ name, value })),
@@ -18,7 +20,7 @@ const stand = {
     set: (name: string, value: string, options?: { maxAge?: number }) => void (options?.maxAge === 0 ? jar.delete(name) : jar.set(name, value)),
     delete: (name: string) => void jar.delete(name),
   }),
-  headers: () => new Headers({ host: "app.getfalcon.co" }),
+  headers: () => new Headers({ host: "app.getfalcon.co", ...(from && { "x-nf-client-connection-ip": from }) }),
 };
 const at = require.resolve("next/headers");
 require.cache[at] = { ...module, id: at, filename: at, loaded: true, exports: stand } as unknown as NodeModule;
@@ -74,6 +76,7 @@ beforeEach(() => {
   rows = [];
   noted = [];
   jar.clear();
+  from = "";
   account = { email: "tester@example.com", confirmed: true };
   delete process.env.FALCON_SIGNUPS;
 });
@@ -268,7 +271,7 @@ test("signing in is noted for those who are let in, with their own session, and 
 /** What Next throws to answer with a redirect or its 404 page. */
 const thrown = (work: () => Promise<unknown>) => work().then(() => null, (e: { digest?: string }) => e.digest?.split(";").slice(0, 3).join(";") ?? String(e));
 
-test("pages and routes: signed out, a stranger, a tester and the owner", async () => {
+test("pages and routes: signed out, a stranger, somebody without the terms, a tester and the owner", async () => {
   assert.equal(await currentUser(), null);
   assert.equal(await thrown(requireUser), "NEXT_REDIRECT;replace;/sign-in");
   cookie();
@@ -277,10 +280,34 @@ test("pages and routes: signed out, a stranger, a tester and the owner", async (
     const user = await currentUser();
     return [user && user !== "unknown" && user.email, await thrown(requireUser), await thrown(requireOwner)];
   };
+  // The layout asks for the ticks. What is below it must not be sent before.
+  for (const before of [[], [{ version: "2026-01-01", accepted_at: "2026-01-02T00:00:00Z" }]]) {
+    rows = before;
+    for (const email of ["tester@example.com", "owner@example.com"]) assert.deepEqual(await see(email), [null, "NEXT_NOT_FOUND", "NEXT_NOT_FOUND"], email);
+  }
+  rows = [{ version: TERMS_VERSION, accepted_at: "2026-12-29T00:00:00Z" }];
   assert.deepEqual(await see("owner@example.com"), ["owner@example.com", null, null]);
+  // Nobody can take it back, so it is not asked again.
+  rows = [];
   assert.deepEqual(await see("tester@example.com"), ["tester@example.com", null, "NEXT_NOT_FOUND"]);
   // Not to /sign-in: that would send them back.
   for (const [email, confirmed] of [["stranger@example.com", true], ["tester@example.com", false], ["owner@example.com", false]] as const) assert.deepEqual(await see(email, confirmed), [null, "NEXT_NOT_FOUND", "NEXT_NOT_FOUND"], email);
   // The page that tells them why knows who they are.
   assert.equal(((await accountUser()) as { email: string }).email, "owner@example.com");
+});
+
+test("too many tries: one visitor is stopped before the service is asked, and the others are not", async () => {
+  from = "203.0.113.9";
+  odd = { token: refuse(400, "invalid_credentials"), verify: refuse(403, "otp_expired") };
+  const answers = [];
+  for (let i = 0; i < 17; i++) answers.push(await signIn("tester@example.com", "wrong", "/"));
+  assert.deepEqual(answers, [...Array(15).fill({ problem: "wrong" }), { problem: "tooMany" }, { problem: "tooMany" }]);
+  assert.equal(asked.length, 15);
+  // The address in a link needs no account, and uses up the same tries as a typed code.
+  asked = [];
+  for (let i = 0; i < 12; i++) await confirm(new NextRequest(`https://app.getfalcon.co/auth/confirm?type=recovery&token_hash=${i}`));
+  assert.equal(asked.length, 10);
+  odd = {};
+  from = "198.51.100.1";
+  assert.deepEqual(await signIn("tester@example.com", PASSWORD, "/"), { goTo: "/" });
 });

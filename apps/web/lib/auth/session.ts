@@ -2,6 +2,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLetIn } from "./access";
 import { inTime, supabaseFor } from "./client";
+import { visitorOf } from "./limit";
 import { isOutage } from "./messages";
 import { NOT_OPEN_PAGE, PATH_HEADER, UNAVAILABLE_PAGE, hostOf, signInPath } from "./paths";
 
@@ -38,7 +39,7 @@ export async function withSession(request: NextRequest, { page, open, origin }: 
 
 async function check(request: NextRequest, fresh: { cookies: Parameters<NextResponse["cookies"]["set"]>[]; headers: Record<string, string> }): Promise<"signed-in" | "not-let-in" | "signed-out" | "unknown"> {
   try {
-    const supabase = supabaseFor(hostOf(request.headers), {
+    const supabase = supabaseFor(hostOf(request.headers), visitorOf(request.headers, request.ip), {
       getAll: () => request.cookies.getAll(),
       setAll: (cookies, headers) => {
         for (const { name, value, options } of cookies) {
@@ -54,7 +55,10 @@ async function check(request: NextRequest, fresh: { cookies: Parameters<NextResp
     // The token has the address, but not whether it was confirmed: lib/auth/server.ts asks the service that. What a
     // token says about its user in user_metadata was written by that user.
     if (data) return isLetIn({ id: data.claims.sub, email: data.claims.email ?? "", verified: true }, process.env) ? "signed-in" : "not-let-in";
-    return error && isOutage(error) ? "unknown" : "signed-out";
+    if (!error || !isOutage(error)) return "signed-out";
+    // After "too many at once" the library drops the session. It may still be good: only a new one is told to the browser.
+    if (!fresh.cookies.some(([, value]) => value)) fresh.cookies.length = 0;
+    return "unknown";
   } catch {
     return "unknown";
   }

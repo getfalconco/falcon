@@ -3,14 +3,17 @@ import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { isLetIn } from "./access";
+import { agreementOf } from "./agreement";
 import { inTime, supabaseFor } from "./client";
+import { visitorOf } from "./limit";
 import { isOutage } from "./messages";
 import { isOwner } from "./owner";
 import { PATH_HEADER, hostOf, signInPath } from "./paths";
 
 export function serverClient() {
   const jar = cookies();
-  return supabaseFor(hostOf(headers()), {
+  const asked = headers();
+  return supabaseFor(hostOf(asked), visitorOf(asked), {
     getAll: () => jar.getAll(),
     setAll: (all) => {
       try {
@@ -40,10 +43,26 @@ export const accountUser = cache(async (): Promise<User | null | "unknown"> => {
   }
 });
 
-/** The user, for routes. An account that is not let in (access.ts) counts as signed out: the middleware has told it why. */
+/** Accounts that agreed to today's text, as this process found. Nobody can take that back. */
+const agreed = new Set<string>();
+
+/**
+ * Whether this account may use the app: let in (access.ts) and agreed to the terms. The layout says which one is missing,
+ * but the pages below it are made and sent all the same, so they and the routes ask here.
+ */
+async function mayUse(user: User): Promise<boolean> {
+  if (!isLetIn(user, process.env)) return false;
+  if (agreed.has(user.id)) return true;
+  const found = await agreementOf(user.id);
+  // Without a time it was not read: asked again next time.
+  if (found.agreed && found.since) agreed.add(user.id);
+  return found.agreed;
+}
+
+/** The user, for routes. An account that may not use the app counts as signed out: the middleware or the layout has told it why. */
 export async function currentUser(): Promise<User | null | "unknown"> {
   const user = await accountUser();
-  return user && user !== "unknown" && !isLetIn(user, process.env) ? null : user;
+  return user && user !== "unknown" && !(await mayUse(user)) ? null : user;
 }
 
 /** The user, or the way to /sign-in. Everything that reads or writes someone's data starts here. */
@@ -52,7 +71,7 @@ export async function requireUser(): Promise<User> {
   if (user === "unknown") throw new Error("The sign-in service did not answer");
   if (!user) redirect(signInPath(headers().get(PATH_HEADER)));
   // The layout has said why instead of showing the page. Not to /sign-in, which leads someone with a session back here.
-  if (!isLetIn(user, process.env)) notFound();
+  if (!(await mayUse(user))) notFound();
   return user;
 }
 
