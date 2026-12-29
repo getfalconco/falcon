@@ -19,6 +19,8 @@ const APP_PAGES = new Map([
   ["/workflows/skipped", "/app/workflows/skipped"],
   // Not a page: gives, saves and deletes the workflows of the account.
   ["/workflows/save", "/app/workflows/save"],
+  // Only for those who may see what comes from prices: the page itself checks that.
+  ["/projection", "/app/projection"],
   ["/events", "/app/events"],
   // Not a page: how many events are newer than the ones on the page.
   ["/events/new", "/app/events/new"],

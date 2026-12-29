@@ -55,7 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // The page says so itself, but by then its shapes are on their way, and with them that all is well.
   const prices = maySeePrices(user, process.env);
   const path = headers().get(PATH_HEADER) ?? "";
-  if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!prices && /^\/decisions(\/|\?|$)/.test(path))) notFound();
+  if ((!owner && /^\/data(\/|\?|$)/.test(path)) || (!prices && /^\/(decisions|projection)(\/|\?|$)/.test(path))) notFound();
   return (
     <AccountProvider email={user.email} owner={owner} prices={prices} decisions={decisions} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>

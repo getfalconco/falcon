@@ -9,7 +9,7 @@
  */
 
 import type { Db } from "./db.ts";
-import type { Job } from "./runs.ts";
+import { runsOf, type Job } from "./runs.ts";
 
 export type Send = (text: string) => Promise<void>;
 
@@ -27,34 +27,34 @@ export function discord(webhook: string, http: typeof fetch = fetch): Send {
 }
 
 /** Sends, then notes it on the run. A message Discord did not take is not noted, so the next run tries again. */
-async function sendFor(db: Db, runId: number, alert: string, text: string, send: Send): Promise<void> {
+export async function sendFor(db: Db, runId: number, alert: string, text: string, send: Send, runs = "falcon.runs"): Promise<void> {
   await send(text);
-  await db.query(`update falcon.runs set alerts = array_append(alerts, $2) where id = $1`, [runId, alert]);
+  await db.query(`update ${runs} set alerts = array_append(alerts, $2) where id = $1`, [runId, alert]);
 }
 
 /** After a run of `job`: a message when its last two runs failed and nothing was said since the last good one. */
 export async function alertFailures(db: Db, job: Job, send: Send): Promise<void> {
   const since = await db.query(
-    `select id, status, error, alerts from falcon.runs where job = $1 and status in ('failed', 'missed')
-       and id > coalesce((select max(id) from falcon.runs where job = $1 and status = 'ok'), 0) order by id desc`,
+    `select id, status, error, alerts from ${runsOf(job)} where job = $1 and status in ('failed', 'missed')
+       and id > coalesce((select max(id) from ${runsOf(job)} where job = $1 and status = 'ok'), 0) order by id desc`,
     [job],
   );
   const failed = since.filter((r) => r.status === "failed");
   // A refused purchase fails the run too, and has its own message.
   if (failed.length < 2 || since.some((r) => r.alerts.some((a: string) => a !== "budget-80"))) return;
-  await sendFor(db, failed[0]!.id, "failed", `Falcon data: the ${job} job failed twice in a row. ${String(failed[0]!.error ?? "").slice(0, 300)}`, send);
+  await sendFor(db, failed[0]!.id, "failed", `Falcon data: the ${job} job failed twice in a row. ${String(failed[0]!.error ?? "").slice(0, 300)}`, send, runsOf(job));
 }
 
 /** Records that `day` passed its deadline without a finished run of `job`, and says so once. */
 export async function alertMissed(db: Db, job: Job, day: string, why: string, send: Send): Promise<void> {
-  const had = await db.query(`select id from falcon.runs where job = $1 and due_for = $2 and status = 'missed'`, [job, day]);
-  const id = had[0]?.id ?? (await db.query(`insert into falcon.runs (job, due_for, status, ended_at, error) values ($1, $2, 'missed', now(), $3) returning id`, [job, day, why]))[0]!.id;
+  const had = await db.query(`select id from ${runsOf(job)} where job = $1 and due_for = $2 and status = 'missed'`, [job, day]);
+  const id = had[0]?.id ?? (await db.query(`insert into ${runsOf(job)} (job, due_for, status, ended_at, error) values ($1, $2, 'missed', now(), $3) returning id`, [job, day, why]))[0]!.id;
   const said = await db.query(
-    `select 1 from falcon.runs where job = $1 and alerts && array['failed', 'missed']
-       and id > coalesce((select max(id) from falcon.runs where job = $1 and status = 'ok'), 0) limit 1`,
+    `select 1 from ${runsOf(job)} where job = $1 and alerts && array['failed', 'missed']
+       and id > coalesce((select max(id) from ${runsOf(job)} where job = $1 and status = 'ok'), 0) limit 1`,
     [job],
   );
-  if (!said.length) await sendFor(db, id, "missed", `Falcon data: the ${job} job saved nothing for ${day}. ${why}`, send);
+  if (!said.length) await sendFor(db, id, "missed", `Falcon data: the ${job} job saved nothing for ${day}. ${why}`, send, runsOf(job));
 }
 
 /** One message a month at 80% of the Databento limit, one when a purchase was refused. */

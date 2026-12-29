@@ -19,6 +19,10 @@
  *
  *   ... pack [--out ../../apps/web/.data/workflows] [--full] [--prices-only]
  *
+ * This week's projections from that folder, for the page of a development server while their tables are not there (git-ignored, never read in production):
+ *
+ *   ... projection-file [--pack ../../apps/web/.data/workflows] [--out ../../apps/web/.data/projection/current.json]
+ *
  * Once, before `daily` can go on with it: that folder with its cache into the private bucket, and the pack named for the pages.
  *
  *   ... pack-seed [--out ...]
@@ -32,6 +36,7 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { DatabentoClient, loadEnvFile } from "@falcon/collectors";
@@ -45,7 +50,9 @@ import { runDaily, runEvents, type Deps } from "./jobs.ts";
 import { LOGINS, newLogin } from "./login.ts";
 import { buildPack, type Built } from "./pack.ts";
 import { keepCache, packStore, publishPack } from "./pack-store.ts";
+import { newestWeek } from "./projection-locks.ts";
 import { supabaseStore } from "./raw.ts";
+import { readRates } from "./treasury.ts";
 
 const log = (line: string) => console.log(line);
 const env = (name: string) => process.env[name]?.trim() || null;
@@ -60,12 +67,24 @@ const BY_HAND = ["copy-prices", "copy-releases", "backfill", "fill-days", "reade
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { "env-file": { type: "string" }, ciks: { type: "string" }, gaps: { type: "string" }, from: { type: "string" }, "disk-gb": { type: "string" }, quote: { type: "boolean" }, apply: { type: "boolean" }, out: { type: "string" }, full: { type: "boolean" }, "prices-only": { type: "boolean" }, "max-usd": { type: "string" }, symbols: { type: "string" } },
+    options: { "env-file": { type: "string" }, ciks: { type: "string" }, gaps: { type: "string" }, from: { type: "string" }, "disk-gb": { type: "string" }, quote: { type: "boolean" }, apply: { type: "boolean" }, out: { type: "string" }, pack: { type: "string" }, full: { type: "boolean" }, "prices-only": { type: "boolean" }, "max-usd": { type: "string" }, symbols: { type: "string" } },
   });
   if (values["env-file"]) loadEnvFile(values["env-file"]);
   const command = positionals[0] ?? "";
   const folder = path.resolve(values.out ?? path.join(import.meta.dirname, "../../../apps/web/.data/workflows"));
   if (command === "pack") return void (await buildPack({ databaseUrl: need("FALCON_READER_DATABASE_URL"), out: folder, keepPrices: !values.full, pricesOnly: values["prices-only"], log }));
+  if (command === "projection-file") {
+    const data = path.join(import.meta.dirname, "../../../apps/web/.data");
+    const file = path.resolve(values.out ?? path.join(data, "projection/current.json"));
+    const pack = path.resolve(values.pack ?? path.join(data, "workflows"));
+    // Not into the folder of the test's own inputs.
+    const kept = fs.mkdtempSync(path.join(os.tmpdir(), "rates-"));
+    const week = await newestWeek(pack, (day) => readRates(kept, Number(addDays(day, -10).slice(0, 4)), day), log);
+    fs.rmSync(kept, { recursive: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(week));
+    return log(`${week.stocks.filter((s) => !s.reason).length} projections and ${week.stocks.filter((s) => s.reason).length} reasons for none in ${file}`);
+  }
   if (command === "financials") {
     const { companies, benchmark } = JSON.parse(fs.readFileSync(path.join(folder, "pack.json"), "utf8")) as { companies: { cik: number[] }; benchmark: number };
     return makeFinancials(path.join(folder, "cache", "balance"), new Set(companies.cik.filter((_, i) => i !== benchmark)), path.join(folder, FINANCIALS), addDays(newYork(Date.now()).date, -1), log);
@@ -75,7 +94,7 @@ async function main(): Promise<void> {
     return log(`${kept.files} files of the financials sent, ${Math.round(kept.bytes / 1e6)} MB`);
   }
   const byHand = BY_HAND.includes(command);
-  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, pack-seed, financials, financials-seed, ${BY_HAND.join(", ")}`);
+  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, pack-seed, financials, financials-seed, projection-file, ${BY_HAND.join(", ")}`);
 
   // Somebody is watching a command run by hand: its messages stay on the screen.
   const send = byHand || command === "check" || command === "pack-seed" ? async (text: string) => log(text) : discord(need("ALERTS_DISCORD_WEBHOOK_URL"));
@@ -90,8 +109,9 @@ async function main(): Promise<void> {
   try {
     if (command === "check") {
       const v = (await db.query(`select checked::float8 as checked, broken_at::float8 as broken from falcon.verify_locks()`))[0]!;
+      const p = (await db.query(`select to_regclass('falcon.projections') is not null as there`))[0]!.there ? (await db.query(`select weeks::float8 as weeks, broken_at::float8 as broken from falcon.verify_projections()`))[0]! : null;
       const m = (await db.query(`select spent_usd::float8 as spent, limit_usd::float8 as cap from falcon.databento_month()`))[0]!;
-      return log(`locks: ${v.checked}, ${v.broken === null ? "chain intact" : `BROKEN at ${v.broken}`}; Databento this month: $${m.spent.toFixed(2)} of $${m.cap.toFixed(2)}`);
+      return log(`locks: ${v.checked}, ${v.broken === null ? "chain intact" : `BROKEN at ${v.broken}`}; projections: ${!p ? "no tables yet" : `${p.weeks} weeks, ${p.broken === null ? "as locked" : `CHANGED in lock ${p.broken}`}`}; Databento this month: $${m.spent.toFixed(2)} of $${m.cap.toFixed(2)}`);
     }
     const storage = () => [need("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"), need("SUPABASE_SERVICE_ROLE_KEY")] as const;
     if (command === "pack-seed") {

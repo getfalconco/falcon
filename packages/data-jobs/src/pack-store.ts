@@ -70,11 +70,12 @@ const readList = async (store: PackStore): Promise<Listed | null> => {
   return b ? (JSON.parse(b.toString("utf8")) as Listed) : null;
 };
 
-/** Puts the kept files into `dir`. False when none were ever kept: a first build takes hours of SEC's time and is made by hand. */
-export async function fetchCache(store: PackStore, dir: string): Promise<boolean> {
+/** Puts the kept files into `dir`, or only those that `want` takes. False when none were ever kept: a first build takes hours of SEC's time and is made by hand. */
+export async function fetchCache(store: PackStore, dir: string, want: (name: string) => boolean = () => true): Promise<boolean> {
   const list = await readList(store);
   if (!list) return false;
   for (const [name, { sha256 }] of Object.entries(list)) {
+    if (!want(name)) continue;
     const packed = await store.get(nameOf(sha256));
     const body = packed && zlib.gunzipSync(packed);
     if (!body || sha(body) !== sha256) throw new Error(`the kept file ${name} is not whole`);
@@ -112,6 +113,16 @@ export async function keepCache(store: PackStore, dir: string, only?: (name: str
 
 /** One file of a pack as the page's server needs it. `sha256` and `bytes` are of the file itself, not of the packed one. */
 export type PackFile = { name: string; url: string; sha256: string; bytes: number };
+
+/** The newest pack's own files, checked against their sums, for a job that only reads them. */
+export async function fetchPack(store: PackStore, pack: { folder: string; files: readonly PackFile[] }, names: readonly string[], dir: string): Promise<void> {
+  for (const name of names) {
+    const [listed, packed] = [pack.files.find((f) => f.name === name), await store.get(`${pack.folder}/${name}.gz`)];
+    const body = packed && zlib.gunzipSync(packed);
+    if (!listed || !body || sha(body) !== listed.sha256) throw new Error(`the pack's file ${name} is not whole`);
+    fs.writeFileSync(path.join(dir, name), body);
+  }
+}
 
 /** Puts the pack in `dir` into the bucket and names it in falcon.packs. Only then do pages see it. */
 export async function publishPack(db: Db, store: PackStore, dir: string, b: Built): Promise<{ bytes: number }> {

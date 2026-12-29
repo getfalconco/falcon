@@ -163,6 +163,7 @@ const PAGES: Record<string, { name: string; body?: () => JSX.Element }> = {
   "/events": { name: "Events", body: () => <Listed rows={20} /> },
   "/workflows": { name: "Workflows", body: Workflows },
   "/decisions": { name: "Your decisions", body: Decisions },
+  "/projection": { name: "Projection record", body: () => <Listed rows={4} /> },
   "/data": { name: "Data", body: Data },
   "/data/testers": { name: "Testers", body: Testers },
 };

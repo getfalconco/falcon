@@ -376,8 +376,8 @@
 "one line for contract assets, intangibles and property"
 ],
 "SBS year debt": [
-"wrong",
-"3,326 million owed to public-private partnerships (PPP) are taken for a loan of the Paycheck Protection Program"
+"right",
+"without the 3,326 million owed to public-private partnerships; wrong before the rules for debt were mended"
 ],
 "JZ year shares": [
 "unknown",
@@ -434,5 +434,13 @@
 "NAK year eps": [
 "unknown",
 "under a tag of its own"
+],
+"CHTR year debt": [
+"right",
+"with the equipment installment plan financing facility, 1,447 million, which the words here leave out"
+],
+"CHTR quarter debt": [
+"right",
+"with the equipment installment plan financing facility, 1,696 million, which the words here leave out"
 ]
 }
