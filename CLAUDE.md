@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's one table, demo_portfolios: migration and rollback
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage and demo_feedback: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -48,14 +48,18 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   may sign up). Pages and routes start with `requireUser` or `currentUser`, never with `accountUser`.
 - `demo_portfolios` has one row per user. It starts empty: no money, no
   trades. The Portfolio page's prices are real end-of-day prices, read on the
-  server through `FALCON_READER_DATABASE_URL`. Workflows are kept in the browser, not in the
-  account, and are counted on the server on real end-of-day prices from
+  server through `FALCON_READER_DATABASE_URL`. Workflows are counted on the server on real end-of-day prices from
   `apps/web/.data/workflows` (git-ignored) by POST `/workflows/run`.
   Databento's licence is for internal use only: never send the price table to the
   browser or pass prices on.
 - `app/app/overview.ts` is all that the Portfolio page sends to the browser: what positions and
   trades are worth, never a price or a number of shares. The small 90 day lines are SVG paths made
   on the server (`chart-line.ts`), for the owner only; `overview.test.ts` watches this.
+- Workflows are in the account: `demo_workflows` has one row for each, `demo_workflow_times` when each version
+  was on. Only the database writes those moments, by its own clock and also when a row is deleted: never take one from a
+  browser. `workflows/saved.ts` is the server's side (`loadTimes` is what trades may be counted from), `keeper.ts` the
+  page's: it saves in order, keeps unsaved changes in the browser and never overwrites a newer revision. Workflows from
+  before there were accounts stay in localStorage and are offered to be moved (`Move.tsx`): never delete them.
 - Workflows do not trade into the portfolio yet: no text may say that they do.
 - Analyst chat (`app/app/analyst`): only its look, with fixed samples in `samples.ts`; no model, no
   network, nothing stored. Shown only when the server setting `FALCON_ANALYST_CHAT` is `on`. Server
@@ -66,6 +70,15 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- Usage (`lib/usage.ts`, table `demo_usage`): only the events of that fixed list, which is also in the table and on the
+  privacy page: change all three together. Never what somebody typed, a ticker, a search or an IP address, and no
+  service from outside. Pages call `track()`; nobody waits for it and it can fail nothing.
+- Feedback (`app/app/feedback`): kept in `demo_feedback`, then told on Discord with a short account id, never the
+  address. The browser draws a screenshot anew as a JPEG; the server and the table take nothing else.
+  Users cannot read either table: they write through two functions that count (limits are in the migration).
+  `/data/testers` shows both to the owner through `falcon_reader`. The nightly job deletes them after 90 days.
+- Errors: catch them with `report(where, error)` (`lib/report.ts`), never `console.error` with a message: it can carry
+  addresses or what was typed. The live app tells the owner on Discord, the same error once an hour (`falcon.site_alerts`).
 - Styles are CSS modules used inside `.frame` (`app.module.css`): nothing may reach the
   marketing pages. `portfolio.module.css` is shared by the pages, `overview.module.css` is the Portfolio page's own.
   The outer frame's color and sizes are variables at its top.

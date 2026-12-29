@@ -8,7 +8,7 @@ import { EXAMPLES } from "./examples";
 import { RULES_OFFERED, cannotConnect, missing, withoutData } from "./flow";
 import { EVENTS, NAME_LENGTH, RANKINGS, SECTORS, newWorkflow, readWorkflow, type Offer } from "./model";
 import { PACK_FOLDER, readState } from "./pack-files";
-import { READY, keyOf, loadAll, save } from "./store";
+import { READY, keyOf, loadAll, put } from "./store";
 
 /** What had no data when the examples were chosen (pack.json of 2026-12-27), for where the data itself is not. */
 const WITHOUT = ["event:metric", "rule:news"];
@@ -44,7 +44,7 @@ test("they teach what they were chosen for", () => {
 test("a copy that was opened is not taken for one of the old ready workflows", () => {
   const items = new Map<string, string>();
   const storage = { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v), removeItem: (k: string) => void items.delete(k), key: (i: number) => [...items.keys()][i] ?? null, get length() { return items.size; } };
-  EXAMPLES.forEach(({ name, flow }, i) => save(storage, newWorkflow(`w-${i}`, name, flow)));
+  EXAMPLES.forEach(({ name, flow }, i) => put(storage, keyOf(`w-${i}`), newWorkflow(`w-${i}`, name, flow)));
   assert.deepEqual(loadAll(storage).entries.map((e) => e.key), EXAMPLES.map((_, i) => keyOf(`w-${i}`)));
   assert.ok(EXAMPLES.every(({ name }) => !Object.values(READY).some((r) => r.name === name)));
 });

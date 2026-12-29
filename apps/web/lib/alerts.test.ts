@@ -67,7 +67,10 @@ function setUp(processes = 1) {
     t.asked++;
     if (t.down) throw new Error("no database");
     const last = told.get(what);
-    if (last && last.at > t.now - 3_600_000) return void (last.held += times) ?? null;
+    if (last && last.at > t.now - 3_600_000) {
+      last.held += times;
+      return null;
+    }
     told.set(what, { at: t.now, held: 0 });
     return (last?.held ?? 0) + times;
   };

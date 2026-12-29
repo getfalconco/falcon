@@ -162,6 +162,20 @@ test("app host: /workflows/run counts for those who are signed in, and nowhere e
   assert.equal(await outcome(ADMIN, "/workflows/run"), "404");
 });
 
+test("app host: /workflows/save gives and saves for those who are signed in, and nowhere else", async () => {
+  for (const method of ["GET", "POST"]) {
+    const ask = (host: string, headers: Record<string, string> = {}) => visit(host, "/workflows/save", headers, method);
+    // Reading without a session answers like a page: with the way to the sign-in, which is no answer to a page that asks.
+    assert.equal((await ask(APP)).status, method === "GET" ? 307 : 401);
+    const res = await ask(APP, { cookie: signedIn() });
+    assert.equal(res.headers.get("x-middleware-rewrite"), `http://${APP}/app/workflows/save`);
+    assert.equal(res.headers.get("cache-control"), "private, no-store");
+    for (const host of SITES) assert.equal((await ask(host, { cookie: signedIn() })).headers.get("x-middleware-rewrite"), null, host);
+  }
+  assert.equal(await outcome(APP, "/workflows/save/x", { "x-forwarded-proto": "https", cookie: signedIn() }), APP_HOME);
+  assert.equal(await outcome(ADMIN, "/workflows/save"), "404");
+});
+
 test("the site has no /workflows: Next answers its 404 page there", async () => {
   for (const host of SITES) {
     assert.equal(await outcome(host, "/workflows"), "next", host);
