@@ -1,6 +1,6 @@
 /**
  * FOR TESTS ONLY, never on the page. The second sample: 15 trades in real companies, made by a fixed rule and a seed and
- * not a view on anything. demo-store.ts recognises it in rows saved then, so it must stay as it is.
+ * not a view on anything. Tests count on its numbers, so it must stay as it is.
  *
  * One trade for each company. The seed puts the companies in order, makes ten of them long and five short, and gives
  * each 40, 60, 80 or 100 trading days. One is decided every eighth trading day, half an hour after the close.

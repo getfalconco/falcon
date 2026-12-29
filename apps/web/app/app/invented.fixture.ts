@@ -1,6 +1,6 @@
 /**
  * FOR TESTS ONLY, never on the page. The companies, tickers, prices, reasons and links are all invented. This was the
- * first sample, and its signals are what demo-store.ts recognises in rows saved then: they must stay as they are.
+ * first sample. Tests count on its numbers, so it must stay as it is.
  *
  * Nothing depends on today's date or on chance: the prices are drawn from a fixed seed, and the last day is fixed.
  */
