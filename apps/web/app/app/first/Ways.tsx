@@ -32,7 +32,7 @@ export default function Ways({ waits, interest, hold, follows }: Answers & { wai
         ) : (
           <Asking start="begin" name="Answer three short questions" text="Choose companies you know, and get one ready workflow to look at." />
         ))}
-      {(waits || interest) && follows === false && <Asking start="companies" name="Follow companies you know" text="Their newest events then stand on this page." />}
+      {(waits || interest) && follows === false && <Asking start="companies" name="Follow companies you know" text="Their newest events are then on this page." />}
       {!waits && (
         <Link href="/workflows">
           <span>

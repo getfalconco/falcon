@@ -91,6 +91,8 @@ export default function Search({ onChoose }: { onChoose?: (company: Found) => vo
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "Enter") {
+      // Chooses a company, and does not send the form that the field may be in.
+      e.preventDefault();
       if (!q) return;
       setOpen(true);
       if (current && answer.companies) {

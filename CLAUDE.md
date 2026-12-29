@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback and demo_follows: migrations and rollbacks
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage, demo_feedback, demo_follows and demo_first_answers: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -94,6 +94,10 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- First questions (`app/app/first`, over any page in an account's first days): each can be skipped. From the answers ONE ready
+  workflow of a fixed table (`ready.ts`, results in `research/first-workflows`), only here and not on the Workflows page. Only
+  the user's click makes it and turns it on. Its past is the Workflows page's own count (`look.ts`), always with what it
+  lost, and for others than those of `maySeePrices` without numbers. The answers are in `demo_first_answers`, one row for each user.
 - Projections: the `daily` job locks them once a week for all stocks (`packages/data-jobs/src/projection-locks.ts`), both versions, and
   measures them after 63 and 252 sessions. Pages show only what is locked, through `app/app/projection/read.ts`, which also has the switch
   (`SHOWN`); never one counted now, never a change of a lock, never a missed week made up for. `/projection` is the record.

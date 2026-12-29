@@ -8,6 +8,7 @@ import Search from "../Search";
 import styles from "../Welcome.module.css";
 import { followNow, useFollow } from "../follow/Follow";
 import type { Known } from "../follow/known";
+import { fullDate } from "../portfolio";
 import { savedNow } from "../saved-now";
 import type { Found } from "../search/lookup";
 import css from "./first.module.css";
@@ -19,6 +20,7 @@ import { turnOnReady } from "./turn-on";
 const MOST = 5;
 const LONGEST = 12_000;
 
+type Event = { title: string; day: string };
 type Step = "intro" | "companies" | "interest" | "hold" | "ready" | "end";
 const FIRST: Record<Start, Step> = { begin: "intro", companies: "companies", ready: "ready" };
 const QUESTIONS: Step[] = ["companies", "interest", "hold"];
@@ -47,14 +49,14 @@ const keep = (answers: Answers) =>
   ).catch(() => {});
 
 /** One company that was chosen. It is followed from the click on. */
-function Chosen({ company, known, onRemove }: { company: Found; known: Known; onRemove: () => void }) {
+function Chosen({ company, event, known, onRemove }: { company: Found; /** Undefined: not known yet, or it could not be read. */ event: Event | null | undefined; known: Known; onRemove: () => void }) {
   const { on, problem, click } = useFollow(company.cik, known);
   return (
     <li>
       <span className={css.ticker}>{company.ticker}</span>
-      <span className={css.name}>{company.name}</span>
-      <span className={css.state} role="status">
-        {problem ?? (on ? "Following" : "")}
+      <span className={css.name}>
+        {company.name}
+        <small role="status">{problem ?? (event === undefined ? (on ? "Following" : "") : event ? `${fullDate(event.day)}: ${event.title}` : "No event yet")}</small>
       </span>
       <button
         type="button"
@@ -97,6 +99,8 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
   const [known, setKnown] = useState<Known | null>();
   const [before, setBefore] = useState<Answers | null>(null);
   const [chosen, setChosen] = useState<Found[]>([]);
+  /** The newest one of each chosen company, by its number. */
+  const [events, setEvents] = useState<Record<string, Event | null>>({});
   const [interest, setInterest] = useState<Interest | null>(null);
   const [hold, setHold] = useState<Hold | null>(null);
   /** By the answers it is for. Null: it could not be counted. */
@@ -131,7 +135,11 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
   useEffect(() => {
     if (!key || asked.current.has(key) || !["hold", "ready"].includes(step)) return;
     asked.current.add(key);
-    void get<Look>(`/first?${key}`).then((look) => setLooks((all) => ({ ...all, [key]: look })));
+    void get<Look>(`/first?${key}`).then((look) => {
+      // Asked again when somebody comes back to it.
+      if (!look) asked.current.delete(key);
+      setLooks((all) => ({ ...all, [key]: look }));
+    });
   }, [key, step]);
 
   // Nothing left to search for: the field is gone, and with it the focus.
@@ -211,20 +219,21 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
           )}
           {step === "companies" && (
             <>
-              <p id="first-text">{full ? `That is ${MOST}. You can follow more later: the search is at the top of every page.` : `Choose up to ${MOST}, by name or ticker. You then see their newest events on your Portfolio page.`}</p>
+              <p id="first-text">{full ? `That is ${MOST}. You can follow more later: the search is at the top of every page.` : `Choose up to ${MOST}, by name or ticker. Falcon then shows you their newest events.`}</p>
               {known ? (
                 <>
                   {!full && (
                     <Search
                       onChoose={(company) => {
                         followNow(company.cik, known);
+                        void get<{ event: Event | null }>(`/first?cik=${company.cik}`).then((found) => found && setEvents((all) => ({ ...all, [company.cik]: found.event })));
                         setChosen((all) => (all.some((c) => c.cik === company.cik) ? all : [...all, company]));
                       }}
                     />
                   )}
                   <ul className={css.chosen} aria-label="Chosen companies">
                     {chosen.map((c) => (
-                      <Chosen key={c.cik} company={c} known={known} onRemove={() => (setChosen(chosen.filter((x) => x !== c)), title.current!.focus())} />
+                      <Chosen key={c.cik} company={c} event={events[c.cik]} known={known} onRemove={() => (setChosen(chosen.filter((x) => x !== c)), title.current!.focus())} />
                     ))}
                   </ul>
                 </>
@@ -257,7 +266,7 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
           {step === "end" && (
             <div id="first-text">
               {on ? (
-                <p>{on === "on" ? "From now on it waits for new events. " : ""}What it does stands on your Portfolio page. Under Workflows you can look at it, change it or turn it off.</p>
+                <p>{on === "on" ? "From now on it waits for new events. " : ""}You see what it does on your Portfolio page. Under Workflows you can look at it, change it or turn it off.</p>
               ) : (
                 <p>Your Portfolio page shows what you can do first. {chosen.length > 0 ? "The companies you chose are there too." : "Under Events you see what companies reported."}</p>
               )}
@@ -276,9 +285,11 @@ export default function Questions({ start, onDone }: { start: Start; onDone: () 
           )}
           {question >= 0 && (
             <>
-              <button type="button" onClick={skip}>
-                Skip
-              </button>
+              {(step !== "companies" || !answered) && (
+                <button type="button" onClick={skip}>
+                  Skip
+                </button>
+              )}
               <button key="next" ref={next} type="submit" className={styles.next} disabled={!answered}>
                 Next
               </button>

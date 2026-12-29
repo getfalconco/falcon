@@ -85,7 +85,7 @@ test("what is said of the past: the bad side always, no difference where there i
   assert.match(pastSaid({ ...past(), past: null }).join(" "), /too few trades to say/);
   const without = pastSaid({ ...past(), past: undefined }).join(" ");
   assert.doesNotMatch(without, /%|average|551/);
-  assert.match(without, /losses too, is on the Workflows page/);
+  assert.match(without, /Many of its trades lost money\./);
   assert.equal(lastSaid({ ticker: "AAA", name: "Example", day: "2026-12-23" }), "The last time this happened: Dec 23, 2026, at Example.");
   for (const text of [...ALL.flatMap((r) => [r.name, r.said]), ...Object.values(INTERESTS).flatMap((i) => [i.name, i.about]), ...pastSaid(past()), without]) assert.doesNotMatch(text, WORDS, text);
 });

@@ -14,7 +14,8 @@ export const NOT_COUNTED = "What it did in the past could not be counted right n
 /** What it did in the past, the bad side first after how often. */
 export function pastSaid({ times, from, through, past }: Look): string[] {
   const when = `From ${fullDate(from)} to ${fullDate(through)}`;
-  if (past === undefined) return [`${when} this happened ${plural(times, "time")}. What came of it, losses too, is on the Workflows page once the workflow is on.`];
+  // For those who may not see numbers from prices: true of each of the eight, between 49% and 65% (research/first-workflows/README.md).
+  if (past === undefined) return [`${when} this happened ${plural(times, "time")}.`, "Many of its trades lost money. The Workflows page has the numbers once the workflow is on."];
   if (past === null) return [`${when} this happened ${plural(times, "time")}. That is too few trades to say what it did.`];
   const { trades, lost, average, worst, clear, left } = past;
   return [
