@@ -3,6 +3,8 @@
  * companies that left; prints and saves totals only, never a price.
  *
  *   node --max-old-space-size=2500 --import tsx scripts/projection/run.ts develop --pack DIR [--left DIR] --work DIR
+ *   ... develop2 ...           version 2, with version 1 as it was frozen; needs the figures of the companies
+ *   ... rehearse ...           the code of the final run on the development period, with what is frozen
  *   ... final --final ...      once, after both versions are frozen and committed
  *
  * `--work`: for the Treasury's rates. The numbers of shares come from the pack's cache, `--shares`.
@@ -15,11 +17,11 @@ import { parseArgs } from "node:util";
 import type { Shares } from "../../src/buyback.ts";
 import { readMarket, withOutside } from "../../src/market.ts";
 import type { Ended, OutsideRow } from "../../src/pack.ts";
-import type { Trades } from "../../src/projection-v2.ts";
+import type { Financials, Trades } from "../../src/projection-v2.ts";
 import { type Params } from "../../src/projection.ts";
 import { readRates } from "../../src/treasury.ts";
-import { openPeriod } from "./guard.ts";
-import { buildRows, interval, leftOut, PULLS, report, saidByA, saidByB, saidByV1, shapeOf, TRIED, type Extra, type Report, type Row } from "./study.ts";
+import { DEVELOPMENT, openFinal, openPeriod, startDays } from "./guard.ts";
+import { buildRows, fitV2, interval, judge, leftOut, PULLS, report, saidByA, saidByB, saidByV1, shapeOf, TRIED, type Extra, type Frozen, type Report, type Row } from "./study.ts";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
 const out = path.join(root, "research/projection");
@@ -42,6 +44,9 @@ export function sharesIn(dir: string): Shares {
 
 const json = <T>(file: string): T => JSON.parse(fs.readFileSync(file, "utf8")) as T;
 
+/** The companies' figures as they were filed. Task 1 brings them; without them version 2 is not fitted. */
+const FIGURES: Financials | null = null;
+
 export function load(pack: string, left: string | undefined) {
   let market = readMarket(pack);
   const { closes } = json<{ closes: number[] }>(path.join(pack, "pack.json"));
@@ -62,7 +67,7 @@ export function load(pack: string, left: string | undefined) {
   const bought: Trades = by((put) => insider.company.forEach((c, i) => insider.side[i] === 0 && put(ciks[c]!, { at: insider.at[i]!, value: insider.value[i]! })));
   const upcoming = json<{ company: number[]; at: number[] }>(path.join(pack, "upcoming.json"));
   const releases = by<number>((put) => upcoming.company.forEach((c, i) => put(ciks[c]!, upcoming.at[i]!)));
-  const extra: Extra = { financials: () => null, bought, releases, closes, gone };
+  const extra: Extra = { financials: FIGURES ?? (() => null), bought, releases, closes, gone };
   return { market, extra };
 }
 
@@ -134,10 +139,61 @@ async function develop(pack: string, left: string | undefined, sharesDir: string
   log(`${Math.round((Date.now() - t0) / 1000)} s, ${Math.round(process.memoryUsage().rss / 1e6)} MB`);
 }
 
+const PARAMS = "packages/data-jobs/data/projection-v1.params.json";
+const PARAMS2 = "packages/data-jobs/data/projection-v2.params.json";
+const frozen = (): Frozen => ({ v1: json(path.join(root, PARAMS)), v2: fs.existsSync(path.join(root, PARAMS2)) ? json<{ weights: Frozen["v2"] }>(path.join(root, PARAMS2)).weights : null });
+
+async function develop2(pack: string, left: string | undefined, sharesDir: string, work: string): Promise<void> {
+  if (!FIGURES) throw new Error("the figures of Task 1 are not connected yet");
+  const { market, extra } = load(pack, left);
+  const { market: m, days } = openPeriod(market, null);
+  const { rows: all } = buildRows(m, days, sharesIn(sharesDir), await readRates(work, 2024, "2025-12-31"), extra, null);
+  const rows = all.filter((r) => r.y3 !== null);
+  const y = rows.map((r) => r.y3!);
+  const { v1 } = frozen();
+  const fit = fitV2(rows, y, saidByV1(rows, v1), !("all" in v1.shape));
+  const [one, two] = [report(rows, y, fit.one), report(rows, y, fit.points)];
+  const gain = { difference: two.all.loss - one.all.loss, interval: interval(rows, (i) => two.losses[i]! - one.losses[i]!) };
+  fs.writeFileSync(path.join(root, PARAMS2), `${JSON.stringify({ penalty: fit.penalty, weights: fit.weights }, round)}\n`);
+  save("development-v2.json", { tried: fit.tried, penalty: fit.penalty, weights: fit.weights, v1: slim(one), v2: slim(two), gain });
+  log(tables({ "Version 1": one, "Version 2": two }));
+  log(JSON.stringify({ tried: fit.tried, weights: fit.weights, gain }, round));
+}
+
+/** `opened` null: only a rehearsal, on the development period. */
+async function last(pack: string, left: string | undefined, sharesDir: string, work: string, flag: boolean, rehearsal: boolean): Promise<void> {
+  // Everything is read before the period is opened, so that a missing file does not cost the only run.
+  const rates = await readRates(work, 2024, rehearsal ? "2025-12-31" : "2026-12-28");
+  const { market, extra } = load(pack, left);
+  const shares = sharesIn(sharesDir);
+  const known = frozen();
+  if (!known.v2 && !rehearsal) throw new Error("version 2 is not frozen: both are tested in the same run");
+  const sha = (file: string) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  const files = [...["pack.json", "prices.bin", "insider.json", "upcoming.json"].map((f) => path.join(pack, f)), ...(left ? ["ended.json", "prices.json"].map((f) => path.join(left, f)) : [])];
+  const opened = rehearsal ? null : openFinal({
+    root, file: "research/projection/final-run.json", flag, inputs: Object.fromEntries(files.map((f) => [path.basename(path.dirname(f)) + "/" + path.basename(f), sha(f)])),
+    takesPart: [PARAMS, PARAMS2, "research/projection/PLAN.md", "packages/data-jobs/src", "packages/data-jobs/scripts/projection"],
+  });
+  const { market: m, days } = openPeriod(market, opened);
+  const { rows, reasons, unclear, early } = buildRows(m, days, shares, rates, extra, opened);
+  // A year after the start days of 2025: about one look, so it is shown and never judged.
+  const year = opened ? buildRows(m, startDays(m.days, DEVELOPMENT.from, DEVELOPMENT.to), shares, rates, extra, opened, true).rows : [];
+  const [three, twelve] = [judge(rows, known, 63)!, judge(year, known, 252)];
+  const told = (j: NonNullable<ReturnType<typeof judge>>) => ({ ...j, reports: Object.fromEntries(Object.entries(j.reports).map(([k, r]) => [k, slim(r)])) });
+  const result = { opened, days: [days[0], days.at(-1)], rows: rows.length, unclear, early, reasons, months3: told(three), months12NotTested: twelve && { ...told(twelve), v1: undefined, v2: undefined } };
+  if (opened) save("final.json", result);
+  log(tables(three.reports));
+  log(JSON.stringify({ rows: rows.length, unclear, early, reasons, v1: three.v1, v2: three.v2, v1AgainstA: three.v1AgainstA, v1AgainstB: three.v1AgainstB, v2AgainstV1: three.v2AgainstV1, intervals: Object.fromEntries(Object.entries(three.reports).map(([k, r]) => [k, r.intervals])) }, round, 1));
+  if (twelve) log(`12 months, not tested yet:\n${tables(twelve.reports)}`);
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: { pack: { type: "string" }, left: { type: "string" }, shares: { type: "string" }, work: { type: "string" }, final: { type: "boolean" } } });
-  if (!values.pack || !values.shares || !values.work) throw new Error("--pack, --shares and --work are needed");
-  if (positionals[0] === "develop") await develop(values.pack, values.left, values.shares, values.work);
-  else throw new Error("commands: develop");
+  const { pack, left, shares, work } = values;
+  if (!pack || !shares || !work) throw new Error("--pack, --shares and --work are needed");
+  const command = positionals[0];
+  if (command === "develop") await develop(pack, left, shares, work);
+  else if (command === "develop2") await develop2(pack, left, shares, work);
+  else if (command === "rehearse" || command === "final") await last(pack, left, shares, work, values.final === true, command === "rehearse");
+  else throw new Error("commands: develop, develop2, rehearse, final");
 }
-void crypto;

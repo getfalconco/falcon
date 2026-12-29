@@ -8,11 +8,11 @@ import type { Shares } from "../src/buyback.ts";
 import { sessions } from "../src/calendar.ts";
 import { cutAt, printed, withOutside, type Market } from "../src/market.ts";
 import { layOut, type PriceRow } from "../src/pack.ts";
-import { figureFeatures, insidersOf, moved, ranksOf, reactionOf, ridge, shiftOf, type Weights } from "../src/projection-v2.ts";
-import { below, freeze, freezeDay, hashOf, movesOf, ownWidth, plain, pulled, reasonFor, run, usualWidths, type Inputs, type Params } from "../src/projection.ts";
+import { FEATURES, figureFeatures, insidersOf, moved, ranksOf, reactionOf, ridge, shiftOf, type Weights } from "../src/projection-v2.ts";
+import { below, freeze, freezeDay, hashOf, movesOf, ownWidth, plain, pulled, run, SIZES, usualWidths, type Inputs, type Params } from "../src/projection.ts";
 import { rateBefore, ratesIn } from "../src/treasury.ts";
 import { checkDays, openFinal, openPeriod, startDays } from "../scripts/projection/guard.ts";
-import { buildRows, dice, interval, leftOut, lossesOf, measure, outcomeOf, pinball, pointsOf, saidByB, shapeOf, type Row } from "../scripts/projection/study.ts";
+import { buildRows, dice, fitV2, interval, judge, leftOut, lossesOf, measure, outcomeOf, pinball, pointsOf, saidByA, saidByB, saidByV1, shapeOf, TRIED, type Row } from "../scripts/projection/study.ts";
 
 // Invented prices of invented companies.
 const DAYS = sessions("2024-07-01", "2026-03-31");
@@ -214,6 +214,18 @@ describe("projection, the test itself", () => {
     }
   });
 
+  it("counts a year after the start days of the development period only once the final period is open", () => {
+    const m = marketOf([{ cik: 1 }, { cik: 2, to: DAYS.indexOf("2025-11-03") }, ...others]);
+    const opened = { commit: "c", at: "now" };
+    assert.equal(openPeriod(m, opened).days[0], "2026-01-05");
+    const { rows } = buildRows(m, ["2025-01-06"], shares, rates, null, opened, true);
+    assert.ok(rows.every((r) => r.y3 !== null && r.y12 !== null));
+    const v1 = { ...params, compared: { a: [-2, -1, 0, 1, 2], b: [-2, -1, 0, 1, 2] } };
+    assert.equal(judge(rows, { v1, v2: null }, 252)!.reports["(a)"]!.all.n, rows.length);
+    // With the data of the development period that day has no year yet.
+    assert.ok(buildRows(openPeriod(m, null).market, ["2025-01-06"], shares, rates, null, null, true).rows.every((r) => r.y12 === null));
+  });
+
   it("measures ranges and loss, and draws whole months", () => {
     const next = dice(3);
     const rows = Array.from({ length: 6000 }, (_, i) => ({ month: `2025-0${1 + (i % 9)}`, plain: 0.02, size: "small" })) as unknown as Row[];
@@ -267,6 +279,49 @@ describe("projection, version 2", () => {
     assert.equal(reactionOf([450], closes, moves, [0, 0, 0, 0], 0.01), null);
   });
 
+  it("asks for figures as of the close of the start day, and nothing that is filed later moves a rank", () => {
+    const m = marketOf([{ cik: 1 }, ...others]);
+    const closes = DAYS.map((d) => Date.parse(`${d}T21:00:00Z`) / 1000);
+    const at = closes[D]!;
+    const row = (late: number) => {
+      const extra = {
+        // A report from before the day, and one with a wrong value from one second after its close.
+        financials: (cik: number, now: number) => ({ sales: now >= at + 1 ? late : 100 + cik, salesBefore: 100, operatingIncome: 1, operatingIncomeBefore: 1, netIncome: cik === 1 ? 5 : null, cash: 1, debt: 2 }),
+        bought: new Map([[1, [{ at: at - 9, value: 1e6 }, { at: at + 1, value: late }]]]),
+        releases: new Map([[1, [closes[D - 20]! - 9, at + 1]]]), closes, gone: new Set<number>(),
+      };
+      return buildRows(m, [DAYS[D]!], shares, rates, extra, null).rows.find((r) => r.cik === 1)!.ranks;
+    };
+    assert.deepEqual(row(1), row(1e12));
+    // Only company 1 has a market value: its sales grew least of all.
+    assert.equal(row(1)[2], -0.5);
+  });
+
+  it("finds a feature that matters, and the verdict lets it replace version 1 only when it is clearly better", () => {
+    const next = dice(11);
+    const noise = () => next() + next() + next() + next() - 2;
+    const rows = Array.from({ length: 9000 }, (_, i) => {
+      // Half of them move three times as much as the others.
+      const daily = i % 2 ? 0.03 : 0.01;
+      const own = new Float64Array(TRIED.length).fill(daily);
+      return { cik: i, day: i % 36, month: `2025-0${1 + Math.floor((i % 36) / 4)}`, size: SIZES[(i >> 1) % 4]!, sector: "Energy", n: 252, own, usual: own, plain: daily * (1 + (i % 3)), average: 0.03, beta: 1, rate3: 0.04, rate12: 0.04, y3: 0, y12: null, early: false, gone: false, ranks: FEATURES.map(() => next() - 0.5) } satisfies Row;
+    });
+    const y = rows.map((r) => r.own[0]! * Math.sqrt(63) * (0.8 * r.ranks[0]! + noise()));
+    rows.forEach((r, i) => ((r as Row).y3 = y[i]!));
+    const chosen = { ...params, middle: "close" as const };
+    const one = saidByV1(rows, chosen);
+    const fit = fitV2(rows, y, one, false);
+    assert.ok(Math.abs(fit.weights.trend - 0.8) < 0.1 && Math.abs(fit.weights.valuation) < 0.1);
+    const v1 = { ...chosen, shape: { all: shapeOf(y, one, () => true) }, compared: { a: shapeOf(y, saidByA(rows), () => true, [0.1, 0.25, 0.5, 0.75, 0.9]), b: shapeOf(y, saidByB(rows), () => true, [0.1, 0.25, 0.5, 0.75, 0.9]) } };
+    const good = judge(rows, { v1, v2: fit.weights }, 63)!;
+    assert.equal(good.v1.passed, true);
+    assert.equal(good.v2!.replaces, true);
+    assert.equal(judge(rows, { v1, v2: { ...fit.weights, trend: 0 } }, 63)!.v2!.replaces, false);
+    // Ranges that are half as wide hold too little: failed, whatever the loss.
+    assert.equal(judge(rows, { v1: { ...v1, shape: { all: v1.shape.all.map((z) => z / 2) } }, v2: null }, 63)!.v1.passed, false);
+    assert.equal(judge(rows, { v1, v2: null }, 252), null);
+  });
+
   it("ranks with ties, and finds weights that a penalty makes smaller", () => {
     assert.deepEqual(ranksOf([3, 1, null, 2]), [0.5, -0.5, 0, 0]);
     assert.deepEqual(ranksOf([0, 0, 0, 1]), [-0.16666666666666669, -0.16666666666666669, -0.16666666666666669, 0.5]);
@@ -287,4 +342,3 @@ describe("Treasury rates", () => {
     assert.equal(rateBefore(r, "2025-02-03"), null);
   });
 });
-void reasonFor;

@@ -5,8 +5,8 @@
 
 import type { Shares } from "../../src/buyback.ts";
 import { printed, splitsBetween, type Firm, type Market } from "../../src/market.ts";
-import { betaOf, freeze, LEVELS, middleMove, movesOf, ownWidth, pulled, reasonFor, sizeOn, SIZES, usualWidths, type Params, type Reason, type Size } from "../../src/projection.ts";
-import { FEATURES, figureFeatures, insidersOf, ranksOf, reactionOf, trendOf, type Financials, type Trades } from "../../src/projection-v2.ts";
+import { betaOf, freeze, LEVELS, middleMove, movesOf, ownWidth, pulled, reasonFor, shapeFor, sizeOn, SIZES, usualWidths, type Params, type Reason, type Size } from "../../src/projection.ts";
+import { FEATURES, figureFeatures, insidersOf, ranksOf, reactionOf, ridge, shiftOf, trendOf, type Financials, type Trades, type Weights } from "../../src/projection-v2.ts";
 import type { Rates } from "../../src/treasury.ts";
 import { checkDays, type Opened } from "./guard.ts";
 
@@ -234,4 +234,69 @@ export function verdictOn(v1: Report, a: Report, b: Report): { rule: string; kep
     { rule: "pinball loss below (a)", kept: v1.all.loss < a.all.loss },
     { rule: "pinball loss not above (b)", kept: v1.all.loss <= b.all.loss },
   ];
+}
+
+/* ------------------------------------------------------------------ version 2 */
+
+export const PENALTIES = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1];
+/** Months of start days this far apart share no outcome. */
+const APART = 4;
+const monthOf = (r: Pick<Row, "month">) => Number(r.month.slice(0, 4)) * 12 + Number(r.month.slice(5));
+const weightsFrom = (b: readonly number[]) => Object.fromEntries(FEATURES.map((f, k) => [f, b[k]!])) as Weights;
+const ranksIn = (r: Row) => Object.fromEntries(FEATURES.map((f, k) => [f, r.ranks[k]!]));
+/** Version 1 with its middle moved by the weights. */
+export const saidByV2 = (rows: readonly Row[], one: Said, weights: (row: number) => Weights): Said => ({ width: one.width, middle: Float64Array.from(rows, (r, i) => one.middle[i]! + one.width[i]! * shiftOf(weights(i), ranksIn(r))) });
+
+/** Section 9 of the plan: the penalty on months whose outcomes the fit has not seen, then the weights on all of them. */
+export function fitV2(rows: readonly Row[], y: readonly number[], one: Said, bySize: boolean) {
+  const x = Float64Array.from(rows.flatMap((r) => r.ranks));
+  const z = rows.map((_, i) => (y[i]! - one.middle[i]!) / one.width[i]!);
+  const days = new Map<number, { sum: number; n: number }>();
+  rows.forEach((r, i) => {
+    const d = days.get(r.day) ?? { sum: 0, n: 0 };
+    d.sum += z[i]!;
+    d.n++;
+    days.set(r.day, d);
+  });
+  const target = z.map((v, i) => v - days.get(rows[i]!.day)!.sum / days.get(rows[i]!.day)!.n);
+  const months = [...new Set(rows.map((r) => r.month))];
+  // The shape is version 1's: only the middle moves.
+  const base = leftOut(rows, y, one, bySize);
+  const tried = PENALTIES.map((penalty) => {
+    const fitted = new Map(months.map((m) => [m, weightsFrom(ridge(x, target, FEATURES.length, penalty, (i) => Math.abs(monthOf(rows[i]!) - monthOf({ month: m })) >= APART))]));
+    const said = saidByV2(rows, one, (i) => fitted.get(rows[i]!.month)!);
+    const points = base.map((q, k) => q + said.middle[Math.floor(k / 5)]! - one.middle[Math.floor(k / 5)]!);
+    return { penalty, points, loss: report(rows, y, points).all.loss };
+  });
+  const best = tried.reduce((a, b) => (b.loss < a.loss ? b : a));
+  return { tried: tried.map(({ penalty, loss }) => ({ penalty, loss })), penalty: best.penalty, points: best.points, one: base, weights: weightsFrom(ridge(x, target, FEATURES.length, best.penalty)) };
+}
+
+/* ------------------------------------------------------------------ the final test */
+
+export type Frozen = { v1: Params & { /** The five points of the shapes of (a) and (b). */ compared: { a: number[]; b: number[] } }; v2: Weights | null };
+const FIVE = LEVELS.map((q) => Math.round(q * 100) - 1);
+
+/** Every method with what was frozen, and what the plan makes of it. Nothing is fitted here. */
+export function judge(all: readonly Row[], frozen: Frozen, sessions: 63 | 252) {
+  const of = (r: Row) => (sessions === 63 ? r.y3 : r.y12);
+  const rows = all.filter((r) => of(r) !== null);
+  if (!rows.length) return null;
+  const y = rows.map((r) => of(r)!);
+  const five = new Map(SIZES.map((s) => [s, ((shape) => FIVE.map((k) => shape[k]!))(shapeFor(frozen.v1.shape, s))]));
+  const own = (i: number) => five.get(rows[i]!.size)!;
+  const said = saidByV1(rows, frozen.v1, sessions);
+  const v1 = report(rows, y, pointsOf(said, own));
+  const a = report(rows, y, pointsOf(saidByA(rows, sessions), () => frozen.v1.compared.a));
+  const b = report(rows, y, pointsOf(saidByB(rows, sessions), () => frozen.v1.compared.b));
+  const v2 = frozen.v2 && report(rows, y, pointsOf(saidByV2(rows, said, () => frozen.v2!), own));
+  const against = (p: Report, q: Report) => ({ difference: p.all.loss - q.all.loss, interval: interval(rows, (i) => p.losses[i]! - q.losses[i]!) });
+  const [one, two] = [verdictOn(v1, a, b), v2 && verdictOn(v2, a, b)];
+  const gain = v2 && against(v2, v1);
+  return {
+    reports: { "Version 1": v1, ...(v2 ? { "Version 2": v2 } : {}), "(a)": a, "(b)": b } as Record<string, Report>,
+    v1AgainstA: against(v1, a), v1AgainstB: against(v1, b), v2AgainstV1: gain,
+    v1: { rules: one, passed: one.every((r) => r.kept) },
+    v2: two && gain && { rules: two, replaces: two.every((r) => r.kept) && gain.difference < 0 && gain.interval[1] < 0 },
+  };
 }
