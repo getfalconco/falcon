@@ -7,18 +7,20 @@ export type Range = (typeof RANGES)[number];
 /** What the portfolio was worth at the close of a trading day. */
 export type DayValue = { date: string; value: number };
 
+/** The same date some months earlier. A month without that day, like February 31, ends on its last one. */
+export function monthsBefore(day: string, months: number): string {
+  const from = new Date(`${day}T00:00:00Z`);
+  const date = from.getUTCDate();
+  from.setUTCMonth(from.getUTCMonth() - months);
+  if (from.getUTCDate() !== date) from.setUTCDate(0);
+  return from.toISOString().slice(0, 10);
+}
+
 /** The days of a range, oldest first. It begins on the same date a week or some months earlier, or on the next trading day; with a shorter history, on the first day there is. */
 export function daysIn(range: Range, days: DayValue[]): DayValue[] {
   if (range === "All" || days.length === 0) return days;
-  const from = new Date(days[days.length - 1].date);
-  if (range === "1W") from.setUTCDate(from.getUTCDate() - 7);
-  else {
-    const day = from.getUTCDate();
-    from.setUTCMonth(from.getUTCMonth() - { "1M": 1, "6M": 6 }[range]);
-    // A month without that day, like February 31, ends on its last one.
-    if (from.getUTCDate() !== day) from.setUTCDate(0);
-  }
-  const first = from.toISOString().slice(0, 10);
+  const last = days[days.length - 1].date;
+  const first = range === "1W" ? new Date(Date.parse(last) - 7 * 86_400_000).toISOString().slice(0, 10) : monthsBefore(last, { "1M": 1, "6M": 6 }[range]);
   return days.filter((d) => d.date >= first);
 }
 
