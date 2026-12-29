@@ -5,7 +5,6 @@ import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import PlusSignIcon from "@hugeicons/core-free-icons/PlusSignIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState } from "react";
-import { Notes } from "../StatsStrip";
 import shared from "../portfolio.module.css";
 import { track } from "../usage/track";
 import Dialog from "./Dialog";
@@ -198,7 +197,7 @@ export default function List({ keeper }: { keeper: Keeper }) {
         {!none && (
           <div className={styles.about}>
             <span className={shared.label}>
-              <Notes texts={["Virtual money"]} />
+              <span className={shared.note}>Virtual money</span>
             </span>
             <p>
               {DISCLAIMER} {data && `${period(data)}, for ${data.companies.toLocaleString("en-US")} US companies.`}

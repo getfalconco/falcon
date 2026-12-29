@@ -4,8 +4,6 @@
  * the start of the portfolio is ever taken from here. The rest of the row is older than the workflows and stays as it is.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { SCHEMA_VERSION } from "./demo-portfolio";
-import { firstDemoPortfolio } from "./sample-trades";
 import { shown } from "./workflows/follow";
 import { readPeriodOnly, type Correction, type Period } from "./workflows/model";
 import { fitting } from "./workflows/saved";
@@ -13,6 +11,8 @@ import type { Together } from "./workflows/together";
 import { corrected } from "./workflows/words";
 
 const TABLE = "demo_portfolios";
+/** What a new row has in its older columns, which nothing reads: no money and no trades. */
+const OLDER = { schema_version: 2, data: { startingCash: 0, startDate: "2026-06-22", signals: [] } };
 /** Changed trades that one correction names. */
 const NAMED = 5;
 
@@ -39,7 +39,7 @@ export async function saveShown(db: SupabaseClient, userId: string, { period, ro
   const data = fitting(period);
   const { error } =
     row === null
-      ? await db.from(TABLE).upsert({ user_id: userId, schema_version: SCHEMA_VERSION, data: await firstDemoPortfolio(), shown: data }, { onConflict: "user_id", ignoreDuplicates: true })
+      ? await db.from(TABLE).upsert({ user_id: userId, ...OLDER, shown: data }, { onConflict: "user_id", ignoreDuplicates: true })
       : await db.from(TABLE).update({ shown: data }).eq("user_id", userId).eq("updated_at", row);
   if (error) throw new Error(`Could not save what was shown (${error.code})`);
 }
