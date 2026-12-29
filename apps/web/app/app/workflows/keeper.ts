@@ -29,17 +29,17 @@ export type Ask = (request: Request, user: string) => Promise<Reply & { at: numb
 const OUTLIVES = 60_000;
 const WAIT = 20_000;
 
-/** Asks the server. Whatever is no answer of the route counts as no connection, and is tried again. */
-export const askServer: Ask = async (request, user) => {
+/** Asks the server. Whatever is no answer of the route counts as no connection, and is tried again. The other pages show what the workflows did: they hear of it. */
+export const askServer: Ask = (request, user) => (request.do === "shown" ? send(request, user) : savedNow(() => send(request, user)));
+
+const send: Ask = async (request, user) => {
   const body = JSON.stringify({ ...request, user });
-  const send = (keepalive: boolean) => fetch("/workflows/save", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive, signal: AbortSignal.timeout(WAIT) });
+  const post = (keepalive: boolean) => fetch("/workflows/save", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive, signal: AbortSignal.timeout(WAIT) });
   // The browser refuses the first way when several of them are long together.
-  const response = await (new Blob([body]).size < OUTLIVES ? send(true).catch(() => send(false)) : send(false)).catch(() => null);
+  const response = await (new Blob([body]).size < OUTLIVES ? post(true).catch(() => post(false)) : post(false)).catch(() => null);
   if (response?.status === 401) throw new NotSaved("signed-out");
   const reply = response?.ok ? await response.json().catch(() => null) : null;
   if (!reply) throw new NotSaved("offline");
-  // The other pages show what the workflows did.
-  if (request.do !== "shown") savedNow();
   return reply;
 };
 

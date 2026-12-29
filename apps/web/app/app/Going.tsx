@@ -1,10 +1,10 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition, type MouseEvent, type ReactNode, type UIEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useTransition, type MouseEvent, type ReactNode, type UIEvent } from "react";
 import Shapes from "./Shapes";
 import styles from "./app.module.css";
-import { onSaved, takeSaved } from "./saved-now";
+import { isSaving, onSaved, takeSaved } from "./saved-now";
 
 /** `at`: the address that is open or was clicked last, `going`: it is on its way. `go` opens one: from a part of the page that is no longer shown it does nothing. */
 const Context = createContext<{ at: string; going: boolean; go: (href: string, from?: Element | null) => void; arrive: () => void }>({ at: "/", going: false, go: () => {}, arrive: () => {} });
@@ -31,6 +31,8 @@ export default function Going({ rail, topBar, children }: { rail: ReactNode; top
   /** `anew`: also when it is the page that is open. */
   const [to, setTo] = useState({ path, anew: false });
   const [late, setLate] = useState(false);
+  /** A workflow was still being saved when this page opened: until it is, the page would show what was before. */
+  const [saving, setSaving] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const place = useRef<HTMLDivElement>(null);
   /** The part of the page that a filter or a step changes. */
@@ -73,7 +75,7 @@ export default function Going({ rail, topBar, children }: { rail: ReactNode; top
   /** The page is there, not only its shapes: the focus goes to its title, and on the way back it is as far down as it was. */
   const arrive = useCallback(() => {
     const [page, how] = [place.current?.querySelector("main"), arriving.current];
-    if (!page || !how || place.current!.querySelector("main[data-loading]")) return;
+    if (!page || !how || place.current!.dataset.away || place.current!.querySelector("main[data-loading]")) return;
     arriving.current = null;
     const top = how.back ? tops.current.get(now.current.address) : undefined;
     if (top) scrollerIn(page)?.scrollTo({ top });
@@ -86,11 +88,15 @@ export default function Going({ rail, topBar, children }: { rail: ReactNode; top
     title.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => {
+  // Before the shapes that leave call `arrive`.
+  useLayoutEffect(() => {
     now.current = { path, address };
+  }, [path, address]);
+
+  useEffect(() => {
     if (going) return;
     busy.current?.removeAttribute("data-busy");
-    arrive();
+    if (path === "/workflows" || !isSaving()) arrive();
   }, [going, path, address, arrive]);
 
   useEffect(() => {
@@ -107,8 +113,15 @@ export default function Going({ rail, topBar, children }: { rail: ReactNode; top
   // Saved while another page was already opening: that one may not know of it.
   useEffect(() => {
     const look = () => {
-      if (window.location.pathname !== "/workflows" && takeSaved()) start(() => router.refresh());
+      if (isSaving()) return;
+      setSaving(false);
+      if (window.location.pathname === "/workflows" || !takeSaved()) return;
+      setTo({ path, anew: true });
+      setLate(true);
+      start(() => router.refresh());
     };
+    // Only one that was already on its way: one that fails is tried again and again.
+    setSaving(isSaving());
     look();
     return onSaved(look);
   }, [path, router]);
@@ -124,7 +137,7 @@ export default function Going({ rail, topBar, children }: { rail: ReactNode; top
     const page = place.current!.querySelector("main:not([data-loading])");
     if (page && !going && e.target === scrollerIn(page)) tops.current.set(now.current.address, (e.target as Element).scrollTop);
   };
-  const waiting = going && late && (to.anew || to.path !== path);
+  const waiting = (going && late && (to.anew || to.path !== path)) || (saving && path !== "/workflows");
   return (
     <Context.Provider value={{ at: going ? to.path : path, going, go, arrive }}>
       <div className={styles.app} onClickCapture={onClick}>
@@ -133,7 +146,7 @@ export default function Going({ rail, topBar, children }: { rail: ReactNode; top
         <div ref={place} className={styles.place} data-away={waiting || undefined} onScrollCapture={onScroll}>
           {children}
         </div>
-        {waiting && <Shapes path={to.path} />}
+        {waiting && <Shapes path={going ? to.path : path} />}
       </div>
     </Context.Provider>
   );
