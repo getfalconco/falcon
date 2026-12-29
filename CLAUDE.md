@@ -99,7 +99,8 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   never add an update or a delete. They are counted as one more `Time` with `hand` in the same `together()` as the workflows (`tradesOf` in
   `my-portfolio.ts` is what every page counts from), so there is one set of rules, and each wish that was not carried out has one `StopCode`.
   Falcon only tells that what would prove it wrong has happened (`wrong.ts`), it never closes. The reason is the user's own: never into a
-  log, a message, a usage event or `/data/testers`. Without the tables nothing of it is shown.
+  log, a message, a usage event or `/data/testers`. All of it, also the positions "By you", is only for whoever `maySeePrices` lets in and needs the
+  tables: for everybody else it is a 404 or absent, and rows from before are kept and not counted.
 - Followed companies (`app/app/follow`, table `demo_follows`): by SEC's number, never by ticker, 100 at most, which the
   database counts. `<Follow>` is the one button; it needs `known` from `myFollows()`, which is null while the table is not
   there: then nothing about following is shown. "Mine" on the Events page is what is followed and what `myHeldCiks` says.

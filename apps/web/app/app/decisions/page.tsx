@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { maySeePrices } from "@/lib/auth/price-views";
 import { requireUser } from "@/lib/auth/server";
 import { read as readAny } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
@@ -10,7 +12,7 @@ import { SawError } from "../usage/Usage";
 import Decisions from "./Decisions";
 import { loadMyDecisions } from "./my-decisions";
 
-/** Trades that somebody decided on by hand, each with its reason and what came of it, served at app.getfalcon.co/decisions (middleware.ts). */
+/** Trades that somebody decided on by hand, each with its reason and what came of it, served at app.getfalcon.co/decisions (middleware.ts). Only for who may see what is worked out from prices. */
 export const metadata: Metadata = {
   title: "Falcon",
   robots: { index: false, follow: false },
@@ -31,7 +33,7 @@ async function Content() {
 }
 
 export default async function DecisionsPage() {
-  await requireUser();
+  if (!maySeePrices(await requireUser(), process.env)) notFound();
   return (
     <main className={app.canvas}>
       <div className={shared.head}>

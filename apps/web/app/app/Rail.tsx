@@ -21,7 +21,7 @@ const PAGES = [
   { name: "Portfolio", href: "/", icon: MoneyBag02Icon },
   { name: "Events", href: "/events", icon: News01Icon },
   { name: "Workflows", href: "/workflows", icon: WorkflowSquare03Icon },
-  // Only where the database has the tables for them.
+  // Only for who may see what is worked out from prices, and where the database has the tables for them.
   { name: "Your decisions", href: "/decisions", icon: BalanceScaleIcon, needs: "decisions" },
   { name: "Data", href: "/data", icon: Database01Icon, needs: "owner" },
 ] as const;

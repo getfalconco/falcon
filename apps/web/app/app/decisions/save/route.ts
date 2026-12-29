@@ -2,7 +2,8 @@
  * Keeps a trade by hand, and what may be added to one afterwards: POST { do }. Whose it is comes from the session alone,
  * and every moment from the database. The answers are fixed words: what somebody wrote goes to the database and nowhere else.
  */
-import { requireUser, serverClient } from "@/lib/auth/server";
+import { maySeePrices } from "@/lib/auth/price-views";
+import { currentUser, requireUser, serverClient } from "@/lib/auth/server";
 import { read } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
 import { guarded } from "../../data/read";
@@ -24,6 +25,9 @@ const no = (problem: string) => answer(409, { problem });
 const done = (ok: boolean, problem: string) => (ok ? answer(200, {}) : no(problem));
 
 export async function POST(request: Request): Promise<Response> {
+  // For everybody else there is nothing here, whatever was sent.
+  const user = await currentUser();
+  if (user && user !== "unknown" && !maySeePrices(user, process.env)) return answer(404, { problem: "Not found" });
   const sent = await readPost(request, MOST_BYTES);
   if (sent instanceof Response) return sent;
   const { do: what, id, held, text } = sent.value;

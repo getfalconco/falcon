@@ -1,4 +1,5 @@
 import "server-only";
+import { maySeePrices } from "@/lib/auth/price-views";
 import { requireUser, serverClient } from "@/lib/auth/server";
 import type { Query } from "@/lib/falcon/db";
 import { report } from "@/lib/report";
@@ -15,8 +16,9 @@ import { asks, fateOf, shownOf } from "./view";
 /** Once they are there they stay. Until then they are looked for once a minute at most. */
 let found: { there: boolean; at: number } | null = null;
 const AGAIN = 60_000;
-/** Whether a trade can be decided on by hand: only when the database has the tables for it. Never an error. */
-export async function decisionsAreThere(): Promise<boolean> {
+/** Whether this user can decide on a trade by hand: only who may see what is worked out from prices, and when the database has the tables for it. Never an error. */
+export async function decisionsAreFor(user: Parameters<typeof maySeePrices>[0]): Promise<boolean> {
+  if (!maySeePrices(user, process.env)) return false;
   if (found && (found.there || Date.now() - found.at < AGAIN)) return found.there;
   const there = await areThere(serverClient()).catch((e) => report("Looking for the decisions", e));
   if (there !== null) found = { there, at: Date.now() };
@@ -24,13 +26,13 @@ export async function decisionsAreThere(): Promise<boolean> {
 }
 
 async function countMine() {
-  const { id } = await requireUser();
-  const [{ decisions, timesIn }, pack] = await Promise.all([tradesOf(serverClient(), id), packOrFail()]);
+  const user = await requireUser();
+  const [{ decisions, timesIn }, pack] = await Promise.all([tradesOf(serverClient(), user), packOrFail()]);
   const times = timesIn(pack);
-  return { decisions, pack, times, count: times.length > 0 ? await countTogether(id, times, pack) : null };
+  return { decisions, pack, times, count: times.length > 0 ? await countTogether(user.id, times, pack) : null };
 }
 
-/** All decisions of the signed-in user with what came of them, counted now. Null while there is no table for them. */
+/** All decisions of the signed-in user with what came of them, counted now. Null while there is no table for them, and for whom there are none. */
 export async function loadMyDecisions(query: Query, now = Date.now()): Promise<{ shown: Shown[]; summary: Summary } | null> {
   const { decisions, pack, times, count } = await countMine();
   if (!decisions) return null;

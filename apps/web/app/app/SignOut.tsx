@@ -13,7 +13,7 @@ const Account = createContext({ email: "", owner: false, prices: false, decision
 /**
  * Who is signed in. `owner` only decides what the rail shows; the owner's pages check for themselves on the server.
  * `prices`: whether pages may ask for what is worked out from prices (lib/auth/price-views.ts); the answers decide it anew.
- * `decisions`: whether trades can be decided on by hand (decisions/my-decisions.ts).
+ * `decisions`: whether this user can decide on trades by hand (decisions/my-decisions.ts).
  * `isNew`: the first days of an account (Welcome.tsx).
  */
 export const useAccount = () => useContext(Account);

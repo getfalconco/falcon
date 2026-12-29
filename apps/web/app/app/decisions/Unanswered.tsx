@@ -4,7 +4,6 @@ import { plural } from "../workflows/words";
 
 /** On the Portfolio page: trades by hand that have ended and still ask whether their reason held. */
 export default function Unanswered({ count }: { count: number }) {
-  if (count === 0) return null;
   return (
     <div className={`${overview.panel} ${overview.corrections}`} role="note">
       <p>

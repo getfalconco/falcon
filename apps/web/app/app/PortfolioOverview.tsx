@@ -57,7 +57,7 @@ export default function PortfolioOverview({ portfolio, analyst, following }: Pro
         </div>
         <PerformanceChart key={range} days={days} notes={portfolio.notes[range]} openings={openings} picked={picked} onPick={setPicked} />
       </section>
-      <Unanswered count={portfolio.unanswered} />
+      {portfolio.unanswered && <Unanswered count={portfolio.unanswered} />}
       <Cards portfolio={portfolio} analyst={analyst} onOpen={setOpen} />
       <Positions positions={positions} lines={portfolio.lines} picked={picked} onPick={setPicked} onOpen={setOpen} />
       {following}

@@ -98,8 +98,8 @@ export type Overview = {
   next: string | null;
   /** What was shown before and is different now, in words, the newest first. */
   corrected: string[];
-  /** Trades by hand that have ended and still ask whether their reason held. */
-  unanswered: number;
+  /** Trades by hand that have ended and still ask whether their reason held, when there are any. */
+  unanswered?: number;
 };
 
 const LINE_DAYS = 90;
@@ -113,7 +113,7 @@ export const tenth = (n: number) => Math.round(n * 1000) / 1000;
 export const emptyOverview = (now = new Date().toISOString()): Overview => ({
   ...{ value: RULES.startCash, lastDay: 0, cash: RULES.startCash, invested: { long: 0, short: 0 }, days: [], positions: [], lines: false },
   ...{ said: [], cards: [], notes: notesFor([], []), sources: { total: 0, parts: [], without: null } },
-  ...{ closed: [], closedCount: 0, passed: [], passedCount: 0, coming: { day: null, signals: [] }, waiting: [], next: firstNewDay(now), corrected: [], unanswered: 0 },
+  ...{ closed: [], closedCount: 0, passed: [], passedCount: 0, coming: { day: null, signals: [] }, waiting: [], next: firstNewDay(now), corrected: [] },
 });
 
 /** "It would have opened about 3 trades a month in the last year": from its own count on past days, never a promise. */
@@ -138,7 +138,7 @@ export const endOf = ({ note }: Position) => note.replace(/\. Counted at \$.*$/,
 /** The open at which it should end: sooner when something ends it, and at the next one when there was no opening price. */
 export const endsAt = ({ opened, box, due }: Position, end: number) => Math.max(end, Math.min(due, opened + box.days));
 
-export function overviewOf({ times, pack, count, rates, corrected, owner, now, proofs = new Map(), unanswered = 0 }: Counted): Overview {
+export function overviewOf({ times, pack, count, rates, corrected, owner, now, proofs = new Map(), unanswered }: Counted): Overview {
   const { days, tickers, names } = pack;
   const sessions = pack.sessions ?? days;
   const { from, end, values } = count;
@@ -205,7 +205,7 @@ export function overviewOf({ times, pack, count, rates, corrected, owner, now, p
     coming: { day: sessions[end] ?? null, signals: count.coming.map((c, i) => of(c.time, c.event, c.short, `coming ${i}`)) },
     waiting: on.map((t) => ({ id: t.workflow, name: t.name, waits: t.flow.boxes.flatMap((b) => (b.kind === "event" ? [readOut(sentenceOf(b, { offer: pack.offer }))] : [])), rate: rateIn(t.flow, rates.get(t)) })),
     next: firstNewDay(now),
-    ...{ corrected, unanswered },
+    ...{ corrected, ...(unanswered && { unanswered }) },
   };
 }
 
