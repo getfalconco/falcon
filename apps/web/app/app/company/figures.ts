@@ -69,7 +69,8 @@ export const isOld = (f: Financials, day: string) => {
   return end === null || Date.parse(day) - Date.parse(end) > (f.foreign ? OLD_YEARLY : OLD_DAYS) * DAY;
 };
 
-const told = (r: Row | null): Told | null => r && { value: r.value, url: r.url, ...(r.worked && { worked: true as const }) };
+/** A year of free cash flow is one line less another of the same report, which the page says in words: only its quarters are marked. */
+const told = (r: Row | null): Told | null => r && { value: r.value, url: r.url, ...(r.worked && !(r.figure === "freeCash" && r.months === 12) && { worked: true as const }) };
 
 function table(f: Financials, months: 3 | 12, count: number): Period[] {
   const newest = months === 3 ? newestEnd(f) : newestYear(f);

@@ -71,7 +71,6 @@ async function Content({ params, searchParams }: Props) {
     <Company
       data={shownNow}
       shown={shown}
-      today={today}
       buttons={here && <Follow {...here} atEnd />}
       valuation={
         prices &&

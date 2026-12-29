@@ -532,6 +532,7 @@
 }
 
 .bars figcaption b {
+  font-weight: 600;
   font-size: 14.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -597,6 +598,13 @@
 
 .key {
   margin-bottom: 14px;
+}
+
+/* Nothing to show is one line, not a hole. */
+.page .none {
+  max-width: 860px;
+  padding: 12px 14px;
+  text-align: left;
 }
 
 .toFiling {

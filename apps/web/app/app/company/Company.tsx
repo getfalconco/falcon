@@ -17,7 +17,7 @@ import type { CompanyRecords } from "../workflows/pack-files";
 import FanChart from "./FanChart";
 import Financials from "./Financials";
 import PriceChart from "./PriceChart";
-import { price } from "./bars";
+import { endName, price } from "./bars";
 import styles from "./company.module.css";
 import type { CompanyData, Prices, Shown } from "./load";
 import { Empty, Note } from "./parts";
@@ -171,25 +171,25 @@ function Buybacks({ rows, from, through }: { rows: CompanyRecords["buybacks"]; f
   );
 }
 
-function Sheet({ sheet, through, today }: { sheet: CompanyRecords["sheet"]; through: string | null; today: string }) {
+function DebtAndCash({ sheet: { newest, through } }: { sheet: CompanyData["sheet"] }) {
   if (!through) return <Empty>{NOT_THERE}</Empty>;
-  if (!sheet) return <Empty>Not known: no yearly or quarterly report was found up to {fullDate(through)}.</Empty>;
-  const { debt, cash, currency } = sheet;
-  const amount = (n: number | null) => (n === null ? <td>Not known</td> : <Num>{money(n, currency)}</Num>);
+  if (!newest) return <Empty>Not known: no yearly or quarterly report was found up to {fullDate(through)}.</Empty>;
+  const { debt, cash, currency } = newest;
+  const amount = (n: number | null) => (n === null ? <td className={styles.unknown}>Not known</td> : <Num>{money(n, currency)}</Num>);
   return (
     <>
       <Table label="Debt and cash" columns={SHEET}>
         <tr>
-          <Head>{fullDate(sheet.end)}</Head>
+          <Head>{endName(newest.end)}</Head>
           {amount(debt)}
           {amount(cash)}
-          <When>{dateOf(sheet.at)}</When>
-          <Source url={sheet.url} />
+          <When>{dateOf(newest.at)}</When>
+          <Source url={newest.url} />
         </tr>
       </Table>
       <Note>
-        {today > sheet.until && "This report is old, and Falcon has no newer one. "}
-        {(debt === null || cash === null) && "Not known: the report leaves it open or could not be read. For banks and insurers it is never read. "}
+        {newest.old && "This report is old, and Falcon has no newer one. "}
+        {(debt === null || cash === null) && "Not known: the report leaves it open or could not be read. For banks and insurers debt is never read. "}
         Debt is loans, notes and bonds, without most leases. Cash is without short-term investments. As first filed, reports up to {fullDate(through)}.
       </Note>
     </>
@@ -290,7 +290,7 @@ function Results({ results, prices }: { results: CompanyData["results"]; prices?
         <Empty>No results filed on form 8-K since July 2024. Foreign companies use another form.</Empty>
       ) : (
         <>
-          <Table label="Results" columns={prices ? [RESULTS[0], { name: "Share moved", width: 180 }, RESULTS[1]] : RESULTS}>
+          <Table label="Results" columns={prices ? [RESULTS[0], { name: "Price moved", width: 180 }, RESULTS[1]] : RESULTS}>
             {releases.map((r, i) => {
               const move = prices?.moves[i];
               const shown = move?.move == null ? null : percent(move.move, { plus: true, decimals: 1 });
@@ -326,8 +326,6 @@ const kindName = (type: string) => (isKind(type) ? KINDS[type].name.toLowerCase(
 type Props = {
   data: CompanyData;
   shown: Shown;
-  /** The day in New York. */
-  today: string;
   /** What can be done with it: Follow. */
   buttons?: ReactNode;
   /** The parts that take longer. Without the right to see prices there is no `valuation`. */
@@ -336,7 +334,7 @@ type Props = {
 };
 
 /** From what is most asked for down to the filings. What comes from prices is only there when `data` has it. */
-export default function Company({ data: { company, out, figures, results, events, records, prices }, shown, today, buttons, valuation, yours }: Props) {
+export default function Company({ data: { company, out, figures, results, events, records, sheet, prices }, shown, buttons, valuation, yours }: Props) {
   const { ticker, name, sector, industry } = company;
   return (
     <>
@@ -373,7 +371,7 @@ export default function Company({ data: { company, out, figures, results, events
                   <>
                     <PriceChart {...prices.chart} name={name} />
                     <Note>
-                      Daily closes, adjusted for splits, not for dividends. A dot is a day with a filing: click it to read it.
+                      Daily closes, adjusted for splits, not for dividends.{prices.chart.marks.length > 0 && " A dot is a day with a filing: click it to read it."}
                       {prices.chart.left.length > 0 && ` Not marked, for there are too many: ${prices.chart.left.map(kindName).join(", ")}.`}
                       {prices.chart.cuts.length > 0 && " Where the line breaks, the prices before and after cannot be compared."}
                     </Note>
@@ -401,7 +399,7 @@ export default function Company({ data: { company, out, figures, results, events
             )}
           </Section>
           {records === null || records === "none" ? (
-            <Section title="Insider trades, buybacks, debt and cash">
+            <Section title="Insider trades and buybacks">
               <Empty>{records ? "Not known: this company is not in the files that Falcon has for them." : "Could not read these right now. Reload the page in a moment."}</Empty>
             </Section>
           ) : (
@@ -412,11 +410,11 @@ export default function Company({ data: { company, out, figures, results, events
               <Section title="Buybacks">
                 <Buybacks rows={records.buybacks} from={records.from.buybacks} through={records.through.buybacks} />
               </Section>
-              <Section title="Debt and cash">
-                <Sheet sheet={records.sheet} through={records.through.sheet} today={today} />
-              </Section>
             </>
           )}
+          <Section title="Debt and cash">
+            <DebtAndCash sheet={sheet} />
+          </Section>
           {yours && <Section title="Yours">{yours}</Section>}
         </div>
       </div>

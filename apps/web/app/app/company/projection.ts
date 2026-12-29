@@ -5,11 +5,11 @@
  * It is a width and not a direction, and the words have to stay that way: no target, nothing that a price "will" do.
  */
 import { newShares, type Splits } from "@/lib/falcon/financials";
-import { fullDate, money } from "../portfolio";
-import type { Points, Projection } from "../projection/read";
-import type { Closes } from "./prices";
 import { monthsBefore } from "../chart-range";
-import { stepOf } from "./bars";
+import { fullDate } from "../portfolio";
+import type { Points, Projection } from "../projection/read";
+import { price, stepOf } from "./bars";
+import type { Closes } from "./prices";
 
 /** What was locked for one company, in the shares of its day. `none`: why there is no projection. */
 export type Locked = Pick<Projection, "day" | "close" | "late" | "months3" | "months12"> | { none: string };
@@ -18,7 +18,6 @@ export type { Points };
 /** The final test of version 2, once and on days it had never seen: research/projection/final.json, projection.test.ts compares. */
 export const TESTED = { half: 0.48, most: 0.79, outcomes: 175_795, better: 0.005 };
 
-const price = (n: number) => money(n, { decimals: n < 1 ? 4 : 2 });
 export const inWords = (when: string, p: Points) => `In ${when}: middle ${price(p.p50)}. Half of the outcomes lie between ${price(p.p25)} and ${price(p.p75)}, 8 of 10 between ${price(p.p10)} and ${price(p.p90)}.`;
 
 /** The same in the shares of the last day of the prices, or null when a split since then is not known. */
@@ -104,7 +103,7 @@ export function fanOf(all: Closes, locked: NonNullable<ReturnType<typeof inToday
 export type Projected = { none: string } | { day: string; late: boolean; words: [string, string]; fan: Fan | null };
 export function projectedOf(locked: Locked | null, all: Closes | null, splits: Splits): Projected {
   if (!locked) return { none: "There is no projection for this company yet. Falcon locks new ones once a week." };
-  if ("none" in locked) return { none: locked.none };
+  if ("none" in locked) return { none: /projection/i.test(locked.none) ? locked.none : `There is no projection. ${locked.none}` };
   const now = inTodaysShares(locked, splits);
   if (!now) return { none: `The projection of ${fullDate(locked.day)} cannot be shown: there was a split since then that Falcon is not sure of.` };
   return { day: locked.day, late: locked.late, words: [inWords("3 months", now.months3), inWords("12 months", now.months12)], fan: all && fanOf(all, now) };

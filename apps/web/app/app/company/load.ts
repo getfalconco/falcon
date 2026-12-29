@@ -21,6 +21,7 @@ import { insiderLine, insidersOf } from "./insiders";
 import { closesOf, lastCloseOf, pricedFacts, type Closes, type LastClose } from "./prices";
 import { projectedOf, type Locked, type Projected } from "./projection";
 import { forecastFor, moveAfter, releasesOf, type Forecast, type Move, type Release } from "./results";
+import { sheetOf, type Sheet } from "./sheet";
 import { standsOut } from "./stands-out";
 import { splitsOf } from "./valuation";
 
@@ -34,8 +35,10 @@ export type CompanyData = {
   results: { next: string | null; releases: Release[] } | null;
   /** Null when the database did not answer. `since`: the first day whose filings were read as they came. */
   events: { groups: EventGroup[]; more: boolean; since: string | null } | null;
+  /** Debt and cash. `through`: the last day whose reports were read, null when the files are not there. */
+  sheet: { newest: Sheet | null; through: string | null };
   /** Null when the files cannot be read, "none" when the company is not in them. `from`: the first day they cover. */
-  records: (CompanyRecords & { from: { insider: string; buybacks: string }; /** The last six months in one line. */ line: string | null }) | "none" | null;
+  records: (Omit<CompanyRecords, "sheet"> & { from: { insider: string; buybacks: string }; /** The last six months in one line. */ line: string | null }) | "none" | null;
   prices?: Prices;
 };
 export type Prices = {
@@ -105,6 +108,7 @@ export async function loadCompany({ ticker, page, today, prices, query, pack, fi
   const own = files && place >= 0 ? files : null;
   const releases = own ? releasesOf(own, place) : [];
   const records = own?.recordsOf(place) ?? null;
+  const sheet = sheetOf(f, records?.sheet ?? null, today);
   const from = (kind: "insider" | "buyback") => own!.periods?.[kind]?.from ?? own!.days[0];
 
   const priced = (): { shown: Prices; facts: ReturnType<typeof pricedFacts> | undefined } => {
@@ -126,11 +130,12 @@ export async function loadCompany({ ticker, page, today, prices, query, pack, fi
   return {
     data: {
       company: { ...company, industry: (INDUSTRIES as Record<string, string>)[sic ?? ""] ?? null },
-      out: standsOut({ today, f, records, filed, ...(facts && { prices: facts }) }),
+      out: standsOut({ today, f, records, sheet, filed, ...(facts && { prices: facts }) }),
       figures: f && figuresOf(f),
       results: files && { next: own && resultsFrom(own, today)(place), releases },
       events,
-      records: !files ? null : !records ? "none" : { ...records, from: { insider: from("insider"), buybacks: from("buyback") }, line: records.through.insider ? insiderLine(insidersOf(records.insider, records.through.insider)) : null },
+      sheet: { newest: sheet, through: f?.through ?? records?.through.sheet ?? null },
+      records: !files ? null : !records ? "none" : { insider: records.insider, buybacks: records.buybacks, through: records.through, from: { insider: from("insider"), buybacks: from("buyback") }, line: records.through.insider ? insiderLine(insidersOf(records.insider, records.through.insider)) : null },
       ...(shown && { prices: shown }),
     },
     later: own && { pack: own, place, f },

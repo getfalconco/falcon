@@ -16,6 +16,7 @@ import type { CompanyRecords } from "../workflows/pack-files";
 import { endName } from "./bars";
 import { currencyOf, isOld, lastOf, twelveMonths } from "./figures";
 import { insidersOf } from "./insiders";
+import type { Sheet } from "./sheet";
 import type { Multiples, Past } from "./valuation";
 
 /** What a rule can look at. `prices` is only there for those who may see what comes from prices. */
@@ -23,6 +24,7 @@ export type Looked = {
   today: string;
   f: Financials | null;
   records: CompanyRecords | null;
+  sheet: Sheet | null;
   /** Its filings of the last months, by the Workflows page's kinds. */
   filed: { type: string; at: number }[];
   prices?: {
@@ -91,8 +93,8 @@ function margins(k: Looked): [now: number, before: number, end: string] | null {
   return now === null || before === null || Math.abs(now) > 1 || Math.abs(before) > 1 ? null : [now, before, sales[0]!.end];
 }
 function sheet(k: Looked) {
-  const s = k.records?.sheet;
-  return s && k.today <= s.until && s.debt !== null && s.cash !== null ? { debt: s.debt, cash: s.cash, currency: s.currency } : null;
+  const s = k.sheet;
+  return s && !s.old && s.debt !== null && s.cash !== null ? { debt: s.debt, cash: s.cash, currency: s.currency } : null;
 }
 const insiders = (k: Looked) => (k.records?.through.insider ? insidersOf(k.records.insider, k.records.through.insider) : null);
 const filedLately = (k: Looked, types: string[]) => k.filed.findLast((e) => types.includes(e.type) && e.at >= Date.parse(monthsBefore(k.today, 3)));

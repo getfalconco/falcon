@@ -135,7 +135,7 @@ export default function Financials({ figures, name }: { figures: Figures; name: 
           {worked && (
             <span>
               <i data-worked />
-              Worked out from two longer periods, marked * below
+              Worked out from other numbers in its filings, marked * below
             </span>
           )}
           {missing && <span>No bar: not known</span>}
@@ -163,7 +163,7 @@ export default function Financials({ figures, name }: { figures: Figures; name: 
       <p className={`${styles.note} ${data.section}`}>
         {figures.note && `${figures.note} `}
         {currency !== "USD" && `The amounts are in ${currency}. `}
-        As the company first filed it. Each number opens its filing. {charts.some((c) => c.name === "Free cash flow") && "Free cash flow is cash from operations less what went into buildings and equipment. "}
+        As the company first filed it. Each number opens its filing. {charts.some((c) => c.name === "Free cash flow") && "Free cash flow is cash from operations less what went into property, equipment and the like, as the company's own line has it. "}
         {charts.some((c) => c.name === "Net margin") && "Net margin is net income as a share of sales."}
       </p>
     </>

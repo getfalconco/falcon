@@ -10,7 +10,7 @@ import type { Multiple, Valuation } from "./valuation";
 import type { Yours } from "./yours";
 
 export const Note = ({ children }: { children: React.ReactNode }) => <p className={styles.note}>{children}</p>;
-export const Empty = ({ children }: { children: React.ReactNode }) => <p className={data.empty}>{children}</p>;
+export const Empty = ({ children }: { children: React.ReactNode }) => <p className={`${data.empty} ${styles.none}`}>{children}</p>;
 
 const NAMES = { profit: { name: "Price to earnings", loss: "No profit" }, sales: { name: "Price to sales", loss: "No sales" }, free: { name: "Price to free cash flow", loss: "None left over" } } as const;
 const times = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: n < 100 ? 1 : 0, maximumFractionDigits: n < 100 ? 1 : 0 });
@@ -65,7 +65,7 @@ export function ValuationTable({ valuation }: { valuation: Valuation }) {
   );
 }
 
-const ASKS: Partial<Record<Rule["rule"], string>> = { size: "how much is traded", move: "how the price moved before", news: "whether the news had it", held: "whether it is held already", volume: "how much is traded", trend: "how the market stands", debt: "its debt and cash" };
+const ASKS: Partial<Record<Rule["rule"], string>> = { size: "how much is traded", move: "how it moved before", news: "whether the news had it", held: "whether it is held already", volume: "how much is traded", trend: "how the market stands", debt: "its debt and cash" };
 const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]);
 
 export function YoursView({ yours: { positions, reacts, on } }: { yours: Yours }) {
@@ -97,7 +97,7 @@ export function YoursView({ yours: { positions, reacts, on } }: { yours: Yours }
       )}
       {reacts.length > 0 ? (
         <>
-          <p>{reacts.length === 1 ? "One of your workflows" : `${reacts.length} of your workflows`} would look at it:</p>
+          <p>{reacts.length === 1 ? "One of your workflows" : `${reacts.length} of your workflows`} would look at it when one of these happens:</p>
           <ul>
             {reacts.map((r) => (
               <li key={r.workflow}>
