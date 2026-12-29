@@ -11,6 +11,7 @@ import { fullDate } from "../portfolio";
 import { closeOf, known as priced } from "../workflows/pack";
 import type { FilesPack } from "../workflows/pack-files";
 import { currencyOf, isOld, twelveMonths } from "./figures";
+import { upTo } from "./reach";
 
 export const BY = { profit: "netIncome", sales: "revenue", free: "freeCash" } as const;
 export type By = keyof typeof BY;
@@ -96,7 +97,8 @@ export function sectorsOf(pack: Pick<FilesPack, "sectors">, all: { place: number
   return Object.fromEntries([...by].filter(([sector]) => sector !== "Unknown").map(([sector, l]) => [sector, { profit: middle(l.profit), sales: middle(l.sales), free: middle(l.free) }]));
 }
 
-export type Valuation = { none: string } | { day: string; sector: string | null; rows: { by: By; now: Multiple; past: Past | null; sector: Middle | null }[] };
+/** `upTo`: the report its twelve months end with, in words. */
+export type Valuation = { none: string } | { day: string; upTo: string; sector: string | null; rows: { by: By; now: Multiple; past: Past | null; sector: Middle | null }[] };
 
 /** What the page shows of it. A lender is only measured by its profit. */
 export function valuationOf(pack: FilesPack, place: number, f: Financials | null, sectors: Sectors | null): Valuation {
@@ -108,5 +110,5 @@ export function valuationOf(pack: FilesPack, place: number, f: Financials | null
   const past = pastOf(pack, place, f!);
   const sector = pack.sectors[place] === "Unknown" ? null : pack.sectors[place];
   const shown: By[] = f!.kind === "lender" ? ["profit"] : ["profit", "sales", "free"];
-  return { day: pack.days[last], sector, rows: shown.map((by) => ({ by, now: now[by], past: past[by], sector: (sector ? sectors?.[sector]?.[by] : null) ?? null })) };
+  return { day: pack.days[last], upTo: upTo(f!, pack.closes[last])!, sector, rows: shown.map((by) => ({ by, now: now[by], past: past[by], sector: (sector ? sectors?.[sector]?.[by] : null) ?? null })) };
 }

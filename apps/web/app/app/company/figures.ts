@@ -14,8 +14,6 @@ export type Figures = {
   years: Period[];
   /** Why something is not there at all, in one sentence. */
   note: string | null;
-  /** The last day whose reports are in it. */
-  through: string;
 };
 
 const QUARTERS = 12;
@@ -92,5 +90,5 @@ export function figuresOf(f: Financials): Figures | null {
   const quarters = f.foreign ? [] : table(f, 3, QUARTERS);
   const years = table(f, 12, YEARS);
   if (quarters.length + years.length === 0) return null;
-  return { currency: currencyOf(f), quarters, years, note: f.kind === "company" ? (f.foreign ? NOTES.foreign : null) : `${NOTES[f.kind]}${f.foreign ? ` ${NOTES.foreign}` : ""}`, through: f.through };
+  return { currency: currencyOf(f), quarters, years, note: f.kind === "company" ? (f.foreign ? NOTES.foreign : null) : `${NOTES[f.kind]}${f.foreign ? ` ${NOTES.foreign}` : ""}` };
 }

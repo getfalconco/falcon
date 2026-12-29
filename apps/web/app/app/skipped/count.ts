@@ -74,7 +74,7 @@ export function pageOf(counted: Counted, pack: Pack, { reason, skip = 0 }: { rea
     ...{ signals, trades, again, waiting, total: listed.length },
     reasons: reasons.map(({ key, name, at, by, count }) => ({ key, name, at, ...(by !== undefined && { by }), count })),
     rows: rows.map(({ h, say, plain, by }): Row => {
-      const { text, url } = reasonOf(pack, h);
+      const { text, url } = reasonOf(pack, h, prices);
       const ticker = pack.tickers[h.company];
       return { id: `${idOf(pack, h)} ${by}`, ticker, company: companyName(pack.names[h.company], ticker), day: new Date(h.at).toLocaleDateString("en-CA", { timeZone: "America/New_York" }), event: text, ...(url && { url }), text: (prices ? say : (plain ?? say))(), ...(several && { by }) };
     }),

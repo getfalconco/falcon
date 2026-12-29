@@ -20,6 +20,7 @@ import INDUSTRIES from "./industries.json";
 import { insiderLine, insidersOf } from "./insiders";
 import { closesOf, lastCloseOf, pricedFacts, type Closes, type LastClose } from "./prices";
 import { projectedOf, type Locked, type Projected } from "./projection";
+import { newerOf, upTo } from "./reach";
 import { forecastFor, moveAfter, releasesOf, type Forecast, type Move, type Release } from "./results";
 import { sheetOf, type Sheet } from "./sheet";
 import { standsOut } from "./stands-out";
@@ -31,6 +32,8 @@ export type CompanyData = {
   out: { id: string; text: string }[];
   /** Null when Falcon has no reports of it. */
   figures: Figures | null;
+  /** In words: the report the figures go up to, and that newer results are known. Null when there is none to name. */
+  reach: { upTo: string | null; newer: string | null };
   /** `next`: the day its results are expected on. Null when the files cannot be read. */
   results: { next: string | null; releases: Release[] } | null;
   /** Null when the database did not answer. `since`: the first day whose filings were read as they came. */
@@ -53,7 +56,7 @@ export type Prices = {
   after: { cik: string; kinds: ReturnType<typeof kindsOf> };
 };
 /** For the parts that come later. It stays on the server: it has the prices. */
-export type Later = { pack: FilesPack; place: number; f: Financials | null };
+export type Later = { pack: FilesPack; place: number; f: Financials | null; newer: string | null };
 
 /** The ticker in an address, or null when it cannot be one. Next hands it over as it stands in the address. */
 export function tickerIn(param: string): string | null {
@@ -109,6 +112,7 @@ export async function loadCompany({ ticker, page, today, prices, query, pack, fi
   const releases = own ? releasesOf(own, place) : [];
   const records = own?.recordsOf(place) ?? null;
   const sheet = sheetOf(f, records?.sheet ?? null, today);
+  const newer = newerOf(f, releases, records?.sheet ?? null);
   const from = (kind: "insider" | "buyback") => own!.periods?.[kind]?.from ?? own!.days[0];
 
   const priced = (): { shown: Prices; facts: ReturnType<typeof pricedFacts> | undefined } => {
@@ -132,12 +136,13 @@ export async function loadCompany({ ticker, page, today, prices, query, pack, fi
       company: { ...company, industry: (INDUSTRIES as Record<string, string>)[sic ?? ""] ?? null },
       out: standsOut({ today, f, records, sheet, filed, ...(facts && { prices: facts }) }),
       figures: f && figuresOf(f),
+      reach: { upTo: f && upTo(f), newer },
       results: files && { next: own && resultsFrom(own, today)(place), releases },
       events,
       sheet: { newest: sheet, through: f?.through ?? records?.through.sheet ?? null },
       records: !files ? null : !records ? "none" : { insider: records.insider, buybacks: records.buybacks, through: records.through, from: { insider: from("insider"), buybacks: from("buyback") }, line: records.through.insider ? insiderLine(insidersOf(records.insider, records.through.insider)) : null },
       ...(shown && { prices: shown }),
     },
-    later: own && { pack: own, place, f },
+    later: own && { pack: own, place, f, newer },
   };
 }

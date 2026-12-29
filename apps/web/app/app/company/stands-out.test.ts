@@ -25,9 +25,9 @@ const eight = (first: number, ...rest: number[]) => [100, 100, 100, 100, ...rest
 
 /** For each rule: just true, the number that has to be in the sentence, and just not. */
 const EDGES: Record<string, [is: Looked, says: RegExp, isNot: Looked]> = {
-  "sales far up": [sales(100, 1, 1, 1, 150), /50% higher/, sales(100, 1, 1, 1, 149)],
+  "sales far up": [sales(100, 1, 1, 1, 150), /quarter to Sep 2026 were 50% higher/, sales(100, 1, 1, 1, 149)],
   "sales far down": [sales(100, 1, 1, 1, 85), /15% lower/, sales(100, 1, 1, 1, 86)],
-  "sales up each quarter": [sales(...eight(120.1, 100, 130, 125)), /at least 20% .* last 3 quarters/, sales(...eight(120, 100, 119, 125))],
+  "sales up each quarter": [sales(...eight(120.1, 100, 130, 125)), /at least 20% .* last 3 quarters up to Sep 2026/, sales(...eight(120, 100, 119, 125))],
   "sales down each quarter": [sales(...eight(97, 100, 90, 96)), /at least 3% .* last 3 quarters/, sales(...eight(98, 100, 90, 96))],
   "sales up each year": [yearly("revenue", 1, 2, 3, 4, 5, 6, 7), /last 6 years/, yearly("revenue", 2, 2, 3, 4, 5, 6, 7)],
   "sales down each year": [yearly("revenue", 1, 5, 4, 3, 2), /last 3 years/, yearly("revenue", 1, 4, 4, 3, 2)],
@@ -39,8 +39,8 @@ const EDGES: Record<string, [is: Looked, says: RegExp, isNot: Looked]> = {
   "loss each year": [yearly("netIncome", -1, -1, -1, -1, -1), /loss in each of the last 5/, yearly("netIncome", 0, -1, -1, -1, -1)],
   "far more cash than debt": [money(5, 100), /\$100 is 20 times its debt of \$5/, money(5, 99)],
   "far more debt than cash": [money(100, 5), /\$100 is 20 times its cash of \$5/, money(99, 5)],
-  "much free cash": [money(1, 1, 20), /20% were left over/, money(1, 1, 19)],
-  "cash for less than a year": [money(20, 19, -20), /\$20 more went out .* \$19 of cash/, money(20, 20, -20)],
+  "much free cash": [money(1, 1, 20), /^20% of the sales in the 12 months to Sep 2026 were left over/, money(1, 1, 19)],
+  "cash for less than a year": [money(20, 19, -20), /12 months to Sep 2026, \$20 more went out .* \$19 of cash/, money(20, 20, -20)],
   "insiders bought": [traded("bought", 3, 250_000), /buying shares for \$250,000 .* 3 reports/, traded("bought", 2, 9_000_000)],
   "insiders sold": [traded("sold", 3, 8_000_000), /selling shares for \$8 million .* 3 reports/, traded("sold", 3, 7_900_000)],
   buyback: [bought("2026-09-29", 5_000_000), /\$5 million on Sep 29, 2026/, bought("2026-09-26", 5_000_000)],

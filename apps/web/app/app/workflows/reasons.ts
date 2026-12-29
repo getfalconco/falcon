@@ -34,13 +34,16 @@ function dateIn(pack: Pack, day: string) {
 /** A filing of the evening is from that day in New York. */
 const dayIn = (at: number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
-export function reasonOf(pack: Pack, h: Happening): Reason {
+/** `measured`: whether the words may hold what was measured on prices and volumes, for the kinds that are nothing else. */
+export function reasonOf(pack: Pack, h: Happening, measured = true): Reason {
   switch (h.type) {
     case "month":
       return { text: `First trading day of ${new Date(`${sessions(pack)[h.n]}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })}` };
     case "jump":
+      if (!measured) return { text: `Large price move on ${dateIn(pack, sessions(pack)[h.n])}` };
       return { text: `Price ${h.value < 0 ? "fell" : "rose"} ${whole(h.value)} on ${dateIn(pack, sessions(pack)[h.n])}` };
     case "volume":
+      if (!measured) return { text: `Unusual volume on ${dateIn(pack, sessions(pack)[h.n])}` };
       return { text: `${h.value.toLocaleString("en-US", { maximumFractionDigits: 1 })} times the usual volume on ${dateIn(pack, sessions(pack)[h.n])}` };
     case "upcoming": {
       // The date is an estimate from the release before it, so that is the filing behind it.

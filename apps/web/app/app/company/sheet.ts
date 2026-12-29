@@ -12,7 +12,7 @@ import { isOld, newestEnd } from "./figures";
 export type Sheet = { end: string; at: number; url: string | null; debt: number | null; cash: number | null; currency: string; old: boolean };
 
 /** The two name the end of the same quarter up to some days apart: one of them always says the end of a month. */
-const SAME = 20 * 86_400_000;
+export const SAME = 20 * 86_400_000;
 
 export function sheetOf(f: Financials | null, older: CompanyRecords["sheet"], today: string): Sheet | null {
   const rows = f?.rows.filter((r) => r.figure === "debt" || r.figure === "cash") ?? [];
