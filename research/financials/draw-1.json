@@ -1,0 +1,491 @@
+{
+ "seed": 20261229,
+ "drawnFrom": {
+  "large": 333,
+  "small": 1666,
+  "bank or insurer": 594,
+  "foreign": 1048
+ },
+ "companies": [
+  {
+   "group": "large",
+   "cik": 1091667,
+   "ticker": "CHTR",
+   "name": "CHARTER COMMUNICATIONS, INC. /MO/",
+   "year": "0001091667-26-000017",
+   "quarter": "0001091667-26-000073"
+  },
+  {
+   "group": "large",
+   "cik": 1652044,
+   "ticker": "GOOGL",
+   "name": "Alphabet Inc.",
+   "year": "0001652044-26-000018",
+   "quarter": "0001652044-26-000084"
+  },
+  {
+   "group": "large",
+   "cik": 1099590,
+   "ticker": "MELI",
+   "name": "MERCADOLIBRE INC",
+   "year": "0001099590-26-000006",
+   "quarter": "0001099590-26-000029"
+  },
+  {
+   "group": "large",
+   "cik": 72903,
+   "ticker": "XEL",
+   "name": "XCEL ENERGY INC",
+   "year": "0000072903-26-000009",
+   "quarter": "0000072903-26-000181"
+  },
+  {
+   "group": "large",
+   "cik": 1690820,
+   "ticker": "CVNA",
+   "name": "CARVANA CO.",
+   "year": "0001690820-26-000009",
+   "quarter": "0001690820-26-000067"
+  },
+  {
+   "group": "large",
+   "cik": 1000697,
+   "ticker": "WAT",
+   "name": "WATERS CORP /DE/",
+   "year": "0001193125-26-062604",
+   "quarter": "0001193125-26-455594"
+  },
+  {
+   "group": "large",
+   "cik": 723531,
+   "ticker": "PAYX",
+   "name": "PAYCHEX INC",
+   "year": "0001193125-26-307785",
+   "quarter": "0000723531-26-000013"
+  },
+  {
+   "group": "large",
+   "cik": 860730,
+   "ticker": "HCA",
+   "name": "HCA Healthcare, Inc.",
+   "year": "0001193125-26-044769",
+   "quarter": "0001193125-26-437871"
+  },
+  {
+   "group": "large",
+   "cik": 89800,
+   "ticker": "SHW",
+   "name": "SHERWIN WILLIAMS CO",
+   "year": "0000089800-26-000008",
+   "quarter": "0000089800-26-000056"
+  },
+  {
+   "group": "large",
+   "cik": 1133421,
+   "ticker": "NOC",
+   "name": "NORTHROP GRUMMAN CORP /DE/",
+   "year": "0001133421-26-000003",
+   "quarter": "0001133421-26-000038"
+  },
+  {
+   "group": "large",
+   "cik": 1326160,
+   "ticker": "DUK",
+   "name": "Duke Energy CORP",
+   "year": "0001326160-26-000014",
+   "quarter": "0001326160-26-000051"
+  },
+  {
+   "group": "large",
+   "cik": 1441816,
+   "ticker": "MDB",
+   "name": "MongoDB, Inc.",
+   "year": "0001628280-26-016799",
+   "quarter": "0001628280-26-076464"
+  },
+  {
+   "group": "large",
+   "cik": 1551182,
+   "ticker": "ETN",
+   "name": "Eaton Corp plc",
+   "year": "0001551182-26-000007",
+   "quarter": "0001551182-26-000040"
+  },
+  {
+   "group": "large",
+   "cik": 885725,
+   "ticker": "BSX",
+   "name": "BOSTON SCIENTIFIC CORP",
+   "year": "0000885725-26-000010",
+   "quarter": "0000885725-26-000070"
+  },
+  {
+   "group": "large",
+   "cik": 732717,
+   "ticker": "T",
+   "name": "AT&T INC.",
+   "year": "0000732717-26-000120",
+   "quarter": "0000732717-26-000372"
+  },
+  {
+   "group": "large",
+   "cik": 1396009,
+   "ticker": "VMC",
+   "name": "Vulcan Materials CO",
+   "year": "0001628280-26-009546",
+   "quarter": "0001628280-26-068102"
+  },
+  {
+   "group": "large",
+   "cik": 92122,
+   "ticker": "SO",
+   "name": "SOUTHERN CO",
+   "year": "0000092122-26-000006",
+   "quarter": "0000092122-26-000069"
+  },
+  {
+   "group": "large",
+   "cik": 1075531,
+   "ticker": "BKNG",
+   "name": "Booking Holdings Inc.",
+   "year": "0001075531-26-000009",
+   "quarter": "0001075531-26-000045"
+  },
+  {
+   "group": "large",
+   "cik": 1792789,
+   "ticker": "DASH",
+   "name": "DoorDash, Inc.",
+   "year": "0001792789-26-000013",
+   "quarter": "0001792789-26-000070"
+  },
+  {
+   "group": "large",
+   "cik": 277948,
+   "ticker": "CSX",
+   "name": "CSX CORP",
+   "year": "0000277948-26-000006",
+   "quarter": "0000277948-26-000040"
+  },
+  {
+   "group": "small",
+   "cik": 1681682,
+   "ticker": "NDRA",
+   "name": "ENDRA Life Sciences Inc.",
+   "year": "0001213900-26-037617",
+   "quarter": "0001213900-26-120776"
+  },
+  {
+   "group": "small",
+   "cik": 1878313,
+   "ticker": "MAIA",
+   "name": "MAIA Biotechnology, Inc.",
+   "year": "0001493152-26-012088",
+   "quarter": "0001493152-26-050757"
+  },
+  {
+   "group": "small",
+   "cik": 1772177,
+   "ticker": "KRUS",
+   "name": "KURA SUSHI USA, INC.",
+   "year": "0001193125-26-449960",
+   "quarter": "0001193125-26-297529"
+  },
+  {
+   "group": "small",
+   "cik": 82473,
+   "ticker": "IHT",
+   "name": "INNSUITES HOSPITALITY TRUST",
+   "year": "0001493152-26-024361",
+   "quarter": "0001493152-26-057506"
+  },
+  {
+   "group": "small",
+   "cik": 1907108,
+   "ticker": "LXEO",
+   "name": "Lexeo Therapeutics, Inc.",
+   "year": "0001193125-26-132085",
+   "quarter": "0001193125-26-462020"
+  },
+  {
+   "group": "small",
+   "cik": 1871509,
+   "ticker": "PTLO",
+   "name": "Portillo's Inc.",
+   "year": "0001871509-26-000012",
+   "quarter": "0001871509-26-000071"
+  },
+  {
+   "group": "small",
+   "cik": 1111485,
+   "ticker": "RXST",
+   "name": "RxSight, Inc.",
+   "year": "0001193125-26-071775",
+   "quarter": "0001193125-26-445381"
+  },
+  {
+   "group": "small",
+   "cik": 1535778,
+   "ticker": "MSIF",
+   "name": "MSC INCOME FUND, INC.",
+   "year": "0001535778-26-000026",
+   "quarter": "0001535778-26-000109"
+  },
+  {
+   "group": "small",
+   "cik": 1062822,
+   "ticker": "LXRX",
+   "name": "LEXICON PHARMACEUTICALS, INC.",
+   "year": "0001062822-26-000050",
+   "quarter": "0001062822-26-000128"
+  },
+  {
+   "group": "small",
+   "cik": 1947210,
+   "ticker": "ROLR",
+   "name": "High Roller Technologies, Inc.",
+   "year": "0001753926-26-000462",
+   "quarter": "0001753926-26-002131"
+  },
+  {
+   "group": "small",
+   "cik": 1731348,
+   "ticker": "TLRY",
+   "name": "Tilray Brands, Inc.",
+   "year": "0001437749-26-024698",
+   "quarter": "0001437749-26-032382"
+  },
+  {
+   "group": "small",
+   "cik": 2088103,
+   "ticker": "XFLH",
+   "name": "XFLH Capital Corp",
+   "year": "0001185185-26-005654",
+   "quarter": "0001185185-26-002905"
+  },
+  {
+   "group": "small",
+   "cik": 1820875,
+   "ticker": "CXAI",
+   "name": "CXApp Inc.",
+   "year": "0001829126-26-002840",
+   "quarter": "0001829126-26-012042"
+  },
+  {
+   "group": "small",
+   "cik": 1620393,
+   "ticker": "NXRT",
+   "name": "NexPoint Residential Trust, Inc.",
+   "year": "0001193125-26-077343",
+   "quarter": "0001193125-26-447487"
+  },
+  {
+   "group": "small",
+   "cik": 69488,
+   "ticker": "MYE",
+   "name": "MYERS INDUSTRIES INC",
+   "year": "0001193125-26-092521",
+   "quarter": "0001193125-26-436966"
+  },
+  {
+   "group": "small",
+   "cik": 1560258,
+   "ticker": "ECOR",
+   "name": "electroCore, Inc.",
+   "year": "0001493152-26-011636",
+   "quarter": "0001493152-26-049961"
+  },
+  {
+   "group": "small",
+   "cik": 1358190,
+   "ticker": "ITP",
+   "name": "IT TECH PACKAGING, INC.",
+   "year": "0001213900-26-122251",
+   "quarter": "0001213900-26-131941"
+  },
+  {
+   "group": "small",
+   "cik": 1661059,
+   "ticker": "NXTC",
+   "name": "Avere Therapeutics, Inc.",
+   "year": "0001104659-26-024137",
+   "quarter": "0001104659-26-125220"
+  },
+  {
+   "group": "small",
+   "cik": 1563568,
+   "ticker": "AZIO",
+   "name": "AZIO AI HOLDINGS, INC.",
+   "year": "0001437749-26-012170",
+   "quarter": "0001437749-26-037564"
+  },
+  {
+   "group": "small",
+   "cik": 1552797,
+   "ticker": "DKL",
+   "name": "Delek Logistics Partners, LP",
+   "year": "0001628280-26-012666",
+   "quarter": "0001628280-26-071520"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1088034,
+   "ticker": "USIO",
+   "name": "Usio, Inc.",
+   "year": "0001437749-26-008833",
+   "quarter": "0001437749-26-036140"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1805526,
+   "ticker": "DFDV",
+   "name": "DeFi Development Corp.",
+   "year": "0001805526-26-000006",
+   "quarter": "0001805526-26-000168"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1892492,
+   "ticker": "ORBS",
+   "name": "Eightco Holdings Inc.",
+   "year": "0001493152-26-016664",
+   "quarter": "0001493152-26-051864"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1787414,
+   "ticker": "BSBK",
+   "name": "Bogota Financial Corp.",
+   "year": "0001437749-26-010056",
+   "quarter": "0001437749-26-037072"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1270436,
+   "ticker": "COHN",
+   "name": "Cohen & Co Inc.",
+   "year": "0001437749-26-007157",
+   "quarter": "0001437749-26-036434"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1140536,
+   "ticker": "WTW",
+   "name": "WILLIS TOWERS WATSON PLC",
+   "year": "0001193125-26-069307",
+   "quarter": "0001193125-26-437327"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1132651,
+   "ticker": "ATLO",
+   "name": "AMES NATIONAL CORP",
+   "year": "0001437749-26-007976",
+   "quarter": "0001437749-26-035567"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 34782,
+   "ticker": "SRCE",
+   "name": "1ST SOURCE CORP",
+   "year": "0000034782-26-000011",
+   "quarter": "0000034782-26-000055"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 842717,
+   "ticker": "BRBS",
+   "name": "BLUE RIDGE BANKSHARES, INC.",
+   "year": "0001193125-26-104410",
+   "quarter": "0001193125-26-450083"
+  },
+  {
+   "group": "bank or insurer",
+   "cik": 1591890,
+   "ticker": "FGC",
+   "name": "FG Communities Holdings Inc.",
+   "year": "0001493152-26-013032",
+   "quarter": "0001493152-26-050524"
+  },
+  {
+   "group": "foreign",
+   "cik": 1966750,
+   "ticker": "ZBAO",
+   "name": "Zhibao Technology Inc.",
+   "year": "0001213900-26-119102",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 2029471,
+   "ticker": "HMR",
+   "name": "Heidmar Maritime Holdings Corp.",
+   "year": "0001193125-26-197112",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1611747,
+   "ticker": "SCNI",
+   "name": "Scinai Immunotherapeutics Ltd.",
+   "year": "0001213900-26-038011",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1724755,
+   "ticker": "GHG",
+   "name": "GreenTree Hospitality Group Ltd.",
+   "year": "0001213900-26-050417",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1982448,
+   "ticker": "BLIV",
+   "name": "BeLive Holdings",
+   "year": "0001493152-26-023306",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 2020027,
+   "ticker": "CLIK",
+   "name": "Click Holdings Ltd.",
+   "year": "0001493152-26-048036",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1170858,
+   "ticker": "SBS",
+   "name": "COMPANHIA DE SANEAMENTO BASICO DO ESTADO DE SAO PAULO-SABESP",
+   "year": "0001292814-26-002681",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1852440,
+   "ticker": "JZ",
+   "name": "Jianzhi Education Technology Group Co Ltd",
+   "year": "0001213900-26-042787",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1969863,
+   "ticker": "SUGP",
+   "name": "SU Group Holdings Ltd",
+   "year": "0001753926-26-000125",
+   "quarter": null
+  },
+  {
+   "group": "foreign",
+   "cik": 1164771,
+   "ticker": "NAK",
+   "name": "NORTHERN DYNASTY MINERALS LTD",
+   "year": "0001654954-26-003025",
+   "quarter": null
+  }
+ ]
+}
