@@ -18,6 +18,7 @@ import Rail from "./Rail";
 import Shapes from "./Shapes";
 import { AccountProvider } from "./SignOut";
 import TopBar from "./TopBar";
+import Welcome from "./Welcome";
 import Usage from "./usage/Usage";
 
 /** Personal pages are made for each request and never kept, whatever a page below says about itself. */
@@ -57,7 +58,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AccountProvider email={user.email} owner={owner} prices={maySeePrices(user, process.env)} isNew={since !== null && Date.now() - since.getTime() < NEW}>
       <Frame className={GeistSans.className}>
-        <Going rail={<Rail />} topBar={<TopBar />}>
+        <Going
+          rail={<Rail />}
+          topBar={
+            <>
+              <TopBar />
+              <Welcome />
+            </>
+          }
+        >
           {/* Not a loading.tsx: that one is new with every page, and React then holds the page back for up to half a second so that it does not flicker. */}
           <Suspense fallback={<Shapes />}>{children}</Suspense>
         </Going>

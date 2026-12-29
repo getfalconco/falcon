@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { Overview } from "./overview";
 import styles from "./overview.module.css";
 import { shortDate } from "./portfolio";
@@ -23,7 +24,7 @@ export function Corrections({ texts: [newest, ...older] }: { texts: string[] }) 
 }
 
 /** What the workflows wait for, and what already waits for the next open. It explains days without trades. */
-export default function Following({ portfolio: { waiting, coming, next, days } }: { portfolio: Overview }) {
+export default function Following({ portfolio: { waiting, coming, next, days }, last: lastOf }: { portfolio: Overview; /** When the events of a workflow happened last. */ last?: (workflow: string) => ReactNode }) {
   const last = days.at(-1);
   return (
     <>
@@ -50,6 +51,7 @@ export default function Following({ portfolio: { waiting, coming, next, days } }
             {w.waits.map((text, i) => (
               <p key={i}>{text}.</p>
             ))}
+            {lastOf?.(w.id)}
             {w.rate && <p>{w.rate}</p>}
           </li>
         ))}

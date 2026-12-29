@@ -18,8 +18,9 @@ const NOBODY: Known = { at: 0, ciks: [] };
 /**
  * Finds a company by its ticker or name and opens its page, or follows it: an ARIA combobox with a grid of two columns.
  * The focus stays in the field; the right arrow at its end leads to the Follow button. "/" leads to the field.
+ * With `onChoose` it only says which company was chosen, and the list stands below the field instead of over the page.
  */
-export default function Search() {
+export default function Search({ onChoose }: { onChoose?: (company: Found) => void }) {
   const { go: goTo } = useGoing();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -33,14 +34,15 @@ export default function Search() {
   /** Enter was pressed before the answer was there: the first company opens when it comes. */
   const hurry = useRef(false);
 
-  const go = ({ ticker }: Found) => {
+  const go = (company: Found) => {
     hurry.current = false;
     setOpen(false);
     setText("");
     setAnswer(null);
     // Nothing may come back after that.
     ask("");
-    goTo(companyPath(ticker));
+    if (onChoose) onChoose(company);
+    else goTo(companyPath(company.ticker));
   };
   const told = useRef<(answer: Answer) => void>(() => undefined);
   useEffect(() => {
@@ -69,7 +71,7 @@ export default function Search() {
   const q = tidy(text);
   const shown = open && q !== "" && answer !== null;
   const companies = (shown && answer.companies) || [];
-  const known = answer?.known ?? null;
+  const known = onChoose ? null : (answer?.known ?? null);
   const current = answer?.text === q;
   const chosen = companies[active];
   const follow = useFollow(chosen?.cik ?? "", known ?? NOBODY);
@@ -112,12 +114,16 @@ export default function Search() {
     } else if (e.key === "ArrowLeft" && onFollow) {
       e.preventDefault();
       setOnFollow(false);
-    } else if (e.key === "Escape" && !open) setText("");
+    } else if (e.key === "Escape") {
+      // The first one only closes the list, not the dialog around it.
+      if (open && q) e.preventDefault();
+      else setText("");
+    }
   };
 
   const problem = shown && answer.companies === null ? "Search did not work. Try again, or reload the page." : shown && current && companies.length === 0 ? "No company found" : "";
   return (
-    <div className={css.box} onBlur={() => setOpen(false)}>
+    <div className={onChoose ? `${css.box} ${css.inside}` : css.box} onBlur={() => setOpen(false)}>
       <label className={styles.search}>
         <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.5} />
         <input

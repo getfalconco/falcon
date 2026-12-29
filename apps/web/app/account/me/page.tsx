@@ -1,10 +1,14 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { isLetIn } from "@/lib/auth/access";
 import { hostOf, siteUrl } from "@/lib/auth/paths";
-import { accountUser } from "@/lib/auth/server";
+import { accountUser, serverClient } from "@/lib/auth/server";
+import { report } from "@/lib/report";
+import { loadAnswers } from "../../app/first/store";
 import BackToFalcon from "../BackToFalcon";
 import Card from "../Card";
 import DeleteAccount from "../DeleteAccount";
+import FirstAnswers from "../FirstAnswers";
 import Unavailable from "../Unavailable";
 import styles from "../account.module.css";
 
@@ -14,6 +18,8 @@ export default async function AccountPage() {
   if (user === "unknown") return <Unavailable />;
   if (!user) redirect("/sign-in");
   const host = hostOf(headers());
+  const letIn = isLetIn(user, process.env);
+  const answers = letIn ? await loadAnswers(serverClient(), user.id).catch((e) => report("Account page, first answers", e)) : null;
   return (
     <Card title="Your account">
       <p className={styles.text}>
@@ -36,6 +42,7 @@ export default async function AccountPage() {
           Sign out
         </button>
       </form>
+      {letIn && <FirstAnswers answers={answers} />}
       <DeleteAccount userId={user.id} />
     </Card>
   );
