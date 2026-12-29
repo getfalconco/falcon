@@ -12,8 +12,13 @@ import type { Run } from "./evidence";
 import { MOST } from "./limits";
 import type { Correction, Period, Seen, SeenTrade, Workflow } from "./model";
 
-/** A result that moved less than this has only been rounded in another way. */
-const SAME = 1e-5;
+/** A fraction as exact as the pages show it: 0.0428 is 4.28%. */
+export const asShown = <N extends number | null>(n: N) => (n === null ? null : Math.round(n * 1e4) / 1e4) as N;
+/** What leaves the server and is kept: nothing more exact than what was on the page (`sent` in run/answer.ts). */
+export const seenAsShown = (seen: Seen): Seen => ({ ...seen, result: asShown(seen.result), against: asShown(seen.against), trades: seen.trades.map(([ticker, opened, closed, result]) => [ticker, opened, closed, asShown(result)]) });
+
+/** A result that moved less than this has only been rounded in another way: half of the last place, and a little. */
+const SAME = 6e-5;
 const alike = (a: number | null, b: number | null) => (a === null || b === null ? a === b : Math.abs(a - b) < SAME);
 const alikeTrade = (a: SeenTrade, b: SeenTrade) => a[1] === b[1] && a[2] === b[2] && alike(a[3], b[3]);
 /** Corrections that are kept for one time on, the newest ones. */
@@ -38,7 +43,8 @@ const sums = ({ signals, closed, open, result, against }: Seen): Correction["was
 
 /**
  * Only the newest trades are kept one by one (MOST), and a correction can move where they begin. So those opened after
- * the later of the two beginnings are compared one by one, and all before them by what the sums leave for them.
+ * the later of the two beginnings are compared one by one, and all before them by what the sums leave for them. That is
+ * only as exact as the average was, times all trades.
  */
 function sinceSame(was: Seen, is: Seen) {
   const begins = [was, is].flatMap(({ trades }) => (trades.length >= MOST.trades ? [trades[0][1]] : [])).sort().at(-1) ?? "";
@@ -53,7 +59,7 @@ function sinceSame(was: Seen, is: Seen) {
 export function correctionOf(was: Seen, is: Seen, at: string): Correction | null {
   const [a, b] = sinceSame(was, is);
   const trades = changed(a.compared, b.compared);
-  const older = a.older.closed !== b.older.closed || a.older.open !== b.older.open || Math.abs(a.older.sum - b.older.sum) > SAME * Math.max(1, a.older.closed);
+  const older = a.older.closed !== b.older.closed || a.older.open !== b.older.open || Math.abs(a.older.sum - b.older.sum) > 2 * SAME * was.closed;
   const same = trades.length === 0 && !older && was.signals === is.signals && was.closed === is.closed && was.open === is.open && alike(was.result, is.result) && alike(was.against, is.against);
   return same ? null : { at, through: was.through, was: sums(was), is: sums(is), trades, ...(older && { older }) };
 }

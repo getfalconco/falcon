@@ -80,7 +80,7 @@ export function checkRule(rule: Rule, h: Happening, at: number, pack: Pack, hold
       const { last, mean, closes } = trendAt(pack, lastClose(pack, at));
       if (closes < TREND) return { ok: false, say: () => `Not enough history: only ${count(closes, "close")} of the S&P 500, and it needs ${TREND}` };
       const is = last > mean ? "above" : last < mean ? "below" : "at";
-      return { ok: is === rule.is, say: () => `${pack.benchmark === null ? "The S&P 500" : `${pack.tickers[pack.benchmark]}, a fund that follows the S&P 500,`} was ${is} its ${TREND}-day average, at ${tidy(last)} against ${tidy(mean)}` };
+      return { ok: is === rule.is, say: () => `${pack.benchmark === null ? "The S&P 500" : `${pack.tickers[pack.benchmark]}, a fund that follows the S&P 500,`} was ${is} its ${TREND}-day average` };
     }
     case "debt": {
       const report = pack.reports?.[company]?.findLast((r) => r.at <= at);

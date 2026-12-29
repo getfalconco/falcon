@@ -237,11 +237,11 @@ export function outcome({ status, act, note, trade }: Entry): string {
   if (status === "waiting") return "Waits for the next open, which is after the last prices.";
   if (status === "unknown") return `The result is not known: ${note.charAt(0).toLowerCase()}${note.slice(1)}.`;
   if (act === "notify") return "Put on the list.";
-  const { shares, opened, entry, closed, last, profit, result } = trade!;
-  const made = `${money(profit, { plus: true })} (${percent(result, { plus: true })}) after costs`;
-  const start = `${act === "short" ? "Sold short" : "Bought"} ${plural(shares, "share")} at ${money(entry)} on ${fullDate(opened)}.`;
-  if (act === "close") return `Closed at ${money(last)} on ${fullDate(closed!)}: ${made}.`;
-  return closed ? `${start} Closed at ${money(last)} on ${fullDate(closed)}: ${made}. ${note}.` : `${start} Still open: ${made}.`;
+  const { opened, closed, profit, result } = trade!;
+  const made = `${money(profit, { plus: true, decimals: 0 })} (${percent(result, { plus: true })}) after costs`;
+  const start = `${act === "short" ? "Sold short" : "Bought"} on ${fullDate(opened)}.`;
+  if (act === "close") return `Closed on ${fullDate(closed!)}: ${made}.`;
+  return closed ? `${start} Closed on ${fullDate(closed)}: ${made}. ${note}.` : `${start} Still open: ${made}.`;
 }
 
 /** Whether the rules that could be checked settle it. */

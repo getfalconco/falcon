@@ -46,8 +46,13 @@ import { coveredOpens, closeOf, comparable, filingOf, happeningsAt, hasLeft, idO
 /** An event as the page shows it. */
 export type Event = { id: string; type: EventType; ticker: string; /** The UTC instant from which it was known. */ lockedAt: string; text: string; /** The filing. */ url?: string; /** Its time is not known. */ dayOnly?: true };
 
+/** What is told of a trade. `profit` is after costs; `result` and `similar` are fractions. */
+export type Trade = { opened: string; closed?: string; profit: number; result: number; similar: number | null };
+/** The same with prices and shares, which never leave the server: run/answer.ts sends only a `Trade`. */
+export type Priced = Trade & { shares: number; entry: number; last: number; invested: number; costs: number };
+
 /** What an event did at an action. */
-export type Entry = {
+export type Entry<T = Trade> = {
   id: string;
   event: Event;
   company: string;
@@ -57,8 +62,8 @@ export type Entry = {
   status: "closed" | "open" | "skipped" | "waiting" | "done" | "unknown";
   /** Why it closed or was skipped. */
   note: string;
-  /** The rest is for trades that were made. `profit` is after costs; `result` and `similar` are fractions. */
-  trade?: { shares: number; opened: string; entry: number; closed?: string; last: number; invested: number; costs: number; profit: number; result: number; similar: number | null };
+  /** Only of trades that were made. */
+  trade?: T;
 };
 
 export type BoxCount = {
@@ -87,16 +92,16 @@ export type BoxCount = {
 
 export type Reason = { ok: boolean; /** Neither met nor failed. */ unknown?: true; text: string };
 /** One event's way: for each box it came to, whether it went on, and why. */
-export type Step = { box: string; /** The moment at this box. */ at: number; passed: boolean; checks: Reason[]; output?: Output; entry?: Entry };
-export type Way = { event: Event; company: string; steps: Step[] };
+export type Step<T = Trade> = { box: string; /** The moment at this box. */ at: number; passed: boolean; checks: Reason[]; output?: Output; entry?: Entry<T> };
+export type Way<T = Trade> = { event: Event; company: string; steps: Step<T>[] };
 
-export type Run = {
+export type Run<T = Trade> = {
   first: string;
   last: string;
   /** Boxes without real data, and those behind them, are not here: nothing was counted. */
   boxes: Record<string, BoxCount>;
   /** Oldest first. There can be hundreds of thousands, so these are only the newest; `listed` says of how many. */
-  entries: Entry[];
+  entries: Entry<T>[];
   listed: { trades: number; others: number };
   /** Of closed trades. */
   total: Results;
@@ -113,7 +118,7 @@ export type Run = {
   portfolioReturn: number;
   maxDrawdown: number;
   /** The ways of the listed entries' events, and of the newest that reached no action, oldest first. */
-  ways: Way[];
+  ways: Way<T>[];
   /** Only of a workflow that was turned on, once a day has closed since. */
   seen?: Seen;
   /** The same by today's data for an earlier day that was asked for. What was shown then should be equal to it. */
@@ -217,7 +222,7 @@ type Walk = {
   signals: number;
   coming: number;
   /** Of the events asked for. */
-  steps: Map<Happening, (Step & { outcome?: Outcome })[]>;
+  steps: Map<Happening, (Step<Priced> & { outcome?: Outcome })[]>;
 };
 
 /**
@@ -495,7 +500,7 @@ function* walk(flow: Flow, pack: Pack, wanted: Set<Happening>, others: number, p
  * Does it all, one open after the other, and stops at each: whoever drives it can do something else in between, or
  * leave it at that.
  */
-export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}): Generator<void, { run: Run; positions: Position[] }> {
+export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}): Generator<void, { run: Run<Priced>; positions: Position[] }> {
   const { days } = pack;
   const followed = part.after !== undefined;
   const { nodes, account, made, others, otherCount, reasons, acted, from, end, signals, coming } = yield* walk(flow, pack, new Set(), most.others, part);
@@ -554,11 +559,11 @@ export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}):
     const { url, dayOnly } = filingOf(pack, h) ?? {};
     return { id: idOf(pack, h), type: h.type, ticker: pack.tickers[h.company], lockedAt: new Date(h.at).toISOString(), text: textOf(pack, h), ...(url && { url }), ...(dayOnly && { dayOnly }) };
   };
-  const entryOf = (o: Outcome, event: Event): Entry => {
+  const entryOf = (o: Outcome, event: Event): Entry<Priced> => {
     const { node, position: p } = o;
     if (p) settle(o);
     const box = node.box as Box & ActionBox;
-    const entry: Entry = { id: `${event.id}:${box.id}`, event, company: pack.names[o.h.company], box: box.id, act: box.do, status: o.status, note: o.note };
+    const entry: Entry<Priced> = { id: `${event.id}:${box.id}`, event, company: pack.names[o.h.company], box: box.id, act: box.do, status: o.status, note: o.note };
     if (!p || p.lost || o.status === "waiting") return entry;
     // In the shares it was opened with, where those are what was counted.
     const one = followed ? sharesSince(pack, p.company, p.opened) : 1;
@@ -568,7 +573,7 @@ export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}):
     };
   };
   const inOrderOfTime = [...chosen].sort(inTime);
-  const ways = inOrderOfTime.map((h): Way => {
+  const ways = inOrderOfTime.map((h): Way<Priced> => {
     const event = eventOf(h);
     return { event, company: pack.names[h.company], steps: steps.get(h)!.map(({ outcome, ...step }) => (outcome ? { ...step, entry: entryOf(outcome, event) } : step)) };
   });
@@ -582,7 +587,7 @@ export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}):
           trades: newest(positions, MOST.trades).map((p) => [pack.tickers[p.company], days[p.opened], p.closed === null ? null : days[p.closed], p.lost ? null : p.profit / p.invested]),
         }
       : undefined;
-  const run: Run = {
+  const run: Run<Priced> = {
     first: days[followed ? Math.min(from, days.length - 1) : 0],
     last: days[Math.max(0, end - 1)],
     boxes,
@@ -605,7 +610,7 @@ export function* counting(flow: Flow, pack: Pack, most = MOST, part: Part = {}):
 }
 
 /** All of it at once, with every entry and every way. The positions are for whoever wants to check the counts. */
-export function evaluate(flow: Flow, pack: Pack, most = ALL, part: Part = {}): { run: Run; positions: Position[] } {
+export function evaluate(flow: Flow, pack: Pack, most = ALL, part: Part = {}): { run: Run<Priced>; positions: Position[] } {
   const work = counting(flow, pack, most, part);
   for (;;) {
     const { done, value } = work.next();
