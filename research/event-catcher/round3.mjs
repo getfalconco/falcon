@@ -1,5 +1,5 @@
 // Round 3: the rules that were live on 28 Dec 2026 (old, 42a162ebdf0a) against the changed ones (new, 5cb1ee966dc3), on the same filings of 1 to 8 Dec 2026.
-//   node round3.mjs     (the new rules are on the local branch event-rules-round3 and not in use)
+//   node round3.mjs     (these new rules were changed again after this round and came into use after round 4: 0997a3defac5)
 // round3-labels.csv was written from the filing text before round3-verdicts.csv existed. One labeller.
 // Kept = strong, medium or earnings. Unsorted and dropped = not kept. group "kept" and "dropped" are the draw (seed 20261228, 50 + 50 by the
 // old rules); "changed" = yes marks every filing of the 2,195 whose type or strength the new rules change.
