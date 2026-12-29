@@ -4,6 +4,7 @@
  */
 import { hostOf } from "@/lib/auth/paths";
 import { currentUser, serverClient } from "@/lib/auth/server";
+import { report } from "@/lib/report";
 import { fromApp, readBody } from "../run/answer";
 import { act, loadWorkflows } from "../saved";
 import type { Loaded, Reply } from "../saving";
@@ -22,8 +23,8 @@ async function signedIn(work: (userId: string) => Promise<Response>): Promise<Re
   const user = await currentUser();
   if (user === "unknown") return answer(503, { problem: "The sign-in service did not answer" });
   if (!user) return answer(401, { problem: "Signed out" });
-  return work(user.id).catch((error: Error) => {
-    console.error("workflows:", error.message);
+  return work(user.id).catch(async (error) => {
+    await report("Workflows, saving", error);
     return answer(503, { problem: "The database did not answer" });
   });
 }

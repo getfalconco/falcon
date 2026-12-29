@@ -5,6 +5,7 @@
  */
 import { hostOf } from "@/lib/auth/paths";
 import { currentUser } from "@/lib/auth/server";
+import { report } from "@/lib/report";
 import { packNow } from "../pack-files";
 import { Stopped, answer, fromApp, inLine, readBody, readQuestion } from "./answer";
 
@@ -33,7 +34,7 @@ export async function POST(request: Request): Promise<Response> {
     return run === null ? refuse(429, "Too many at once") : new Response(run, { headers: HEADERS });
   } catch (e) {
     if (e instanceof Stopped) return refuse(e.late ? 504 : 499, e.message);
-    console.error("Workflows: a count failed:", e);
+    await report("Workflows, counting", e);
     return refuse(500, "It could not be counted");
   }
 }

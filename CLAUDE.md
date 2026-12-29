@@ -14,7 +14,7 @@ apps/web                  Next.js 14 site: home, research, waitlist, and the web
 packages/collectors       @falcon/collectors: data collectors and news analysis, functions + CLI, no storage
 packages/tailwind-config  The site's Tailwind preset
 research                  Finished studies; scripts there may import code that is only in git history
-supabase                  The web app's tables, demo_portfolios, demo_workflows and demo_workflow_times: migrations and rollbacks
+supabase                  The web app's tables, demo_portfolios, demo_workflows, demo_workflow_times, demo_usage and demo_feedback: migrations and rollbacks
 scripts                   Git hooks, Discord notes, netlify-windows fallback
 ```
 
@@ -77,6 +77,15 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- Usage (`lib/usage.ts`, table `demo_usage`): only the events of that fixed list, which is also in the table and on the
+  privacy page: change all three together. Never what somebody typed, a ticker, a search or an IP address, and no
+  service from outside. Pages call `track()`; nobody waits for it and it can fail nothing.
+- Feedback (`app/app/feedback`): kept in `demo_feedback`, then told on Discord with a short account id, never the
+  address. The browser draws a screenshot anew as a JPEG; the server and the table take nothing else.
+  Users cannot read either table: they write through two functions that count (limits are in the migration).
+  `/data/testers` shows both to the owner through `falcon_reader`. The `daily` job of `packages/data-jobs` deletes them after 90 days.
+- Errors: catch them with `report(where, error)` (`lib/report.ts`), never `console.error` with a message: it can carry
+  addresses or what was typed. The live app tells the owner on Discord, the same error once an hour (`falcon.site_alerts`).
 - Styles are CSS modules used inside `.frame` (`app.module.css`): nothing may reach the
   marketing pages. `portfolio.module.css` is shared by the pages, `overview.module.css` is the Portfolio page's own.
   The outer frame's color and sizes are variables at its top.

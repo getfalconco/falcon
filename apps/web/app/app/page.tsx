@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { requireUser } from "@/lib/auth/server";
+import { report } from "@/lib/report";
 import EmptyPortfolio from "./EmptyPortfolio";
 import Frame from "./Frame";
 import LoadFailed from "./LoadFailed";
@@ -20,10 +21,7 @@ export const metadata: Metadata = {
 
 export default async function AppPage() {
   await requireUser();
-  const portfolio = await loadMyPortfolio().catch((error: Error) => {
-    console.error("portfolio:", error.message);
-    return null;
-  });
+  const portfolio = await loadMyPortfolio().catch((error) => report("Portfolio page", error));
   return (
     <Frame className={GeistSans.className}>
       <div className={styles.app}>

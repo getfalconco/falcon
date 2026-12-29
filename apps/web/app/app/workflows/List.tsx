@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState } from "react";
 import { Notes } from "../StatsStrip";
 import shared from "../portfolio.module.css";
+import { track } from "../usage/track";
 import Dialog from "./Dialog";
 import { DISCLAIMER, Fact, NO_DATA, TOO_FEW, Tinted, judged, period, plural, sinceOf } from "./Numbers";
 import Move from "./Move";
@@ -166,6 +167,7 @@ export default function List({ keeper }: { keeper: Keeper }) {
 
   const make = (w: Workflow, open: boolean) => {
     keeper.change(w);
+    track("workflow-created");
     if (open) openView(w.id);
   };
   const none = entries.length === 0;

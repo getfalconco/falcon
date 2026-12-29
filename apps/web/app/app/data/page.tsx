@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireOwner } from "@/lib/auth/server";
 import { isConnected, read as readAny } from "@/lib/falcon/db";
+import { report } from "@/lib/report";
 import Frame from "../Frame";
 import Rail from "../Rail";
 import TopBar from "../TopBar";
@@ -24,11 +26,7 @@ export const metadata: Metadata = {
 /** Asks who it is before every question, not only once for the page. */
 const read = guarded(requireOwner, readAny);
 
-/** The code only, where there is one: a message can carry the database's address or the values that were asked for. */
-const failed = (what: string) => (error: Error & { code?: string }) => {
-  console.error(`data page, ${what}:`, error.code ?? error.message);
-  return null;
-};
+const failed = (what: string) => (error: unknown) => report(`Data page, ${what}`, error);
 
 function Notice({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -80,6 +78,9 @@ export default async function DataPage({ searchParams }: { searchParams: Params 
         <main className={app.canvas}>
           <div className={shared.head}>
             <h1>Data</h1>
+            <Link href="/data/testers" prefetch={false} className={shared.filter}>
+              Testers
+            </Link>
           </div>
           <div className={shared.body}>
             <Content searchParams={searchParams} />

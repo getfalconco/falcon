@@ -41,12 +41,16 @@ let odd: Record<string, () => Promise<Response> | Response> = {};
 /** What arrived in the table, and what is in it. */
 let kept: unknown[] = [];
 let rows: { version: string; accepted_at: string }[] = [];
+/** The usage notes, with whose session they came. */
+let noted: string[] = [];
 const person = () => ({ id: "u", aud: "authenticated", email: account.email, email_confirmed_at: account.confirmed ? "2026-12-01T00:00:00Z" : null, app_metadata: {}, user_metadata: {}, created_at: "2026-12-01T00:00:00Z" });
 const session = () => ({ access_token: "a.b.c", refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: person() });
 globalThis.fetch = async (input, init) => {
   const { pathname } = new URL(String(input));
   const path = pathname.replace(/^\/(auth|rest|storage)\/v1\//, "");
-  if (path !== "health") asked.push(path);
+  const isNote = path === "rpc/note_demo_usage";
+  if (isNote) noted.push(`${init?.body} ${new Headers(init?.headers).get("authorization")}`);
+  else if (path !== "health") asked.push(path);
   const other = Object.entries(odd).find(([end]) => path.endsWith(end));
   if (other) return other[1]();
   if (path === "token") return account.confirmed ? Response.json(session()) : Response.json({ code: 400, error_code: "email_not_confirmed", msg: "Email not confirmed" }, { status: 400 });
@@ -54,6 +58,7 @@ globalThis.fetch = async (input, init) => {
   if (path === "signup" || path === "user") return Response.json(person());
   if (path === "account_terms" && init?.method === "POST") kept.push(JSON.parse(String(init.body)));
   if (path === "account_terms") return Response.json(rows);
+  if (isNote) return Response.json(true);
   return Response.json({});
 };
 const cookie = () => jar.set("sb-test-auth-token", `base64-${Buffer.from(JSON.stringify(session())).toString("base64url")}`);
@@ -67,6 +72,7 @@ beforeEach(() => {
   odd = {};
   kept = [];
   rows = [];
+  noted = [];
   jar.clear();
   account = { email: "tester@example.com", confirmed: true };
   delete process.env.FALCON_SIGNUPS;
@@ -234,6 +240,29 @@ test("after that the browser forgets what it kept, but not what another account 
   const storage = { get length() { return all.size; }, key: (i: number) => [...all.keys()][i] ?? null, removeItem: (key: string) => void all.delete(key) };
   forgetBrowser(storage, "u");
   assert.deepEqual([...all.keys()], ["falcon.unsaved.u2.a"]);
+});
+
+test("signing in is noted for those who are let in, with their own session, and a database that is down or slow holds nobody back", async () => {
+  const NOTE = '{"event":"signed-in","page":null} Bearer a.b.c';
+  await signIn("tester@example.com", PASSWORD, "/");
+  assert.deepEqual(noted, [NOTE]);
+  process.env.FALCON_SIGNUPS = "invite";
+  await confirmEmail("tester@example.com", "123456", "/", TICKS);
+  assert.deepEqual(noted, [NOTE, NOTE]);
+  odd = { note_demo_usage: refuse(500, "57014") };
+  assert.deepEqual(await signIn("tester@example.com", PASSWORD, "/"), { goTo: "/" });
+  odd = { note_demo_usage: () => new Promise((resolve) => setTimeout(() => resolve(Response.json(true)), 3000)) };
+  const started = Date.now();
+  assert.deepEqual(await signIn("tester@example.com", PASSWORD, "/"), { goTo: "/" });
+  assert.ok(Date.now() - started < 2000);
+  odd = { token: refuse(400, "invalid_credentials"), verify: refuse(403, "otp_expired") };
+  noted = [];
+  await signIn("tester@example.com", PASSWORD, "/");
+  await confirmEmail("tester@example.com", "123456", "/", TICKS);
+  odd = {};
+  account.email = "stranger@example.com";
+  assert.deepEqual(await signIn("stranger@example.com", PASSWORD, "/"), { goTo: "/" });
+  assert.deepEqual(noted, [], "not a wrong password or code, and not a stranger");
 });
 
 /** What Next throws to answer with a redirect or its 404 page. */

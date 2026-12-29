@@ -3,6 +3,7 @@ import { GeistSans } from "geist/font/sans";
 import { Suspense, type ReactNode } from "react";
 import { requireUser } from "@/lib/auth/server";
 import { isConnected, read as readAny } from "@/lib/falcon/db";
+import { report } from "@/lib/report";
 import Frame from "../Frame";
 import Rail from "../Rail";
 import TopBar from "../TopBar";
@@ -10,6 +11,7 @@ import app from "../app.module.css";
 import data from "../data/data.module.css";
 import { eventTypes, guarded } from "../data/read";
 import shared from "../portfolio.module.css";
+import { SawError } from "../usage/Usage";
 import EventList from "./EventList";
 import FilterBar from "./FilterBar";
 import NewEvents from "./NewEvents";
@@ -31,11 +33,7 @@ export const metadata: Metadata = {
 /** Asks who it is before every question, not only once for the page. */
 const read = guarded(requireUser, readAny);
 
-/** The code only, where there is one: a message can carry the database's address or the values that were asked for. */
-const failed = (what: string) => (error: Error & { code?: string }) => {
-  console.error(`events page, ${what}:`, error.code ?? error.message);
-  return null;
-};
+const failed = (what: string) => (error: unknown) => report(`Events page, ${what}`, error);
 
 function Page({ aside, children }: { aside?: ReactNode; children: ReactNode }) {
   return (
@@ -73,6 +71,7 @@ async function Content({ filters }: { filters: EventFilters }) {
   if (!list)
     return (
       <Page>
+        <SawError />
         <div className={data.notice} role="alert">
           <h2>Could not reach the database</h2>
           <p>

@@ -9,6 +9,9 @@ const APP_PAGES = new Map([
   ["/", "/app"],
   // The owner's only: the page itself checks that.
   ["/data", "/app/data"],
+  // The owner's only too: who of the testers came and what they said, and a picture that one of them sent.
+  ["/data/testers", "/app/data/testers"],
+  ["/data/testers/screenshot", "/app/data/testers/screenshot"],
   ["/workflows", "/app/workflows"],
   // Not a page: counts a workflow on the server's price data. Only answers POST.
   ["/workflows/run", "/app/workflows/run"],
@@ -19,6 +22,10 @@ const APP_PAGES = new Map([
   ["/events/new", "/app/events/new"],
   // Not a page: the companies that the top bar's search finds.
   ["/search", "/app/search"],
+  // Not pages, and they only answer POST: what somebody wrote with the Feedback button, what was used, and an error in the browser.
+  ["/feedback", "/app/feedback"],
+  ["/usage", "/app/usage"],
+  ["/problem", "/app/problem"],
 ]);
 
 /** One company, by its ticker. The page itself says when there is no such company. */

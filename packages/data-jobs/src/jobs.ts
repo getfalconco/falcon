@@ -3,7 +3,7 @@
  *
  *   events   every 15 minutes: only while SEC takes filings
  *   daily    every hour: prices, results and options of every session that is still open, the Workflows page's data
- *            with the new day in it, then the overdue check
+ *            with the new day in it, then the overdue check; it also deletes what the web app keeps for 90 days
  *
  * Nothing depends on the hour a run starts in. A session stays open until it has a finished run, so a missed or
  * failed one is done by the next.
@@ -50,7 +50,7 @@ export type Deps = {
 };
 
 /** An alert that cannot be sent never stops a job; it is tried again after the next run. */
-async function tell(d: Deps, work: () => Promise<void>): Promise<void> {
+async function tell(d: Pick<Deps, "log">, work: () => Promise<void>): Promise<void> {
   await work().catch((err) => d.log(`alert: ${err instanceof Error ? err.message : String(err)}`));
 }
 
@@ -93,6 +93,9 @@ export async function runDaily(d: Deps): Promise<void> {
   const now = d.nowMs ?? Date.now();
   const today = newYork(now).date;
   const last = lastClosedSession(now);
+  // First, for nothing else may keep it from being done.
+  await deleteOldSiteRows(d);
+
   // A client without a budget: it can only ask what is there, which is free.
   const free = paidClient({ apiKey: d.databentoKey, db: d.db, runId: 0, store: d.store, maxUsd: 0, http: d.http, sleep: d.sleep }).client;
   if (await budgetStopped(d.db)) d.log("Databento: the monthly limit is reached, nothing is bought");
@@ -161,6 +164,25 @@ export async function runDaily(d: Deps): Promise<void> {
 
   for (const job of ["prices", "options", "results", "pack"] as const) await tell(d, () => alertFailures(d.db, job, d.send));
   await tell(d, () => alertOverdue(d, now));
+}
+
+/** A failure of the deletion is told in the run of this hour only (New York), as nothing keeps what was said. The log has every one. */
+const TELL_HOUR = 9;
+
+/**
+ * What testers did and said in the web app is kept for 90 days, and older rows go in every run. The function that
+ * deletes them, and nothing else, comes with the web app's own migration; a database without it has nothing to delete.
+ */
+export async function deleteOldSiteRows(d: Pick<Deps, "db" | "send" | "log" | "nowMs">): Promise<void> {
+  try {
+    if (!(await d.db.query(`select to_regprocedure('falcon.delete_old_site_rows()') is not null as there`))[0]!.there) return;
+    const gone = (await d.db.query(`select falcon.delete_old_site_rows() as n`))[0]!.n as number;
+    if (gone) d.log(`web app: ${gone} rows older than 90 days deleted`);
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    d.log(`web app: deleting rows older than 90 days failed: ${why}`);
+    if (Math.floor(newYork(d.nowMs ?? Date.now()).minute / 60) === TELL_HOUR) await tell(d, () => d.send(`Falcon data: what the web app keeps for 90 days could not be deleted. ${why.slice(0, 300)}`));
+  }
 }
 
 /** Each try fetches some 150 MB: after so many for one day the next day's run does the rest. */

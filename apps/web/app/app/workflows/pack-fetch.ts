@@ -17,6 +17,9 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 
+import { kindOf } from "@/lib/alerts";
+import { tell } from "@/lib/report";
+
 type Row = { built: string; files: { name: string; url: string; sha256: string; bytes: number }[] };
 type Options = {
   /** The folder with the pack that came with the code or was built here. Fetched ones go inside it. */
@@ -42,7 +45,10 @@ const nameOf = (built: string) => `pack-${built.replace(/[:.]/g, "-")}`;
 const isPack = (name: string) => /^pack-\d{4}-\d\d-\d\dT[\d-]+Z$/.test(name);
 /** Said in the server's log. Only the kind of trouble: other errors can carry an address. */
 class Trouble extends Error {}
-const say = (e: unknown) => console.error("Workflows keeps its data, a newer set could not be used:", e instanceof Trouble ? e.message : e instanceof Error ? e.name : "unknown");
+const say = (e: unknown) => {
+  console.error("Workflows keeps its data, a newer set could not be used:", e instanceof Trouble ? e.message : e instanceof Error ? e.name : "unknown");
+  return tell({ where: "Workflows, a newer set of its data could not be used", kind: kindOf(e) });
+};
 
 export function packKeeper({ root, newest, check, http = fetch, now = Date.now, patience = 20_000 }: Options) {
   let lookedAt = -Infinity;

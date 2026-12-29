@@ -229,7 +229,7 @@ test("app host: /data needs an account too, and the site does not have it", asyn
   assert.equal(await outcome(APP, "/data?table=locks"), `307 https://${APP}/sign-in?next=%2Fdata%3Ftable%3Dlocks`);
   assert.equal((await visit(APP, "/data", {}, "POST")).status, 401);
   assert.equal(await outcome(APP, "/data", { cookie: signedIn() }), `rewrite http://${APP}/app/data`);
-  for (const path of ["/data/x", "/app/data"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https" }), APP_HOME, path);
+  for (const path of ["/data/x", "/data/testers/x", "/app/data", "/app/data/testers", "/app/feedback"]) assert.equal(await outcome(APP, path, { "x-forwarded-proto": "https" }), APP_HOME, path);
   assert.equal(await outcome("getfalcon.co", "/app/data"), APP_HOME);
   assert.equal(await outcome("getfalcon.co", "/data"), "next");
 });
@@ -241,7 +241,7 @@ function everyAddress(dir = "app/app", at = ""): string[] {
 
 test("app host: every page and route is for the owner and the testers, and tells everybody else why", async () => {
   const all = everyAddress();
-  for (const path of ["/", "/data", "/events", "/events/new", "/company/AAPL", "/search", "/workflows", "/workflows/run"]) assert.ok(all.includes(path), path);
+  for (const path of ["/", "/data", "/events", "/events/new", "/company/AAPL", "/search", "/workflows", "/workflows/run", "/data/testers", "/data/testers/screenshot", "/feedback", "/usage", "/problem"]) assert.ok(all.includes(path), path);
   const stranger = { sub: "s", email: "stranger@example.com" };
   const shut = {
     stranger,

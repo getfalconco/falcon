@@ -25,3 +25,22 @@ export const isConnected = () => Boolean(process.env.FALCON_READER_DATABASE_URL)
 
 /** For the server only, and only for someone who is signed in: the data's licences do not allow passing it on. */
 export const read: Query = async (sql, params) => (await connection().query(sql, params)).rows;
+
+/**
+ * The one thing this role may write, through a function of the database that does nothing else: whether an error may be
+ * told now (lib/alerts.ts). Null is "not now". Its transactions are read only unless they say otherwise.
+ */
+export async function claimAlert(what: string, times: number): Promise<number | null> {
+  const client = await connection().connect();
+  let failed = true;
+  try {
+    await client.query("begin read write");
+    const { rows } = await client.query<{ n: number | null }>("select falcon.claim_site_alert($1, $2) as n", [what, times]);
+    await client.query("commit");
+    failed = false;
+    return rows[0].n;
+  } finally {
+    // After an error the connection goes, and the transaction with it.
+    client.release(failed);
+  }
+}

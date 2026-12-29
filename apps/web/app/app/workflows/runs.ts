@@ -1,4 +1,5 @@
 /** Asks the server for runs. Every flow is asked for once; the same one again gets the answer it had. */
+import { track } from "../usage/track";
 import type { Run } from "./evidence";
 import { markOf } from "./flow";
 import type { Flow } from "./model";
@@ -52,7 +53,7 @@ async function ask({ flow, which, stop: { signal } }: Job): Promise<Run> {
       signal.throwIfAborted();
       continue;
     }
-    if (response.ok) return (await response.json()) as Run;
+    if (response.ok) return track("workflow-counted"), (await response.json()) as Run;
     throw new NotCounted(response.status === 401 ? "signed-out" : response.status === 504 ? "too-long" : response.status === 503 ? "no-data" : "failed");
   }
 }

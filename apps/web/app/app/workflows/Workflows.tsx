@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import shared from "../portfolio.module.css";
+import { SawError } from "../usage/Usage";
 // Has to stay between these two. Next.js joins neighbouring CSS modules into one file, and the Portfolio page would then
 // load the styles of this page too. It never joins a global stylesheet that only one page has.
 import "@xyflow/react/base.css";
@@ -59,6 +60,7 @@ export default function Workflows({ data, user, loaded }: { data: DataState | nu
   }, [keeper, router]);
   return (
     <DataProvider value={data}>
+      {keeper.failed && <SawError />}
       <Page keeper={keeper} />
     </DataProvider>
   );

@@ -59,7 +59,7 @@ const PARTS: Part[] = [
   },
   {
     title: "Who can see it",
-    body: <p>The person who runs Falcon can see all of it except your password. Other users see nothing of yours: the database itself lets each account read only its own rows.</p>,
+    body: <p>The person who runs Falcon can see all of it except your password. Other users see nothing of yours: the database itself lets no account read the rows of another.</p>,
   },
   {
     title: "Services we use",

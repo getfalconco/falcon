@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { Suspense } from "react";
 import { requireUser, serverClient } from "@/lib/auth/server";
+import { report } from "@/lib/report";
 import Frame from "../Frame";
 import Rail from "../Rail";
 import TopBar from "../TopBar";
@@ -24,7 +25,7 @@ export default async function WorkflowsPage() {
     stateNow(),
     loadWorkflows(serverClient(), user.id).then(
       (entries): Loaded => ({ user: user.id, at, entries }),
-      (error: Error) => (console.error("workflows:", error.message), null),
+      (error) => report("Workflows page", error),
     ),
   ]);
   return (

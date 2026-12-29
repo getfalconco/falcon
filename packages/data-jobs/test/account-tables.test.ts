@@ -9,12 +9,12 @@ import { migration, rollback } from "./helpers.ts";
 const TERMS = "20261229210000_account_terms";
 const DELETION = "20261229210100_delete_my_account";
 const [A, B] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
-/** The web app's own tables: every migration that makes something in `public`, also later ones. */
+/** The web app's own tables: every migration that makes something in `public`, also later ones, and those of `falcon`, which some of them add to. */
 const PUBLIC = fs
   .readdirSync(new URL("../../../supabase/migrations/", import.meta.url))
   .sort()
   .map((file) => file.replace(/\.sql$/, ""))
-  .filter((name) => /create (or replace )?(table|function|view) (if not exists )?public\./i.test(migration(name)));
+  .filter((name) => /create (or replace )?(table|function|view) (if not exists )?(public|falcon)\./i.test(migration(name)));
 
 /**
  * The rights as in the real project (its catalog, read on 29 December 2026): the auth tables belong to
@@ -22,7 +22,7 @@ const PUBLIC = fs
  */
 const SUPABASE = `
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
-  create role supabase_auth_admin nologin; create role project nologin bypassrls;
+  create role supabase_auth_admin nologin; create role project nologin bypassrls createrole;
   create schema auth authorization supabase_auth_admin;
   set role supabase_auth_admin;
   create table auth.users (id uuid primary key, email text);
@@ -39,7 +39,7 @@ const SUPABASE = `
   grant usage on schema auth to anon, authenticated, service_role, project;
   grant select, insert, update, delete, references on all tables in schema auth to project;
   reset role;
-  grant all on schema public to project; grant usage on schema public to anon, authenticated, service_role;
+  grant create on database postgres to project; grant all on schema public to project; grant usage on schema public to anon, authenticated, service_role;
   alter default privileges for role project in schema public grant all on tables to anon, authenticated, service_role;
   alter default privileges for role project in schema public grant all on functions to anon, authenticated, service_role;`;
 
@@ -105,6 +105,7 @@ async function lived(db: Db) {
   for (const who of [A, B]) {
     await agree(db, who);
     await db.as(who, "insert into demo_portfolios (schema_version, data) values (2, '{}')");
+    await db.as(who, "select note_demo_usage('page', 'events'), send_demo_feedback('It is slow', '/events', 'v1', null)");
     await db.owner("insert into desk_usage values ($1, '2026-12-01')", [who]);
     await db.owner("insert into twin_trades values (1, $1)", [who]);
   }
@@ -146,7 +147,7 @@ test("deleting an account leaves nothing of it in any table, and everything of t
   const db = await database();
   await lived(db);
   const [mine, theirs] = [await traces(db, A), await traces(db, B)];
-  assert.deepEqual(Object.keys(mine), ["account_terms", "auth.audit_log_entries", "auth.flow_state", "auth.identities", "auth.one_time_tokens", "auth.refresh_tokens", "auth.sessions", "auth.users", "demo_portfolios", "desk_usage", "twin_trades"]);
+  assert.deepEqual(Object.keys(mine), ["account_terms", "auth.audit_log_entries", "auth.flow_state", "auth.identities", "auth.one_time_tokens", "auth.refresh_tokens", "auth.sessions", "auth.users", "demo_feedback", "demo_portfolios", "demo_usage", "desk_usage", "twin_trades"]);
   await erase(db, A);
   assert.deepEqual(await traces(db, A), {});
   assert.deepEqual(await traces(db, B), theirs);
