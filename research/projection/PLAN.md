@@ -108,3 +108,12 @@ Start days from January 2025 with 252 sessions after them are about one independ
 - One development year and one final year. Both can be unusual, and nine months that share outcomes are about three or four looks.
 - Today's list is not everybody: see section 2. Dividends are missing: outcomes are a little too low, about half a percent in 3 months for a usual payer.
 - The industry codes are today's. A shell company that has bought a business since counts as that business before it did.
+
+## Notes added later
+
+**29 December 2026, before anything was computed.** Details that the text above leaves open, settled while writing the code:
+
+- A session without a trade is a daily move of 0, and the last close stays. The outcome is read in the same way.
+- A company whose dollars traded are not known on the start day (it took over a ticker less than 60 sessions before) has the last known ones; with none at all it is in the group tiny.
+- "Today's companies alone" leaves out everybody who has left the market by 28 December 2026.
+- Splits, breaks and prices of the companies that left are as they were checked against their filings on 27 December 2026.
