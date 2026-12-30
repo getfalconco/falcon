@@ -73,7 +73,9 @@ const told = (r: Row | null): Told | null => r && { value: r.value, url: r.url, 
 function table(f: Financials, months: 3 | 12, count: number): Period[] {
   const newest = months === 3 ? newestEnd(f) : newestYear(f);
   if (newest === null) return [];
-  const [sales, profit, free] = (["revenue", "netIncome", "freeCash"] as const).map((figure) => periodsOf(f, figure, months, count, newest).map(told));
+  // A lender and a fund have only their profit: what is filed under the other two means something else there, or is from before it was one.
+  const isTold = (figure: Figure) => f.kind === "company" || figure === "netIncome";
+  const [sales, profit, free] = (["revenue", "netIncome", "freeCash"] as const).map((figure) => periodsOf(f, figure, months, count, newest).map((r) => (isTold(figure) ? told(r) : null)));
   const all = sales.map((s, i): Period => ({ end: endOf(month(newest) - (count - 1 - i) * months), sales: s, profit: profit[i], free: free[i], margin: s && profit[i] && s.value > 0 ? profit[i]!.value / s.value : null }));
   const first = all.findIndex((p) => p.sales || p.profit || p.free);
   return first < 0 ? [] : all.slice(first);
