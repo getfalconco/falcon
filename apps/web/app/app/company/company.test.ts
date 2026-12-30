@@ -317,7 +317,47 @@ test("nothing found is not the same as not covered", async () => {
   assert.match(await render(await shownFor(false, { pack: async () => sealed({ placeOf: () => -1 }) })), /Not known, no filings of them/);
   const down = await render(await shownFor(true, { pack: async () => null }));
   assert.match(down, /Could not (be )?read/);
-  assert.match(down, /No prices of this company/);
+  assert.match(down, /The prices could not be read/);
+  assert.doesNotMatch(down, /No prices of this company/);
+  assert.match(await render(await shownFor(true, { pack: async () => pack({ placeOf: () => -1 }) })), /No prices of this company/);
+});
+
+test("results and buybacks come from forms 8-K: who files none of them, and who was not listed yet, is not told that there were none", async () => {
+  const quiet = { recordsOf: () => NONE, recorded: [] };
+  const parts = async (prices: boolean, given: Given) => {
+    const html = await render(await shownFor(prices, given));
+    return [html.match(/<h3>Moves after results<\/h3>.*?<p>(.*?)<\/p>/)?.[1], html.match(/<h3>Buybacks<\/h3><p>(.*?)<\/p>/)?.[1]];
+  };
+  const abroad = async () => reports(series("netIncome", 12, "2025-12-31", [1e9, 2e9]), { foreign: true });
+  const unknown = "Not known, no forms 8-K of this company";
+  assert.deepEqual(await parts(true, { pack: async () => pack(quiet), financials: abroad }), [unknown, unknown]);
+  assert.deepEqual(await parts(false, { pack: async () => sealed(quiet), financials: abroad }), [undefined, unknown]);
+  const young = async () => ({ ...market([{ first: LAST - 20, close }]), numbers: null }) as FilesPack;
+  assert.deepEqual(await parts(true, { pack: young, financials: async () => null }), ["No results filed since its listing", "None found since its listing, small ones are left out"]);
+  assert.deepEqual(await parts(true, { pack: async () => pack(quiet) }), ["No results filed since July 2024", "None found since Jul 1, 2024, small ones are left out"]);
+  // A few of them do file one: then it is shown.
+  assert.match(await render(await shownFor(true, { financials: abroad })), /Oct 29, 2026, \d\d:\d\d.*?\+7\.8%/s);
+});
+
+test("the first day of a stock: its close is there, without a change and without a chart", async () => {
+  for (const [first, days] of [[LAST, 1], [LAST - 1, 2]] as const) {
+    const data = await shownFor(true, { pack: async () => ({ ...market([{ first, close: () => 12.34 }]), numbers: null }) as FilesPack, financials: async () => null });
+    assert.deepEqual([data.prices!.last!.day, data.prices!.last!.close, data.prices!.last!.behind], ["2026-12-24", 12.34, null]);
+    assert.equal(data.prices!.chart?.days.length ?? 1, days);
+    const html = await render(data);
+    assert.match(html, /\$12<span>\.34<\/span>.*?Dec 24.*?not traded a year ago/s);
+    assert.doesNotMatch(html, /No prices of this company|NaN|undefined/);
+    assert.equal(/Kind of chart/.test(html), days === 2);
+  }
+});
+
+test("an insurer that the file takes for a fund is none, on the whole page", async () => {
+  const taken = async () => reports([...series("netIncome", 3, Q, Array(12).fill(8e6)), row("shares", "2026-10-15", 0, 1e7)], { kind: "fund" });
+  const as = async (sic: number | null) => (await loadCompany(asked(true, { financials: taken, query: (async (sql: string) => (sql.includes("select sic") ? [{ sic }] : base(sql))) as unknown as Query })))!;
+  for (const [sic, kind, note] of [[6331, "lender", "a bank or insurer, only its profit"], [5912, "company", null], [6726, "fund", "a fund, only its profit"], [6221, "fund", "a fund, only its profit"], [null, "fund", "a fund, only its profit"]] as const) {
+    const { data, later } = await as(sic);
+    assert.deepEqual([later!.f!.kind, data.figures!.note], [kind, note], String(sic));
+  }
 });
 
 test("one part may fail alone, a company without events says since when they are collected, and an unknown one is no error", async () => {
@@ -394,6 +434,11 @@ test("the last close: its day, how far it is from earlier ones, and why a change
   assert.deepEqual(lastCloseOf(all(LAST - 60), DAYS[LAST]).changes[1], { name: "1 year", change: null, why: "not traded a year ago" });
   assert.equal(lastCloseOf(all(0, [LAST - 100]), DAYS[LAST]).changes[1].why, "not known, split");
   assert.equal(lastCloseOf(all(0, [], LAST - 3), DAYS[LAST]).behind, "2026-12-24");
+  // It did not trade for months around that day: an older close is not the one of a year ago, at the top and in what stands out.
+  const halted = (from: string) => market([{ close: (d) => (d > dayAt(from) && d < dayAt("2026-03-02") ? NaN : close(d)) }]);
+  const yearOf = (from: string) => [lastCloseOf(closesOf(halted(from), 0)!, DAYS[LAST]).changes[1].why, pricedFacts(halted(from), 0, null, closesOf(halted(from), 0), []).year?.change.toFixed(4)];
+  assert.deepEqual(yearOf("2025-09-01"), ["not traded a year ago", undefined]);
+  assert.deepEqual(yearOf("2025-12-18"), [undefined, "0.3328"]);
 });
 
 test("a year is the same at the top and in what stands out, also when it began on a day without trading", () => {

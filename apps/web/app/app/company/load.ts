@@ -20,7 +20,7 @@ import { resultsFrom } from "../expected";
 import { numbersOf } from "../numbers/read";
 import type { Reading } from "../numbers/types";
 import type { CompanyRecords, FilesPack } from "../workflows/pack-files";
-import { figuresOf, type Figures } from "./figures";
+import { byIndustry, figuresOf, type Figures } from "./figures";
 import INDUSTRIES from "./industries.json";
 import { insidersOf, type Insiders } from "./insiders";
 import { marksOf, type Mark } from "./marks";
@@ -41,6 +41,8 @@ export type CompanyData = {
   reach: { upTo: string | null; newer: string | null };
   /** `next`: the day its results are expected on. Null when the files cannot be read. */
   results: { next: string | null; releases: Release[] } | null;
+  /** From when on its forms 8-K are there, where results and buybacks come from. "none": a foreign company files others, or it is not in the files. */
+  filings: "all" | "since its listing" | "none";
   /** Debt and cash. `through`: the last day whose reports were read, null when the files are not there. */
   sheet: { newest: Sheet | null; through: string | null };
   /** Null when the files cannot be read, "none" when the company is not in them. `from`: the first day they cover. */
@@ -54,6 +56,7 @@ export type More = { events: Events; /** How large the next move after results m
 export type Prices = {
   /** Null when it has no closes. */
   last: LastClose | null;
+  /** Null when there are not two days to draw a line between. */
   chart: (Closes & { marks: Mark[] }) | null;
   /** After each of the releases. */
   moves: (Move | null)[];
@@ -106,12 +109,13 @@ export async function loadCompany({ ticker, today, prices, query, pack, financia
   const found = await companyOf(query, ticker);
   if (!found) return null;
   const { cik, ...company } = found;
-  const [sic, files, f, locked] = await Promise.all([
+  const [sic, files, told, locked] = await Promise.all([
     sicOf(query, cik).catch(failed("industry")),
     pack().catch(failed("files")),
     financials(cik).catch(failed("financials")),
     prices && forecast ? forecast(query, cik).catch(failed("forecast")) : null,
   ]);
+  const f = told && byIndustry(told, sic);
   const place = files?.placeOf(cik) ?? -1;
   const own = files && place >= 0 ? files : null;
   const releases = own ? releasesOf(own, place) : [];
@@ -121,18 +125,20 @@ export async function loadCompany({ ticker, today, prices, query, pack, financia
   const from = (kind: "insider" | "buyback") => own!.periods?.[kind]?.from ?? own!.days[0];
 
   const priced = (): { shown: Prices; facts: ReturnType<typeof pricedFacts> | undefined } => {
-    const chart = own && closesOf(own, place);
+    const closes = own && closesOf(own, place);
     return {
       shown: {
-        last: chart && lastCloseOf(chart, own!.days[own!.days.length - 1]),
-        chart: chart && { ...chart, marks: marksOf(own!, place, chart, f) },
+        last: closes && lastCloseOf(closes, own!.days[own!.days.length - 1]),
+        chart: closes && closes.days.length > 1 ? { ...closes, marks: marksOf(own!, place, closes, f) } : null,
         moves: own ? releases.map((r) => moveAfter(own, place, r.at)) : [],
         after: { cik, kinds: own ? kindsOf(own, place) : [] },
         numbers: own && numbersOf(own, place),
       },
-      facts: own ? pricedFacts(own, place, f, chart, releases) : undefined,
+      facts: own ? pricedFacts(own, place, f, closes, releases) : undefined,
     };
   };
+  // Filings from before its first day on the market are not in the files.
+  const filings = !own || f?.foreign ? "none" : own.first[place] > 0 ? "since its listing" : "all";
   const { shown, facts } = prices ? priced() : { shown: undefined, facts: undefined };
   const filed = own ? own.recorded.filter((e) => e.company === place && e.type !== "insider") : [];
   return {
@@ -141,6 +147,7 @@ export async function loadCompany({ ticker, today, prices, query, pack, financia
       out: standsOut({ today, f, records, sheet, filed, ...(facts && { prices: facts }) }),
       figures: f && figuresOf(f),
       reach: { upTo: f && upTo(f), newer },
+      filings,
       results: files && { next: own && resultsFrom(own, today)(place), releases },
       sheet: { newest: sheet, through: f?.through ?? records?.through.sheet ?? null },
       records: !files ? null : !records ? "none" : { insider: records.insider, buybacks: records.buybacks, through: records.through, from: { insider: from("insider"), buybacks: from("buyback") }, lately: records.through.insider ? insidersOf(records.insider, records.through.insider) : null },

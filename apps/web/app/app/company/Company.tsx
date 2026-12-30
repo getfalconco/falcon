@@ -120,7 +120,7 @@ export default function Company({ data: { company, out, figures, reach, results,
           <div className={styles.values}>
             {prices && (
               <div>
-                {last ? <Close last={last} /> : <p className={`${styles.big} ${styles.no}`}>No prices of this company</p>}
+                {last ? <Close last={last} /> : <p className={`${styles.big} ${styles.no}`}>{results ? "No prices of this company" : "The prices could not be read"}</p>}
                 {last && forecast && <Ahead forecast={forecast} now={last.close} />}
               </div>
             )}
