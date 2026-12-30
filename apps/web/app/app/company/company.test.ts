@@ -587,3 +587,13 @@ test("the bars and the table: a thin margin does not read as none, and each leve
   assert.deepEqual([...margins.matchAll(/<span>(-?[\d.]+%)<\/span>/g)].map((m) => m[1]), ["-0.5%", "0%", "0.5%", "1%"]);
   assert.doesNotMatch(html, />-?0\.0+%?</);
 });
+
+test("fewer shares than a year ago is only told when today's number is sure, more shares also when it is not", () => {
+  // One share in fifty changes hands on a usual day, or more than all of them.
+  const told = (before: number, now: number, typical: number) => {
+    const pack = market([{ close: () => 10, typical }]);
+    const f = reports([row("shares", "2025-11-03", 0, before), row("shares", "2026-08-03", 0, now), row("shares", "2026-11-03", 0, now)]);
+    return pricedFacts(pack, 0, f, closesOf(pack, 0), []).shares;
+  };
+  assert.deepEqual([told(100, 90, 20), told(100, 90, 2000), told(100, 140, 2000)], [{ now: 90, before: 100 }, null, { now: 140, before: 100 }]);
+});

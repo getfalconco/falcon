@@ -61,11 +61,13 @@ export function pricedFacts(pack: FilesPack, place: number, f: Financials | null
   const before = now && counted.findLast((r) => r.end <= monthsBefore(now.end, 11) && r.end >= monthsBefore(now.end, 14));
   const splits = splitsOf(pack, place);
   const [is, was] = now && before && comparableCounts(before, now, splits, f!.rows) ? [now, before].map((r) => inSharesOf(r, pack.days[last], splits, f!.rows)) : [];
+  const multiples = f && multiplesOn(pack, place, f, last);
   return {
     year: whole ? { change: year[year.length - 1] / year[0] - 1, closes: year } : null,
     moves: releases.map(({ at }) => moveAfter(pack, place, at)).flatMap((m) => (m ? [m.move] : [])),
-    shares: is && was ? { now: is, before: was } : null,
-    now: f && multiplesOn(pack, place, f, last),
+    // More than a year ago stays true when it issued others since. Fewer does not, so today's number has to be sure.
+    shares: is && was && (is > was || multiples) ? { now: is, before: was } : null,
+    now: multiples,
     past: f && pastOf(pack, place, f).profit,
   };
 }
