@@ -118,10 +118,10 @@ test("a split changes the price and the shares, not the valuation, and one that 
   assert.equal(multiplesOn(unclear, 0, reports(TEN), LAST), null);
   assert.match((valuationOf(unclear, 0, reports(TEN), null) as { none: string }).none, /split/);
   // $800 of shares after a 1-for-2, and more than that traded on a usual day: many were issued since, or nobody knows it.
-  for (const typical of [900, NaN]) {
+  for (const [typical, why] of [[900, /number of shares is not sure/], [NaN, /too few days of prices/]] as const) {
     const more = market([{ close: () => 16, typical, splits: [[split, 0.5]] }]);
     assert.equal(multiplesOn(more, 0, reports(TEN), LAST), null);
-    assert.match((valuationOf(more, 0, reports(TEN), null) as { none: string }).none, /number of shares is not sure/);
+    assert.match((valuationOf(more, 0, reports(TEN), null) as { none: string }).none, why);
   }
   // And after one with a usual trade too: more often than not many are issued then. Of a day in the past it stays.
   assert.equal(multiplesOn(market([{ close: () => 16, typical: 70, splits: [[split, 0.5]] }]), 0, reports(TEN), LAST), null);

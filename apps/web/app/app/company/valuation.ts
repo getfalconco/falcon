@@ -36,7 +36,7 @@ function sharesAt(pack: FilesPack, place: number, f: Financials, day: number, mo
   const close = closeOf(pack, place, day);
   const traded = (typicalOf(pack, place, day) / close) * (then / all);
   // The usual trade of a stock's first sessions is not known: in the past the number then stays, today it does not.
-  if (day === newest && mayBeOld(f.rows, pack.days[day], moment, splits, traded)) return null;
+  if (day === newest && priced(close) && mayBeOld(f.rows, pack.days[day], moment, splits, traded)) return null;
   return canBeAll(then, last.value, Number.isNaN(traded) && (day < newest || !priced(close)) ? 0 : traded) ? all : null;
 }
 
@@ -50,6 +50,8 @@ export function whyNone(pack: FilesPack, place: number, f: Financials | null): s
   if (isOld(f, day)) return "Not known, its last report is too old";
   if (currencyOf(f) !== "USD") return `Not known, its reports are in ${currencyOf(f)}`;
   if (known(f.rows, "shares", 0).length === 0) return "Not known, it has several kinds of shares";
+  // Without a usual trade nobody can tell whether the count is still right.
+  if (priced(closeOf(pack, place, last)) && Number.isNaN(typicalOf(pack, place, last))) return "Not known, too few days of prices";
   if (sharesAt(pack, place, f, last, Infinity) === null) return "Not known, its number of shares is not sure, a split or an old count";
   return null;
 }
