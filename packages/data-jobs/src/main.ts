@@ -41,6 +41,14 @@
  *
  *   ... financials [--out ...]
  *   ... financials-seed [--out ...]
+ *
+ * The AI's price forecast (ai-forecast/). Both ask the AI only with --max-usd: without it they read free sources and say what
+ * would be asked and what it would cost. The trial: 10 stocks, 3 times each, the same bytes. Then the stocks that are followed
+ * (from the database) or named, and of them only those to which something happened. Kept in .data/ai-forecast, or with
+ * --database in the falcon schema.
+ *
+ *   ... ai-trial [--symbols AAA,BBB] [--max-usd 5]
+ *   ... ai-forecast [--symbols AAA,BBB] [--database] [--max-usd 1]
  */
 
 import fs from "node:fs";
@@ -48,6 +56,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { DatabentoClient, loadEnvFile } from "@falcon/collectors";
+import { runAi } from "./ai-forecast/command.ts";
 import { discord } from "./alerts.ts";
 import { addDays, newYork } from "./calendar.ts";
 import { companyRows, facts, type CikMap } from "./companies.ts";
@@ -77,7 +86,7 @@ const BY_HAND = ["copy-prices", "copy-releases", "backfill", "fill-days", "reade
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { "env-file": { type: "string" }, ciks: { type: "string" }, gaps: { type: "string" }, from: { type: "string" }, "disk-gb": { type: "string" }, quote: { type: "boolean" }, apply: { type: "boolean" }, out: { type: "string" }, pack: { type: "string" }, full: { type: "boolean" }, "prices-only": { type: "boolean" }, "max-usd": { type: "string" }, symbols: { type: "string" } },
+    options: { "env-file": { type: "string" }, ciks: { type: "string" }, gaps: { type: "string" }, from: { type: "string" }, "disk-gb": { type: "string" }, quote: { type: "boolean" }, apply: { type: "boolean" }, out: { type: "string" }, pack: { type: "string" }, full: { type: "boolean" }, "prices-only": { type: "boolean" }, "max-usd": { type: "string" }, symbols: { type: "string" }, database: { type: "boolean" } },
   });
   if (values["env-file"]) loadEnvFile(values["env-file"]);
   const command = positionals[0] ?? "";
@@ -103,6 +112,10 @@ async function main(): Promise<void> {
     fs.rmSync(kept, { recursive: true });
     return save(week, "projections");
   }
+  if (command === "ai-trial" || command === "ai-forecast") {
+    const symbols = values.symbols?.split(",").map((s) => s.trim()).filter(Boolean) ?? null;
+    return runAi(command, { data: path.join(import.meta.dirname, "../../../apps/web/.data"), pack: values.pack ? path.resolve(values.pack) : null, symbols, maxUsd: Number(values["max-usd"] ?? 0), database: values.database ? () => connect(need("FALCON_JOBS_DATABASE_URL")) : null, log });
+  }
   if (command === "financials") {
     const { companies, benchmark } = JSON.parse(fs.readFileSync(path.join(folder, "pack.json"), "utf8")) as { companies: { cik: number[] }; benchmark: number };
     return makeFinancials(path.join(folder, "cache", "balance"), new Set(companies.cik.filter((_, i) => i !== benchmark)), path.join(folder, FINANCIALS), addDays(newYork(Date.now()).date, -1), log);
@@ -112,7 +125,7 @@ async function main(): Promise<void> {
     return log(`${kept.files} files of the financials sent, ${Math.round(kept.bytes / 1e6)} MB`);
   }
   const byHand = BY_HAND.includes(command);
-  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, numbers, pack-seed, financials, financials-seed, projection-file, forecast-file, ${BY_HAND.join(", ")}`);
+  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, numbers, pack-seed, financials, financials-seed, projection-file, forecast-file, ai-trial, ai-forecast, ${BY_HAND.join(", ")}`);
 
   // Somebody is watching a command run by hand: its messages stay on the screen.
   const send = byHand || command === "check" || command === "pack-seed" ? async (text: string) => log(text) : discord(need("ALERTS_DISCORD_WEBHOOK_URL"));

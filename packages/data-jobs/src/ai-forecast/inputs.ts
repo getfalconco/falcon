@@ -22,13 +22,13 @@ export const ORIGINS: Readonly<Record<string, Readonly<Record<string, Origin>>>>
   },
   "balance-sheet": { form: "sec", period_end: "sec", currency: "sec", cash: "sec", debt: "sec", equity: "sec" },
   "debt-due": { amount: "sec", due_within: "sec", as_of: "sec", form: "sec" },
-  filing: { form: "sec", about: "sec", headline: "text", text: "text" },
+  filing: { form: "sec", headline: "text", text: "text" },
   guidance: { sentences: "text" },
   news: { headline: "text", publisher: "text" },
   event: { kind: "falcon", on: "agency", what: "text", certainty: "falcon" },
   rates: { months_3: "treasury", year_1: "treasury", years_2: "treasury", years_10: "treasury", a_year_before: "treasury", "a_year_before.day": "treasury", "a_year_before.months_3": "treasury", "a_year_before.year_1": "treasury", "a_year_before.years_2": "treasury", "a_year_before.years_10": "treasury" },
   sector: { name: "sec", companies: "falcon", middle_sales_growth_percent: "falcon", middle_net_margin_percent: "falcon" },
-  similar: { companies: "sec", "companies.name": "sec", "companies.period_end": "sec", "companies.sales_12_months": "sec", "companies.sales_growth_percent": "sec", "companies.net_margin_percent": "sec" },
+  similar: { companies: "sec", "companies.name": "sec", "companies.report": "sec", "companies.period_end": "sec", "companies.sales_12_months": "sec", "companies.sales_growth_percent": "sec", "companies.net_margin_percent": "sec" },
   formula: {
     period_end: "sec", sales_last_12_months: "sec", net_income_last_12_months: "sec", sales_next_12_months: "falcon", net_margin_next_12_months_percent: "falcon", net_income_next_12_months: "falcon", shares_next: "falcon", profit_per_share_next_12_months: "falcon",
     // Its price stands on the close, and so does whatever it is compared with.

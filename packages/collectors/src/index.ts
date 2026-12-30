@@ -6,7 +6,7 @@ export { DatabentoClient, databentoClient } from "./shared/databento.ts";
 export { loadUniverse, universeOf } from "./universe.ts";
 export { parseLines, Rows, type Line } from "./rows.ts";
 
-export { collectNews, fetchTickerNames, fetchUniverse, type NewsCursor, type NewsRow, type SweepOptions, type SweepResult } from "./sources/news/collect.ts";
+export { collectNews, fetchTickerNames, fetchUniverse, withoutClickbait, type NewsCursor, type NewsRow, type SweepOptions, type SweepResult } from "./sources/news/collect.ts";
 export { collectFilings, type FilingRow, type FilingsCursor, type FilingSweepOptions, type FilingSweepResult, type PendingFiling } from "./sources/filings/collect.ts";
 export { collectOptions, type DailyOptions, type DailySummary } from "./sources/options/collect.ts";
 export { yahooMarketData } from "./sources/options/market.ts";
@@ -36,3 +36,6 @@ export { scoreClaimWindow } from "./analysis/score/claim-score.ts";
 export { linkStats, promotionDecision } from "./analysis/score/link-learning.ts";
 export { computeFalconV2, lockCandidates, lockRowOf, resolveLock, summarizeLocks } from "./analysis/forecast/earnings-lock.ts";
 export { v2Forecast } from "./analysis/forecast/earnings-move.ts";
+export { anthropicClient, worstCaseUsd } from "./shared/anthropic.ts";
+export { buildHeadline, filingDocumentText, filingFolder, filingIndexUrl, htmlBlocks, parseHeader, pickDocuments, pressRelease } from "./shared/edgar.ts";
+export { extractPdufa } from "./sources/calendar/pdufa.ts";
