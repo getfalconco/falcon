@@ -710,7 +710,7 @@ const inSize = (values: number[]) => Float64Array.from(values).sort();
 const WEEK = 7;
 /** A Monday, for weeks that begin on one. */
 const MONDAY = Date.parse("2024-01-01");
-const weekOf = (day: string) => Math.floor((Date.parse(day) - MONDAY) / (WEEK * 86_400_000));
+export const weekOf = (day: string) => Math.floor((Date.parse(day) - MONDAY) / (WEEK * 86_400_000));
 
 /** One closed trade: the week it was opened in, its result less that of the middle similar company, and for how many days it was meant. */
 export type Compared = { week: number; difference: number; costs: number; held: number };
@@ -764,10 +764,23 @@ export function aheadOf(some: Compared[], others: Compared[]): number | null {
 
 /** Between which two values what follows from the middle ones of these groups would lie. A draw that leaves one of them without a trade says nothing. */
 function surely(cases: Compared[], groups: Compared[][], of: (middles: number[]) => number): [number, number] {
-  const ordered = groups.map((group) => [...group].sort((a, b) => a.difference - b.difference));
-  const first = Math.min(...cases.map((c) => c.week));
-  const weeks = Math.max(...cases.map((c) => c.week)) - first + 1;
-  const inARow = Math.ceil(Math.max(...cases.map((c) => c.held)) / 5);
+  const all = inSize(draws(cases, groups, of, heldFor(cases)));
+  return [quantile(all, (1 - SURE) / 2), quantile(all, (1 + SURE) / 2)];
+}
+
+/** In weeks, the longest of them. */
+const heldFor = (cases: Compared[]) => Math.ceil(cases.reduce((most, c) => Math.max(most, c.held), 0) / 5);
+/** The first week of these cases, and how many there are up to the last. */
+function spanOf(cases: Compared[]) {
+  let [first, last] = [Infinity, -Infinity];
+  for (const { week } of cases) [first, last] = [Math.min(first, week), Math.max(last, week)];
+  return { first, weeks: last - first + 1 };
+}
+
+/** What follows from the middle ones of these groups, once for each draw of whole weeks, so many in a row. */
+export function draws(cases: Compared[], groups: Compared[][], of: (middles: number[]) => number, inARow: number): number[] {
+  const { first, weeks } = spanOf(cases);
+  const middleOne = groups.map((group) => finder(group, first, weeks));
   const random = seeded(1);
   const results: number[] = [];
   const drawn = new Uint16Array(weeks);
@@ -777,20 +790,100 @@ function surely(cases: Compared[], groups: Compared[][], of: (middles: number[])
       const from = Math.floor(random() * weeks);
       for (let w = 0; w < Math.min(inARow, weeks - n); w++) drawn[(from + w) % weeks]++;
     }
-    const middles = ordered.flatMap((group) => {
-      let half = 0;
-      for (const c of group) half += drawn[c.week - first] / 2;
-      if (half === 0) return [];
-      for (const c of group) {
-        half -= drawn[c.week - first];
-        if (half <= 0) return [c.difference];
-      }
-      return [];
-    });
+    const middles = middleOne.flatMap((find) => find(drawn) ?? []);
     if (middles.length === groups.length) results.push(of(middles));
   }
-  const all = inSize(results);
-  return [quantile(all, (1 - SURE) / 2), quantile(all, (1 + SURE) / 2)];
+  return results;
+}
+
+/** Cases between two places at which it is known how many of each week come before. */
+const STRETCH = 256;
+/**
+ * Finds the middle one of a group when every week is there as often as it was drawn: the first at which half of them
+ * are reached, or null when none was drawn. Only a stretch is gone through one by one, for there can be 400,000 cases.
+ */
+function finder(group: Compared[], first: number, weeks: number): (drawn: Uint16Array) => number | null {
+  const ordered = [...group].sort((a, b) => a.difference - b.difference);
+  const differences = Float64Array.from(ordered, (c) => c.difference);
+  const week = Uint16Array.from(ordered, (c) => c.week - first);
+  const stretches = Math.ceil(ordered.length / STRETCH);
+  /** By place, a row of all weeks: how many cases came before. */
+  const before = new Uint32Array((stretches + 1) * weeks);
+  const sofar = new Uint32Array(weeks);
+  for (let i = 0; i <= ordered.length; i++) {
+    if (i % STRETCH === 0) before.set(sofar, (i / STRETCH) * weeks);
+    if (i < ordered.length) sofar[week[i]]++;
+  }
+  before.set(sofar, stretches * weeks);
+  return (drawn) => {
+    const upTo = (place: number) => {
+      let sum = 0;
+      for (let w = 0; w < weeks; w++) sum += before[place * weeks + w] * drawn[w];
+      return sum;
+    };
+    const half = upTo(stretches) / 2;
+    if (half === 0) return null;
+    let [low, high] = [0, stretches];
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (upTo(middle) < half) low = middle;
+      else high = middle;
+    }
+    let left = half - upTo(low);
+    for (let i = low * STRETCH; ; i++) {
+      left -= drawn[week[i]];
+      if (left <= 0) return differences[i];
+    }
+  };
+}
+
+/* Many cases that nobody had to choose from, for "The numbers" (../numbers) */
+
+/** The interval of one test: 95 of 100. */
+const CERTAIN = 0.95;
+/**
+ * The middle one of many cases, after costs, and whether it is ahead or behind when so many of these are looked at
+ * together: then chance alone calls one of all of them clear in about 5 of 100 looks (Bonferroni).
+ *
+ * `byChance` is not enough here. The same stocks are in such a group week after week, so whatever moves them lasts, and
+ * with a hundred weeks its draws lie too close together: of invented cases without any effect it called 4 to 6 in 100
+ * clear where 0.6 was meant. So here:
+ * - twice as many weeks in a row are drawn as a case is held;
+ * - what the ends of such a stretch still cut off of the overlap is put back (`cut`);
+ * - the range is the spread of the draws times Student's t for as many stretches as there are, and not the draws' own
+ *   ends: with nine stretches nobody knows the spread well.
+ */
+export function clearOf(cases: Compared[], tests: number): Pick<Middle, "cases" | "middle" | "costs" | "clear"> {
+  const middle = quantile(inSize(cases.map((c) => c.difference)), 0.5);
+  const costs = average(cases.map((c) => c.costs))!;
+  const range = (all: Compared[]): [number, number] => {
+    const held = heldFor(all);
+    const inARow = 2 * held;
+    const stretches = spanOf(all).weeks / inARow;
+    if (weeksOf(all) < FEWEST_WEEKS || stretches < 2) return [-Infinity, Infinity];
+    const shared = Array.from({ length: held - 1 }, (_, i) => 1 - (i + 1) / held);
+    const cut = held / (1 + 2 * shared.reduce((sum, s, i) => sum + s * (1 - (i + 1) / inARow), 0));
+    const drawn = draws(all, [all], ([m]) => m, inARow);
+    const mean = average(drawn)!;
+    const spread = Math.sqrt(average(drawn.map((d) => (d - mean) ** 2))! * cut);
+    const wide = spread * studentsT(1 - (1 - CERTAIN) / tests / 2, stretches - 1);
+    const at = quantile(inSize(all.map((c) => c.difference)), 0.5);
+    return [at - wide, at + wide];
+  };
+  const clear = range(cases)[0] > 0 ? "ahead" : range(cases.map((c) => ({ ...c, difference: c.difference + c.costs })))[1] < 0 ? "behind" : null;
+  return { cases: cases.length, middle, costs, clear };
+}
+
+/** How many spreads from the middle this share of Student's t lies below, for a share above a half. */
+export function studentsT(share: number, freedom: number): number {
+  // With t = sqrt(freedom) * tan(a) the density is cos(a) ** (freedom - 1), over angles from -90 to 90 degrees.
+  const steps = 4_000;
+  const width = Math.PI / 2 / steps;
+  const parts = Array.from({ length: steps }, (_, i) => Math.cos((i + 0.5) * width) ** (freedom - 1));
+  const half = parts.reduce((sum, p) => sum + p, 0);
+  let left = (2 * share - 1) * half;
+  const i = parts.findIndex((p) => (left -= p) <= 0);
+  return Math.sqrt(freedom) * Math.tan((i + 1 + left / parts[i]) * width);
 }
 
 /** Numbers from 0 to 1 that look like chance and are the same every time (mulberry32). */
@@ -834,15 +927,25 @@ export function moves(pack: Pack, last: number) {
     }
     return group;
   };
-  return ({ company, opened, closed }: Position): number[] => {
-    const all: number[] = [];
-    for (const other of groupOf(pack.sectors[company], sizeOf(pack, company, opened - 1)!, opened)) {
-      if (other === company) continue;
+  /** What a group did over the same days, kept while trades of one open are asked about: of every tenth of all stocks there are hundreds. */
+  let kept = { opened: -1, moved: new Map<string, { of: number[]; all: number[] }>() };
+  const movedOf = (sector: string, size: string, opened: number, closed: number | null) => {
+    if (kept.opened !== opened) kept = { opened, moved: new Map() };
+    const key = `${sector} ${size} ${closed}`;
+    let moved = kept.moved.get(key);
+    if (moved) return moved;
+    kept.moved.set(key, (moved = { of: [], all: [] }));
+    for (const other of groupOf(sector, size, opened)) {
       const left = hasLeft(pack, other, closed ?? last);
       const to = left ? leftWith(pack, other) : closed === null ? closeOf(pack, other, last) : openOf(pack, other, closed);
       if (to === null || !(left || known(to)) || !comparable(pack, other, opened, closed ?? last)) continue;
-      all.push(to / openOf(pack, other, opened) - 1);
+      moved.of.push(other);
+      moved.all.push(to / openOf(pack, other, opened) - 1);
     }
-    return all;
+    return moved;
+  };
+  return ({ company, opened, closed }: Position): number[] => {
+    const { of, all } = movedOf(pack.sectors[company], sizeOf(pack, company, opened - 1)!, opened, closed);
+    return all.filter((_, i) => of[i] !== company);
   };
 }
