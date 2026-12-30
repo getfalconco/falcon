@@ -1,4 +1,4 @@
-/** What the two routes of "Why did it not buy?" share: which page is asked for, and the answer. */
+/** "Why did it not buy?": which page of the list is asked for, and the answer. */
 import { report } from "@/lib/report";
 import type { RealPack } from "../workflows/pack-files";
 import { Stopped } from "../workflows/run/answer";

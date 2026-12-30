@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { shortDate } from "../portfolio";
+import shared from "../portfolio.module.css";
 import styles from "./skipped.module.css";
-import { HOW, HOW_COMPARED, MORE, comparedOf, saidOf, sumOf, type Comparison, type Row, type Skips } from "./words";
+import { MORE, PAST, comparedOf, saidOf, sumOf, type Comparison, type Row, type Skips } from "./words";
 
 export type Asked = { reason?: string; skip?: number; compare?: true };
 /** Asks the server for a page of the list, or for the comparison. It has to stay the same as long as the question does. */
@@ -49,7 +50,7 @@ export default function Skipped({ ask }: { ask: Ask }) {
   if (!now || !skips) {
     return (
       <p role="status" className={styles.wait}>
-        {now && "problem" in now.first ? now.first.problem : "Counting what became of every signal..."}
+        {now && "problem" in now.first ? now.first.problem : "Counting"}
       </p>
     );
   }
@@ -77,7 +78,7 @@ export default function Skipped({ ask }: { ask: Ask }) {
             <tr>
               <th scope="col">What stopped them</th>
               <th scope="col">Signals</th>
-              {mayCompare && <th scope="col">Against the trades</th>}
+              {mayCompare && <th scope="col">Against the trades, after costs</th>}
             </tr>
           </thead>
           <tbody>
@@ -102,8 +103,8 @@ export default function Skipped({ ask }: { ask: Ask }) {
             {rows.map((r) => (
               <li key={r.id}>
                 <span className={styles.stock}>
-                  <b>{r.ticker}</b>
-                  <span>{r.company}</span>
+                  <b>{r.company}</b>
+                  <span className={shared.tickerText}>{r.ticker}</span>
                 </span>
                 <span className={styles.what}>
                   <b>{r.text}</b>
@@ -127,15 +128,10 @@ export default function Skipped({ ask }: { ask: Ask }) {
               {rows.length < MORE ? `Show all ${total.toLocaleString("en-US")}` : `Show ${Math.min(MORE, total - rows.length)} more of ${total.toLocaleString("en-US")}`}
             </button>
           )}
-          {total < count && <p className={styles.small}>The newest {total.toLocaleString("en-US")} are listed. All {count.toLocaleString("en-US")} are counted.</p>}
+          {total < count && <p className={styles.small}>Newest {total.toLocaleString("en-US")} of {count.toLocaleString("en-US")}</p>}
         </>
       )}
-      <details className={styles.small}>
-        <summary>How this is counted</summary>
-        {[...HOW, ...(mayCompare ? HOW_COMPARED : [])].map((text) => (
-          <p key={text}>{text}</p>
-        ))}
-      </details>
+      {mayCompare && <p className={styles.small}>{PAST}</p>}
     </div>
   );
 }

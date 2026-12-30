@@ -28,7 +28,6 @@ const APP_PAGES = new Map([
   // Not a page: what came after past events of one kind. Only for those who may see what comes from prices.
   ["/events/after", "/app/events/after"],
   // Not a page: why the signals of all workflows of the account led to no trade.
-  ["/skipped", "/app/skipped"],
   // Trades that somebody decided on by hand.
   ["/decisions", "/app/decisions"],
   // Not a page: keeps one, and what is added to it afterwards. Only answers POST.

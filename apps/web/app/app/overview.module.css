@@ -380,24 +380,6 @@
   white-space: nowrap;
 }
 
-/* The list on the Workflows page of what was not traded (skipped/SkippedAll.tsx) */
-.title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 16px;
-}
-
-.title > span {
-  color: var(--label);
-  font-size: 14px;
-}
-
-.panel.more {
-  padding-bottom: 14px;
-}
-
 /* The first day */
 .still span::before,
 .still span::after {
