@@ -97,6 +97,32 @@ test("classify and process without --max-usd print an estimate and call no model
   assert.deepEqual([...c.rows, ...p.rows], []);
 });
 
+test("--redo-free takes only what a free model wrote and Claude has not replaced; its dry run asks no model either", async (t) => {
+  t.mock.method(globalThis, "fetch", (async (url: string | URL | Request) => {
+    assert.match(String(url instanceof Request ? url.url : url), /^https:\/\/www\.sec\.gov\/files\//, "only SEC's free company list may be read");
+    return Response.json({ fields: ["cik", "name", "ticker", "exchange"], data: [[320193, "Apple Inc.", "AAPL", "Nasdaq"]] });
+  }) as typeof fetch);
+  const headlines = ["Apple cuts its outlook for the holiday quarter", "Apple names a new finance chief", "Apple settles a patent case in Texas"];
+  const articles = headlines.map((headline, i) => ({ id: i + 1, symbols: ["AAPL"], headline, summary: "", source: "Yahoo", url: `https://example.com/${i + 1}`, publishedAt: "2026-12-24T15:00:00.000Z" }));
+  const label = (id: number, free: boolean) => line("label", { storyId: `news:${id}`, model: free ? "a/b:free" : "claude-haiku-5-5", ...(free ? { service: "openrouter" } : {}), status: "ok", label: { impact: "high" } });
+  const known = articles.map((a) => ({ id: `news:${a.id}`, kind: "news", headline: a.headline, url: a.url, symbols: a.symbols, publishedAt: a.publishedAt }));
+  const dir = tmp(t, articles.map((a) => line("article", a)).join("") + known.map((k) => line("story", k)).join(""));
+  // 1 is Claude's, 2 a free model's, 3 was a free model's and is Claude's now.
+  fs.writeFileSync(path.join(dir, "labels.ndjson"), label(1, false) + label(2, true) + label(3, false) + label(3, true) + line("next", { known, highs: {} }));
+  const env = { ANTHROPIC_API_KEY: "k", OPENROUTER_API_KEY: "k" };
+  const c = io(env);
+  assert.equal(await main(["classify", "--in", "in.ndjson", "--previous", "labels.ndjson", "--redo-free"], c.io, dir), 0, c.logs.join("\n"));
+  assert.match(c.logs.at(-1)!, /^(classify: )?1 stories, 1 for the model/);
+  const analysis = (id: number, free: boolean) => line("analysis", { info: {}, result: { storyId: `news:${id}`, ...(free ? { service: "openrouter" } : {}) } });
+  fs.writeFileSync(path.join(dir, "analyses.ndjson"), analysis(1, false) + analysis(2, true));
+  const p = io(env);
+  assert.equal(await main(["process", "--in", "in.ndjson", "--previous", "analyses.ndjson", "--redo-free"], p.io, dir), 0, p.logs.join("\n"));
+  assert.match(p.logs.at(-1)!, /1 stories: about/);
+  fs.writeFileSync(path.join(dir, "claude.ndjson"), label(1, false));
+  const none = io(env);
+  assert.notEqual(await main(["classify", "--in", "in.ndjson", "--previous", "claude.ndjson", "--redo-free"], none.io, dir), 0);
+});
+
 test("a Databento client made with 0 dollars cannot buy", async () => {
   const client = databentoClient({ DATABENTO_API_KEY: "k" }, 0);
   assert.equal(client.guard.leftUsd, 0);

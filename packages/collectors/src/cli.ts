@@ -19,6 +19,7 @@ import { fetchEarningsCalendar } from "./shared/earnings-calendar-sources.ts";
 import { releasesForStraddles } from "./shared/earnings-calendar.ts";
 import { envValue, loadEnvFile, requireEnv, type Env } from "./shared/env.ts";
 import { loadGraph } from "./shared/graph.ts";
+import type { FreeStats } from "./shared/openrouter.ts";
 import { universeTickers } from "./shared/tickers.ts";
 import { collectAttention, type AttentionState } from "./sources/attention/collect.ts";
 import { collectCalendar } from "./sources/calendar/collect.ts";
@@ -125,6 +126,12 @@ function labelsOf(input: Rows, log: (line: string) => void): ClassificationRecor
   const free = labels.filter((l) => l.service).length;
   if (free) log(`${free} of ${labels.length} labels are a free model's, not Claude's (their rows have "service": "openrouter"); classify --redo-free labels those stories again with Claude`);
   return labels;
+}
+
+/** What the free models did in a run, for its summary; empty when none was asked. */
+function freeLine(rows: number, f: FreeStats | null): string {
+  if (!f?.requests) return "";
+  return `; ${rows} of them by free models instead of Claude (${Object.entries(f.byModel).map(([m, n]) => `${m} ${n}`).join(", ") || "none answered"}; ${f.requests} requests, ${f.rejected} answers failed validation, ${usd(f.costUsd)})`;
 }
 
 export const COMMANDS: Record<string, Command> = {
@@ -458,29 +465,31 @@ export const COMMANDS: Record<string, Command> = {
       });
       for (const s of r.stories) io.row("story", s);
       io.row("next", r.next);
-      const free = r.labels.filter((l) => l.service).length;
-      const f = r.fallback;
-      const byFree = f?.requests ? `; ${free} of them by free models instead of Claude (${Object.entries(f.byModel).map(([m, n]) => `${m} ${n}`).join(", ") || "none answered"}; ${f.requests} requests, ${f.rejected} answers failed validation, ${usd(f.costUsd)})` : "";
-      return `${r.labels.length} of ${r.stories.length} stories labeled, ${usd(r.costUsd)} spent${byFree}${r.stoppedBy ? `; stopped: ${r.stoppedBy}` : ""}`;
+      return `${r.labels.length} of ${r.stories.length} stories labeled, ${usd(r.costUsd)} spent${freeLine(r.labels.filter((l) => l.service).length, r.fallback)}${r.stoppedBy ? `; stopped: ${r.stoppedBy}` : ""}`;
     },
   },
 
   process: {
     what: "Full analysis of labeled stories: verified facts, surprise, affected companies, market move (Claude Opus)",
-    keys: "ANTHROPIC_API_KEY to spend (FINNHUB_API_KEY optional)",
+    keys: "ANTHROPIC_API_KEY to spend (FINNHUB_API_KEY optional; OPENROUTER_API_KEY optional, free models while Claude cannot be had)",
     paid: "Anthropic",
     flags: {
       in: INPUT("classify, and of news, filings and calendar for context"),
       stories: { type: "string", help: "these story ids alone, comma separated (news:123)" },
       impact: { type: "string", help: "labels to analyze, comma separated (default high)" },
       limit: { type: "string", help: "the first n stories" },
+      "redo-free": { type: "boolean", help: "only the stories --previous has a free model's analysis for, again, with Claude alone" },
       "max-usd": MAX_USD,
       previous: PREVIOUS,
     },
     async run({ flags, previous, input, io }) {
       const maxUsd = budget(flags);
       const labels = new Map(labelsOf(input, io.log).map((l) => [l.storyId, l.label]));
-      const want = list(flags, "stories");
+      const analyses = previous.of<Analyzed>("analysis");
+      const byClaude = new Set(analyses.filter((a) => !a.result.service).map((a) => a.result.storyId));
+      const redo = flags["redo-free"] ? analyses.filter((a) => a.result.service && !byClaude.has(a.result.storyId)).map((a) => a.result.storyId) : undefined;
+      if (redo && !redo.length) throw new UsageError("--previous has no analysis of a free model that Claude has not replaced");
+      const want = redo ?? list(flags, "stories");
       const impacts = new Set<string>(list(flags, "impact") ?? ["high"]);
       const filings = input.of<FilingRow>("filing");
       const documents = new Map(filings.map((f) => [`filing:${f.id}`, f.documents]));
@@ -499,12 +508,13 @@ export const COMMANDS: Record<string, Command> = {
           data: { universe: await loadUniverse(io.env), filings, news: input.of<NewsRow>("article"), earnings: earningsOf(events), calendar: events },
           env: io.env,
           maxUsd,
-          previous: previous.of<Analyzed>("analysis"),
+          previous: analyses,
+          claudeOnly: Boolean(redo),
           onResult: (a) => io.row("analysis", a),
           log: io.log,
         },
       );
-      return `${r.results.length} of ${picked.length} stories analyzed, ${r.failed.length} failed, ${usd(r.costUsd)} spent; stopped by ${r.stoppedBy}`;
+      return `${r.results.length} of ${picked.length} stories analyzed, ${r.failed.length} failed, ${usd(r.costUsd)} spent${freeLine(r.results.filter((a) => a.result.service).length, r.fallback)}; stopped by ${r.stoppedBy}`;
     },
   },
 

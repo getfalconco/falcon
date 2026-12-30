@@ -28,19 +28,21 @@ import type { SpendGuard } from "./spend.ts";
 /**
  * Tried in this order. Chosen on 2026-12-30 from the 14 free text models:
  * these three enforce a JSON schema, hold our requests many times over, and
- * their hosts' terms allow use in a product. OPENROUTER_FREE_MODELS replaces
- * the list. Left out: NVIDIA's (trial terms: no production use), Google's and
+ * their hosts' terms allow use in a product. The first is the only one that
+ * could be measured (README): the other two were too busy to answer that day.
+ * OPENROUTER_FREE_MODELS replaces the list. Left out: NVIDIA's (trial terms: no production use), Google's and
  * Recursive's (no enforced schema), 1.7B and tool-only models (too weak).
  */
-export const FREE_MODELS: readonly string[] = ["z-ai/glm-5.3:free", "prime-intellect/intellect-4:free", "particle-ai/particle-1:free"];
+export const FREE_MODELS: readonly string[] = ["particle-ai/particle-1:free", "z-ai/glm-5.3:free", "prime-intellect/intellect-4:free"];
 const MAX_MODELS = 4;
 
 const BASE_URL = "https://openrouter.ai/api/v1";
 const PER_MINUTE = 20;
 const MINUTE_MS = 60_000;
-/** Reasoning counts towards the limit and is free, so this is well above what a label takes. */
-const MAX_TOKENS = 8_000;
-const TIMEOUT_MS = 120_000;
+/** Reasoning counts towards max_tokens and is free: twice Claude's limit, and at least this. */
+const MIN_MAX_TOKENS = 8_000;
+/** Time for an answer: a label took up to 51 seconds, an analysis up to 212. */
+const timeoutMs = (maxTokens: number) => (maxTokens > MIN_MAX_TOKENS ? 300_000 : 120_000);
 /** Times the list is gone through for one item, and the longest wait in between. */
 const ROUNDS = 2;
 const MAX_WAIT_MS = 10_000;
@@ -60,16 +62,16 @@ export function freeModels(env: Env): string[] {
   return ids;
 }
 
-/** The body for a free model from a Claude request: system text, user text and schema carried over; effort, cache marks and the model are not. Pure. */
+/** The body for a free model from a Claude request: system text, user text, schema and effort carried over; cache marks and the model are not. Pure. */
 export function chatBody(model: string, p: Anthropic.MessageCreateParamsNonStreaming) {
   assertFreeModel(model);
   const text = (c: string | readonly { type: string }[] | undefined): string => (typeof c === "string" ? c : (c ?? []).map((b) => (b as { text?: string }).text ?? "").join("\n\n"));
   return {
     model,
-    max_tokens: MAX_TOKENS,
+    max_tokens: Math.max(MIN_MAX_TOKENS, 2 * p.max_tokens),
     messages: [{ role: "system", content: text(p.system) }, ...p.messages.map((m) => ({ role: m.role, content: text(m.content) }))],
     response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema: p.output_config?.format?.schema } },
-    reasoning: { effort: "low" },
+    reasoning: { effort: p.output_config?.effort ?? "low" },
     // Only hosts that take the schema, and only at a price of 0.
     provider: { require_parameters: true, max_price: { prompt: 0, completion: 0 } },
   };
@@ -205,14 +207,14 @@ export class FreeModelClient {
   }
 
   private async request(model: string, params: Anthropic.MessageCreateParamsNonStreaming): Promise<Outcome> {
-    const body = JSON.stringify(chatBody(model, params));
+    const body = chatBody(model, params);
     // Free, and still through the guard: a run that may not spend makes no request.
     this.guard.reserve(0, "a free model's answer");
     this.stats.requests++;
     let res: Response;
     let reply: Reply;
     try {
-      res = await this.fetch(`${BASE_URL}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" }, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      res = await this.fetch(`${BASE_URL}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs(body.max_tokens)) });
     } catch (err) {
       this.left++;
       return { problem: (err as Error).name === "TimeoutError" ? "timed out" : "unreachable", restMs: 5_000 };

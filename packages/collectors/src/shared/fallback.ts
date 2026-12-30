@@ -57,6 +57,11 @@ export class ClaudeOrFree {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** For a step only Claude may do: `claude`, or NoServiceError at once while Claude is away. */
+  claudeOnly<T>(claude: (retries?: number) => Promise<T>): Promise<T> {
+    return this.run(claude, () => Promise.reject(new NoFreeAnswer("not asked, this step is for Claude alone")));
+  }
+
   /** `claude` gets how often it may retry (undefined: as usual). */
   async run<T>(claude: (retries?: number) => Promise<T>, free: () => Promise<T>): Promise<T> {
     const away = this.failures >= SWITCH_AFTER;

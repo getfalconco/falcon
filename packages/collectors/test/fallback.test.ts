@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
 import { classifyStory, haikuClassifier, messageParams, preferClaude, HAIKU_PRICE, type ClassificationRecord } from "../src/analysis/classify/classify.ts";
 import { classifyNews, impactRuleAdjuster, type ArticleInput } from "../src/analysis/classify/run.ts";
-import { opusAnalyst } from "../src/analysis/process/run.ts";
+import { haikuOrigin } from "../src/analysis/process/origin.ts";
+import { haikuPrimary, opusAnalyst, opusParams } from "../src/analysis/process/run.ts";
 import { measureLabels } from "../src/analysis/score/measure.ts";
 import { worstCaseUsd } from "../src/shared/anthropic.ts";
 import { ClaudeOrFree, NoServiceError, SWITCH_AFTER, TRY_CLAUDE_MS, claudeUnavailable } from "../src/shared/fallback.ts";
@@ -86,6 +87,10 @@ describe("free models only", () => {
     assert.deepEqual(b.provider, { require_parameters: true, max_price: { prompt: 0, completion: 0 } });
     assert.doesNotMatch(JSON.stringify(b), /cache_control|output_config|claude/);
     assert.ok(!("models" in b) && !("plugins" in b));
+    // Reasoning counts towards the limit, so there is room for it.
+    assert.deepEqual([b.max_tokens, b.reasoning.effort], [8_000, "low"]);
+    const long = chatBody(A, opusParams("the story") as never);
+    assert.deepEqual([long.max_tokens, long.reasoning.effort], [32_000, "medium"]);
   });
 
   it("an answer that was not free, or does not say so, is thrown away and ends the use of OpenRouter", async () => {
@@ -419,7 +424,7 @@ describe("a free label downstream", () => {
 });
 
 describe("process", () => {
-  it("has no free fallback, and a stream that breaks off gives no answer", async () => {
+  it("a stream that breaks off gives no answer and keeps its price", async () => {
     const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
     const start = event("message_start", { message: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } }) + event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "{\"summary\":" } });
     const w = world({
@@ -436,6 +441,15 @@ describe("process", () => {
     });
     await assert.rejects(opusAnalyst(w.client, w.guard)("x"));
     assert.ok(w.guard.spentUsd > 0);
+  });
+
+  it("the event check and the company check are for Claude alone", async () => {
+    const w = world({ claude: () => claudeError(401) });
+    const origin = haikuOrigin(w.client, w.guard, w.fallback);
+    const primary = haikuPrimary(w.client, w.guard, w.fallback);
+    for (let i = 0; i < 3; i++) await assert.rejects(i % 2 ? origin({ system: "s", schema: {}, user: "u" }) : primary({ headline: "h", body: "b", tagged: [] }), NoServiceError);
+    await assert.rejects(origin({ system: "s", schema: {}, user: "u" }), /Claude alone/);
+    assert.equal(w.count("claude"), 3);
     assert.equal(w.count("free"), 0);
   });
 });
