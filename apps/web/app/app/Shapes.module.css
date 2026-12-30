@@ -1,0 +1,201 @@
+/* What stands in a page's place until it is there (Shapes.tsx). Sizes and distances come from the pages' own styles. */
+.shapes {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.6;
+  }
+}
+
+.bar {
+  display: block;
+  max-width: 100%;
+  border-radius: 5px;
+  background: #e6e6e2;
+}
+
+/* Longer than the window, and it does not scroll yet. */
+.shapes .body,
+.shapes > div {
+  overflow: hidden;
+}
+
+.rows > div {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 36px;
+  padding: 0 12px;
+  border-top: 1px solid #eeeeea;
+}
+
+/* The names of the columns */
+.rows > div:first-child {
+  height: 40px;
+  border: 0;
+  background: var(--control);
+}
+
+.rows .bar:last-child {
+  margin-left: auto;
+}
+
+/* The card of the Portfolio page: its tabs, the ring and the rows. */
+.shapes .card {
+  min-height: 0;
+  overflow: visible;
+}
+
+.card > div:first-child {
+  align-items: center;
+  height: 42px;
+  padding-left: 3px;
+}
+
+.card p {
+  padding-top: 6px;
+}
+
+.card > div > span:only-child {
+  box-sizing: border-box;
+  width: 188px;
+  height: 188px;
+  border: 35px solid #e6e6e2;
+  border-radius: 50%;
+}
+
+.card > div:last-child > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+}
+
+.card > div:last-child .bar:last-child {
+  margin-left: auto;
+}
+
+.said {
+  display: grid;
+  flex: 0 1 620px;
+  align-content: start;
+  gap: 13px;
+  width: 100%;
+  padding-top: 6px;
+}
+
+/* As high as the buttons above the chart, the chart and its days. */
+.chart {
+  height: 395px;
+  margin-top: 18px;
+  border-radius: 8px;
+  background: #f4f4f1;
+}
+
+/* The page of a company: the lines beside its numbers, its chart, the table of the forecast and the open question. */
+.out {
+  display: grid;
+  grid-auto-rows: 31px;
+  align-content: start;
+  align-items: center;
+  width: 100%;
+}
+
+.stock {
+  /* What the technical chart is higher, for those who keep it. */
+  height: calc(466px + var(--more, 0px));
+  margin-top: 20px;
+}
+
+.shapes .forecast {
+  display: flex;
+  flex-direction: column;
+  height: 448px;
+}
+
+.forecast > :first-child {
+  margin: 4px 0 41px;
+}
+
+.forecast > div {
+  display: grid;
+  flex: none;
+  grid-template-columns: 32fr repeat(4, 17fr);
+  align-items: center;
+  height: 48px;
+  padding-right: 8px;
+  border-top: 1px solid var(--row-line);
+}
+
+.forecast > div > :not(:first-child) {
+  justify-self: end;
+}
+
+.columns {
+  box-sizing: content-box;
+  height: 204px;
+  margin-bottom: 50px;
+  border-radius: 8px;
+  background: #f4f4f1;
+}
+
+.shapes .fold {
+  display: flex;
+  align-items: center;
+  height: 84px;
+}
+
+.item > span:last-child {
+  display: grid;
+  gap: 9px;
+}
+
+/* As the fields themselves (data.module.css). */
+@media (max-width: 640px) {
+  .fields .bar:not(:last-child) {
+    width: 100% !important;
+    height: 32px !important;
+  }
+}
+
+/* As the company's own page there (company.module.css): more lines, and the buttons of the chart in two rows. */
+@media (max-width: 700px) {
+  .out {
+    height: 124px;
+  }
+
+  .stock {
+    height: calc(524px + var(--more, 0px));
+  }
+
+  /* The tools have two rows of their own, and the line above the chart three. */
+  .stock[data-technical] {
+    height: calc(674px + var(--more, 0px));
+  }
+
+  .shapes .forecast {
+    height: 584px;
+  }
+
+  .forecast > div {
+    grid-template-columns: repeat(4, 1fr);
+    height: 65px;
+  }
+
+  .forecast > div > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .columns {
+    height: 226px;
+    margin-bottom: 72px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shapes {
+    animation: none;
+  }
+}

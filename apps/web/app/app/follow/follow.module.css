@@ -1,0 +1,53 @@
+/* The Follow button, wherever it stands. The button's look is .filter in portfolio.module.css. */
+.follow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  max-width: 100%;
+  color: #505050;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.follow button {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.follow button:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 1px;
+}
+
+/* A finger needs more room than the button has. */
+@media (pointer: coarse) {
+  .follow button {
+    position: relative;
+  }
+
+  .follow button::after {
+    position: absolute;
+    inset: -9px -4px;
+    content: "";
+  }
+}
+
+/* Both words on top of each other, one of them seen. */
+.words {
+  display: grid;
+  text-align: left;
+}
+
+.words > * {
+  grid-area: 1 / 1;
+}
+
+.words > [data-hidden] {
+  visibility: hidden;
+}
+
+/* At the right edge the words come before the button, so that it stays where it was clicked. */
+.atEnd {
+  flex-direction: row-reverse;
+  text-align: right;
+}

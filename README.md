@@ -1,14 +1,16 @@
 # Falcon
 
-The Falcon website (getfalcon.co) and Falcon's data collectors. The member app
-is being rebuilt as a desktop app; it is not in this repo yet. Managed with
+The Falcon website (getfalcon.co), the web app (app.getfalcon.co) and Falcon's
+data collectors. Managed with
 [pnpm workspaces](https://pnpm.io/workspaces) and [Turborepo](https://turbo.build/).
+
+**Unfinished work (30 December 2026):** the new stock page and the Falcon Forecast. What is done, what is missing and how to go on is in [handoff/README.md](handoff/README.md).
 
 ## Structure
 
 ```
 apps/
-  web/                 Home, research and waitlist pages (Next.js 14)
+  web/                 Home, research and waitlist pages, and the web app (Next.js 14)
 packages/
   collectors/          Data collectors and news analysis (@falcon/collectors): functions and a CLI, no storage
   tailwind-config/     The site's Tailwind preset (@meridian/tailwind-config)

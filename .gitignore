@@ -44,8 +44,9 @@ dev.log
 
 apps/web/app/fonts/tiempos/
 
-# collector output: market data licenses do not allow publishing it
+# collector output and the Workflows page's prices: market data licenses do not allow publishing them
 *.ndjson
+apps/web/.data/
 
 # Local design notes and agent worktrees: never committed
 /docs/

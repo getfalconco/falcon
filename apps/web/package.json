@@ -3,26 +3,33 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3000",
+    "dev": "node dev.mjs",
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test middleware.test.ts"
+    "test": "node --import tsx --test middleware.test.ts app/app/portfolio.test.ts app/app/chart-range.test.ts app/app/chart-line.test.ts app/app/overview.test.ts app/app/card/card.test.ts app/app/telling.test.ts app/app/notes.test.ts app/app/market.test.ts app/app/engine.test.ts app/app/workflows/flow.test.ts app/app/workflows/sentences.test.ts app/app/workflows/pictures.test.ts app/app/workflows/evidence.test.ts app/app/workflows/versions.test.ts app/app/workflows/store.test.ts app/app/workflows/follow.test.ts app/app/workflows/pack-fetch.test.ts app/app/workflows/examples.test.ts lib/auth/paths.test.ts lib/auth/messages.test.ts lib/auth/owner.test.ts lib/auth/access.test.ts app/account/account.test.ts app/app/data/data.test.ts app/app/events/read.test.ts app/app/events/events.test.ts app/app/events/plain-words.test.ts app/app/company/company.test.ts app/app/company/figures.test.ts app/app/company/stands-out.test.ts app/app/company/daily.test.ts app/app/company/growing.test.ts app/app/search/search.test.ts app/app/analyst/analyst.test.ts app/app/workflows/saved.test.ts lib/alerts.test.ts app/app/feedback/message.test.ts app/app/routes.test.ts app/app/data/testers/testers.test.ts app/app/saved-now.test.ts app/app/shown-store.test.ts app/app/workflows/together.test.ts app/app/people.test.ts lib/auth/limit.test.ts headers.test.ts app/page.test.ts lib/falcon/financials.test.ts lib/auth/price-views.test.ts app/app/after/after.test.ts app/app/follow/follow.test.ts app/app/decisions/decisions.test.ts app/app/decisions/save/route.test.ts app/app/workflows/stops.test.ts app/app/skipped/skipped.test.ts app/app/projection/projection.test.ts app/app/forecast/forecast.test.ts lib/emails/emails.test.ts app/account/emails.test.ts app/app/first/first.test.ts app/app/words.test.ts app/app/numbers/numbers.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource/libre-baskerville": "^5.3.0",
+    "@hugeicons/core-free-icons": "^4.5.1",
+    "@hugeicons/react": "^1.1.11",
     "@meridian/tailwind-config": "workspace:*",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.121.0",
+    "@xyflow/react": "^13.1.0",
     "framer-motion": "^11.3.0",
     "geist": "^1.7.2",
     "lucide-react": "^0.427.0",
     "next": "^14.2.35",
+    "pg": "^8.23.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "autoprefixer": "^10.4.19",

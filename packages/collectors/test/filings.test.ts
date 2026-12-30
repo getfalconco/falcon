@@ -190,6 +190,15 @@ test("feeds, daily indexes and the CIK map", () => {
   assert.deepEqual(map, { "318306": ["ABEONA THERAPEUTICS INC.", ["ABEO"]], "1067983": ["BERKSHIRE HATHAWAY INC", ["BRK.B"]] });
 });
 
+test("without a universe the company list is every exchange SEC names, the Texas one too, and no OTC share", () => {
+  const map = buildCikMap(
+    { fields: ["cik", "name", "ticker", "exchange"], data: [[1, "N", "NN", "NYSE"], [2, "Q", "QQ", "Nasdaq"], [3, "C", "CC", "CBOE"], [1276187, "Energy Transfer LP", "ET", "TXSE"], [1276187, "Energy Transfer LP", "ET-PI", "TXSE"], [4, "O", "OO", "OTC"], [5, "None", "XX", null]] },
+    new Set(),
+  );
+  assert.deepEqual(Object.values(map).flatMap(([, tickers]) => tickers).sort(), ["CC", "ET", "ET.PI", "NN", "QQ"]);
+  assert.deepEqual(map["1276187"], ["Energy Transfer LP", ["ET", "ET.PI"]]);
+});
+
 test("sentence ends skip abbreviations", () => {
   const s = "Pursuant to this prospectus supplement, LiveOne, Inc. (the Company) is offering 40,000 shares to Mr. Smith in the U.S. market. The offering closes Friday.";
   assert.equal(sentenceClip(s, 140).text, "Pursuant to this prospectus supplement, LiveOne, Inc. (the Company) is offering 40,000 shares to Mr. Smith in the U.S. market.");

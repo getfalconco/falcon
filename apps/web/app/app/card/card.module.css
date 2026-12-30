@@ -1,0 +1,579 @@
+/* The card below the panel of the Portfolio page. Its colors come from .page (overview.module.css). */
+.card {
+  --inset: 14px;
+
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(380px, 100%);
+  /* Always the same, however much there is in it: room for 8 holdings or 7 transactions, and the pages below them. */
+  height: 820px;
+  padding: 6px var(--inset) 14px;
+  border: 1px solid #dededa;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.tabs {
+  display: flex;
+  gap: 14px;
+  border-bottom: 1px solid #e2e2de;
+}
+
+.tabs button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 3px;
+  color: var(--label);
+  font-size: 15px;
+  transition: color 160ms ease;
+}
+
+.tabs button:is(:hover, [aria-selected="true"]) {
+  color: var(--text);
+}
+
+.tabs button::after {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--text);
+  content: "";
+  transform: scaleX(0);
+  transition: transform 220ms var(--ease);
+}
+
+.tabs button[aria-selected="true"]::after {
+  transform: none;
+}
+
+.panels {
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.panel {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.panel[data-on] {
+  opacity: 1;
+  transition: opacity 160ms ease;
+  visibility: visible;
+}
+
+/* Holdings */
+.total {
+  margin-top: 14px;
+  padding-left: 4px;
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 42px;
+}
+
+.total span {
+  color: #8e8e88;
+  font-size: 28px;
+  font-weight: 400;
+}
+
+.picture {
+  display: grid;
+  place-items: center;
+  height: 196px;
+  margin-top: 10px;
+}
+
+.ring {
+  position: relative;
+}
+
+.ring svg {
+  display: block;
+  overflow: visible;
+}
+
+.ring path {
+  transform-origin: center;
+  transition:
+    opacity 160ms ease,
+    transform 220ms var(--ease);
+}
+
+.ring [data-on] path {
+  opacity: 0.4;
+}
+
+.ring [data-on] path[data-on] {
+  opacity: 1;
+  transform: scale(1.03);
+}
+
+.ring p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+.ring p span {
+  color: var(--label);
+}
+
+.ring p b {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 23px;
+}
+
+.line {
+  align-self: stretch;
+  width: 100%;
+  padding-top: 8px;
+}
+
+.line svg {
+  display: block;
+  width: 100%;
+  height: 158px;
+  overflow: visible;
+}
+
+.line path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+  vector-effect: non-scaling-stroke;
+}
+
+.line .start {
+  stroke: #a9a9a3;
+  stroke-dasharray: 3 4;
+  stroke-linecap: butt;
+  stroke-width: 1;
+}
+
+.line p {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: var(--label);
+  font-size: 13px;
+  line-height: 17px;
+}
+
+/* What the picture is, and the order of the rows */
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  margin-top: 14px;
+}
+
+.views,
+.sortBy {
+  height: 32px;
+  border-radius: 8px;
+  background: #f1f1ee;
+}
+
+.views {
+  display: flex;
+}
+
+.views button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  border-radius: 8px;
+  color: var(--label);
+}
+
+.views button[aria-pressed="true"] {
+  background: #e4e4e0;
+  color: var(--text);
+}
+
+.views button:hover {
+  color: var(--text);
+}
+
+.sort {
+  position: relative;
+  margin-left: auto;
+}
+
+.sortBy {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  color: #55554f;
+  font-size: 14px;
+}
+
+.sortBy:is(:hover, [aria-expanded="true"]) {
+  background: #e4e4e0;
+  color: var(--text);
+}
+
+.menu {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 148px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.1),
+    0 12px 24px -10px rgba(20, 20, 20, 0.28);
+}
+
+.menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+.menu button:is(:hover, :focus-visible) {
+  background: #f1f1ee;
+}
+
+.rows {
+  margin-top: 6px;
+}
+
+.rows li {
+  position: relative;
+}
+
+.rows li + li {
+  border-top: 2px dotted #dcdcd7;
+}
+
+.rows li > * {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 48px;
+  text-align: left;
+}
+
+/* What is pointed at reaches a little beside the row. */
+.rows li::before {
+  position: absolute;
+  inset: 3px -7px;
+  border-radius: 8px;
+  content: "";
+}
+
+.rows li[data-on]::before {
+  background: #f6f6f4;
+}
+
+.rows li > * > * {
+  position: relative;
+}
+
+.color {
+  box-sizing: border-box;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.color[data-none] {
+  border: 1.5px solid #b9b9b3;
+}
+
+.color + * {
+  margin-left: 12px;
+}
+
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.short,
+.chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: #e1e1dc;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.short {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 19px;
+}
+
+.amount {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-align: right;
+}
+
+.amount small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 15px;
+}
+
+/* Transactions */
+.tickets:first-child {
+  margin-top: 14px;
+}
+
+.tools:has(+ .tickets) {
+  margin-top: 8px;
+}
+
+.tools:has(+ .tickets) .sortBy:not(:hover, [aria-expanded="true"]) {
+  background: none;
+}
+
+.tickets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 4px;
+  /* A long note below them takes its room from here, not from the card. */
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ticket {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  background: #f1f1ee;
+  text-align: left;
+  transition: background 160ms ease;
+}
+
+.ticket:hover {
+  background: #ebebe7;
+}
+
+.ticket > span {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  margin: 0 12px;
+}
+
+.ticket > span + span {
+  gap: 8px;
+  border-top: 2px dotted #d3d3cd;
+}
+
+/* The notches at the ends of the dotted line */
+.ticket::before,
+.ticket::after {
+  position: absolute;
+  top: 38px;
+  width: 5px;
+  height: 10px;
+  background: #ffffff;
+  content: "";
+}
+
+.ticket::before {
+  left: 0;
+  border-radius: 0 5px 5px 0;
+}
+
+.ticket::after {
+  right: 0;
+  border-radius: 5px 0 0 5px;
+}
+
+.ticket b {
+  flex: none;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.by {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 9px;
+  color: #55554f;
+  font-size: 15px;
+}
+
+.by i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: #1f2f4d;
+  color: #ffffff;
+}
+
+.by > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ticket time {
+  flex: none;
+  margin-left: 10px;
+  color: var(--label);
+  font-size: 14px;
+}
+
+.done {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 9px;
+  border-radius: 6px;
+  background: #dfe7dc;
+  color: var(--gain);
+}
+
+.ticket .beside {
+  flex: 1;
+  margin: 0;
+}
+
+.chip,
+.profit {
+  font-variant-numeric: tabular-nums;
+}
+
+.profit {
+  flex: none;
+  font-size: 14px;
+}
+
+.none {
+  margin: auto;
+  color: var(--label);
+}
+
+.note {
+  margin-top: 12px;
+  color: var(--label);
+  font-size: 13px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+/* Both */
+.pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 8px;
+  color: #55554f;
+  font-size: 14px;
+}
+
+.pages span {
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pages button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.pages button:not([aria-disabled="true"]):hover {
+  background: #f1f1ee;
+}
+
+.pages button[aria-disabled="true"] {
+  color: #b9b9b3;
+}
+
+.card button:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 0;
+}
+
+/* A finger needs about 40px. */
+@media (pointer: coarse) {
+  .sortBy,
+  .views button,
+  .pages button {
+    position: relative;
+  }
+
+  .sortBy::after,
+  .views button::after,
+  .pages button::after {
+    position: absolute;
+    inset: -5px 0;
+    content: "";
+  }
+
+  .menu button {
+    height: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring [data-on] path[data-on] {
+    transform: none;
+  }
+}

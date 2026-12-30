@@ -43,6 +43,8 @@ import { anthropicClient, withinBudget, worstCaseUsd } from "../../shared/anthro
 import { readData } from "../../shared/data.ts";
 import { filingIndexUrl, type StoredDoc } from "../../shared/edgar.ts";
 import { requireEnv, type Env } from "../../shared/env.ts";
+import { NoServiceError, claudeOrFree, type ClaudeOrFree } from "../../shared/fallback.ts";
+import type { FreeStats } from "../../shared/openrouter.ts";
 import { nameAliases, mentionAt } from "../../shared/relevance.ts";
 import { BudgetError, SpendGuard } from "../../shared/spend.ts";
 import { capText, extractArticleText, fetchArticleHtml, filingText, type NewsArticleRow } from "./article.ts";
@@ -376,8 +378,10 @@ export function usageOf(u: { input_tokens?: number | null; output_tokens?: numbe
 const addUsage = (a: Usage, b: Usage): Usage => ({ inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens, cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens, cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens, costUsd: a.costUsd + b.costUsd });
 const ZERO: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
 
-/** A model behind the analysis (swappable in tests). */
-export type Analyst = (user: string, note?: string) => Promise<{ json: unknown; stopReason: string | null; usage: Usage }>;
+type Answer = { json: unknown; stopReason: string | null; usage: Usage; /** Set when a free model answered in Claude's place. */ by?: { model: string; host: string | null } };
+
+/** A model behind the analysis (swappable in tests). `problems` is what a free model's answer is checked with before it is returned. */
+export type Analyst = (user: string, note?: string, problems?: (a: Pick<Answer, "json" | "stopReason">) => string[]) => Promise<Answer>;
 
 /** The Opus request: the system prompt (SYSTEM_BLOCKS, the one cache breakpoint), then the story's material. */
 export function opusParams(user: string, note?: string) {
@@ -391,7 +395,7 @@ export function opusParams(user: string, note?: string) {
 }
 
 /** An Opus message as the analysis reads it. */
-export function answerOf(msg: { content: readonly { type: string; text?: string }[]; stop_reason: string | null; usage: Parameters<typeof usageOf>[0] }): Awaited<ReturnType<Analyst>> {
+export function answerOf(msg: { content: readonly { type: string; text?: string }[]; stop_reason: string | null; usage: Parameters<typeof usageOf>[0] }): Answer {
   const text = msg.content.flatMap((b) => (b.type === "text" && typeof b.text === "string" ? [b.text] : [])).join("");
   let json: unknown;
   try {
@@ -402,42 +406,56 @@ export function answerOf(msg: { content: readonly { type: string; text?: string 
   return { json, stopReason: msg.stop_reason, usage: usageOf(msg.usage) };
 }
 
-/** The live model, inside the run's budget. A declined request stays declined: a server-side fallback to other models could not be priced before the call. */
-export function opusAnalyst(client: Anthropic, guard: SpendGuard): Analyst {
-  return async (user, note) => {
+/** The live model, inside the run's budget; with `fallback`, a free model when Claude cannot be had. A declined request stays declined: a server-side fallback to other models could not be priced before the call. */
+export function opusAnalyst(client: Anthropic, guard: SpendGuard, fallback: ClaudeOrFree | null = null): Analyst {
+  return async (user, note, problems = () => []) => {
     const params = opusParams(user, note);
-    return withinBudget(guard, "one analysis", worstCaseUsd(params, { input: OPUS_PRICE.input, output: OPUS_PRICE.output, cacheWrite: OPUS_PRICE.cacheWrite1h }), async () => {
-      const value = answerOf(await client.messages.stream(params).finalMessage());
-      return { value, costUsd: value.usage.costUsd };
+    const claude = (retries?: number): Promise<Answer> =>
+      withinBudget(
+        guard,
+        "one analysis",
+        worstCaseUsd(params, { input: OPUS_PRICE.input, output: OPUS_PRICE.output, cacheWrite: OPUS_PRICE.cacheWrite1h }),
+        async () => {
+          const value = answerOf(await client.messages.stream(params).finalMessage());
+          return { value, costUsd: value.usage.costUsd };
+        },
+        undefined,
+        retries,
+      );
+    if (!fallback) return claude();
+    return fallback.run(claude, async () => {
+      const read = (x: { text: string; stopReason: string }) => {
+        const { json, stopReason } = answerOf({ content: [{ type: "text", text: x.text }], stop_reason: x.stopReason, usage: {} });
+        return { json, stopReason };
+      };
+      // The plain request: a retry note is about an answer this model did not give.
+      const a = await fallback.free.ask(opusParams(user), (x) => problems(read(x)));
+      return { ...read(a), usage: { ...ZERO, inputTokens: a.inputTokens, outputTokens: a.outputTokens }, by: { model: a.model, host: a.host } };
     });
   };
 }
 
 /** One call, one retry with the problems listed; copy problems left after the retry are cleaned, anything else fails. Never past MAX_COST_USD. */
-export async function askAnalyst(analyst: Analyst, user: string, sourceIds: ReadonlySet<string>): Promise<{ answer: ModelAnswer; usage: Usage; attempts: number; cleaned: boolean; dropped: string[] }> {
+export async function askAnalyst(analyst: Analyst, user: string, sourceIds: ReadonlySet<string>): Promise<{ answer: ModelAnswer; usage: Usage; attempts: number; cleaned: boolean; dropped: string[]; by?: Answer["by"] }> {
   let usage = { ...ZERO };
   let note: string | undefined;
   let last: { value: ModelAnswer | null; problems: string[]; dropped: string[] } = { value: null, problems: [], dropped: [] };
   const worst = worstCaseCost(user.length + 12_000);
+  const check = (a: Pick<Answer, "json" | "stopReason">): typeof last => {
+    if (a.stopReason === "refusal") return { value: null, problems: ["the model declined"], dropped: [] };
+    if (a.stopReason === "max_tokens") return { value: null, problems: ["the answer was cut off"], dropped: [] };
+    if (a.json === undefined) return { value: null, problems: ["the answer was not valid JSON"], dropped: [] };
+    const c = checkAnswer(a.json, sourceIds);
+    return { value: c.value, problems: [...c.errors, ...c.copy], dropped: c.dropped };
+  };
   for (let attempt = 1; attempt <= 2; attempt++) {
     if (usage.costUsd + worst > MAX_COST_USD) break;
-    const a = await analyst(user, note);
+    const a = await analyst(user, note, (x) => check(x).problems);
     usage = addUsage(usage, a.usage);
     if (a.stopReason === "refusal") throw Object.assign(new Error("the model declined to analyze this story"), { usage });
-    const problems: string[] = [];
-    let value: ModelAnswer | null = null;
-    let dropped: string[] = [];
-    if (a.stopReason === "max_tokens") problems.push("the answer was cut off");
-    else if (a.json === undefined) problems.push("the answer was not valid JSON");
-    else {
-      const c = checkAnswer(a.json, sourceIds);
-      value = c.value;
-      dropped = c.dropped;
-      problems.push(...c.errors, ...c.copy);
-    }
-    if (value && !problems.length) return { answer: value, usage, attempts: attempt, cleaned: false, dropped };
-    last = { value, problems, dropped };
-    note = retryNote(problems);
+    last = check(a);
+    if (last.value && !last.problems.length) return { answer: last.value, usage, attempts: attempt, cleaned: false, dropped: last.dropped, ...(a.by ? { by: a.by } : {}) };
+    note = retryNote(last.problems);
   }
   if (last.value && last.problems.every((p) => /em dash|en dash|emoji|AI label/.test(p))) return { answer: cleanAnswer(last.value), usage, attempts: 2, cleaned: true, dropped: last.dropped };
   throw Object.assign(new Error(`the model's answer failed validation: ${last.problems.slice(0, 6).join("; ") || "cost guard reached"}`), { usage });
@@ -459,7 +477,8 @@ function cleanAnswer(a: ModelAnswer): ModelAnswer {
 /** Picks the company where a news article's event happened (a cheap call; null when it cannot tell). */
 export type PrimaryPicker = (input: { headline: string; body: string; tagged: string[] }) => Promise<{ ticker: string | null; usage: Usage }>;
 
-export function haikuPrimary(client: Anthropic, guard: SpendGuard): PrimaryPicker {
+/** Claude alone, also with a `fallback`: without it the company comes from the headline, as after any failure here. */
+export function haikuPrimary(client: Anthropic, guard: SpendGuard, fallback: ClaudeOrFree | null = null): PrimaryPicker {
   return async ({ headline, body, tagged }) => {
     const params: Anthropic.MessageCreateParamsNonStreaming = {
       model: "claude-haiku-5-5",
@@ -474,10 +493,11 @@ export function haikuPrimary(client: Anthropic, guard: SpendGuard): PrimaryPicke
       ],
       messages: [{ role: "user", content: `Headline: ${headline}\nSummary: ${body || "(none)"}\nTickers the feed tagged: ${tagged.join(", ") || "none"}` }],
     };
-    const res = await withinBudget(guard, "a company check", worstCaseUsd(params, HAIKU_PRICE), async () => {
+    const claude = (retries?: number) => withinBudget(guard, "a company check", worstCaseUsd(params, HAIKU_PRICE), async () => {
       const value = await client.messages.create(params);
       return { value, costUsd: haikuUsage(value.usage).costUsd };
-    });
+    }, undefined, retries);
+    const res = await (fallback ? fallback.claudeOnly(claude) : claude());
     const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     let ticker: string | null = null;
     try {
@@ -901,7 +921,8 @@ export async function analyzeStory(input: ProcessInput, deps: AnalyzeDeps): Prom
     v: 1,
     storyId: s.storyId,
     processedAt,
-    model: PROCESS_MODEL,
+    model: asked.by?.model ?? PROCESS_MODEL,
+    ...(asked.by ? { service: "openrouter" as const, ...(asked.by.host ? { host: asked.by.host } : {}) } : {}),
     promptVersion: PROCESS_PROMPT_VERSION,
     story: { kind: s.kind, headline: s.headline, url: s.url, publisher: s.publisher, publishedAt: s.publishedAt, eventAt: s.eventAt, primary: s.primary, symbols: s.symbols },
     eventType: a.event_type,
@@ -1022,8 +1043,10 @@ export type ProcessOptions = {
   env: Env;
   /** The most this run may spend, in US dollars. */
   maxUsd: number;
-  /** Analyses of earlier runs: a story of the same event reuses one instead of paying again. */
+  /** Analyses of earlier runs: a story of the same event reuses one instead of paying again. A free model's is not reused. */
   previous?: readonly Analyzed[];
+  /** Never ask a free model, also with OPENROUTER_API_KEY in `env`. */
+  claudeOnly?: boolean;
   onResult?: (a: Analyzed) => void;
   now?: () => number;
   log?: (l: string) => void;
@@ -1034,17 +1057,20 @@ export type ProcessOptions = {
 /**
  * Analyzes stories one after another. Paid: at most `maxUsd`; a story whose
  * next request does not fit ends the run. A story that fails is reported in
- * `failed` and the run goes on.
+ * `failed` and the run goes on. With OPENROUTER_API_KEY in `env`, a free model
+ * writes the analysis when Claude cannot be had; the run ends when neither can.
  */
-export async function processStories(inputs: readonly ProcessInput[], opts: ProcessOptions): Promise<{ results: Analyzed[]; failed: { storyId: string; error: string }[]; costUsd: number; stoppedBy: "done" | "budget" }> {
+export async function processStories(inputs: readonly ProcessInput[], opts: ProcessOptions): Promise<{ results: Analyzed[]; failed: { storyId: string; error: string }[]; costUsd: number; stoppedBy: "done" | "budget" | "no_service"; fallback: FreeStats | null }> {
   const guard = new SpendGuard(opts.maxUsd);
   const log = opts.log ?? (() => undefined);
   const now = opts.now ?? Date.now;
+  const fallback = opts.models || opts.claudeOnly ? null : claudeOrFree(opts.env, guard, log);
+  const stats = fallback?.free.stats ?? null;
   const models =
     opts.models?.(guard) ??
     (() => {
       const client = anthropicClient(requireEnv(opts.env, "ANTHROPIC_API_KEY"));
-      return { analyst: opusAnalyst(client, guard), picker: haikuPrimary(client, guard), origin: haikuOrigin(client, guard) };
+      return { analyst: opusAnalyst(client, guard, fallback), picker: haikuPrimary(client, guard, fallback), origin: haikuOrigin(client, guard, fallback) };
     })();
   const results: Analyzed[] = [];
   const failed: { storyId: string; error: string }[] = [];
@@ -1052,11 +1078,12 @@ export async function processStories(inputs: readonly ProcessInput[], opts: Proc
     results.push(a);
     opts.onResult?.(a);
   };
+  const reusable = (opts.previous ?? []).filter((a) => !a.result.service);
   for (const input of inputs) {
     const s = subjectOf(input, opts.data.universe.names);
     const info = infoOf(s);
     // Dedupe: another story of the same event already analyzed is reused, no model call (dedupe.ts).
-    const same = eventKey(info) ? findSameEvent(info, headerOf(s), [...(opts.previous ?? []), ...results]) : null;
+    const same = eventKey(info) ? findSameEvent(info, headerOf(s), [...reusable, ...results]) : null;
     if (same) {
       done({ info, result: duplicateResult(same, { trigger: "manual", processedAt: new Date(now()).toISOString(), claimsNote: NO_CLAIMS }) });
       log(`[news-process] ${s.storyId}: same event as ${same.root.storyId}, its analysis reused ($0)`);
@@ -1069,11 +1096,12 @@ export async function processStories(inputs: readonly ProcessInput[], opts: Proc
     } catch (err) {
       if (err instanceof BudgetError) {
         log(`[news-process] ${s.storyId}: ${err.message}; stopping`);
-        return { results, failed, costUsd: guard.spentUsd, stoppedBy: "budget" };
+        return { results, failed, costUsd: guard.spentUsd, stoppedBy: "budget", fallback: stats };
       }
       failed.push({ storyId: s.storyId, error: errText(err) });
       log(`[news-process] ${s.storyId}: failed: ${errText(err)}`);
+      if (err instanceof NoServiceError && err.stop) return { results, failed, costUsd: guard.spentUsd, stoppedBy: "no_service", fallback: stats };
     }
   }
-  return { results, failed, costUsd: guard.spentUsd, stoppedBy: "done" };
+  return { results, failed, costUsd: guard.spentUsd, stoppedBy: "done", fallback: stats };
 }

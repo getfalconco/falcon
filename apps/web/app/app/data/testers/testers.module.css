@@ -1,0 +1,68 @@
+/* The Testers page: one card for each of them. */
+.back {
+  font-size: 14px;
+}
+
+.back b {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.quiet {
+  color: var(--label);
+  font-size: 12.5px;
+}
+
+.people {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.person {
+  padding: 14px 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+
+.who h2 {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.facts dt {
+  color: var(--label);
+}
+
+.feedback {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.feedback p:first-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

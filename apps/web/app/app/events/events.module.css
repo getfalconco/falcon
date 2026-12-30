@@ -1,0 +1,313 @@
+/* The Events page, and its rows and panel on a company's page. Tables, chips and buttons are the portfolio's (portfolio.module.css), the filters the Data page's. */
+.new,
+.page,
+.link,
+.toCompany {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.new {
+  background: #3d3d3d;
+  color: #ffffff;
+}
+
+.new:hover {
+  background: #262626;
+}
+
+.new[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.quiet {
+  margin-bottom: 12px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.caution {
+  padding: 0 20px 24px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.box:focus {
+  outline: none;
+}
+
+.box:focus-visible {
+  outline: 2px solid var(--muted);
+}
+
+/* Rows */
+.box .events td,
+.box .events th {
+  padding: 7px 10px;
+  text-align: left;
+}
+
+.box .events thead th {
+  padding-block: 0;
+  color: #262626;
+  font-weight: 600;
+}
+
+.box .events .day > th {
+  height: 32px;
+  padding-block: 0;
+  background: #ebebeb;
+  color: #262626;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Every day but the last ends with a line, as its rows do. Narrow windows have it on the row. */
+@media (min-width: 861px) {
+  .box .events tbody:not(:last-child) tr:last-child > * {
+    border-bottom: 1px solid #e2e2e2;
+  }
+}
+
+.time {
+  font-variant-numeric: tabular-nums;
+}
+
+.name {
+  overflow: hidden;
+  color: #3a3a3a;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link:focus-visible,
+.page:focus-visible,
+.toCompany:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 1px;
+}
+
+.box .events .title {
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.box .events .title button {
+  display: inline;
+  margin-right: 8px;
+  color: var(--text);
+  font-weight: 600;
+  white-space: normal;
+}
+
+.tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--control-line);
+  border-radius: 3px;
+  background: #ffffff;
+  color: #3a3a3a;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.type {
+  color: #3a3a3a;
+  font-weight: 500;
+}
+
+.strength [data-strength="strong"] {
+  background: #3d3d3d;
+  color: #ffffff;
+}
+
+/* The panel stands at the right, as high as the window. */
+dialog.panel {
+  width: min(460px, calc(100vw - 16px));
+  height: calc(100dvh - 16px);
+  max-height: none;
+  margin: 8px 8px 8px auto;
+}
+
+.panel .panelTitle {
+  display: block;
+  font-size: 16px;
+  line-height: 21px;
+}
+
+.panel .who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 8px;
+}
+
+.filing {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.filing + .filing {
+  padding-top: 16px;
+  border-top: 2px solid var(--control-line);
+}
+
+.filingTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.panel .label {
+  margin-bottom: 6px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.quote {
+  padding: 8px 12px;
+  border-left: 3px solid #9a9a9a;
+  background: var(--control);
+  color: #262626;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  cursor: var(--cursor-text);
+}
+
+.missing {
+  padding: 8px 12px;
+  border: 1px dashed var(--control-line);
+}
+
+.more {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-underline-offset: 3px;
+}
+
+.toCompany {
+  align-self: flex-start;
+}
+
+/* Without room for five columns a row is two or three lines: time, company and strength, then what happened. */
+@media (max-width: 860px) {
+  .box .events,
+  .box .events tbody {
+    display: block;
+  }
+
+  .box .events colgroup {
+    display: none;
+  }
+
+  .box .events thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .box .events .day {
+    display: block;
+  }
+
+  .box .events .day > th {
+    display: block;
+    height: auto;
+    padding: 7px 12px;
+    border-right: 0;
+  }
+
+  .box .events .row {
+    display: grid;
+    grid-template: "time company strength" auto "title title title" auto "type type type" auto / auto minmax(0, 1fr) auto;
+    gap: 5px 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid #e2e2e2;
+    transition: background 160ms ease;
+  }
+
+  .box .events .row:hover {
+    background: var(--control);
+  }
+
+  .box .events tbody:last-child .row:last-child {
+    border-bottom: 0;
+  }
+
+  .box .events .row.row > * {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .box .events .time {
+    grid-area: time;
+    align-self: center;
+  }
+
+  .box .events .company {
+    grid-area: company;
+    min-width: 0;
+  }
+
+  .box .events .title {
+    grid-area: title;
+  }
+
+  .box .events .type {
+    grid-area: type;
+    color: var(--label);
+    font-size: 12px;
+  }
+
+  .box .events .strength {
+    grid-area: strength;
+    align-self: center;
+  }
+}
+
+/* What can be done with the company of an event */
+.does {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .caution {
+    padding-inline: 14px;
+  }
+}
+
+/* A press around the small link counts as well; the rest of a row opens the event. */
+@media (pointer: coarse) {
+  .link {
+    position: relative;
+  }
+
+  .link::after {
+    position: absolute;
+    inset: -9px -3px;
+    content: "";
+  }
+}

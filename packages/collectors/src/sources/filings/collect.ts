@@ -233,7 +233,7 @@ export type FilingSweepOptions = {
   seen?: Iterable<string>;
   /** An earlier batch's `pending`: completed along with the new ones. */
   pending?: readonly PendingFiling[];
-  /** Tickers to keep, in Finnhub's dotted form (default: every NYSE, Nasdaq and Cboe listing SEC knows). */
+  /** Tickers to keep, in Finnhub's dotted form (default: every NYSE, Nasdaq, Cboe and Texas Stock Exchange listing SEC knows). */
   universe?: Iterable<string>;
   /** A CIK map read before, to save the request. */
   ciks?: CikMap;

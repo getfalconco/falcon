@@ -43,6 +43,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { withinBudget, worstCaseUsd } from "../../shared/anthropic.ts";
+import type { ClaudeOrFree } from "../../shared/fallback.ts";
 import { filingIndexUrl, nyTime } from "../../shared/edgar.ts";
 import { BudgetError, type SpendGuard } from "../../shared/spend.ts";
 import { submissions } from "./sec.ts";
@@ -255,7 +256,8 @@ export function parseOriginAnswer(json: unknown): OriginAnswer | null {
 /** Asks the model for JSON under a schema (swappable in tests). */
 export type OriginAsker = (call: { system: string; schema: Record<string, unknown>; user: string }) => Promise<{ json: unknown; usage: Usage }>;
 
-export function haikuOrigin(client: Anthropic, guard: SpendGuard): OriginAsker {
+/** Claude alone, also with a `fallback`: a wrong "follow-up" would drop a story, so a free model is not asked. */
+export function haikuOrigin(client: Anthropic, guard: SpendGuard, fallback: ClaudeOrFree | null = null): OriginAsker {
   return async ({ system, schema, user }) => {
     const params: Anthropic.MessageCreateParamsNonStreaming = {
       model: ORIGIN_MODEL,
@@ -264,7 +266,7 @@ export function haikuOrigin(client: Anthropic, guard: SpendGuard): OriginAsker {
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: user }],
     };
-    return withinBudget(guard, "an event check", worstCaseUsd(params, HAIKU_PRICE), async () => {
+    const claude = (retries?: number) => withinBudget(guard, "an event check", worstCaseUsd(params, HAIKU_PRICE), async () => {
       const res = await client.messages.create(params);
       const usage = haikuUsage(res.usage);
       const costUsd = usage.costUsd;
@@ -277,7 +279,8 @@ export function haikuOrigin(client: Anthropic, guard: SpendGuard): OriginAsker {
         json = undefined;
       }
       return { value: { json, usage }, costUsd };
-    });
+    }, undefined, retries);
+    return fallback ? fallback.claudeOnly(claude) : claude();
   };
 }
 

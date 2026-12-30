@@ -1,0 +1,1776 @@
+/* The Workflows page. Its frame and rail are in app.module.css, its chips, menus and tables in portfolio.module.css. */
+
+.page {
+  /* The same as the Portfolio page has on its own parts (portfolio.module.css, .head and .body). */
+  --label: #6b6b6b;
+  --control: #f1f1f1;
+  --control-on: #e2e2e2;
+  --control-line: rgba(0, 0, 0, 0.13);
+  --gain: #2c7a34;
+  --gain-soft: #e4f1e2;
+  --loss: #a8442f;
+  --loss-soft: #f4deda;
+  /* Ink for what is chosen or lit; the yellow marks the way of a replay, as it marks a selected position there. */
+  --ink: #262626;
+  --marker: #fff3b8;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.page a {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.page a:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+.number {
+  font-family: var(--font-geist-mono), monospace;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.words {
+  color: #4a4a4a;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.trouble {
+  flex: none;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--marker);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* Something to choose or to do beside the words. */
+.choice,
+.quietMove {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.choice > p {
+  flex: 1 1 260px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quietMove {
+  margin-bottom: 14px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 72px 20px;
+  color: var(--label);
+  font-weight: 500;
+  text-align: center;
+}
+
+.link {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* List */
+.listBody {
+  padding: 16px 20px 24px;
+}
+
+.listBody > .trouble {
+  margin-bottom: 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  padding-inline: 12px;
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.items {
+  overflow: hidden;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 148px minmax(180px, 1fr) 56px 84px 340px auto;
+  align-items: center;
+  gap: 24px;
+  min-height: 92px;
+  padding: 12px 16px 12px 12px;
+  transition: background 160ms ease;
+}
+
+.item + .item {
+  border-top: 1px solid #e2e2e2;
+}
+
+.item:not(.broken):hover {
+  background: #f7f7f7;
+}
+
+.broken {
+  grid-template-columns: 1fr auto;
+}
+
+.itemName :is(h2, h3) {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The whole row opens the workflow. */
+.itemName a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.itemName a:focus-visible {
+  outline: none;
+}
+
+.item:has(.itemName a:focus-visible) {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+/* In the empty list. Here the button's area is the whole row. */
+.examples > h2 {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.examples > p {
+  margin: 3px 0 12px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.item.example {
+  grid-template-columns: 148px minmax(0, 1fr) auto;
+}
+
+.example .itemName p {
+  max-width: 660px;
+}
+
+.example > button::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.itemName p {
+  margin-top: 3px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.itemName .since {
+  color: var(--ink);
+}
+
+.itemResult {
+  display: flex;
+  gap: 28px;
+}
+
+.itemTools {
+  z-index: 1;
+  display: flex;
+  gap: 6px;
+}
+
+.state {
+  padding: 0 7px;
+  border-radius: 3px;
+  background: var(--control);
+  color: var(--label);
+  font-size: 12px;
+}
+
+.state[data-on] {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.preview {
+  display: block;
+  height: 68px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--page) radial-gradient(circle at 1px 1px, #dcdcd8 0.8px, transparent 1px) 0 0 / 9px 9px;
+}
+
+.preview svg {
+  width: 100%;
+  height: 100%;
+}
+
+.preview path {
+  fill: none;
+  stroke: #9a9a9a;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.preview rect {
+  fill: #ffffff;
+  stroke: #8a8a8a;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.preview rect[data-kind="event"] {
+  fill: #3d3d3d;
+  stroke: #3d3d3d;
+}
+
+.preview rect[data-kind="action"] {
+  fill: #dcdcdc;
+}
+
+.preview rect[data-kind="note"] {
+  stroke: #bdbdbd;
+  stroke-dasharray: 2 2;
+}
+
+.answers {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.answers .strong {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.answers .strong:hover {
+  background: #000000;
+}
+
+/* Editor: everything floats over the canvas */
+.editor {
+  position: relative;
+  container-type: size;
+  --ink: #1c1c1c;
+  --label: #62625d;
+  --line-grey: #b4b4ae;
+  --newest: #1c1c1c;
+  --edge: 0 0 0 1px rgba(20, 20, 20, 0.09), 0 1px 2px rgba(20, 20, 20, 0.04);
+
+  color: var(--ink);
+}
+
+.editor > .trouble {
+  z-index: 8;
+}
+
+.editor :is(button, select, input, a):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.top {
+  position: absolute;
+  inset: 24px 28px auto;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.top > * > * {
+  pointer-events: auto;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.title h1 {
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.title input {
+  /* As wide as the name, where the browser can. */
+  field-sizing: content;
+  max-width: calc(100% + 14px);
+  height: 32px;
+  margin-left: -7px;
+  padding: 0 7px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-overflow: ellipsis;
+  cursor: var(--cursor-text);
+  transition: background 160ms ease;
+}
+
+.title input:hover {
+  background: rgba(20, 20, 20, 0.05);
+}
+
+.title input:focus {
+  background: #ffffff;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 11px;
+  background: #ffffff;
+  box-shadow: var(--edge);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 160ms ease;
+}
+
+.button:hover,
+.button[aria-expanded="true"] {
+  background: #f2f2ef;
+}
+
+.button.back {
+  width: 40px;
+  padding: 0;
+}
+
+.button.dark {
+  background: var(--ink);
+  color: #fafaf8;
+}
+
+.button.dark:hover {
+  background: #000000;
+}
+
+.button[aria-disabled="true"] {
+  color: #8c8c86;
+  cursor: var(--cursor-unavailable);
+}
+
+.button[aria-disabled="true"]:hover {
+  background: #ffffff;
+}
+
+.button.dark[aria-disabled="true"],
+.button.dark[aria-disabled="true"]:hover {
+  background: #8c8c86;
+  color: #ffffff;
+}
+
+.missing {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: #f6e9cf;
+  color: #76520e;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Readable when a box is behind them. */
+.top .title h1,
+.dock .quiet {
+  border-radius: 10px;
+  background: rgba(250, 250, 248, 0.86);
+}
+
+/* The bottom: quiet tools on the left, the result in the middle */
+.dock {
+  position: absolute;
+  inset: auto 28px 26px;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  margin-bottom: 12px;
+  color: var(--label);
+  pointer-events: auto;
+}
+
+.quietGroup {
+  display: flex;
+  align-items: center;
+}
+
+.quiet button,
+.phoneTools > :is(.version, .quietGroup) button,
+.version {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--label);
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.quiet button:hover,
+.version:hover,
+.quiet button[aria-expanded="true"] {
+  background: rgba(20, 20, 20, 0.06);
+  color: var(--ink);
+}
+
+.quiet button[aria-disabled="true"],
+.phoneTools button[aria-disabled="true"]:not(.button) {
+  background: none;
+  color: #b4b4ae;
+}
+
+.quiet .version,
+.version {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.zoom {
+  min-width: 40px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Canvas */
+.board {
+  position: relative;
+  flex: 1;
+  min-height: 160px;
+  overflow: hidden;
+  background: #fafaf8;
+}
+
+.board :global(.react-flow) {
+  --xy-edge-stroke: var(--line-grey);
+  --xy-edge-stroke-width: 1.4;
+  --xy-edge-stroke-selected: var(--ink);
+  --xy-connectionline-stroke: var(--ink);
+  --xy-connectionline-stroke-width: 1.4;
+  --xy-attribution-background-color: transparent;
+
+  color: var(--ink);
+}
+
+.board :global(.react-flow__pane)::before,
+.board :global(.react-flow__node.draggable) {
+  cursor: var(--cursor-open-hand);
+}
+
+.board :global(.react-flow__pane.dragging)::before,
+.board :global(.react-flow__node.dragging) {
+  cursor: var(--cursor-closed-hand);
+}
+
+.board :global(.react-flow__pane.selection),
+.board :global(.react-flow__pane.selection)::before {
+  cursor: var(--cursor-cross);
+}
+
+.board :global(.react-flow__edge.selectable) {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.board :global(.react-flow__node):focus-visible {
+  outline: none;
+}
+
+.board :global(.react-flow__edge-path) {
+  stroke-linejoin: round;
+  transition: stroke 200ms ease;
+}
+
+.board .unlit :global(.react-flow__edge-path) {
+  stroke-dasharray: 3 4;
+}
+
+.board .lit :global(.react-flow__edge-path) {
+  stroke: var(--ink);
+}
+
+/* A line of the replay is drawn from its start to its end. */
+.board .lit.drawn :global(.react-flow__edge-path) {
+  animation: draw 500ms ease-out;
+}
+
+.board :global(.react-flow__edge.selected .react-flow__edge-path),
+.board :global(.react-flow__edge:focus-visible .react-flow__edge-path) {
+  stroke: var(--ink);
+  stroke-width: 2.2;
+}
+
+@keyframes draw {
+  from {
+    stroke-dasharray: 1400;
+    stroke-dashoffset: 1400;
+  }
+
+  to {
+    stroke-dasharray: 1400;
+    stroke-dashoffset: 0;
+  }
+}
+
+.board :global(.react-flow__attribution) {
+  margin: 0;
+  padding: 2px 6px;
+  color: #8a8a8a;
+  font-size: 10px;
+}
+
+.board .handle {
+  width: 9px;
+  min-width: 0;
+  height: 9px;
+  min-height: 0;
+  border: none;
+  border-radius: 50%;
+  background: #fafaf8;
+  box-shadow: 0 0 0 1.5px var(--line-grey);
+  transition: box-shadow 160ms ease;
+}
+
+.board .handle[data-lit] {
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+
+/* A larger area to take hold of. */
+.board .handle::after {
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+  content: "";
+}
+
+.board .handle:global(.connectionindicator) {
+  cursor: var(--cursor-cross);
+}
+
+.board .handle:is(:hover, :global(.connectingfrom), :global(.valid)) {
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+
+/* On the line: the way it is, and what takes it away */
+.onLine {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lineName {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: #ecece8;
+  color: var(--label);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.lineName[data-lit] {
+  background: var(--ink);
+  color: #fafaf8;
+}
+
+.cut {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.1);
+  color: #4d4d49;
+  pointer-events: all;
+}
+
+.start {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  color: var(--label);
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.start button {
+  pointer-events: auto;
+}
+
+/* Box */
+.node {
+  transition: opacity 160ms ease;
+}
+
+.node[data-faded] {
+  opacity: 0.3;
+}
+
+.box {
+  position: relative;
+  color: var(--ink);
+  font-size: 13px;
+  transition: opacity 200ms ease;
+}
+
+.over {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: 8px;
+  background: #f6e9cf;
+  color: #76520e;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tag[data-look="event"] {
+  background: #e2e8f6;
+  color: #263456;
+}
+
+.tag[data-look="event"] svg :is(path, circle) {
+  fill: currentColor;
+}
+
+.tag[data-look="buy"] {
+  background: #dff0e2;
+  color: #1f6331;
+}
+
+.tag[data-look="short"] {
+  background: #f8e2de;
+  color: #8e2b1e;
+}
+
+.tag:is([data-look="close"], [data-look="notify"], [data-look="note"]) {
+  background: #ecece8;
+  color: #4d4d49;
+}
+
+/* Seen on the box that is selected or has the keyboard; the keyboard finds it on every one. */
+.boxTools {
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boxTools button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.1);
+  color: #4d4d49;
+}
+
+.boxTools button:hover,
+.boxTools button[aria-expanded="true"] {
+  background: #f2f2ef;
+  color: var(--ink);
+}
+
+/* The design has two buttons. This one shows once the pointer or the keyboard is at the box. */
+.boxMenu {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+:is(.node:hover, .node:focus-within) .boxMenu,
+.board :global(.react-flow__node):focus-visible .boxMenu,
+.boxMenu[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.board :global(.react-flow__node.selected) .boxTools,
+.board :global(.react-flow__node):focus-visible .boxTools,
+.boxTools:focus-within,
+.boxTools:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.shell {
+  margin-top: 6px;
+  padding: 3px;
+  border-radius: 15px;
+  background: #f2f2ef;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.07),
+    0 1px 1px rgba(20, 20, 20, 0.03),
+    0 14px 28px -18px rgba(20, 20, 20, 0.22);
+  transition: box-shadow 160ms ease;
+}
+
+.board :global(.react-flow__node.selected) .shell,
+.board :global(.react-flow__node):focus-visible .shell,
+.box:is([data-light="passed"], [data-light="stopped"]) .shell,
+.listed:focus .shell {
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 18px 34px -18px rgba(20, 20, 20, 0.32);
+}
+
+.shell > h3 {
+  padding: 10px 14px 11px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 20px;
+}
+
+.inside {
+  position: relative;
+  padding: 14px 14px 15px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.05),
+    0 1px 2px rgba(20, 20, 20, 0.05);
+}
+
+/* A list of the browser's own lies over the words that open it. */
+.value,
+.titleChoice,
+.ruleName {
+  position: relative;
+  border-radius: 3px;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+:is(.value, .titleChoice, .ruleName) select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.titleChoice:hover,
+.titleChoice:focus-within {
+  background: rgba(20, 20, 20, 0.07);
+  box-shadow: 0 0 0 3px rgba(20, 20, 20, 0.07);
+}
+
+.say {
+  color: var(--label);
+  font-size: 16px;
+  line-height: 27px;
+}
+
+.value {
+  display: inline;
+  padding: 0 2px 1px;
+  border-bottom: 1px solid #c9c9c3;
+  border-radius: 3px 3px 0 0;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: inherit;
+}
+
+.value:hover,
+.value:focus-visible,
+.value:focus-within {
+  border-color: var(--ink);
+  background: #f2f2ef;
+}
+
+.say :is(.value, .titleChoice):has(select:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.titleChoice:has(select:focus-visible),
+.ruleName:has(select:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.numberField {
+  position: relative;
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.numberField input {
+  /* As high as the words it stands for. */
+  height: 29px;
+  padding: 0 2px 1px;
+  border-bottom: 1px solid var(--ink);
+  border-radius: 3px 3px 0 0;
+  background: #f2f2ef;
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+  cursor: var(--cursor-text);
+}
+
+.numberField input:focus-visible {
+  outline: none;
+}
+
+.numberField input[aria-invalid] {
+  border-color: #a83a2c;
+  background: #f8e2de;
+}
+
+/* Over the sentence, so that nothing moves while one types. */
+.wrong {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 3;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: #fafaf8;
+  font-size: 12.5px;
+  line-height: 24px;
+}
+
+.hint {
+  margin-top: 6px;
+  color: var(--label);
+  font-size: 12.5px;
+  line-height: 17px;
+}
+
+.squares {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 14px;
+}
+
+.squares i {
+  width: 9px;
+  height: 9px;
+  border-radius: 1.5px;
+  background: #33436b;
+}
+
+.squares .fadedSquare {
+  background: #d9dde8;
+}
+
+.squares .newestSquare,
+.chip .newestSquare {
+  background: var(--newest);
+}
+
+/* Black among navy: 3px larger, painted over the gaps, so no other square moves. */
+.squares .newestSquare {
+  box-shadow: 0 0 0 1.5px var(--newest);
+}
+
+/* The ways out of a split */
+.way {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 3px;
+  padding-block: 14px;
+  font-size: 14px;
+}
+
+.way > span:first-child {
+  flex: none;
+  width: 24px;
+}
+
+.way .squares {
+  flex: 1;
+  margin: 0;
+}
+
+.way .squares i {
+  width: 7px;
+  height: 7px;
+}
+
+.way .squares[data-light] i:not(.newestSquare) {
+  background: #aeb7cc;
+}
+
+.wayCount {
+  flex: none;
+  font-family: var(--font-geist-mono), monospace;
+}
+
+/* The border of the shell is where the canvas ends the box: the point stands on it, and not on the row's edge. */
+.board .way .handle {
+  right: -3px;
+}
+
+.bars {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  height: 56px;
+  margin-top: 12px;
+}
+
+.bars::before {
+  position: absolute;
+  inset: 28px 0 auto;
+  height: 1px;
+  background: #e4e4df;
+  content: "";
+}
+
+.bars i {
+  position: relative;
+  /* All 24 fit on a phone as well. */
+  flex: 0 1 9px;
+  align-self: flex-start;
+  border-radius: 1.5px;
+}
+
+.bars i[data-way="gain"] {
+  align-self: flex-end;
+  margin-bottom: 28px;
+  background: #3c8a50;
+}
+
+.bars i[data-way="gain"][data-open] {
+  background: #bbdcc1;
+}
+
+.bars i[data-way="loss"] {
+  margin-top: 29px;
+  background: #bc5042;
+}
+
+.bars i[data-way="loss"][data-open] {
+  background: #ebc1ba;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 43px;
+  padding: 10px 11px 9px 14px;
+  color: var(--label);
+  font-size: 13px;
+  line-height: 18px;
+  transition: opacity 160ms ease;
+}
+
+.foot b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.foot small {
+  display: block;
+  font-size: 12.5px;
+}
+
+.box[data-counting] :is(.foot, .squares, .bars, .wayCount),
+.metrics[data-counting] {
+  opacity: 0.45;
+}
+
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.08),
+    0 1px 1px rgba(20, 20, 20, 0.04);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.chip .newestSquare {
+  width: 8px;
+  height: 8px;
+  border-radius: 1.5px;
+}
+
+.average {
+  font-family: var(--font-geist-mono), monospace;
+  font-weight: 500;
+}
+
+.average[data-way="gain"] {
+  color: #1f6331;
+}
+
+.average[data-way="loss"] {
+  color: #a83a2c;
+}
+
+/* Under the box and over the canvas, so that a selected box keeps its size. */
+.additions {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 2;
+  display: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.board :global(.react-flow__node.selected) .additions,
+.board :global(.react-flow__node):focus-visible .additions,
+.node:focus-within .additions,
+.phone .additions {
+  display: flex;
+}
+
+/* Several rows can lie over the next box: they get a ground of their own. */
+.board .additions:has(.ruleChip) {
+  padding: 8px;
+  border-radius: 13px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.08),
+    0 14px 28px -14px rgba(20, 20, 20, 0.3);
+}
+
+.additions > button,
+.ruleChip {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: #fafaf8;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.09);
+  color: var(--label);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.additions > button:hover {
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.ruleChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.ruleName:hover {
+  color: var(--ink);
+}
+
+.ruleChip button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.ruleChip button:hover {
+  background: #ecece8;
+  color: var(--ink);
+}
+
+.shell[data-note] {
+  padding: 0;
+  background: #ffffff;
+}
+
+.noteText {
+  display: block;
+  width: 100%;
+  min-height: 86px;
+  max-height: 260px;
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: none;
+  color: var(--ink);
+  outline: none;
+  resize: none;
+  /* As tall as the text, where the browser can. */
+  field-sizing: content;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: var(--cursor-text);
+}
+
+/* Replay */
+.box:is([data-light="waiting"], [data-light="missed"]) {
+  opacity: 0.45;
+}
+
+/* What a replay adds to a box lies over the faded one below it. */
+.board :global(.react-flow__node):has([data-light="passed"], [data-light="stopped"]) {
+  z-index: 5 !important;
+}
+
+.passage {
+  margin-top: 3px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+  animation: appear 260ms ease;
+}
+
+.box[data-light="stopped"] .passage {
+  background: var(--ink);
+  color: #fafaf8;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.verdict {
+  font-weight: 500;
+}
+
+.passage li {
+  display: flex;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.passage li svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.replay {
+  position: absolute;
+  top: 80px;
+  left: 28px;
+  z-index: 6;
+  width: 304px;
+  padding: 14px;
+  border-radius: 15px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.08),
+    0 16px 32px -18px rgba(20, 20, 20, 0.28);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.replayHead,
+.replayFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.replayHead button:disabled {
+  cursor: var(--cursor-unavailable);
+}
+
+.replayEvent {
+  margin: 12px 0 5px;
+}
+
+.replayEvent strong {
+  font-weight: 500;
+}
+
+.replayTime,
+.replayCount {
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+
+.replayFoot {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #ecece8;
+}
+
+.replayFoot p {
+  flex: 1;
+  font-weight: 500;
+}
+
+.replayFoot button[aria-disabled="true"] {
+  opacity: 0.35;
+}
+
+/* One of two */
+.views {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: #f2f2ef;
+}
+
+.views button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: var(--label);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.views button[aria-pressed="true"] {
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.08);
+  color: var(--ink);
+}
+
+.which {
+  width: fit-content;
+  margin-bottom: 12px;
+}
+
+/* The result */
+.results {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  pointer-events: auto;
+}
+
+.resultsBar {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  max-width: 100%;
+  padding: 8px 8px 8px 20px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.08),
+    0 16px 32px -18px rgba(20, 20, 20, 0.28);
+  color: var(--label);
+  font-size: 15px;
+}
+
+.resultsBar:has(.views) {
+  padding-left: 12px;
+}
+
+.resultsBar p b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.resultsBar .average {
+  font-family: inherit;
+}
+
+.see {
+  flex: none;
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 10px;
+  background: #f2f2ef;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.see:hover {
+  background: #e8e8e4;
+}
+
+/* Over the canvas, above the bar */
+.trades {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  width: min(1080px, 100cqw - 56px);
+  max-height: calc(100cqh - 190px);
+  padding: 20px;
+  overflow: auto;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.08),
+    0 24px 48px -20px rgba(20, 20, 20, 0.34);
+  transform: translateX(-50%);
+}
+
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 30px;
+  transition: opacity 160ms ease;
+}
+
+.caution {
+  display: grid;
+  gap: 3px;
+  margin: 16px 0 12px;
+  color: var(--label);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.luck {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* What the list leaves out, and why trades were skipped */
+.summary {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+  color: var(--label);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.trades td {
+  color: #3a3a3a;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.more {
+  margin-top: 10px;
+}
+
+/* Menu */
+.menu {
+  z-index: 20;
+  min-width: 220px;
+  max-width: min(340px, calc(100vw - 24px));
+}
+
+.menuLabel,
+.menuNote {
+  padding: 5px 8px 3px;
+  color: var(--label);
+  font-size: 11.5px;
+}
+
+.menuNote {
+  color: var(--ink);
+  font-size: 12.5px;
+  white-space: pre-line;
+}
+
+/* Stays while the boxes under it scroll. */
+.search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--control);
+  color: var(--label);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  color: var(--ink);
+  outline: none;
+  font-weight: 500;
+  cursor: var(--cursor-text);
+}
+
+.unseen {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.menu button > span:last-child {
+  white-space: normal;
+}
+
+/* Phones: the flow as a list */
+.phone {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: #fafaf8;
+}
+
+.phoneTop {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.phoneTools {
+  display: flex;
+  align-items: center;
+}
+
+.phoneTools .actions {
+  margin-left: auto;
+}
+
+.phoneTools .button {
+  height: 36px;
+  padding: 0 12px;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.listed {
+  scroll-margin: 12px;
+  outline: none;
+}
+
+.listed + .listed {
+  margin-top: 20px;
+}
+
+.phone .additions {
+  position: static;
+  margin-top: 8px;
+}
+
+.next {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 14px 10px;
+  color: var(--label);
+}
+
+.larger {
+  margin-top: 20px;
+  outline: none;
+  color: var(--label);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .item {
+    grid-template-columns: 120px minmax(150px, 1fr) 44px 84px auto;
+    gap: 10px 20px;
+  }
+
+  .itemResult {
+    grid-column: 2 / 5;
+    grid-row: 2;
+  }
+
+  .top {
+    inset-inline: 16px;
+  }
+
+  .dock {
+    inset-inline: 16px;
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 6px;
+  }
+
+  /* Above the tools there, for the bar needs the width. */
+  .dock .results {
+    grid-row: 1;
+  }
+
+  .quiet {
+    justify-self: start;
+    margin-bottom: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .listBody {
+    padding: 14px;
+  }
+
+  .item {
+    grid-template-columns: 1fr 1fr auto;
+    gap: 12px 16px;
+    padding: 12px;
+  }
+
+  .preview,
+  .itemName {
+    grid-column: 1 / -1;
+  }
+
+  .itemName h2 {
+    padding-right: 60px;
+  }
+
+  .item.example {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+
+  .example .preview {
+    width: 100%;
+  }
+
+  .itemResult {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .itemTools {
+    position: absolute;
+    top: 92px;
+    right: 12px;
+  }
+
+  .broken .itemTools {
+    top: 12px;
+  }
+
+  .title input {
+    width: 100%;
+    field-sizing: fixed;
+  }
+
+  .title h1 {
+    flex: 1;
+  }
+
+  .replay {
+    position: static;
+    width: auto;
+    margin: 10px 14px 0;
+  }
+
+  .results {
+    flex: none;
+    justify-items: stretch;
+    border-top: 1px solid var(--line);
+  }
+
+  .resultsBar,
+  .resultsBar:has(.views) {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    border-radius: 0;
+    box-shadow: none;
+    font-size: 14px;
+  }
+
+  .resultsBar p {
+    flex: 1 1 180px;
+  }
+
+  .trades {
+    bottom: 100%;
+    left: 0;
+    width: 100%;
+    max-height: 56cqh;
+    padding: 14px;
+    border-radius: 16px 16px 0 0;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* In "How this is counted": a box and where its data comes from */
+/* About as high as a finger needs. In the sentence of a box a press just above or below a value counts as well. */
+@media (pointer: coarse) {
+  .itemTools {
+    gap: 14px;
+  }
+
+  .link {
+    position: relative;
+  }
+
+  .link::after {
+    position: absolute;
+    inset: -9px -4px;
+    content: "";
+  }
+
+  .phoneTools > :is(.version, .quietGroup) button,
+  .version {
+    min-width: 36px;
+    height: 38px;
+  }
+
+  .phoneTools .button,
+  .title input,
+  .views button,
+  .phone .additions > * {
+    height: 38px;
+  }
+
+  button.value::after {
+    position: absolute;
+    inset: -6px -3px;
+    content: "";
+  }
+
+  :is(.value, .titleChoice, .ruleName) select {
+    inset: -6px -3px;
+    width: calc(100% + 6px);
+    height: calc(100% + 12px);
+  }
+}
+
+/* A phone on its side: one line for the name and the tools leaves the height to the boxes. */
+@media (max-height: 500px) and (pointer: coarse) {
+  .phoneTop {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 16px;
+    padding-block: 8px;
+  }
+
+  .phoneTools {
+    gap: 8px;
+  }
+}

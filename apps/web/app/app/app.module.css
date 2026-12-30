@@ -1,0 +1,386 @@
+/* Everything hangs off .frame: nothing here may reach the marketing pages. */
+.frame {
+  /* The dark outer frame: its color, its sides and bottom, its top strip, and the corners inside it. */
+  --frame: #141414;
+  --frame-text: #f5f5f5;
+  --frame-width: 8px;
+  --strip: 40px;
+  --frame-radius: 12px;
+
+  /* The main panel, and the rail and top bar around it. */
+  --page: #fafaf8;
+  --bar: #f1f1f1;
+  --line: rgba(0, 0, 0, 0.09);
+  --bar-height: 48px;
+  --rail: 48px;
+  --text: #1c1c1c;
+  --muted: #4d4d4d;
+  --dim: #636363;
+  --hover: rgba(0, 0, 0, 0.06);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /*
+   * The owner's cursor set (public/cursors), all drawn at this share of its size. After each picture: the point
+   * that clicks, in the picture's own pixels, then the browser's own cursor in case the picture cannot load.
+   * Browsers cut that point to whole pixels, so half a pixel is added to round it.
+   */
+  --cursor-size: 0.75;
+  --cursor-density: calc(1x / var(--cursor-size));
+  --cursor-arrow: image-set(url("/cursors/arrow.png") var(--cursor-density)) calc(7 * var(--cursor-size) + 0.5) calc(7 * var(--cursor-size) + 0.5), default;
+  --cursor-arrow-copy: image-set(url("/cursors/arrow-copy.png") var(--cursor-density)) calc(5 * var(--cursor-size) + 0.5) calc(4 * var(--cursor-size) + 0.5), copy;
+  --cursor-pointing-hand: image-set(url("/cursors/pointing-hand.png") var(--cursor-density)) calc(12 * var(--cursor-size) + 0.5) calc(2 * var(--cursor-size) + 0.5), pointer;
+  --cursor-open-hand: image-set(url("/cursors/open-hand.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), grab;
+  --cursor-closed-hand: image-set(url("/cursors/closed-hand.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), grabbing;
+  --cursor-text: image-set(url("/cursors/text.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), text;
+  --cursor-text-vertical: image-set(url("/cursors/text-vertical.png") var(--cursor-density)) calc(17 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), vertical-text;
+  --cursor-cross: image-set(url("/cursors/cross.png") var(--cursor-density)) calc(17 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), crosshair;
+  --cursor-help: image-set(url("/cursors/help.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), help;
+  --cursor-hourglass: image-set(url("/cursors/hourglass.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), wait;
+  --cursor-unavailable: image-set(url("/cursors/unavailable.png") var(--cursor-density)) calc(17 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), not-allowed;
+  --cursor-zoom-in: image-set(url("/cursors/zoom-in.png") var(--cursor-density)) calc(13 * var(--cursor-size) + 0.5) calc(13 * var(--cursor-size) + 0.5), zoom-in;
+  --cursor-zoom-out: image-set(url("/cursors/zoom-out.png") var(--cursor-density)) calc(13 * var(--cursor-size) + 0.5) calc(13 * var(--cursor-size) + 0.5), zoom-out;
+  --cursor-screenshot-camera: image-set(url("/cursors/screenshot-camera.png") var(--cursor-density)) calc(17 * var(--cursor-size) + 0.5) calc(17 * var(--cursor-size) + 0.5), crosshair;
+  --cursor-move: image-set(url("/cursors/move.png") var(--cursor-density)) calc(17 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), move;
+  --cursor-move-left-or-right: image-set(url("/cursors/move-left-or-right.png") var(--cursor-density)) calc(17 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), col-resize;
+  --cursor-move-up-or-down: image-set(url("/cursors/move-up-or-down.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), row-resize;
+  --cursor-move-up: image-set(url("/cursors/move-up.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), n-resize;
+  --cursor-move-down: image-set(url("/cursors/move-down.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), s-resize;
+  --cursor-move-left: image-set(url("/cursors/move-left.png") var(--cursor-density)) calc(17 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), w-resize;
+  --cursor-move-right: image-set(url("/cursors/move-right.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), e-resize;
+  --cursor-resize-up-or-down: image-set(url("/cursors/resize-up-or-down.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), ns-resize;
+  --cursor-resize-left-or-right: image-set(url("/cursors/resize-left-or-right.png") var(--cursor-density)) calc(17 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), ew-resize;
+  --cursor-resize-up-left-or-down-right: image-set(url("/cursors/resize-up-left-or-down-right.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), nwse-resize;
+  --cursor-resize-up-right-or-down-left: image-set(url("/cursors/resize-up-right-or-down-left.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), nesw-resize;
+  --cursor-resize-up: image-set(url("/cursors/resize-up.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), n-resize;
+  --cursor-resize-down: image-set(url("/cursors/resize-down.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), s-resize;
+  --cursor-resize-left: image-set(url("/cursors/resize-left.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), w-resize;
+  --cursor-resize-right: image-set(url("/cursors/resize-right.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), e-resize;
+  --cursor-resize-up-left: image-set(url("/cursors/resize-up-left.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), nw-resize;
+  --cursor-resize-up-right: image-set(url("/cursors/resize-up-right.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), ne-resize;
+  --cursor-resize-down-left: image-set(url("/cursors/resize-down-left.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), sw-resize;
+  --cursor-resize-down-right: image-set(url("/cursors/resize-down-right.png") var(--cursor-density)) calc(16 * var(--cursor-size) + 0.5) calc(16 * var(--cursor-size) + 0.5), se-resize;
+
+  /* One dark shape behind the app, so its line and strip have no seams. */
+  position: fixed;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0 var(--frame-width) var(--frame-width);
+  background: var(--frame);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: var(--cursor-arrow);
+}
+
+.frame button {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.frame button:is(:disabled, [aria-disabled="true"]) {
+  cursor: var(--cursor-unavailable);
+}
+
+/* Browsers that cannot size a cursor picture keep their own cursors. */
+@supports not (cursor: image-set(url("/cursors/arrow.png") calc(1x / 0.75)) calc(5 + 0.5) 5, default) {
+  .frame {
+    --cursor-arrow: default;
+    --cursor-pointing-hand: pointer;
+    --cursor-text: text;
+    --cursor-open-hand: grab;
+    --cursor-closed-hand: grabbing;
+    --cursor-resize-up-or-down: ns-resize;
+    --cursor-resize-left-or-right: ew-resize;
+    --cursor-unavailable: not-allowed;
+    --cursor-help: help;
+  }
+}
+
+/* The page itself never scrolls or bounces; only the panel's body does (portfolio.module.css). */
+html:has(.frame) {
+  overflow: hidden;
+}
+
+.frame button:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+/* The site's selection color is near white, for its dark sections. */
+.frame ::selection {
+  background: rgba(0, 0, 0, 0.14);
+  color: inherit;
+}
+
+.notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--strip);
+  /* Puts the drawn flask over the left edge of the Falcon mark. */
+  padding: 0 12px;
+  color: var(--frame-text);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.notice::selection {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.app {
+  display: grid;
+  flex: 1;
+  grid-template: "rail topbar" var(--bar-height) "rail canvas" 1fr / auto 1fr;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--frame-radius);
+  background: var(--bar);
+}
+
+/* Rail */
+.rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  width: var(--rail);
+  overflow: hidden;
+  background: var(--bar);
+  transition: width 260ms var(--ease);
+}
+
+.rail[data-open="true"] {
+  width: 200px;
+}
+
+.railHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--bar-height);
+  padding-left: 6px;
+  margin-bottom: 8px;
+}
+
+.railToggle {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--text);
+}
+
+.mark,
+.toggleIcon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition:
+    opacity 220ms ease,
+    transform 260ms var(--ease);
+}
+
+.toggleIcon {
+  opacity: 0;
+  transform: scale(0.8);
+}
+
+.railToggle:is(:hover, :focus-visible) .mark {
+  opacity: 0;
+  transform: scale(0.8);
+}
+
+.railToggle:is(:hover, :focus-visible) .toggleIcon {
+  opacity: 1;
+  transform: none;
+}
+
+.railItem {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% - 8px);
+  height: 40px;
+  margin: 0 4px;
+  padding-left: 10px;
+  color: var(--muted);
+  transition: color 160ms ease;
+}
+
+/* The background, a square of 36px while the rail is closed: smaller than the area that takes the click, so two never touch. */
+.railItem::before {
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  border-radius: 8px;
+  transition: background 160ms ease;
+  content: "";
+}
+
+/* The page that is open looks hovered all the time. */
+.railItem:is(:hover, [aria-current="page"]) {
+  color: var(--text);
+}
+
+.railItem:is(:hover, [aria-current="page"])::before {
+  background: var(--hover);
+}
+
+.rail .railItem:focus-visible {
+  outline: none;
+}
+
+.railItem:focus-visible::before {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+
+.railItem svg {
+  flex: none;
+}
+
+.railLabel {
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.rail[data-open="true"] .railLabel {
+  opacity: 1;
+}
+
+/* Top bar */
+.topbar {
+  grid-area: topbar;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-width: 0;
+  padding: 0 16px 0 8px;
+}
+
+.search {
+  display: flex;
+  flex: 0 1 360px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  color: var(--dim);
+  cursor: var(--cursor-text);
+}
+
+.search svg {
+  flex: none;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  outline: none;
+  color: var(--text);
+  cursor: inherit;
+}
+
+.search input::placeholder {
+  color: var(--muted);
+}
+
+/* The width of "00:00 GMT+0", kept while the clock is still empty. */
+.clock {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 84px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.zone {
+  color: var(--dim);
+}
+
+/* The open page. While another one is on its way it stays, out of sight. */
+.place {
+  display: contents;
+}
+
+.place[data-away] {
+  display: none;
+}
+
+/* It has the focus after a change of page, so that it is read out. Nobody can press it. */
+.place h1:focus {
+  outline: none;
+}
+
+/* What a filter or a step is about to change. */
+.place table {
+  transition: opacity 120ms ease;
+}
+
+.place [data-busy] table {
+  opacity: 0.45;
+}
+
+/* Main panel */
+.canvas {
+  grid-area: canvas;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 8px 8px 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--page);
+}
+
+/* Phones: a slimmer frame, and the open rail takes the whole width instead of squeezing the page. */
+@media (max-width: 640px) {
+  .frame {
+    --frame-width: 4px;
+  }
+
+  .rail {
+    transition: none;
+  }
+
+  .rail[data-open="true"] {
+    width: calc(100vw - 2 * var(--frame-width));
+  }
+
+  .rail[data-open="true"] ~ * {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame * {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* A finger needs about 40px, more than the eye. */
+@media (pointer: coarse) {
+  .search {
+    height: 40px;
+  }
+
+  .railToggle::after {
+    position: absolute;
+    inset: -2px;
+    content: "";
+  }
+}

@@ -3,7 +3,9 @@
  *
  * `classifyStory(story, deps)` is the only entry point callers use; the model
  * sits behind the `Classifier` interface (`haikuClassifier` today), so a
- * different model can replace it without touching callers. Prompt and
+ * different model can replace it without touching callers. While Claude
+ * cannot be had, a free OpenRouter model may answer instead
+ * (shared/fallback.ts); its labels say so in `service` and `model`. Prompt and
  * schema are versioned by PROMPT_VERSION: a change to either is a new
  * version, and labels written under the old one stay as they are.
  *
@@ -24,6 +26,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { withinBudget, worstCaseUsd } from "../../shared/anthropic.ts";
+import { NoServiceError, type ClaudeOrFree } from "../../shared/fallback.ts";
 import { BudgetError, type SpendGuard } from "../../shared/spend.ts";
 import { inventedNumbers } from "./validate.ts";
 import type { StoryContext } from "./context.ts";
@@ -89,7 +92,11 @@ export const ZERO_USAGE: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTok
 /** One label: the story, the model and prompt version that wrote it, and what it cost. */
 export type ClassificationRecord = {
   storyId: string;
+  /** The exact model that wrote the label. */
   model: string;
+  /** Only on a label a free model wrote while Claude could not be had: the service, and the company that ran the model. Absent: Claude at Anthropic. */
+  service?: "openrouter";
+  host?: string;
   promptVersion: string;
   status: "ok" | "prefiltered" | "failed";
   label: Classification | null;
@@ -102,6 +109,12 @@ export type ClassificationRecord = {
   modelImpact?: Impact;
   impactRule?: string;
 };
+
+/** Labels without a free model's when Claude has labeled the same story: Claude's stands, whichever came later. Pure. */
+export function preferClaude(labels: readonly ClassificationRecord[]): ClassificationRecord[] {
+  const claude = new Set(labels.filter((l) => !l.service && l.status === "ok").map((l) => l.storyId));
+  return labels.filter((l) => !l.service || !claude.has(l.storyId));
+}
 
 // ---------------------------------------------------------------- prompt
 
@@ -346,13 +359,13 @@ export function filterTickers(
 
 // ---------------------------------------------------------------- the model
 
-export type ClassifierAnswer = { json: unknown; stopReason: string | null; usage: Usage };
+export type ClassifierAnswer = { json: unknown; stopReason: string | null; usage: Usage; /** Set when a free model answered in Claude's place. */ by?: { model: string; host: string | null } };
 
-/** A model behind classifyStory. `call` sends one request and returns its parsed JSON (undefined when unparseable). */
+/** A model behind classifyStory. `call` sends one request and returns its parsed JSON (undefined when unparseable). `sources` is the story's text, which a free model's answer is checked against before it is returned. */
 export interface Classifier {
   model: string;
   promptVersion: string;
-  call(user: string, retryNote?: string): Promise<ClassifierAnswer>;
+  call(user: string, retryNote?: string, sources?: string[]): Promise<ClassifierAnswer>;
 }
 
 /** A call's dollars at Haiku's list price. Pure. */
@@ -376,17 +389,35 @@ export function parseAnswer(content: ReadonlyArray<{ type: string; text?: string
   }
 }
 
-/** Claude Haiku 5.5 through the Messages API, inside the run's budget. */
-export function haikuClassifier(client: Anthropic, guard: SpendGuard): Classifier {
+/** Claude Haiku 5.5 through the Messages API, inside the run's budget; with `fallback`, a free model when Claude cannot be had. */
+export function haikuClassifier(client: Anthropic, guard: SpendGuard, fallback: ClaudeOrFree | null = null): Classifier {
   return {
     model: CLASSIFIER_MODEL,
     promptVersion: PROMPT_VERSION,
-    async call(user, retryNote) {
+    async call(user, retryNote, sources = []) {
       const params = messageParams(user, retryNote);
-      return withinBudget(guard, "one label", worstCaseUsd(params, HAIKU_PRICE), async () => {
-        const res = await client.messages.create(params);
-        const usage = usageOf(res.usage);
-        return { value: { json: parseAnswer(res.content), stopReason: res.stop_reason, usage }, costUsd: usage.costUsd };
+      const claude = (retries?: number): Promise<ClassifierAnswer> =>
+        withinBudget(
+          guard,
+          "one label",
+          worstCaseUsd(params, HAIKU_PRICE),
+          async () => {
+            const res = await client.messages.create(params);
+            const usage = usageOf(res.usage);
+            return { value: { json: parseAnswer(res.content), stopReason: res.stop_reason, usage }, costUsd: usage.costUsd };
+          },
+          undefined,
+          retries,
+        );
+      if (!fallback) return claude();
+      return fallback.run(claude, async () => {
+        const read = (a: { text: string; stopReason: string }) => ({ json: parseAnswer([{ type: "text", text: a.text }]), stopReason: a.stopReason });
+        // The plain request: a retry note is about an answer this model did not give.
+        const a = await fallback.free.ask(messageParams(user), (x) => {
+          const checked = answerProblems(read(x), sources);
+          return checked.ok ? [] : checked.errors;
+        });
+        return { ...read(a), usage: { ...ZERO_USAGE, inputTokens: a.inputTokens, outputTokens: a.outputTokens }, by: { model: a.model, host: a.host } };
       });
     },
   };
@@ -468,7 +499,8 @@ export function accountProblem(error: string | undefined): string | null {
 /**
  * Classifies one story: a pre-filtered story without a call; otherwise one
  * call, one retry with the problems listed when the answer is invalid, then
- * status "failed". API errors count as a failed attempt.
+ * status "failed". API errors count as a failed attempt. Throws BudgetError,
+ * and NoServiceError when the free models failed too.
  */
 export async function classifyStory(story: Story, deps: ClassifyDeps): Promise<ClassificationRecord> {
   const now = deps.now ?? (() => new Date());
@@ -481,9 +513,11 @@ export async function classifyStory(story: Story, deps: ClassifyDeps): Promise<C
   for (let attempt = 1; attempt <= 2; attempt++) {
     let answer: ClassifierAnswer;
     try {
-      answer = await classifier.call(user, attempt > 1 ? retryNote(errors) : undefined);
+      answer = await classifier.call(user, attempt > 1 ? retryNote(errors) : undefined, sources);
     } catch (err) {
       if (err instanceof BudgetError) throw err;
+      // Neither service: both were already tried again, and the story stays undone.
+      if (err instanceof NoServiceError) throw Object.assign(err, { usage });
       errors = [`request failed: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`];
       continue;
     }
@@ -491,7 +525,8 @@ export async function classifyStory(story: Story, deps: ClassifyDeps): Promise<C
     const checked = answerProblems(answer, sources);
     if (checked.ok) {
       const { label, dropped } = finishLabel(checked.value, deps.universe, deps.context);
-      return { storyId: story.id, model: classifier.model, promptVersion: classifier.promptVersion, status: "ok", label, dropped, attempts: attempt, usage, createdAt: now().toISOString() };
+      const by = answer.by ? { model: answer.by.model, service: "openrouter" as const, ...(answer.by.host ? { host: answer.by.host } : {}) } : { model: classifier.model };
+      return { storyId: story.id, ...by, promptVersion: classifier.promptVersion, status: "ok", label, dropped, attempts: attempt, usage, createdAt: now().toISOString() };
     }
     errors = checked.errors;
   }

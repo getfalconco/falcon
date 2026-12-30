@@ -1,0 +1,208 @@
+/* "The numbers" of a company's page: a table that becomes rows of three lines where it is narrow. It goes by its own width. */
+.numbers {
+  container-type: inline-size;
+  padding: 28px var(--side) 24px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.05), 0 1px 2px rgba(20, 20, 20, 0.03);
+  color: #1c1c1c;
+  --quiet: #6b6b66;
+  --row: #efefeb;
+}
+
+.numbers h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 28px;
+  letter-spacing: -0.015em;
+}
+
+.numbers table {
+  width: 100%;
+  margin-top: 18px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.numbers th {
+  padding: 12px 8px 12px 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.numbers thead th {
+  padding-top: 0;
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: normal;
+}
+
+.numbers thead th:nth-child(1) {
+  width: 28%;
+}
+
+.numbers thead th:nth-child(2) {
+  width: 9%;
+  text-align: right;
+}
+
+.numbers thead th:nth-child(3) {
+  width: 33%;
+  padding-left: 44px;
+}
+
+.numbers thead th:nth-child(4) {
+  width: 20%;
+  white-space: nowrap;
+}
+
+.numbers thead th:nth-child(5) {
+  width: 10%;
+  text-align: right;
+}
+
+.numbers td {
+  height: 48px;
+  padding: 0 8px 0 0;
+}
+
+.numbers tbody :is(td, th) {
+  border-top: 1px solid var(--row);
+}
+
+.numbers .now {
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.numbers .among {
+  padding-left: 44px;
+}
+
+.place {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.track {
+  position: relative;
+  flex: 0 0 150px;
+  height: 6px;
+  border-radius: 2px;
+  background: #e9e9e5;
+}
+
+.track span {
+  position: absolute;
+  top: -3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: #263456;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.quiet {
+  color: var(--quiet);
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.numbers .later {
+  white-space: nowrap;
+}
+
+.later b {
+  margin-right: 6px;
+  font-weight: 500;
+}
+
+.ahead {
+  color: #22753a;
+}
+
+.behind {
+  color: #a83a2c;
+}
+
+.numbers .cases {
+  text-align: right;
+}
+
+.label {
+  display: none;
+}
+
+@container (max-width: 1040px) {
+  .numbers thead th:nth-child(3),
+  .numbers .among {
+    padding-left: 28px;
+  }
+
+  .track {
+    flex-basis: 84px;
+  }
+}
+
+@container (max-width: 800px) {
+  .numbers table,
+  .numbers tbody {
+    display: block;
+  }
+
+  /* Still read out, but not drawn: every line says what it is. */
+  .numbers thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .numbers tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 16px;
+    padding: 14px 0 15px;
+    border-top: 1px solid var(--row);
+  }
+
+  .numbers tbody :is(td, th) {
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .numbers .among {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
+
+  .numbers td:empty {
+    display: none;
+  }
+
+  .track {
+    flex: 1;
+  }
+
+  .place .quiet {
+    flex: none;
+    min-width: 152px;
+    text-align: right;
+  }
+
+  .label {
+    display: block;
+    color: var(--quiet);
+    font-size: 13px;
+    line-height: 19px;
+  }
+}

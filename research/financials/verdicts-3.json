@@ -1,0 +1,486 @@
+{
+"PCG year netIncome": [
+"right",
+"before preferred dividends"
+],
+"PCG year shares": [
+"right",
+"the parent, first on the cover"
+],
+"PCG quarter netIncome": [
+"right",
+"before preferred dividends"
+],
+"PFE year operatingIncome": [
+"unknown",
+"the line is income from continuing operations, not operating income"
+],
+"PFE year eps": [
+"right",
+"the line Net income attributable to common shareholders, under Diluted"
+],
+"PFE quarter operatingIncome": [
+"unknown",
+"the line is income from continuing operations, not operating income"
+],
+"PFE quarter eps": [
+"right",
+"the line Net income attributable to common shareholders, under Diluted"
+],
+"CSX year equity": [
+"right",
+"13,160 with the 5 of others that stand above it"
+],
+"CSX quarter equity": [
+"right",
+"13,160 with the 5 of others that stand above it"
+],
+"ROST quarter revenue": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter operatingIncome": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter netIncome": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter eps": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter operatingCash": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter capitalSpending": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter freeCash": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter cash": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter debt": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter equity": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"ROST quarter shares": [
+"unknown",
+"filed on 7 December; SEC's list of figures does not have the report yet"
+],
+"EL year equity": [
+"right",
+"the line Total equity"
+],
+"EL quarter equity": [
+"right",
+"the line Total equity"
+],
+"TMUS year capitalSpending": [
+"right",
+"Purchases of property and equipment"
+],
+"TMUS year freeCash": [
+"right",
+"with Purchases of property and equipment"
+],
+"TMUS quarter capitalSpending": [
+"right",
+"Purchases of property and equipment"
+],
+"TMUS quarter freeCash": [
+"right",
+"with Purchases of property and equipment"
+],
+"TMUS quarter debt": [
+"right",
+"short-term and long-term debt"
+],
+"CAT year netIncome": [
+"right",
+"attributable to common stockholders"
+],
+"CAT year debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"CAT quarter netIncome": [
+"right",
+"attributable to common stockholders"
+],
+"CAT quarter debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"CAT quarter equity": [
+"right",
+"without the part of others"
+],
+"EOG year revenue": [
+"right",
+"the line is only called Total"
+],
+"EOG year capitalSpending": [
+"unknown",
+"most of it is under Oil and Gas Properties, a tag that is not taken"
+],
+"EOG year freeCash": [
+"unknown",
+"most of it is under Oil and Gas Properties, a tag that is not taken"
+],
+"EOG quarter revenue": [
+"right",
+"the line is only called Total"
+],
+"EOG quarter capitalSpending": [
+"unknown",
+"most of it is under Oil and Gas Properties, a tag that is not taken"
+],
+"EOG quarter freeCash": [
+"unknown",
+"most of it is under Oil and Gas Properties, a tag that is not taken"
+],
+"CRWD year shares": [
+"unknown",
+"SEC's figures do not have the cover"
+],
+"MA year equity": [
+"right",
+"without the part of others"
+],
+"MA quarter equity": [
+"right",
+"without the part of others"
+],
+"DUK year netIncome": [
+"right",
+"attributable to Duke Energy, before preferred dividends"
+],
+"DUK year shares": [
+"right",
+"the parent, first on the cover"
+],
+"DUK quarter netIncome": [
+"right",
+"attributable to Duke Energy, before preferred dividends"
+],
+"DUK quarter shares": [
+"right",
+"on the balance sheet, of its own day"
+],
+"CCOI year netIncome": [
+"right",
+"the line Net (loss) income"
+],
+"CCOI year debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"CCOI quarter debt": [
+"unknown",
+"a borrowing without its amount"
+],
+"ATXG quarter debt": [
+"right",
+"the 909,445 owed to related parties once; wrong before the rules for debt were mended"
+],
+"RBBN quarter operatingCash": [
+"right",
+"nine months less six; my reader took another column"
+],
+"RBBN quarter capitalSpending": [
+"right",
+"nine months less six; my reader took another column"
+],
+"RBBN quarter freeCash": [
+"right",
+"nine months less six; my reader took another column"
+],
+"TOMZ year debt": [
+"unknown",
+"a mixed line of leases"
+],
+"TOMZ quarter netIncome": [
+"right",
+"the line Net loss"
+],
+"SBGI year equity": [
+"right",
+"attributable to the parent; the part of others is negative"
+],
+"BGSF year netIncome": [
+"right",
+"the line Net loss, or Net income (loss)"
+],
+"BGSF quarter netIncome": [
+"right",
+"the line Net loss, or Net income (loss)"
+],
+"BGSF quarter eps": [
+"unknown",
+"given apart for continuing and discontinued operations"
+],
+"DMAA year debt": [
+"unknown",
+"only told in the notes"
+],
+"HRZN year netIncome": [
+"right",
+"Net decrease in net assets resulting from operations"
+],
+"HRZN year eps": [
+"unknown",
+"under a tag of its own"
+],
+"HRZN year equity": [
+"right",
+"Total net assets"
+],
+"HRZN quarter netIncome": [
+"right",
+"Net decrease in net assets resulting from operations"
+],
+"HRZN quarter eps": [
+"unknown",
+"under a tag of its own"
+],
+"HRZN quarter equity": [
+"right",
+"Total net assets"
+],
+"PARA year debt": [
+"right",
+"all four lines of notes"
+],
+"PARA quarter eps": [
+"right",
+"the line Diluted"
+],
+"PARA quarter debt": [
+"right",
+"all four lines of notes"
+],
+"BTGO quarter equity": [
+"right",
+"487,351 with the 1,389 of others that stand above it"
+],
+"LKFN year netIncome": [
+"right",
+"the line NET INCOME"
+],
+"LKFN quarter netIncome": [
+"right",
+"the line NET INCOME"
+],
+"BHB year netIncome": [
+"right",
+"the line Net income"
+],
+"BHB quarter netIncome": [
+"right",
+"the line Net income"
+],
+"STBA year netIncome": [
+"right",
+"the line Net Income"
+],
+"STBA year capitalSpending": [
+"right",
+"Purchases of premises and equipment, net of proceeds from sales"
+],
+"STBA year freeCash": [
+"right",
+"Purchases of premises and equipment, net of proceeds from sales"
+],
+"STBA quarter netIncome": [
+"right",
+"the line Net Income"
+],
+"STBA quarter capitalSpending": [
+"right",
+"Purchases of premises and equipment, net of proceeds from sales"
+],
+"STBA quarter freeCash": [
+"right",
+"Purchases of premises and equipment, net of proceeds from sales"
+],
+"CRCL year netIncome": [
+"right",
+"before preferred dividends"
+],
+"CRCL year capitalSpending": [
+"right",
+"called Purchase of long-lived assets"
+],
+"CRCL year freeCash": [
+"right",
+"called Purchase of long-lived assets"
+],
+"CRCL quarter capitalSpending": [
+"right",
+"called Purchase of long-lived assets"
+],
+"CRCL quarter freeCash": [
+"right",
+"called Purchase of long-lived assets"
+],
+"KG year netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"KG quarter netIncome": [
+"right",
+"the line Net income (loss)"
+],
+"ASR year capitalSpending": [
+"unknown",
+"one line for concession assets, furniture and equipment"
+],
+"ASR year freeCash": [
+"unknown",
+"one line for concession assets, furniture and equipment"
+],
+"ASR year equity": [
+"right",
+"without the part of others"
+],
+"WETO year revenue": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"WETO year grossProfit": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"WETO year operatingIncome": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"WETO year netIncome": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"WETO year eps": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"WETO year operatingCash": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"WETO year capitalSpending": [
+"unknown",
+"a prepayment for property stands beside it"
+],
+"WETO year freeCash": [
+"unknown",
+"a prepayment for property stands beside it"
+],
+"WETO year cash": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"WETO year debt": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"WETO year equity": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"BCS year netIncome": [
+"right",
+"equity holders of the parent"
+],
+"BCS year equity": [
+"right",
+"without the part of others"
+],
+"CYD year netIncome": [
+"right",
+"equity holders of the Company"
+],
+"CYD year operatingCash": [
+"right",
+"in whole yuan, as the cash flow statement has it"
+],
+"CYD year capitalSpending": [
+"right",
+"in whole yuan, as the cash flow statement has it"
+],
+"CYD year freeCash": [
+"right",
+"in whole yuan, as the cash flow statement has it"
+],
+"CYD year cash": [
+"unknown",
+"the line has bank deposits in it"
+],
+"GFUZ year shares": [
+"unknown",
+"a report without statements, only its cover is there"
+],
+"LGCL year revenue": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year grossProfit": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year operatingIncome": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year netIncome": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year operatingCash": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year capitalSpending": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year freeCash": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year cash": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year debt": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year equity": [
+"right",
+"in yuan; my reader took the dollar column"
+],
+"LGCL year shares": [
+"unknown",
+"the classes on the balance sheet do not add up to the cover"
+],
+"DKI year netIncome": [
+"right",
+"the line Net (loss) income"
+],
+"VST year debt": [
+"right",
+"with the accounts receivable financing, 1,225 million, which the words here leave out"
+]
+}

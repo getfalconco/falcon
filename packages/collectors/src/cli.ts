@@ -10,13 +10,16 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { Rows } from "./rows.ts";
+import { parseLines, Rows } from "./rows.ts";
 import { loadUniverse } from "./universe.ts";
 import { databentoClient } from "./shared/databento.ts";
+import { buildCikMap } from "./shared/edgar.ts";
+import { secGet } from "./shared/http.ts";
 import { fetchEarningsCalendar } from "./shared/earnings-calendar-sources.ts";
 import { releasesForStraddles } from "./shared/earnings-calendar.ts";
 import { envValue, loadEnvFile, requireEnv, type Env } from "./shared/env.ts";
 import { loadGraph } from "./shared/graph.ts";
+import type { FreeStats } from "./shared/openrouter.ts";
 import { universeTickers } from "./shared/tickers.ts";
 import { collectAttention, type AttentionState } from "./sources/attention/collect.ts";
 import { collectCalendar } from "./sources/calendar/collect.ts";
@@ -34,10 +37,12 @@ import type { Listing as PriceListing } from "./sources/prices/listings.ts";
 import type { PriceRow } from "./sources/prices/types.ts";
 import { graphTickers, loadPitEdges, mergeUniverse } from "./sources/prices/universe.ts";
 import { collectShortInterest } from "./sources/short-interest/collect.ts";
-import type { ClassificationRecord } from "./analysis/classify/classify.ts";
+import { preferClaude, type ClassificationRecord } from "./analysis/classify/classify.ts";
 import { classifyNews, planClassification, type ClassifyState } from "./analysis/classify/run.ts";
 import type { Story } from "./analysis/classify/stories.ts";
 import type { EarningsReport } from "./analysis/classify/impact-rule.ts";
+import { finnhubNews } from "./analysis/events/news.ts";
+import { collectEvents, type EventRow } from "./analysis/events/run.ts";
 import type { Analyzed } from "./analysis/process/dedupe.ts";
 import { estimateProcessing, processStories } from "./analysis/process/run.ts";
 import { ALL_ETFS, fetchEtfBars, measureLabels } from "./analysis/score/measure.ts";
@@ -96,6 +101,14 @@ const PREVIOUS = { type: "string", multiple: true, help: "output of an earlier r
 const INPUT = (what: string) => ({ type: "string", multiple: true, help: `output of ${what}; repeatable` }) as const;
 const MAX_USD = { type: "string", help: "spend up to this many US dollars (without it: a dry run)" } as const;
 
+/** What is piped into the command; empty at a terminal. */
+async function stdin(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  const parts: Buffer[] = [];
+  for await (const c of process.stdin) parts.push(Buffer.from(c as Buffer));
+  return Buffer.concat(parts).toString("utf8");
+}
+
 /** Earnings events of the calendar command as report dates by dotted ticker. */
 function earningsOf(events: readonly MarketEvent[]): Array<EarningsReport & { ticker: string; time: string; status: string }> {
   return events.flatMap((e) => (e.type === "earnings" && e.ticker ? [{ ticker: e.ticker.replace(/-/g, "."), date: e.date, time: typeof e.details.time === "string" ? e.details.time : "unknown", status: e.status }] : []));
@@ -106,6 +119,20 @@ const byTicker = <T extends { ticker: string }>(rows: readonly T[]): Map<string,
   for (const r of rows) out.set(r.ticker, [...(out.get(r.ticker) ?? []), r]);
   return out;
 };
+
+/** The labels to work from, Claude's before a free model's, with a word about any that a free model wrote. */
+function labelsOf(input: Rows, log: (line: string) => void): ClassificationRecord[] {
+  const labels = preferClaude(input.of<ClassificationRecord>("label"));
+  const free = labels.filter((l) => l.service).length;
+  if (free) log(`${free} of ${labels.length} labels are a free model's, not Claude's (their rows have "service": "openrouter"); classify --redo-free labels those stories again with Claude`);
+  return labels;
+}
+
+/** What the free models did in a run, for its summary; empty when none was asked. */
+function freeLine(rows: number, f: FreeStats | null): string {
+  if (!f?.requests) return "";
+  return `; ${rows} of them by free models instead of Claude (${Object.entries(f.byModel).map(([m, n]) => `${m} ${n}`).join(", ") || "none answered"}; ${f.requests} requests, ${f.rejected} answers failed validation, ${usd(f.costUsd)})`;
+}
 
 export const COMMANDS: Record<string, Command> = {
   news: {
@@ -143,7 +170,7 @@ export const COMMANDS: Record<string, Command> = {
     keys: "none",
     stoppable: true,
     flags: {
-      symbols: { type: "string", help: "these tickers alone, comma separated (default: every NYSE, Nasdaq and Cboe listing)" },
+      symbols: { type: "string", help: "these tickers alone, comma separated (default: every NYSE, Nasdaq, Cboe and Texas Stock Exchange listing)" },
       since: { type: "string", help: "also read EDGAR's daily indexes back to this day" },
       limit: { type: "string", help: "most filings completed; the rest come back as pending" },
       previous: PREVIOUS,
@@ -373,14 +400,46 @@ export const COMMANDS: Record<string, Command> = {
     },
   },
 
+  events: {
+    what: "Filings that could move a stock, by fixed rules: event, evidence, times, price move, news found (EDGAR, Yahoo, Finnhub)",
+    keys: "none (FINNHUB_API_KEY optional; without it news is not checked and nothing is fresh)",
+    flags: {
+      in: INPUT("filings (default: read from stdin)"),
+      dropped: { type: "boolean", help: "also print the filings left out, with the reason" },
+      "as-known": { type: "string", help: "for past filings: judge price and news as they stood n hours after each filing (default: now)" },
+      "no-late": { type: "boolean", help: "leave out the late-filing notices (NT 10-K, NT 10-Q), which filings does not read" },
+      previous: PREVIOUS,
+    },
+    async run({ flags, previous, input, io }) {
+      const hours = int(flags, "as-known");
+      const filings = (flags.in ? input : new Rows(parseLines(await stdin()))).of<FilingRow>("filing");
+      if (!filings.length) throw new UsageError("no filings: give the output of filings as --in or on stdin");
+      const key = envValue(io.env, "FINNHUB_API_KEY");
+      const ciks = flags["no-late"] ? null : buildCikMap(JSON.parse(await secGet("https://www.sec.gov/files/company_tickers_exchange.json")) as { fields?: string[]; data?: unknown[][] }, new Set());
+      const r = await collectEvents({
+        filings,
+        seen: [...previous.of<EventRow>("filing-event"), ...previous.of<{ accession: string }>("filing-dropped")].map((e) => e.accession),
+        ...(ciks ? { ciks } : {}),
+        ...(key ? { news: finnhubNews(key) } : {}),
+        ...(hours ? { asKnownHours: hours } : {}),
+        onEvent: (e) => io.row("filing-event", e),
+        ...(flags.dropped ? { onDropped: (d) => io.row("filing-dropped", d) } : {}),
+        log: io.log,
+      });
+      const { events: n, ...c } = r.counts;
+      return `${c.filings} filings and ${c.late} late notices in; ${n.strong} strong, ${n.medium} medium, ${n.earnings} earnings, ${n.unsorted} unsorted, ${c.dropped} dropped; ${c.fresh} fresh; ${c.unread} documents not read`;
+    },
+  },
+
   classify: {
     what: "Groups articles and filings into stories and labels each one: impact, event type, affected companies (Claude Haiku)",
-    keys: "ANTHROPIC_API_KEY to spend (FINNHUB_API_KEY optional, narrows the ticker list)",
+    keys: "ANTHROPIC_API_KEY to spend (FINNHUB_API_KEY optional, narrows the ticker list; OPENROUTER_API_KEY optional, free models while Claude cannot be had)",
     paid: "Anthropic",
     flags: {
       in: INPUT("news and filings"),
       limit: { type: "string", help: "the first n stories" },
       "impact-rule": { type: "boolean", help: "apply the impact rule to each label (earnings dates come from calendar output in --in)" },
+      "redo-free": { type: "boolean", help: "only the stories --previous has a free model's label for, again, with Claude alone (--in: the same rows as then)" },
       "max-usd": MAX_USD,
       previous: PREVIOUS,
     },
@@ -390,7 +449,9 @@ export const COMMANDS: Record<string, Command> = {
       const filings = input.of<FilingRow>("filing");
       if (!articles.length && !filings.length) throw new UsageError("--in has no articles or filings");
       const limit = int(flags, "limit");
-      const plan = { universe: await loadUniverse(io.env), previous: previous.next<ClassifyState>(), log: io.log, ...(limit ? { limit } : {}) };
+      const redo = flags["redo-free"] ? new Set(preferClaude(previous.of<ClassificationRecord>("label")).filter((l) => l.service).map((l) => l.storyId)) : null;
+      if (redo && !redo.size) throw new UsageError("--previous has no label of a free model that Claude has not replaced");
+      const plan = { universe: await loadUniverse(io.env), previous: previous.next<ClassifyState>(), log: io.log, ...(redo ? { redo } : {}), ...(limit ? { limit } : {}) };
       if (maxUsd === null) {
         const { stories, estimate: e } = planClassification(articles, filings, plan);
         return `${stories.length} stories, ${e.toModel} for the model: about ${usd(e.expectedUsd)}, at most ${usd(e.worstUsd)} (${DRY})`;
@@ -404,26 +465,31 @@ export const COMMANDS: Record<string, Command> = {
       });
       for (const s of r.stories) io.row("story", s);
       io.row("next", r.next);
-      return `${r.labels.length} of ${r.stories.length} stories labeled, ${usd(r.costUsd)} spent${r.stoppedBy ? `; stopped: ${r.stoppedBy}` : ""}`;
+      return `${r.labels.length} of ${r.stories.length} stories labeled, ${usd(r.costUsd)} spent${freeLine(r.labels.filter((l) => l.service).length, r.fallback)}${r.stoppedBy ? `; stopped: ${r.stoppedBy}` : ""}`;
     },
   },
 
   process: {
     what: "Full analysis of labeled stories: verified facts, surprise, affected companies, market move (Claude Opus)",
-    keys: "ANTHROPIC_API_KEY to spend (FINNHUB_API_KEY optional)",
+    keys: "ANTHROPIC_API_KEY to spend (FINNHUB_API_KEY optional; OPENROUTER_API_KEY optional, free models while Claude cannot be had)",
     paid: "Anthropic",
     flags: {
       in: INPUT("classify, and of news, filings and calendar for context"),
       stories: { type: "string", help: "these story ids alone, comma separated (news:123)" },
       impact: { type: "string", help: "labels to analyze, comma separated (default high)" },
       limit: { type: "string", help: "the first n stories" },
+      "redo-free": { type: "boolean", help: "only the stories --previous has a free model's analysis for, again, with Claude alone" },
       "max-usd": MAX_USD,
       previous: PREVIOUS,
     },
     async run({ flags, previous, input, io }) {
       const maxUsd = budget(flags);
-      const labels = new Map(input.of<ClassificationRecord>("label").map((l) => [l.storyId, l.label]));
-      const want = list(flags, "stories");
+      const labels = new Map(labelsOf(input, io.log).map((l) => [l.storyId, l.label]));
+      const analyses = previous.of<Analyzed>("analysis");
+      const byClaude = new Set(analyses.filter((a) => !a.result.service).map((a) => a.result.storyId));
+      const redo = flags["redo-free"] ? analyses.filter((a) => a.result.service && !byClaude.has(a.result.storyId)).map((a) => a.result.storyId) : undefined;
+      if (redo && !redo.length) throw new UsageError("--previous has no analysis of a free model that Claude has not replaced");
+      const want = redo ?? list(flags, "stories");
       const impacts = new Set<string>(list(flags, "impact") ?? ["high"]);
       const filings = input.of<FilingRow>("filing");
       const documents = new Map(filings.map((f) => [`filing:${f.id}`, f.documents]));
@@ -442,12 +508,13 @@ export const COMMANDS: Record<string, Command> = {
           data: { universe: await loadUniverse(io.env), filings, news: input.of<NewsRow>("article"), earnings: earningsOf(events), calendar: events },
           env: io.env,
           maxUsd,
-          previous: previous.of<Analyzed>("analysis"),
+          previous: analyses,
+          claudeOnly: Boolean(redo),
           onResult: (a) => io.row("analysis", a),
           log: io.log,
         },
       );
-      return `${r.results.length} of ${picked.length} stories analyzed, ${r.failed.length} failed, ${usd(r.costUsd)} spent; stopped by ${r.stoppedBy}`;
+      return `${r.results.length} of ${picked.length} stories analyzed, ${r.failed.length} failed, ${usd(r.costUsd)} spent${freeLine(r.results.filter((a) => a.result.service).length, r.fallback)}; stopped by ${r.stoppedBy}`;
     },
   },
 
@@ -458,7 +525,7 @@ export const COMMANDS: Record<string, Command> = {
     async run({ input, io }) {
       const dotted = <T extends { ticker: string }>(rows: T[]): T[] => rows.map((r) => ({ ...r, ticker: r.ticker.replace(/-/g, ".") }));
       const bars = byTicker(dotted(input.of<PriceRow>("bar")));
-      const labels = input.of<ClassificationRecord>("label");
+      const labels = labelsOf(input, io.log);
       const days = [...bars.values()].flatMap((b) => b.map((x) => x.date)).sort();
       if (!labels.length || !days.length) throw new UsageError("--in needs the output of classify and of prices");
       const lastDate = days.at(-1)!;

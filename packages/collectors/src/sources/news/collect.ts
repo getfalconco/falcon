@@ -25,8 +25,8 @@ import { NO_INPUTS, planRun, priorityTiers, sp500, splitFor, type PriorityInputs
  */
 
 const FINNHUB = "https://finnhub.io/api/v1";
-/** Exchanges kept from Finnhub's US list: NYSE, Nasdaq, NYSE American, NYSE Arca, Cboe BZX. OTC is left out. */
-const EXCHANGES = new Set(["XNYS", "XNAS", "XASE", "ARCX", "BATS"]);
+/** Exchanges kept from Finnhub's US list: NYSE, Nasdaq, NYSE American, NYSE Arca, Cboe BZX, Texas Stock Exchange. OTC is left out. */
+const EXCHANGES = new Set(["XNYS", "XNAS", "XASE", "ARCX", "BATS", "TXSE"]);
 const TYPES = new Set(["Common Stock", "ADR", "REIT"]);
 const WINDOW_DAYS = 3;
 /** Hot and warm symbols come up at least every hour or so: yesterday and today keep their answers small. */

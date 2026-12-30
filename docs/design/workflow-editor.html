@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workflow editor, calm boxes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#263456}a:hover{color:#111}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
+.box{position:absolute;box-sizing:border-box}
+.tag{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 8px;border-radius:8px;font-size:13px;font-weight:500}
+.shell{margin-top:8px;padding:3px;border-radius:15px;background:#F2F2EF;box-shadow:0 0 0 1px rgba(20,20,20,.07),0 1px 1px rgba(20,20,20,.03),0 14px 28px -18px rgba(20,20,20,.22)}
+.shell h2{margin:0;padding:10px 14px 11px;font-size:15px;line-height:20px;font-weight:500;letter-spacing:-.005em}
+.in{padding:14px 14px 15px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px rgba(20,20,20,.05),0 1px 2px rgba(20,20,20,.05)}
+.say{margin:0;font-size:16px;line-height:27px;color:#62625D}
+.v{padding:0 2px 1px;color:#1C1C1C;font-weight:500;border-bottom:1px solid #C9C9C3}
+.v:hover{border-bottom-color:#1C1C1C}
+.foot{display:flex;align-items:center;justify-content:space-between;padding:10px 11px 9px 14px;font-size:13px;color:#62625D}
+.foot b{color:#1C1C1C;font-weight:500}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:7px;background:#fff;color:#1C1C1C;box-shadow:0 0 0 1px rgba(20,20,20,.08),0 1px 1px rgba(20,20,20,.04)}
+.port{position:absolute;width:9px;height:9px;border-radius:50%;background:#FAFAF8;box-shadow:0 0 0 1.5px #B4B4AE}
+.on{box-shadow:0 0 0 1.5px #1C1C1C}
+.btn{height:40px;padding:0 15px;border-radius:11px;background:#fff;box-shadow:0 0 0 1px rgba(20,20,20,.09),0 1px 2px rgba(20,20,20,.04)}
+.lab{position:absolute;height:24px;padding:0 9px;border-radius:7px;background:#ECECE8;font-size:13px;line-height:24px;font-weight:500}
+.tool{width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(20,20,20,.1);display:grid;place-items:center}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; background: #FAFAF8; font-family: Geist, system-ui, sans-serif; color: #1C1C1C; background-image: radial-gradient(#E0E0DB 1px, transparent 1px); background-size: 16px 16px">
+
+<header style="position: absolute; left: 28px; right: 28px; top: 24px; display: flex; align-items: center; justify-content: space-between">
+<div style="display: flex; align-items: center; gap: 14px">
+<button type="button" class="btn" aria-label="Back to workflows" style="width: 40px; padding: 0; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#1C1C1C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8H3M7 4 3 8l4 4"></path></svg></button>
+<h1 style="margin: 0; font-size: 17px; font-weight: 500; letter-spacing: -0.01em">Impairment, two ways</h1>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500">
+<button type="button" class="btn">Add box</button>
+<button type="button" class="btn">Replay</button>
+<button type="button" class="btn" style="background: #1C1C1C; color: #FAFAF8">Turn on</button>
+</div>
+</header>
+
+<svg style="position: absolute; left: 412px; top: 370px" width="110" height="20" fill="none" stroke="#1C1C1C" stroke-width="1.4" aria-hidden="true"><path d="M8 10H102"></path></svg>
+<svg style="position: absolute; left: 862px; top: 208px" width="150" height="280" fill="none" stroke="#B4B4AE" stroke-width="1.4" stroke-dasharray="3 4" aria-hidden="true"><path d="M8 262H56a14 14 0 0 0 14-14V24a14 14 0 0 1 14-14H128"></path></svg>
+<svg style="position: absolute; left: 862px; top: 500px" width="150" height="80" fill="none" stroke="#1C1C1C" stroke-width="1.4" aria-hidden="true"><path d="M8 34H59a11 11 0 0 1 11 11a11 11 0 0 0 11 11H128"></path></svg>
+<span class="lab" style="left: 911px; top: 330px; color: #62625D">Yes</span>
+<span class="lab" style="left: 914px; top: 533px; background: #1C1C1C; color: #FAFAF8">No</span>
+
+<section class="box" aria-label="Event" style="left: 96px; top: 278px; width: 320px">
+<span class="tag" style="background: #E2E8F6; color: #263456"><svg width="13" height="13" viewBox="0 0 13 13" fill="#263456" aria-hidden="true"><path d="M7.6 0 2 7.2h3.6L4.9 13l5.9-7.6H7.1z"></path></svg>Event</span>
+<div class="shell">
+<h2>Impairment</h2>
+<div class="in">
+<p class="say">When a company tells the SEC that something it owns <button type="button" class="v">lost its value</button></p>
+<div aria-hidden="true" style="display: flex; flex-wrap: wrap; gap: 3px; margin-top: 14px"><sc-for list="{{all}}" as="s" hint-placeholder-count="117"><span style="width: 9px; height: 9px; border-radius: 1.5px; background: {{s.c}}; box-shadow: {{s.r}}"></span></sc-for></div>
+</div>
+<div class="foot"><span><b>117</b> since July 2024</span><span class="chip"><span style="width: 8px; height: 8px; border-radius: 1.5px; background: #1C1C1C"></span>AVTR, Dec 23</span></div>
+</div>
+<span class="port on" style="right: -4px; top: 98px"></span>
+</section>
+
+<section class="box" aria-label="Split" style="left: 518px; top: 278px; width: 348px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span class="tag" style="background: #F6E9CF; color: #76520E"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="#76520E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6.5h4M5 6.5 9 2.5h3M5 6.5l4 4h3"></path></svg>Split</span>
+<span style="display: flex; gap: 6px">
+<button type="button" class="tool" aria-label="Duplicate"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#4D4D49" stroke-width="1.3" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.6"></rect><path d="M8 1.7H2.9A1.2 1.2 0 0 0 1.7 2.9V8"></path></svg></button>
+<button type="button" class="tool" aria-label="Delete"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#4D4D49" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 3h9M4.3 3V1.5h3.4V3M2.7 3l.5 7.5h5.6L9.3 3"></path></svg></button>
+</span>
+</div>
+<div class="shell" style="box-shadow: 0 0 0 1.5px #1C1C1C, 0 18px 34px -18px rgba(20,20,20,.32); margin-top: 6px">
+<h2>Price before the event</h2>
+<div class="in">
+<p class="say">Did it <button type="button" class="v">fall</button> at least <button type="button" class="v">10%</button> in the <button type="button" class="v">20 trading days</button> before?</p>
+</div>
+<div class="in" style="position: relative; margin-top: 3px; display: flex; align-items: center; justify-content: space-between; gap: 14px">
+<span style="font-size: 14px; font-weight: 500">Yes</span>
+<span aria-hidden="true" style="flex: 1; display: flex; flex-wrap: wrap; gap: 3px"><sc-for list="{{yes}}" as="s" hint-placeholder-count="22"><span style="width: 7px; height: 7px; border-radius: 1.5px; background: #AEB7CC"></span></sc-for></span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 14px">22</span>
+<span class="port" style="right: -8px; top: 20px"></span>
+</div>
+<div class="in" style="position: relative; margin-top: 3px; display: flex; align-items: center; justify-content: space-between; gap: 18px">
+<span style="font-size: 14px; font-weight: 500">No</span>
+<span aria-hidden="true" style="flex: 1; display: flex; flex-wrap: wrap; gap: 3px"><sc-for list="{{no}}" as="s" hint-placeholder-count="95"><span style="width: 7px; height: 7px; border-radius: 1.5px; background: {{s.c}}; box-shadow: {{s.r}}"></span></sc-for></span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 14px">95</span>
+<span class="port on" style="right: -8px; top: 34px"></span>
+</div>
+</div>
+<span class="port on" style="left: -4px; top: 98px"></span>
+</section>
+
+<section class="box" aria-label="Buy" style="left: 990px; top: 116px; width: 348px">
+<span class="tag" style="background: #DFF0E2; color: #1F6331"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="#1F6331" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 10.5 10.5 2.5M4.5 2.5h6v6"></path></svg>Buy</span>
+<div class="shell">
+<h2>Buy the stock</h2>
+<div class="in">
+<p class="say">With <button type="button" class="v">5%</button> of the portfolio, for <button type="button" class="v">20 trading days</button></p>
+<div aria-hidden="true" style="position: relative; display: flex; gap: 4px; height: 56px; margin-top: 12px"><span style="position: absolute; left: 0; right: 0; top: 28px; height: 1px; background: #E4E4DF"></span><sc-for list="{{buys}}" as="b" hint-placeholder-count="7"><span style="position: relative; width: 9px; height: 56px"><span style="position: absolute; left: 0; width: 9px; border-radius: 1.5px; top: {{b.top}}; height: {{b.h}}; background: {{b.c}}"></span></span></sc-for></div>
+</div>
+<div class="foot"><span><b>12</b> closed, <b>3</b> open</span><span class="chip">Too few to judge</span></div>
+</div>
+<span class="port" style="left: -4px; top: 98px"></span>
+</section>
+
+<section class="box" aria-label="Short" style="left: 990px; top: 452px; width: 348px">
+<span class="tag" style="background: #F8E2DE; color: #8E2B1E"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="#8E2B1E" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5 10.5 10.5M4.5 10.5h6v-6"></path></svg>Short</span>
+<div class="shell">
+<h2>Short the stock</h2>
+<div class="in">
+<p class="say">With <button type="button" class="v">5%</button> of the portfolio, for <button type="button" class="v">20 trading days</button>, or until a loss of <button type="button" class="v">10%</button></p>
+<div aria-hidden="true" style="position: relative; display: flex; gap: 4px; height: 56px; margin-top: 12px"><span style="position: absolute; left: 0; right: 0; top: 28px; height: 1px; background: #E4E4DF"></span><sc-for list="{{shorts}}" as="b" hint-placeholder-count="24"><span style="position: relative; width: 9px; height: 56px"><span style="position: absolute; left: 0; width: 9px; border-radius: 1.5px; top: {{b.top}}; height: {{b.h}}; background: {{b.c}}"></span></span></sc-for></div>
+</div>
+<div class="foot"><span><b>68</b> closed, <b>4</b> open</span><span class="chip"><span style="font-family: 'Geist Mono', monospace; color: #A83A2C">-1.53%</span>average</span></div>
+</div>
+<span class="port on" style="left: -4px; top: 100px"></span>
+</section>
+
+<footer style="position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 22px; padding: 8px 8px 8px 20px; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px rgba(20,20,20,.08), 0 16px 32px -18px rgba(20,20,20,.28); font-size: 15px; white-space: nowrap">
+<span><b style="font-weight: 500">This idea lost money.</b> <span style="color: #62625D">80 closed trades, <span style="color: #A83A2C">-1.31%</span> on average after costs</span></span>
+<button type="button" style="height: 40px; padding: 0 15px; border-radius: 10px; background: #F2F2EF; font-size: 14px; font-weight: 500">See the trades</button>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+const fill = (n, last) => Array.from({ length: n }, (_, i) => ({ c: i === n - 1 && last ? '#1C1C1C' : '#33436B', r: i === n - 1 && last ? '0 0 0 1.5px #1C1C1C' : 'none' }));
+const bar = (v, open) => { const h = Math.max(2, Math.abs(v) * 1.3); return { h: h + 'px', top: (v >= 0 ? 28 - h : 29) + 'px', c: v >= 0 ? (open ? '#BBDCC1' : '#3C8A50') : (open ? '#EBC1BA' : '#BC5042') }; };
+return {
+all: fill(117, true), yes: fill(22, false), no: fill(95, true),
+buys: [-13.19, 10.48, 1.0, 20.97].map((v) => bar(v, false)).concat([-2.18, -1.98, 2.98].map((v) => bar(v, true))),
+shorts: [-2.16, 1.86, -12.44, -11.5, -15.16, 9.78, -12.96, 10.81, -2.99, 2.19, -4.84, -0.64, -11.98, -0.35, 4.61, -8.26, -3.12, 5.9, 0.2, -1.7, -16.34, -13.29, -1.27, 10.17].map((v) => bar(v, false)),
+};
+}
+}
+</script>
+</body>
+</html>

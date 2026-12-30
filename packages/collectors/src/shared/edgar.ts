@@ -529,7 +529,7 @@ export type CikMap = Record<string, [string, string[]]>;
 /** SEC tickers ("BRK-B") in Finnhub's dotted form ("BRK.B"). */
 const dotted = (t: string) => t.toUpperCase().replace(/-/g, ".");
 
-/** company_tickers_exchange.json cut to `universe` (or to NYSE, Nasdaq and Cboe listings when the universe is empty). Pure. */
+/** company_tickers_exchange.json cut to `universe` (or to NYSE, Nasdaq, Cboe and Texas Stock Exchange listings when the universe is empty). Pure. */
 export function buildCikMap(raw: { fields?: string[]; data?: unknown[][] }, universe: Set<string>): CikMap {
   const f = raw.fields ?? ["cik", "name", "ticker", "exchange"];
   const at = (k: string) => f.indexOf(k);
@@ -539,7 +539,7 @@ export function buildCikMap(raw: { fields?: string[]; data?: unknown[][] }, univ
     const ticker = dotted(String(row[at("ticker")] ?? ""));
     const exchange = String(row[at("exchange")] ?? "");
     if (!ticker || cik === "NaN") continue;
-    if (universe.size ? !universe.has(ticker) : !/^(NYSE|Nasdaq|CBOE)$/i.test(exchange)) continue;
+    if (universe.size ? !universe.has(ticker) : !/^(NYSE|Nasdaq|CBOE|TXSE)$/i.test(exchange)) continue;
     const entry = (map[cik] ??= [String(row[at("name")] ?? ""), []]);
     if (!entry[1].includes(ticker)) entry[1].push(ticker);
   }

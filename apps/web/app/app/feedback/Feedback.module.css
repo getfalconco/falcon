@@ -1,0 +1,99 @@
+/* The panel is the pages' own (portfolio.module.css), which takes these colors from the page's body. The rail has none. */
+.feedback {
+  --label: #6b6b6b;
+  --control: #f1f1f1;
+  --control-on: #e2e2e2;
+  --control-line: rgba(0, 0, 0, 0.13);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.form label {
+  font-weight: 500;
+}
+
+.form textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 9px 11px;
+  resize: vertical;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: var(--cursor-text);
+}
+
+.form textarea:focus-visible {
+  border-color: var(--text);
+  outline: 1px solid var(--text);
+}
+
+.picture {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--label);
+  font-size: 12.5px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  color: var(--label);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.problem {
+  color: #a8442f;
+}
+
+.problem:empty {
+  display: none;
+}
+
+.send {
+  align-self: flex-end;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--text);
+  color: #fafaf8;
+  font-weight: 500;
+  transition: background 160ms ease;
+}
+
+.send:hover {
+  background: #363636;
+}
+
+.send[aria-disabled="true"] {
+  background: #6b6b6b;
+}
+
+.feedback .send:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Phones enlarge the page for a field with smaller text. */
+@media (max-width: 640px) {
+  .form textarea {
+    font-size: 16px;
+  }
+
+  .send {
+    align-self: stretch;
+    height: 44px;
+  }
+}

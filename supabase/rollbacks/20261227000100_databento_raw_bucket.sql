@@ -1,0 +1,2 @@
+-- Undoes supabase/migrations/20261227000100_databento_raw_bucket.sql, by hand: Supabase refuses to delete a bucket with
+-- SQL. Its files were paid for, so copy them first; then empty and delete `databento-raw` under Storage in the dashboard.

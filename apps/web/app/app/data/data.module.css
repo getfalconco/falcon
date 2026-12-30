@@ -1,0 +1,250 @@
+/* The Data page. Its tables, chips and buttons are the portfolio's (portfolio.module.css). */
+.section {
+  padding-top: 18px;
+}
+
+.status[data-status="OK"] {
+  background: var(--gain-soft);
+  color: var(--gain);
+}
+
+.status[data-status="Broken"] {
+  background: var(--loss-soft);
+  color: var(--loss);
+}
+
+.status[data-status="Late"] {
+  background: #fff3b8;
+  color: #6b5200;
+}
+
+.status {
+  min-width: 74px;
+  background: var(--control);
+  color: var(--label);
+}
+
+.controls [data-broken] {
+  background: var(--loss-soft);
+  color: var(--loss);
+}
+
+.when {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  transition: opacity 160ms ease;
+}
+
+.controls[aria-busy="true"] .fields {
+  opacity: 0.6;
+}
+
+.search,
+.dates label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  padding: 0 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.search:focus-within,
+.dates label:focus-within {
+  outline: 2px solid var(--muted);
+  outline-offset: 1px;
+}
+
+.search input,
+.dates input {
+  border: none;
+  background: none;
+  color: var(--text);
+  outline: none;
+  font: inherit;
+  cursor: var(--cursor-text);
+}
+
+.search input {
+  width: 170px;
+}
+
+.search input::placeholder {
+  color: var(--label);
+}
+
+.dates {
+  display: flex;
+  gap: 8px;
+}
+
+.dates input {
+  width: 104px;
+}
+
+.source,
+.step {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-underline-offset: 3px;
+}
+
+.source:hover {
+  text-decoration-color: currentColor;
+}
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 16px;
+  margin-top: 12px;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.steps {
+  display: flex;
+  gap: 6px;
+}
+
+.step {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+  background: var(--control);
+  color: #3a3a3a;
+  transition: background 160ms ease;
+}
+
+.step:hover {
+  background: var(--control-on);
+}
+
+.step[data-off] {
+  background: none;
+  color: #9a9a9a;
+  cursor: var(--cursor-arrow);
+}
+
+.empty,
+.notice {
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.empty {
+  padding: 30px 12px;
+}
+
+.notice {
+  margin: 20px;
+  padding: 36px 20px;
+}
+
+.notice h2 {
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.notice code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .controls,
+  .fields {
+    width: 100%;
+  }
+
+  .search,
+  .dates,
+  .dates label {
+    width: 100%;
+  }
+
+  .search,
+  .dates label {
+    height: 32px;
+  }
+
+  .dates {
+    flex-direction: column;
+  }
+
+  .dates label {
+    justify-content: space-between;
+  }
+
+  .search input,
+  .dates input {
+    /* Below 16px iOS zooms the page into the field. */
+    font-size: 16px;
+  }
+
+  .search input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .dates input {
+    width: 150px;
+  }
+}
+
+/* About as high as a finger needs. */
+@media (pointer: coarse) {
+  .search,
+  .dates label {
+    height: 38px;
+  }
+
+  .step {
+    width: 38px;
+    height: 38px;
+  }
+
+  .source {
+    position: relative;
+  }
+
+  .source::after {
+    position: absolute;
+    inset: -11px -8px;
+    content: "";
+  }
+}

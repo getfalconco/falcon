@@ -86,7 +86,7 @@ export function indexNames(names: ReadonlyMap<string, string>, universe: Readonl
 }
 
 /** Explicit ticker forms: $MRVL, (NASDAQ: MRVL), (MRVL). */
-const TICKER_FORMS = [/\$([A-Z]{1,5}(?:\.[A-Z])?)\b/g, /\((?:nasdaq|nyse|nyse american|amex|nysearca|cboe|otc)\s*:\s*([A-Z]{1,5}(?:\.[A-Z])?)\)/gi, /\(([A-Z]{2,5}(?:\.[A-Z])?)\)/g];
+const TICKER_FORMS = [/\$([A-Z]{1,5}(?:\.[A-Z])?)\b/g, /\((?:nasdaq|nyse|nyse american|amex|nysearca|cboe|txse|otc)\s*:\s*([A-Z]{1,5}(?:\.[A-Z])?)\)/gi, /\(([A-Z]{2,5}(?:\.[A-Z])?)\)/g];
 
 /**
  * Universe tickers the text names, in order of first mention: by company

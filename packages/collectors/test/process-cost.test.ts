@@ -162,6 +162,69 @@ test("processStories: rows in, one analysis per event out, the budget held", asy
   }
 });
 
+test("processStories: a free model writes what Claude cannot be had for, marked, checked and never reused by a later run", async (t) => {
+  let claudeUp = false;
+  let left = 50;
+  const free: string[] = [];
+  let claude = 0;
+  t.mock.method(globalThis, "fetch", (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url instanceof Request ? url.url : url);
+    if (u.endsWith("/a8k.htm")) return new Response(`<html><body><p>${TEXT}</p></body></html>`, { headers: { "content-type": "text/html" } });
+    if (u.endsWith("/api/v1/key")) return Response.json({ data: { free_model_daily_requests: { remaining: left } } });
+    if (u.includes("openrouter.ai")) {
+      const model = (JSON.parse(String(init?.body)) as { model: string }).model;
+      free.push(model);
+      // The first model's answer has a verdict that is not in the list.
+      const answer = model === "one/alpha:free" ? { ...ANSWER, surprise: { ...ANSWER.surprise, verdict: "great" } } : ANSWER;
+      return Response.json({ model, provider: "Invented Host", choices: [{ finish_reason: "stop", message: { content: JSON.stringify(answer) } }], usage: { prompt_tokens: 9, completion_tokens: 9, cost: 0 } });
+    }
+    if (u.includes("anthropic.com")) {
+      claude++;
+      if (!claudeUp) return Response.json({ type: "error", error: { type: "authentication_error", message: "no" } }, { status: 401 });
+      const events = [
+        { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: JSON.stringify(ANSWER) } },
+        { type: "content_block_stop", index: 0 },
+        { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 20 } },
+        { type: "message_stop" },
+      ];
+      return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+    }
+    return new Response("", { status: 404 });
+  }) as typeof fetch);
+  const env = { ANTHROPIC_API_KEY: "invented", OPENROUTER_API_KEY: "invented", OPENROUTER_FREE_MODELS: "one/alpha:free,two/beta:free" };
+  const input = { story: story(1), label, documents: doc(1) };
+
+  const first = await processStories([input], { data, env, maxUsd: 1 });
+  assert.deepEqual(free, ["one/alpha:free", "two/beta:free"]);
+  const a = first.results[0]!.result;
+  assert.deepEqual([a.model, a.service, a.host, a.usage.costUsd], ["two/beta:free", "openrouter", "Invented Host", 0]);
+  assert.deepEqual([first.fallback?.requests, first.fallback?.rejected, first.costUsd], [2, 1, 0]);
+
+  // Claude is back: the free analysis is not reused, and `claudeOnly` asks no free model.
+  claudeUp = true;
+  const again = await processStories([input], { data, env, maxUsd: 1, previous: first.results, claudeOnly: true });
+  assert.deepEqual([again.results[0]!.result.model, again.results[0]!.result.service], ["claude-opus-5-5", undefined]);
+  assert.ok(again.costUsd > 0);
+  assert.equal(free.length, 2);
+  // One of Claude's is reused, as before.
+  assert.equal((await processStories([{ ...input, story: { ...input.story, id: "filing:9" } }], { data, env, maxUsd: 1, previous: again.results })).costUsd, 0);
+
+  // Neither service: every story stays undone, and the run ends once that is sure.
+  claudeUp = false;
+  left = 0;
+  claude = 0;
+  const days = [1, 2, 3, 4, 5].map((n) => ({ story: story(n, { eventAt: `2026-12-${10 + n}T15:00:00.000Z`, publishedAt: `2026-12-${10 + n}T15:00:00.000Z` }), label, documents: doc(n) }));
+  const none = await processStories(days, { data, env, maxUsd: 1 });
+  assert.equal(none.results.length, 0);
+  assert.equal(none.failed.length, 3);
+  assert.equal(claude, 3);
+  assert.equal(none.stoppedBy, "no_service");
+  assert.match(none.failed[0]!.error, /Anthropic: HTTP 401.*OpenRouter: today's free requests/);
+  assert.equal(free.length, 2);
+});
+
 // ---------------------------------------------------------------- no directional hypotheses
 
 test("directions: a linked company's learned sign is dropped; a stated effect and the primary's direction stay", () => {

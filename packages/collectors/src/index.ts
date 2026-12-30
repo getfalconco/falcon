@@ -12,6 +12,7 @@ export { collectOptions, type DailyOptions, type DailySummary } from "./sources/
 export { yahooMarketData } from "./sources/options/market.ts";
 export type { OptionsRow } from "./sources/options/rows.ts";
 export { collectPrices, pricesUniverse, type PricesOptions, type PricesSummary } from "./sources/prices/collect.ts";
+export { detectRelistings } from "./sources/prices/listings.ts";
 export type { PriceRow } from "./sources/prices/types.ts";
 export { collectShortInterest, type ShortInterestOptions, type ShortInterestResult } from "./sources/short-interest/collect.ts";
 export type { ShortRecord } from "./sources/short-interest/math.ts";
@@ -25,6 +26,8 @@ export type { CrossingRecord, RunRecord } from "./sources/chokepoints/types.ts";
 export { classifyNews, planClassification, type ClassifyOptions, type ClassifyState } from "./analysis/classify/run.ts";
 export type { ClassificationRecord } from "./analysis/classify/classify.ts";
 export type { Story } from "./analysis/classify/stories.ts";
+export { collectEvents, type DroppedRow, type EventRow, type EventsOptions, type EventsResult } from "./analysis/events/run.ts";
+export { finnhubNews } from "./analysis/events/news.ts";
 export { estimateProcessing, processStories, type ProcessInput, type ProcessOptions } from "./analysis/process/run.ts";
 export type { ProcessData, ProcessUniverse } from "./analysis/process/data.ts";
 export type { Analyzed } from "./analysis/process/dedupe.ts";

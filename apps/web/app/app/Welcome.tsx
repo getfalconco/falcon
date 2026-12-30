@@ -1,0 +1,55 @@
+"use client";
+
+import { useEffect, useState, type ComponentType } from "react";
+import { useAccount } from "./SignOut";
+import { ASKED } from "./first/open";
+
+/** Kept in the browser. Another device shows it again, but only in an account's first days. */
+const SEEN = "falcon.welcome";
+let seen = false;
+
+function wasSeen() {
+  try {
+    return seen || window.localStorage.getItem(SEEN) !== null;
+  } catch {
+    return seen;
+  }
+}
+
+/** Whether the address asks for the questions, which it then does only once. */
+function wereAsked() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(ASKED)) return false;
+  url.searchParams.delete(ASKED);
+  window.history.replaceState(window.history.state, "", url);
+  return true;
+}
+
+/**
+ * The first visit, over any page of the app: the first questions (first/Questions.tsx). Closed in any way, also with
+ * Escape, they do not come back by themselves. Whoever wants them again opens them from the account page. Their code is
+ * loaded only when they open.
+ */
+export default function Welcome() {
+  const { isNew } = useAccount();
+  const [open, setOpen] = useState(false);
+  const [Questions, setQuestions] = useState<ComponentType<{ onDone: () => void }> | null>(null);
+  useEffect(() => {
+    if (wereAsked() || (isNew && !wasSeen())) setOpen(true);
+  }, [isNew]);
+  useEffect(() => {
+    // Without the code there are no questions, and the page is there as it is.
+    if (open) import("./first/Questions").then((part) => setQuestions(() => part.default), () => setOpen(false));
+  }, [open]);
+  if (!open || !Questions) return null;
+  const done = () => {
+    seen = true;
+    try {
+      window.localStorage.setItem(SEEN, "1");
+    } catch {
+      // Then it comes again on the next visit.
+    }
+    setOpen(false);
+  };
+  return <Questions onDone={done} />;
+}

@@ -1,0 +1,116 @@
+/* The top bar's search. The field itself is in app.module.css, under .search. */
+.box {
+  position: relative;
+  flex: 0 1 360px;
+  min-width: 0;
+}
+
+.list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  /* On a phone wider than the field, but never wider than the window. */
+  width: max(100%, min(420px, calc(100vw - 72px)));
+  max-height: min(420px, 70dvh);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.13);
+  border-radius: 6px;
+  background: #ffffff;
+  --label: #505050;
+  --control: #f1f1f1;
+  --control-on: #ffffff;
+  --control-line: rgba(0, 0, 0, 0.13);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  color: #262626;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.list[hidden] {
+  display: none;
+}
+
+/* In a dialog (first/Questions.tsx): a field with a line around it, and the list in its place below. */
+.inside > label {
+  height: 40px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 8px;
+}
+
+.inside > label:focus-within {
+  border-color: var(--text);
+  outline: 1px solid var(--text);
+}
+
+.inside .list {
+  position: static;
+  width: auto;
+  max-height: 216px;
+  margin-top: 6px;
+  box-shadow: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+
+.row[data-active] {
+  background: #e2e2e2;
+}
+
+.company {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 8px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+/* The Follow button. Reached with the arrow keys it has the ring that a focused one has. */
+.company + div {
+  flex: none;
+  padding-right: 5px;
+}
+
+.company + [data-active] button {
+  outline: 2px solid var(--muted);
+  outline-offset: 1px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sector {
+  flex: none;
+  max-width: 40%;
+  margin-left: auto;
+  padding-left: 10px;
+  overflow: hidden;
+  color: #505050;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.problem {
+  padding: 10px 12px;
+  color: #505050;
+}
+
+/* A phone has no room for the sector beside the name and the Follow button. */
+@media (max-width: 640px) {
+  .company:not(:only-child) .sector {
+    display: none;
+  }
+}

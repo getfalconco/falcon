@@ -353,7 +353,11 @@ export type ProcessResult = {
   v: 1;
   storyId: string;
   processedAt: string;
+  /** The exact model that wrote the analysis. */
   model: string;
+  /** Only when a free model wrote it while Claude could not be had: the service, and the company that ran the model. Absent: Claude at Anthropic. */
+  service?: "openrouter";
+  host?: string;
   promptVersion: string;
   story: { kind: "news" | "filing"; headline: string; url: string; publisher: string; publishedAt: string; eventAt: string; primary: string | null; symbols: string[] };
   eventType: EventType;
