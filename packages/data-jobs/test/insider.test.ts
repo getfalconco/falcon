@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { test } from "node:test";
-import { filingTables, formsIn, insidersIn, joined, knownAt, roleOf, table, unzip, type Tables } from "../src/insider.ts";
+import { filingTables, formsIn, insidersIn, joined, knownAt, roleOf, table, unzip, withOwners, type Tables } from "../src/insider.ts";
 
 const sub = (a: string, o: Record<string, string> = {}) => ({ ACCESSION_NUMBER: a, FILING_DATE: "05-AUG-2026", DOCUMENT_TYPE: "4", ISSUERCIK: "0000000007", AFF10B5ONE: "0", ...o });
 const own = (a: string, rel: string, title = "") => ({ ACCESSION_NUMBER: a, RPTOWNER_RELATIONSHIP: rel, RPTOWNER_TITLE: title });
@@ -59,6 +59,23 @@ test("a filing counts as known at 22:00 New York, after that day's close", () =>
   assert.equal(new Date(knownAt("2026-12-04") * 1000).toISOString(), "2026-12-05T03:00:00.000Z");
 });
 
+test("who a filing is about, and since when a company's people report", () => {
+  const by = (a: string, cik: string, rel = "Officer") => ({ ...own(a, rel), RPTOWNERCIK: cik });
+  const { rows, since } = read({
+    submissions: [sub("a"), sub("b", { FILING_DATE: "06-AUG-2026" }), sub("c", { FILING_DATE: "03-AUG-2026", DOCUMENT_TYPE: "3" }), sub("d", { FILING_DATE: "07-AUG-2026" }), sub("e", { ISSUERCIK: "8", FILING_DATE: "01-AUG-2026" })],
+    owners: [by("a", "0000000021"), by("b", "21"), by("d", "5", "TenPercentOwner"), by("d", "22", "Director")],
+    trades: [trade("a"), trade("b", { TRANS_SHARES: "7" }), trade("d", { TRANS_SHARES: "9" })],
+  });
+  assert.deepEqual(rows.map((r) => [r.accession, r.person]), [["a", "21"], ["b", "21"], ["d", "22"]], "the one with the row's role, written alike");
+  assert.deepEqual([...since], [[7, "2026-08-03"]], "also a filing without a trade, only of the companies asked for");
+  // Kept before the owner's number was: it is in the day's list, beside the company.
+  const old = { submissions: [sub("a")], owners: [own("a", "Officer")], trades: [trade("a")] };
+  assert.equal(read(withOwners(old, [7, 21])).rows[0]!.person, "21");
+  assert.equal(read(withOwners(old, [])).rows[0]!.person, "a", "without a list each filing is somebody of its own");
+  const known = { ...old, owners: [by("a", "33")] };
+  assert.equal(withOwners(known, [7, 21]), known);
+});
+
 test("SEC's zip and its tables are read", () => {
   const body = Buffer.from("A\tB\r\n1\t2\r\n");
   const packed = zlib.deflateRawSync(body);
@@ -90,7 +107,7 @@ const FORM = `<SEC-DOCUMENT><XML><ownershipDocument><documentType>4</documentTyp
 
 test("a single filing gives the same rows as the bulk file would, and goes through the same rules", () => {
   const t = filingTables(FORM, "x", "2026-10-05")!;
-  assert.deepEqual(t.owners, [{ ACCESSION_NUMBER: "x", RPTOWNER_RELATIONSHIP: "Director,Officer", RPTOWNER_TITLE: "President & CEO" }]);
+  assert.deepEqual(t.owners, [{ ACCESSION_NUMBER: "x", RPTOWNERCIK: "1", RPTOWNER_RELATIONSHIP: "Director,Officer", RPTOWNER_TITLE: "President & CEO" }]);
   assert.equal(t.trades.length, 2, "gifts are not kept");
   const { rows, out } = read(t, 10);
   assert.deepEqual(rows.map((r) => [r.cik, r.day, r.side, r.value, r.role, r.planned]), [[7, "2026-10-05", 1, 1050, "CEO", true]]);

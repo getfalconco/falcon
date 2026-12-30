@@ -341,12 +341,17 @@ export function lookup(companies: readonly Company[], blocks: Blocks, days: read
   };
 }
 
-/** By time, without what was filed before a company's first price. Pure. */
-export function insiderFile(rows: readonly Insider[], companies: readonly Company[], opens: readonly number[], through: string) {
+/**
+ * By time, without what was filed before a company's first price. `person` only tells which rows are about the same one,
+ * `since` when the first filing of a company's people was known, null where there never was one. Pure.
+ */
+export function insiderFile(rows: readonly Insider[], companies: readonly Company[], opens: readonly number[], through: string, since: ReadonlyMap<number, string> = new Map()) {
   const place = new Map(companies.map((c, i) => [c.cik, i]));
   const all = rows.map((r) => ({ ...r, value: Math.round(r.value), company: place.get(r.cik)!, at: knownAt(r.day) })).filter((r) => r.value > 0 && r.at >= opens[companies[r.company]!.first]!);
   all.sort((a, b) => a.at - b.at || a.company - b.company || a.side - b.side || a.accession.localeCompare(b.accession));
-  return { from: FIRST_DAY, through, roles: ROLES, company: all.map((r) => r.company), at: all.map((r) => r.at), side: all.map((r) => r.side), value: all.map((r) => r.value), role: all.map((r) => ROLES.indexOf(r.role)), planned: all.map((r) => (r.planned ? 1 : 0)), accession: all.map((r) => r.accession) };
+  const people = new Map<string, number>();
+  for (const { person } of all) if (!people.has(person)) people.set(person, people.size);
+  return { from: FIRST_DAY, through, roles: ROLES, company: all.map((r) => r.company), at: all.map((r) => r.at), side: all.map((r) => r.side), value: all.map((r) => r.value), role: all.map((r) => ROLES.indexOf(r.role)), planned: all.map((r) => (r.planned ? 1 : 0)), accession: all.map((r) => r.accession), person: all.map((r) => people.get(r.person)!), since: companies.map((c) => (since.has(c.cik) ? knownAt(since.get(c.cik)!) : null)) };
 }
 
 /* ------------------------------------------------------------------ expected earnings */
@@ -527,8 +532,8 @@ export async function buildPack(o: PackOptions): Promise<Built> {
       yield* quarterTables(dir, quarters);
       yield joined(singles.tables);
     };
-    const { rows: trades, out: left } = insidersIn(parts(), listedNow, close, usual);
-    const file = insiderFile(trades, companies, opens, singles.through);
+    const { rows: trades, out: left, since } = insidersIn(parts(), listedNow, close, usual);
+    const file = insiderFile(trades, companies, opens, singles.through, since);
     log(`${file.at.length} insider filings up to ${singles.through}; trades left out: ${Object.entries(left).map(([reason, n]) => `${n} ${reason}`).join(", ")}`);
     return file;
   });
@@ -572,6 +577,8 @@ export async function buildPack(o: PackOptions): Promise<Built> {
     }
   }
   if (!through.financials) fs.rmSync(path.join(out, FINANCIALS), { force: true });
+  // Counted from the finished pack (numbers.ts); those of another one do not fit.
+  fs.rmSync(path.join(out, "numbers.json"), { force: true });
   put(path.join(out, "PACK.md"), fs.readFileSync(path.join(import.meta.dirname, "../PACK.md"), "utf8") + splitReport(report));
   put(path.join(out, "splits.json"), JSON.stringify({ built, rows: report }, null, 1));
   const column = <K extends keyof Company>(k: K) => companies.map((c) => c[k]);
