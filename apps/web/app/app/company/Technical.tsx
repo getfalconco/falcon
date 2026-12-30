@@ -14,6 +14,8 @@ import type { Tool } from "./setting";
 const LONGEST = 15_000;
 /** Heights, in pixels: the prices, and the lanes of the volume and the RSI below them with what is between. */
 const [PRICES, VOLUME, RSI, GAP] = [330, 66, 92, 26];
+/** With a few days a candle does not become a wall. In pixels. */
+const WIDEST = 28;
 /** So far apart are two squares at least: 11 for the square and 3 for the white around it. */
 const APART = 14;
 
@@ -71,6 +73,7 @@ function Candles({ daily, name, first, off, shown }: Props & { daily: Daily }) {
   const seen = [...high, ...low, ...(a50 ?? []), ...(a200 ?? [])];
   const [bottom, top] = [seen.reduce((a, b) => Math.min(a, b)) * 0.992, seen.reduce((a, b) => Math.max(a, b)) * 1.008];
   const slot = 1000 / count;
+  const thick = Math.min(slot * 0.66, (1000 * WIDEST) / wide);
   const middle = (i: number) => ((i + 0.5) * slot).toFixed(2);
   const y = (n: number) => ((top - n) / (top - bottom)) * PRICES;
   const yRsi = (n: number) => rsiTop + 8 + ((100 - n) / 100) * 76;
@@ -79,7 +82,7 @@ function Candles({ daily, name, first, off, shown }: Props & { daily: Daily }) {
   const busiest = volume.reduce((a, b) => Math.max(a, b), 1);
   const rose = (i: number) => close[i] >= open[i];
   const each = (up: boolean, draw: (i: number) => string) => days.map((_, i) => (rose(i) === up ? draw(i) : "")).join("");
-  const box = (i: number, top: number, height: number) => `M${((i + 0.17) * slot).toFixed(2)} ${top.toFixed(1)}h${(slot * 0.66).toFixed(2)}v${height.toFixed(1)}h${(-slot * 0.66).toFixed(2)}Z`;
+  const box = (i: number, top: number, height: number) => `M${((i + 0.5) * slot - thick / 2).toFixed(2)} ${top.toFixed(1)}h${thick.toFixed(2)}v${height.toFixed(1)}h${(-thick).toFixed(2)}Z`;
   const wick = (i: number) => `M${middle(i)} ${y(high[i]).toFixed(1)}V${y(low[i]).toFixed(1)}`;
   const body = (i: number) => box(i, y(Math.max(open[i], close[i])), Math.max(1.4, y(Math.min(open[i], close[i])) - y(Math.max(open[i], close[i]))));
   const bar = (i: number) => box(i, volumeTop + VOLUME * (1 - volume[i] / busiest), VOLUME * (volume[i] / busiest));

@@ -245,13 +245,20 @@ export const Levels = ({ at, height }: { at: { top: number; text: string }[]; he
 
 /** So high are the words of the forecast, in pixels, and so far they stand from their points. */
 const [AIM, SIDE, OVER, UNDER] = [24, 20, 38, 14];
+/** Half of the square at the end of the forecast. */
+const HALF = 8;
 /** From the top, in pixels, where the three numbers at the right edge stand: none on another one, however near the prices are. `falls`: the line comes to its end from above. */
 export function placesOf(low: number, mid: number, high: number, falls = false) {
   const sideOver = Math.max(0, high - SIDE - 4);
   // Above its square, or below it when the line or High has that place.
   const over = mid - OVER >= sideOver + SIDE && !(falls && mid + UNDER + AIM + SIDE <= HEIGHT);
   const aim = Math.min(over ? mid - OVER : mid + UNDER, HEIGHT - SIDE - AIM);
-  return { high: Math.max(0, Math.min(sideOver, mid - UNDER - SIDE, aim - SIDE)), aim, low: Math.min(HEIGHT - SIDE, Math.max(low + 4, over ? mid + UNDER : aim + AIM)) };
+  const at = { high: Math.max(0, Math.min(sideOver, mid - UNDER - SIDE, aim - SIDE)), aim, low: Math.min(HEIGHT - SIDE, Math.max(low + 4, over ? mid + UNDER : aim + AIM)) };
+  // At the top or the bottom of the chart there is no room on both sides: then all of them stand on one.
+  const isFree = (top: number, height: number) => top + height <= mid - HALF || top >= mid + HALF;
+  if (isFree(at.high, SIDE) && isFree(at.aim, AIM) && isFree(at.low, SIDE)) return at;
+  const first = mid > HEIGHT / 2 ? mid - UNDER - SIDE - AIM - SIDE : mid + UNDER;
+  return { high: first, aim: first + SIDE, low: first + SIDE + AIM };
 }
 
 function Labels({ ahead: { months3, low, mid, high, close }, y, now }: { ahead: Ahead; y: (n: number) => number; now: number }) {

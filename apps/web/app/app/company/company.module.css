@@ -29,7 +29,9 @@
   align-items: center;
 }
 
+/* A long name goes on in the next line, and the buttons stay beside it where there is room. */
 .head > :first-child {
+  flex: 1 1 300px;
   min-width: 0;
 }
 
@@ -476,7 +478,7 @@
 }
 
 .soon[data-over] {
-  transform: translate(-50%, -34px);
+  transform: translate(-20%, -34px);
 }
 
 .soon b,

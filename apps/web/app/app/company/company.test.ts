@@ -19,7 +19,7 @@ import { loadCompany, loadMore, readShown, tickerIn, type CompanyData, type More
 import { marksOf, resultsText } from "./marks";
 import { closesOf, lastCloseOf, pricedFacts } from "./prices";
 import { FORECAST_TESTED, forecastFor, moveAfter, releasesOf } from "./results";
-import { lowUnder, squaresOf } from "./bars";
+import { level, lowUnder, squaresOf } from "./bars";
 import type { placesOf as Places } from "./Simple";
 import { positionsIn, reactsOf, tradesIn, yoursOf } from "./yours";
 
@@ -426,7 +426,7 @@ test("the locked forecast: only for results still to come, and only when it is w
 
 test("the three numbers at the right edge never stand on each other, however near or far the prices are", () => {
   const { placesOf } = require("./Simple") as { placesOf: typeof Places };
-  for (let mid = 30; mid <= 350; mid += 5)
+  for (let mid = 26; mid <= 360; mid += 2)
     for (const [up, down, falls] of [[0, 0], [2, 3], [25, 60], [400, 10], [10, 300]].flatMap(([a, b]) => [[a, b, false], [a, b, true]] as const)) {
       const [high, low] = [Math.max(0, mid - up), Math.min(365, mid + down)];
       const at = placesOf(low, mid, high, falls);
@@ -434,6 +434,7 @@ test("the three numbers at the right edge never stand on each other, however nea
       if (falls && mid < 300) assert.ok(at.aim > mid, `${high} ${mid} ${low}: ${JSON.stringify(at)}`);
       const all = [[at.high, 20], [at.aim, 24], [at.low, 20]].sort((a, b) => a[0] - b[0]);
       assert.ok(all[0][0] + all[0][1] <= all[1][0] && all[1][0] + all[1][1] <= all[2][0], `${high} ${mid} ${low}: ${JSON.stringify(at)}`);
+      assert.ok(all.every(([top, height]) => top + height <= mid - 8 || top >= mid + 8), `${high} ${mid} ${low}: one stands on the square, ${JSON.stringify(at)}`);
       assert.ok(all[0][0] >= 0 && all[2][0] + all[2][1] <= 380, `${high} ${mid} ${low} leaves the chart: ${JSON.stringify(at)}`);
     }
 });
@@ -447,6 +448,10 @@ test("the forecast after 3 months stands at its own price, also when the last cl
 test("the small picture is left out when it would be empty", async () => {
   const picture = async (insider: typeof records.insider) => /What do its people do\?<\/h2><p>[^<]*<\/p><svg/.test(await render(await shownFor(false, { pack: async () => sealed({ recordsOf: () => ({ ...NONE, insider }) }) })));
   assert.deepEqual([await picture(records.insider), await picture(records.insider.slice(0, 1))], [true, false]);
+});
+
+test("a scale has as many digits as its steps need", () => {
+  assert.deepEqual([[300, 100], [22.5, 2.5], [1.5, 0.1], [0.3, 0.1 + 0.2], [0.14, 0.02], [0.925, 0.025], [0.012, 0.002]].map(([n, step]) => level(n, step)), ["$300", "$22.50", "$1.50", "$0.30", "$0.14", "$0.9250", "$0.0120"]);
 });
 
 test("a square under the candles is below all that it covers", () => {

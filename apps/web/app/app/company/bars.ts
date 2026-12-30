@@ -4,7 +4,8 @@ import { money } from "../portfolio";
 
 /** Below a dollar two digits are not enough. */
 export const price = (n: number) => money(n, { decimals: n < 1 ? 4 : 2 });
-export const level = (n: number, step: number) => money(n, { decimals: Number.isInteger(step) ? 0 : step > 0.1 ? 2 : 4 });
+/** A number of a scale, with as many digits as its steps need. */
+export const level = (n: number, step: number) => money(n, { decimals: Number.isInteger(step) ? 0 : Math.abs(step * 100 - Math.round(step * 100)) < 1e-6 ? 2 : 4 });
 
 /** "Sep 2026", for a quarter and a year alike: many years do not end in December. */
 export const endName = (end: string) => new Date(`${end}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
