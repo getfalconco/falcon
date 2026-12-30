@@ -46,8 +46,8 @@ you type the command in.
 | `calendar` | Nasdaq, Yahoo, BLS, BEA, the Fed, EDGAR | none (`FINNHUB_API_KEY` optional) | free |
 | `chokepoints` | Open Waters AIS, IMF PortWatch | none (`OPENWATERS_API_KEY`, `OPENWATERS_USER_AGENT` optional) | free |
 | `events` | `filings` output, SEC EDGAR, Yahoo closes, Finnhub company news; fixed rules, no model | none (`FINNHUB_API_KEY` for the news check) | free |
-| `classify` | Claude Haiku over `news` and `filings` output | `ANTHROPIC_API_KEY` | paid |
-| `process` | Claude Opus over `classify` output | `ANTHROPIC_API_KEY` | paid |
+| `classify` | Claude Haiku over `news` and `filings` output | `ANTHROPIC_API_KEY` (`OPENROUTER_API_KEY` optional, see below) | paid |
+| `process` | Claude Opus over `classify` output | `ANTHROPIC_API_KEY` (`OPENROUTER_API_KEY` optional, see below) | paid |
 | `score` | `classify` and `prices` output, Yahoo for the sector ETFs | none | free |
 
 Keys come from the environment. `--env-file <path>` reads a file of
@@ -124,6 +124,67 @@ Databento requests are priced with its free cost endpoint. A model request is
 reserved at its worst case (every input token and the full output limit), and
 the unused part is released after the answer, so a run can stop with some of
 its budget left.
+
+### When Claude cannot be had
+
+With `OPENROUTER_API_KEY` set, `classify` and `process` ask a free model on
+OpenRouter for what they cannot get from Claude. Without the key nothing
+changes. The code is `src/shared/fallback.ts` (when) and
+`src/shared/openrouter.ts` (how).
+
+- **When:** Anthropic is unreachable, answers 5xx, or 429 after the usual
+  retries, or refuses the account (401, 402, 403, no credit). Not for a request
+  that is wrong in itself, a refusal, an answer that fails validation, or a
+  budget that is used up. After 3 failures in a row the run goes straight to
+  the free models and tries Claude again every 2 minutes.
+- **Only free models:** an id must end in `:free`; routers and `~latest`
+  aliases are refused. Every request carries a maximum price of 0, and an
+  answer whose reported cost is not 0 is thrown away and ends the use of
+  OpenRouter for the run. `OPENROUTER_FREE_MODELS` replaces the list
+  (`FREE_MODELS`), 1 to 4 ids in the order to try them. Free models come and
+  go; one that is gone, busy or wrong is passed over.
+- **Limits:** 20 requests a minute and 50 a day (1000 once the account has
+  bought 10 credits), kept by the code. When the day's are used up and Claude is
+  still away, the run stops and names both. What was not done is taken by a
+  later run.
+- **These rows are not Claude's.** They pass the same validation, which checks
+  form, numbers and quotes, not judgment. Each has `"service": "openrouter"`,
+  the exact `model` and the `host` that ran it (rows without `service` are
+  Claude's), and the summary counts them. `score` puts `service` and `model` on
+  their outcomes. A free model's high never makes one of Claude's a repeat in
+  the impact rule, and `process` never reuses an earlier run's free analysis.
+- **Again with Claude:** `--redo-free` takes just the stories of `--previous`
+  that only a free model has done, with Claude alone. `classify` needs the same
+  `--in` files as then. Where both labels are passed on, `process` and `score`
+  use Claude's, in whatever order they come.
+- In `process`, the two small checks before the analysis (which company, and
+  whether the event is old) stay with Claude. While it is away the company
+  comes from the headline and every story counts as new, with a note in the row.
+- **What is sent:** the prompt and the story: headline, text or filing,
+  publisher, tickers, company links from public filings, analyst consensus.
+  Hosts of free models may keep it and train on it, so nothing that is not
+  public may be added to those requests.
+
+```bash
+pnpm -s collect classify --in news.ndjson --previous labels.ndjson --redo-free --max-usd 0.50 > redone.ndjson
+pnpm -s collect score --in labels.ndjson --in redone.ndjson --in prices.ndjson
+```
+
+Measured on 2026-12-30 with `particle-ai/particle-1:free`, against labels and
+analyses Claude had written earlier for the same public articles:
+
+| | |
+|---|---|
+| `classify`: answers that passed validation | 24 of 26 |
+| same impact as Claude | 17 of 24 (22 within one step) |
+| Claude's highs also high | 5 of 8; 2 more highs that Claude did not give |
+| same event type | 19 of 24 |
+| same primary company | 23 of 24 |
+| `process`: analyses that passed every check | 6 of 6 |
+| same verdict, same event type as Claude | 5 of 6, 5 of 6 |
+
+A small sample, with few of Claude's "none" and "mid" labels in it. The other
+two models of the list were too busy to answer that day.
 
 ## Functions
 
