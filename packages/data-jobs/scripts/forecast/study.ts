@@ -251,21 +251,21 @@ const quantile = (sorted: readonly number[], q: number): number => {
   const k = Math.floor(at);
   return k + 1 < sorted.length ? sorted[k]! + (at - k) * (sorted[k + 1]! - sorted[k]!) : sorted[k]!;
 };
-/** The 20 and 80 percent points of how wrong the forecasts of 12 months were, for each size. Pure. */
-export function errorsOf(rows: readonly PriceRow[]): Errors {
-  return Object.fromEntries(SIZES.map((size) => {
+const FEWEST_ERRORS = 100;
+/** The 20 and 80 percent points of how wrong the forecasts of 12 months were, for each size with enough of them. Pure. */
+export function errorsOf(rows: readonly PriceRow[]): Partial<Errors> {
+  return Object.fromEntries(SIZES.flatMap((size) => {
     const v = rows.flatMap((r) => (r.size === size && r.later[252] ? [Math.log(r.later[252] / r.mid)] : [])).sort((a, b) => a - b);
-    if (v.length < 100) throw new Error(`only ${v.length} errors for ${size}`);
-    return [size, [quantile(v, 0.2), quantile(v, 0.8)]];
-  })) as unknown as Errors;
+    return v.length < FEWEST_ERRORS ? [] : [[size, [quantile(v, 0.2), quantile(v, 0.8)]]];
+  }));
 }
 /** How many ended below Low and above High, on start days from `from`, with the errors that were known on each of them. */
 export function judgeRange(rows: readonly PriceRow[], days: readonly string[], from: string) {
-  const kept = new Map<string, Errors | null>();
+  const kept = new Map<string, Partial<Errors>>();
   const over = (day: string) => days[days.indexOf(day) + 252]!;
-  const told = rows.filter((r) => r.day >= from && r.later[252] !== null).flatMap((r) => ((e) => (e ? [{ month: r.month, size: r.size, below: r.later[252]! < r.mid * Math.exp(e[r.size][0]), above: r.later[252]! > r.mid * Math.exp(e[r.size][1]) }] : []))(knownErrors(r.day)));
-  function knownErrors(day: string): Errors | null {
-    if (!kept.has(day)) kept.set(day, ((v) => (v.length ? errorsOf(v) : null))(rows.filter((r) => over(r.day) <= day)));
+  const told = rows.filter((r) => r.day >= from && r.later[252] !== null).flatMap((r) => ((e) => (e ? [{ month: r.month, size: r.size, below: r.later[252]! < r.mid * Math.exp(e[0]), above: r.later[252]! > r.mid * Math.exp(e[1]) }] : []))(knownErrors(r.day)[r.size]));
+  function knownErrors(day: string): Partial<Errors> {
+    if (!kept.has(day)) kept.set(day, errorsOf(rows.filter((r) => over(r.day) <= day)));
     return kept.get(day)!;
   }
   const share = (list: typeof told) => ({ rows: list.length, below: monthly(list, (own) => own.filter((r) => r.below).length / own.length), above: monthly(list, (own) => own.filter((r) => r.above).length / own.length) });

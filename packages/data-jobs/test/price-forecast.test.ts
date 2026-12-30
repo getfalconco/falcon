@@ -343,9 +343,11 @@ describe("the test finds what is there, and nothing where there is nothing", () 
     const next = dice(3);
     const days = sessions("2024-08-01", "2026-12-28");
     const rows = startsIn("2024-08-01", "2025-12-31").flatMap((day) => (["large", "mid", "small", "tiny"] as const).flatMap((size) => Array.from({ length: 200 }, (_, k) => ({ cik: k, day, month: day.slice(0, 7), size, by: "profit" as const, close: 100, mid: 100, months3: 100, later: { 63: 100, 252: 100 * Math.exp(next() - 0.5) }, early: false, gone: false }))));
-    const e = errorsOf(rows);
+    const e = errorsOf(rows) as Errors;
     assert.ok(Math.abs(e.mid[0] + 0.3) < 0.03 && Math.abs(e.mid[1] - 0.3) < 0.03);
     const judged = judgeRange(rows, days, "2025-08-01");
     assert.ok(judged.all.rows >= 3200 && Math.abs(judged.all.below.mean - 0.2) < 0.04 && Math.abs(judged.all.above.mean - 0.2) < 0.04, JSON.stringify(judged.all));
+    // Too few were over by then: that size is not counted on that day.
+    assert.equal(judgeRange(rows.filter((r) => r.size !== "tiny" || r.month > "2024-08" || r.cik < 50), days, "2025-08-01").size.tiny!.rows, judged.size.tiny!.rows - 200);
   });
 });

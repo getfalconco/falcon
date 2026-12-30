@@ -4,10 +4,12 @@
  *   node --max-old-space-size=2500 --import tsx scripts/forecast/run.ts fit --figures FILE
  *   ... rehearse ...           the business part of the final run on the fitting period, with what is fitted
  *   ... final --final --pack DIR --left DIR ...      once, after everything is committed
+ *   ... prices --final --pack DIR --left DIR ...     once: the part with prices, for the final run stopped before it (PLAN.md, notes)
  *
  * `--figures`: what figures.ts wrote. `--pack`: a Workflows pack. `--left`: ended.json and prices.json of the companies that left the market.
  */
 
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -51,7 +53,7 @@ if (command === "fit" || command === "rehearse") {
     save("fitting.json", { months, rows: rows.length, none, sales: top(how.sales), lenders: top(how.lenders), margin: top(how.margin) });
     for (const [name, t] of Object.entries(how)) log(`${name}: ${JSON.stringify(t.best)} of ${t.rows} rows; ${JSON.stringify(t.tried.slice(0, 5), round)} ... ${JSON.stringify(t.tried.at(-1), round)}`);
   } else log(JSON.stringify({ odd, ...judgeBusiness(rows, json<Fitted>(path.join(root, PARAMS))) }, (k, v) => (k === "months" ? undefined : round(k, v)), 1));
-} else if (command === "final") {
+} else if (command === "final" || command === "prices") {
   if (!pack || !left) throw new Error("--pack and --left are needed");
   // Everything is read before the period is opened, so that a missing file does not cost the only run.
   const listed = readMarket(pack);
@@ -63,20 +65,33 @@ if (command === "fit" || command === "rehearse") {
   const params = json<Fitted>(path.join(root, PARAMS));
   const sha = (file: string) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
   const files = [path.join(pack, "pack.json"), path.join(pack, "prices.bin"), path.join(left, "ended.json"), path.join(left, "prices.json"), figures, `${figures}.sics.json`];
+  const inputs = Object.fromEntries(files.map((f) => [`${path.basename(path.dirname(f))}/${path.basename(f)}`, sha(f)]));
+  const first = command === "prices" ? json<{ commit: string; inputs: typeof inputs }>(path.join(root, "research/forecast/final-run.json")) : null;
+  const before = first ? json<{ business: unknown; price?: unknown }>(path.join(root, "research/forecast/final.json")) : null;
+  if (first) {
+    if (before!.price) throw new Error("the part with prices is there");
+    if (JSON.stringify(first.inputs) !== JSON.stringify(inputs)) throw new Error("other inputs than those of the final run");
+    // Nothing that makes a forecast may have changed since. Fails when it did.
+    execFileSync("git", ["diff", "--exit-code", "--quiet", first.commit, "--", PARAMS, "packages/data-jobs/src", "apps/web/lib/falcon/financials.ts"], { cwd: root });
+  }
   const opened = openFinal({
-    root, file: "research/forecast/final-run.json", flag: values.final === true,
-    inputs: Object.fromEntries(files.map((f) => [`${path.basename(path.dirname(f))}/${path.basename(f)}`, sha(f)])),
+    root, file: `research/forecast/final-run${first ? "-prices" : ""}.json`, flag: values.final === true, inputs,
     takesPart: [PARAMS, "research/forecast/PLAN.md", "research/forecast/fitting.json", "packages/data-jobs/src", "packages/data-jobs/scripts/forecast", "packages/data-jobs/scripts/projection", "apps/web/lib/falcon/financials.ts"],
   });
-  const business = businessRows(filings, sector, startsIn(TESTING.from, TESTING.to), TESTING.known, site, market);
-  const a = { rows: business.rows.length, withoutOutcome: business.none, sharesNotComparable: business.odd, ...judgeBusiness(business.rows, params) };
+  const a = before?.business ?? (() => {
+    const business = businessRows(filings, sector, startsIn(TESTING.from, TESTING.to), TESTING.known, site, market);
+    return { rows: business.rows.length, withoutOutcome: business.none, sharesNotComparable: business.odd, ...judgeBusiness(business.rows, params) };
+  })();
   // Kept before the prices are counted: the period is open only once.
-  save("final.json", { opened, business: a });
+  if (!first) save("final.json", { opened, business: a });
   const said = priceRows(market, startsIn(PRICED.from, PRICED.to), { site, filings, closes }, params, gone);
   const early = said.rows.filter((r) => r.early).length;
   const errors = errorsOf(said.rows);
-  const b = { rows: said.rows.length, early, unclear: said.unclear, far: said.far, noForecast: said.reasons, months3: judgePrice(said.rows, 63), months12NotTestedEnough: judgePrice(said.rows, 252), errors, range: judgeRange(said.rows, market.days, "2025-08-01") };
-  save("final.json", { opened, business: a, price: b });
+  const b = { rows: said.rows.length, early, unclear: said.unclear, far: said.far, noForecast: said.reasons, months3: judgePrice(said.rows, 63), months12NotTestedEnough: judgePrice(said.rows, 252), errors };
+  const all = (range: unknown) => ({ opened, business: a, ...before, price: { ...b, range, ...(first && { opened }) } });
+  save("final.json", all(null));
+  save("final.json", all(judgeRange(said.rows, market.days, "2025-08-01")));
+  if (Object.keys(errors).length < 4) throw new Error("too few errors for a Low and a High");
   fs.writeFileSync(path.join(root, PARAMS), `${JSON.stringify({ ...params, errors }, round)}\n`);
   log(JSON.stringify({ business: a, price: b }, (k, v) => (k === "months" ? undefined : round(k, v)), 1));
 } else throw new Error("commands: fit, rehearse, final");

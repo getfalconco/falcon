@@ -93,3 +93,7 @@ A leak from the future (a test puts wrong figures and prices after the day and n
 Forecasts went from 2,527 to 2,704 of 5,946 stocks. The fit was run again after it, by the same rules: `fitting.json`.
 
 The rehearsal on the fitting period also showed that profit per share from this calculation was further off there than "same as last year". Nothing was changed for it.
+
+**30 December 2026, 09:38, the final run stopped half way.** The part about the business was finished and saved (`final.json`). In the part with prices the check of Low and High stopped the program: for its first day only 54 errors of the smallest companies were known, and the code asked for 100. No number of the part with prices was printed or saved, and nobody has seen one.
+
+What was changed: a size with fewer than 100 known errors on a day is left out of that check on that day. The calculation, what was fitted and the inputs are the same, and the script refuses when they are not. The part with prices then runs once, with a record of its own (`final-run-prices.json`); the part about the business is not counted again.
