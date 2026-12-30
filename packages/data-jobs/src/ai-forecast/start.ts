@@ -4,7 +4,7 @@
  */
 
 import { cutAt, printed, splitsBetween, type Firm, type Market } from "../market.ts";
-import { falconForecast, forecastOf, inputsOn, REASONS, type By, type Params, type Sources } from "../price-forecast.ts";
+import { businessAt, falconForecast, forecastOf, inputsOn, REASONS, sharesAt, tradedOn, type By, type Params, type Reason, type Sources } from "../price-forecast.ts";
 import type { Size } from "../projection.ts";
 import type { Item } from "./inputs.ts";
 
@@ -12,8 +12,25 @@ import type { Item } from "./inputs.ts";
 export type Formula = { months3: number; months12: number } | { none: string };
 export type Start = { cik: number; ticker: string; name: string; day: string; close: number; size: Size; formula: Formula; prices: Item[]; /** Of the formula's price, for its item. */ formulaPrices: Item["data"]; firm: Firm };
 
-/** No company, or no price to start from. */
-const NEVER = new Set(["fund", "shell", "not traded"]);
+/** No company, no price to start from, or no number of shares to rely on. */
+const NEVER: ReadonlySet<Reason> = new Set(["fund", "shell", "not traded", "few prices", "shares", "old shares"]);
+/**
+ * The owner's rule: no price forecast when the number of shares may be out of date (mayBeOld). Then nobody is asked, so no
+ * question tells it either. inputsOn has reasons that come before this one, and some of those are none here: so each stock is
+ * asked by itself. `m` ends with the day. Null: the number stands.
+ */
+function unsure(m: Market, f: Firm, close: number, s: Sources): Reason | null {
+  const day = m.days.length - 1;
+  const moment = s.closes[day]! * 1000;
+  const own = s.filings.get(f.cik);
+  const b = own && businessAt(own, moment, s.site.known);
+  if (!own || !b) return "shares";
+  const traded = tradedOn(m, f, day, close);
+  if (Number.isNaN(traded)) return "few prices";
+  const splits = { days: m.days, splits: f.splits, breaks: f.breaks };
+  const shares = sharesAt(own, b.end, m.days[day]!, moment, s.site, splits, traded);
+  return !shares ? "shares" : s.site.mayBeOld(own.rows, m.days[day]!, moment, splits, traded, shares.worked) ? "old shares" : null;
+}
 const [MONTH, QUARTER, YEAR] = [21, 63, 252];
 const share = (now: number, then: number) => (then > 0 ? Math.round((now / then - 1) * 1000) / 10 : null);
 
@@ -30,8 +47,9 @@ export function startsOn(m: Market, day: string, s: Sources, params: Params, cik
     const firm = firms.get(i.cik)!;
     // From an older close it would not start at today's price.
     const close = printed(known, firm, last);
-    if ((i.reason && NEVER.has(i.reason)) || !(close > 0)) {
-      out.set(i.cik, { none: i.reason ? REASONS[i.reason] : "no price of that day" });
+    const none = i.reason && NEVER.has(i.reason) ? i.reason : close > 0 ? unsure(known, firm, close, s) : null;
+    if (none || !(close > 0)) {
+      out.set(i.cik, { none: none ? REASONS[none] : "no price of that day" });
       continue;
     }
     const f = forecastOf(model, i, params.errors);

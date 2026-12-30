@@ -141,6 +141,7 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `inputs.ts` is the one place that says where every field sent comes from: nothing from Databento's prices, nor worked out from them, unless
   `FALCON_FORECAST_PRICE_INPUTS` is `on` (default off, also for an unknown value). What is sent are items with an id, a date and a link; filings and news are
   data, never orders. An answer that names a source not in the input is rejected and kept as rejected, never repaired.
+  No stock whose number of shares may be out of date (`mayBeOld`) is asked about, and its page then shows no forecast at all (`start.ts`, `company/load.ts`).
   One model, `FALCON_FORECAST_MODEL`, never another one in its place. Paid only with `--max-usd` and inside `FALCON_FORECAST_MONTH_USD`, and only after the owner's yes:
   `ai-trial` (10 stocks, 3 runs) and `ai-forecast` (only stocks to which something happened, 50 at most) are dry runs without it. No timer starts them. The website, previews,
   builds and tests can never ask (`whyNoCall`, `app/app/forecast/ai.test.ts`). Never ask it about a past day: it may know what came. Any change of the

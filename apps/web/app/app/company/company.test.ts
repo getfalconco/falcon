@@ -272,6 +272,9 @@ test("the AI's forecast stands where the formula's stood: its prices, its reason
   const html = await render(await shownFor(true, { forecast: async () => ai }));
   for (const words of [/Falcon AI Forecast<\/strong> Dec 2027/, /\$48<[^>]*>\.28/, /3 months<small[^>]*>nothing new/, /\+12\.0%/, /\$43\.11/, /\$66\.40/, /A new plant is not in the figures yet\./, /href="https:\/\/www\.sec\.gov\/plant"/, /Since Dec 1: 3 months \+2\.0% to 0\.0%, 12 months \+4\.0% to \+12\.0%\. New: /, /; the price/]) assert.match(html, words);
   assert.doesNotMatch(html, /Profit margin.*?Not known|\u2014|\u00b7|undefined|NaN|<strong>Falcon Forecast/);
+  // A count that may be out of date by now takes it away, whatever it was when the AI was asked.
+  const old = reports(FULL.rows.filter((r) => r.figure !== "shares" || r.end < "2026-06-01"));
+  for (const financials of [async () => old, async () => null]) assert.deepEqual((await shownFor(true, { forecast: async () => ai, financials })).forecast, { none: "the number of shares may be out of date" });
   // For anybody else there is no word of it.
   assert.doesNotMatch(await render(await shownFor(false, { forecast: async () => ai })), /AI Forecast|new plant|48\.28/);
 });
