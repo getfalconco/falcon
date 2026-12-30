@@ -4,6 +4,8 @@ The Falcon website (getfalcon.co), the web app (app.getfalcon.co) and Falcon's
 data collectors. Managed with
 [pnpm workspaces](https://pnpm.io/workspaces) and [Turborepo](https://turbo.build/).
 
+**Unfinished work (30 December 2026):** the new stock page and the Falcon Forecast. What is done, what is missing and how to go on is in [handoff/README.md](handoff/README.md).
+
 ## Structure
 
 ```
