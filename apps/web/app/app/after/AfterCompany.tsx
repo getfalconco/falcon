@@ -21,7 +21,7 @@ function Fold({ kind, last, cik, first }: { kind: Kind; last: string; cik: strin
 
 /** On a company's page: what came after past events of the kinds that it had in the last 12 months. */
 export default function AfterCompany({ cik, kinds }: { cik: string; kinds: { kind: Kind; last: string }[] }) {
-  if (kinds.length === 0) return <p className={styles.small}>This company filed nothing in the last 12 months that Falcon has a long history of.</p>;
+  if (kinds.length === 0) return <p className={styles.small}>No events in 12 months with a long history</p>;
   return (
     <div className={styles.folds}>
       {kinds.map((k, i) => (

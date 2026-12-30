@@ -129,20 +129,21 @@ function Form({ cik, accession, typed, onType, onDone }: Of & { typed: Typed; on
   );
 }
 
-/** The button for a trade by hand, and the form it opens. Without the tables for it there is none. */
-export default function Decide(of: Of) {
+/** The button for a trade by hand, and the form it opens. Without the tables for it there is none. `order`: its word on a company's page. */
+export default function Decide({ order, ...of }: Of & { order?: true }) {
   const { decisions } = useAccount();
   const [shown, setShown] = useState<"form" | { opens: string | null } | null>(null);
   const [typed, setTyped] = useState(NOTHING);
   if (!decisions) return null;
+  const word = order ? "Order" : "Buy or short";
   return (
     <>
-      <button type="button" className={`${shared.filter} ${styles.button}`} aria-haspopup="dialog" aria-label={`Buy or short ${of.name}`} onClick={() => setShown("form")}>
+      <button type="button" className={`${shared.filter} ${styles.button}`} aria-haspopup="dialog" aria-label={`${word} ${of.name}`} onClick={() => setShown("form")}>
         <HugeiconsIcon icon={BalanceScaleIcon} size={13} strokeWidth={2} aria-hidden />
-        Buy or short
+        {word}
       </button>
       {shown && (
-        <Dialog title={`Buy or short ${of.name}`} onClose={() => setShown(null)}>
+        <Dialog title={`${word} ${of.name}`} onClose={() => setShown(null)}>
           {shown === "form" ? (
             <Form
               {...of}

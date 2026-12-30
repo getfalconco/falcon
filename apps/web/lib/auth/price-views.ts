@@ -15,5 +15,11 @@ import { isLetIn } from "./access";
 import { isOwner } from "./owner";
 
 type Env = Readonly<Record<string, string | undefined>>;
+type User = { id: string; email: string; verified: boolean };
 
-export const maySeePrices = (user: { id: string; email: string; verified: boolean }, env: Env): boolean => (env.FALCON_PRICE_VIEWS?.trim().toLowerCase() === "testers" ? isLetIn(user, env) : isOwner(user, env));
+const isFor = (setting: string | undefined, user: User, env: Env) => (setting?.trim().toLowerCase() === "testers" ? isLetIn(user, env) : isOwner(user, env));
+
+export const maySeePrices = (user: User, env: Env): boolean => isFor(env.FALCON_PRICE_VIEWS, user, env);
+
+/** The Falcon Forecast (app/app/forecast). FALCON_FORECAST_VIEWS has the same two values, and because it is worked out from prices nobody sees it who may not see those. */
+export const maySeeForecast = (user: User, env: Env): boolean => maySeePrices(user, env) && isFor(env.FALCON_FORECAST_VIEWS, user, env);

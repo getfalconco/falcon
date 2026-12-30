@@ -1,8 +1,6 @@
 "use client";
 
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
-import { Head, Table } from "../data/Table";
-import data from "../data/data.module.css";
 import { secPage } from "../events/types";
 import { percent } from "../portfolio";
 import shared from "../portfolio.module.css";
@@ -11,6 +9,7 @@ import { barsOf, endName } from "./bars";
 import styles from "./company.module.css";
 import type { Figures, Period, Told } from "./figures";
 import type { CompanyData } from "./load";
+import { Num, Table } from "./parts";
 
 const signed = (n: number, currency: string) => (n < 0 ? `-${money(-n, currency)}` : money(n, currency));
 /** For the side of a chart: "$1.5 b". */
@@ -49,7 +48,7 @@ function Bars({ chart: { name, of, say, axis }, periods, on, yearly }: { chart: 
             <span>{axis(l.value)}</span>
           </span>
         ))}
-        <div className={styles.columns}>
+        <div className={styles.periods}>
           {drawn.bars.map((b, i) => (
             <span key={periods[i].end} data-at={i} data-on={i === on || undefined}>
               {b && <i data-worked={all[i]!.worked} data-below={b.below || undefined} style={{ top: `${b.top}%`, height: `max(${b.height}%, 1.5px)` }} />}
@@ -97,23 +96,21 @@ export default function Financials({ figures, reach, name }: { figures: Figures;
     setOn((yearly ? figures.years : figures.quarters).length - 1);
   };
   const cell = (key: string, t: Told | null) => (
-    <td key={key}>
+    <Num key={key}>
       {t === null ? (
         <span className={styles.unknown}>Not known</span>
       ) : (
-        <a className={`${shared.number} ${styles.toFiling}`} href={secPage(t.url) ?? undefined} target="_blank" rel="noopener noreferrer" aria-label={`${signed(t.value, currency)}${t.worked ? ", worked out" : ""}. Read the filing at SEC`}>
+        <a className={styles.toFiling} href={secPage(t.url) ?? undefined} target="_blank" rel="noopener noreferrer" aria-label={`${signed(t.value, currency)}${t.worked ? ", worked out" : ""}. Read the filing at SEC`}>
           {signed(t.value, currency)}
           {t.worked && "*"}
         </a>
       )}
-    </td>
+    </Num>
   );
-  // By hand: these columns share what is left, so that the table has no empty side.
-  const columns = [{ name: yearly ? "Year to" : "Quarter to", width: 104 }, ...charts.map((c) => ({ name: c.name, width: 132 }))];
+  const columns = [{ name: yearly ? "Year to" : "Quarter to", width: 20 }, ...charts.map((c) => ({ name: c.name, width: 80 / charts.length, right: true as const }))];
   const rows = periods.toReversed();
   return (
     <>
-      {reach.newer && <p className={styles.say}>{reach.newer}</p>}
       {figures.quarters.length > 0 && figures.years.length > 0 && (
         <div className={shared.joined} role="group" aria-label="Periods">
           <button type="button" aria-pressed={!yearly} onClick={choose(false)}>
@@ -137,19 +134,19 @@ export default function Financials({ figures, reach, name }: { figures: Figures;
           {worked && (
             <span>
               <i data-worked />
-              Worked out from other numbers in its filings, marked * below
+              Worked out from other filings, *
             </span>
           )}
-          {missing && <span>No bar: not known</span>}
+          {missing && <span>No bar, not known</span>}
         </p>
       )}
-      <Table label="Financials" columns={columns}>
+      <Table label="Figures" least={560} columns={columns}>
         {(all ? rows : rows.slice(0, FEW)).map((p) => (
           <tr key={p.end}>
-            <Head>{endName(p.end)}</Head>
+            <td>{endName(p.end)}</td>
             {charts.map((c) =>
               c.name === "Net margin" ? (
-                <td key={c.name}>{p.margin === null ? <span className={styles.unknown}>Not known</span> : <span className={shared.number}>{percent(p.margin, { decimals: 1 })}</span>}</td>
+                <Num key={c.name}>{p.margin === null ? <span className={styles.unknown}>Not known</span> : percent(p.margin, { decimals: 1 })}</Num>
               ) : (
                 cell(c.name, c.name === "Sales" ? p.sales : c.name === "Net income" ? p.profit : p.free)
               ),
@@ -158,17 +155,11 @@ export default function Financials({ figures, reach, name }: { figures: Figures;
         ))}
       </Table>
       {rows.length > FEW && !all && (
-        <button type="button" className={`${shared.filter} ${styles.all}`} onClick={() => setAll(true)}>
+        <button type="button" className={styles.all} onClick={() => setAll(true)}>
           Show all {rows.length} {yearly ? "years" : "quarters"}
         </button>
       )}
-      <p className={`${styles.note} ${data.section}`}>
-        {figures.note && `${figures.note} `}
-        {currency !== "USD" && `The amounts are in ${currency}. `}
-        {reach.upTo && `Up to ${reach.upTo}. `}
-        As the company first filed it. Each number opens its filing. {charts.some((c) => c.name === "Free cash flow") && "Free cash flow is cash from operations less what went into property, equipment and the like, as the company's own line has it. "}
-        {charts.some((c) => c.name === "Net margin") && "Net margin is net income as a share of sales."}
-      </p>
+      <p className={styles.unknown}>{[reach.upTo && `Up to ${reach.upTo}`, reach.newer, figures.note, currency !== "USD" && `in ${currency}`].filter(Boolean).join(", ")}</p>
     </>
   );
 }

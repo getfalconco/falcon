@@ -34,6 +34,8 @@ function byDay(groups: EventGroup[]) {
 export default function EventList({ groups, held, known = null, companyLinks = true }: { groups: EventGroup[]; held: string[]; known?: Known | null; companyLinks?: boolean }) {
   const [open, setOpen] = useState<EventGroup | null>(null);
 
+  // On its own page the company is no news.
+  const columns = COLUMNS.filter(({ name }) => companyLinks || name !== "Company");
   const row = (group: EventGroup) => {
     const strength = strengthOf(group);
     const [newest] = group.events;
@@ -45,18 +47,20 @@ export default function EventList({ groups, held, known = null, companyLinks = t
         <td role="cell" className={styles.time}>
           {timeOf(newest.acceptedAt)}
         </td>
-        <td role="cell" className={styles.company} title={newest.company}>
-          <span className={shared.symbolContent}>
-            {companyLinks && newest.cik ? (
-              <Link href={companyPath(newest.ticker)} prefetch={false} className={`${shared.ticker} ${shared.flat} ${styles.link}`} onClick={(e) => e.stopPropagation()}>
-                {newest.ticker}
-              </Link>
-            ) : (
-              <span className={`${shared.ticker} ${shared.flat}`}>{newest.ticker}</span>
-            )}
-            <span className={styles.name}>{newest.company}</span>
-          </span>
-        </td>
+        {companyLinks && (
+          <td role="cell" className={styles.company} title={newest.company}>
+            <span className={shared.symbolContent}>
+              {newest.cik ? (
+                <Link href={companyPath(newest.ticker)} prefetch={false} className={`${shared.ticker} ${shared.flat} ${styles.link}`} onClick={(e) => e.stopPropagation()}>
+                  {newest.ticker}
+                </Link>
+              ) : (
+                <span className={`${shared.ticker} ${shared.flat}`}>{newest.ticker}</span>
+              )}
+              <span className={styles.name}>{newest.company}</span>
+            </span>
+          </td>
+        )}
         <th role="rowheader" scope="row" className={styles.title}>
           <button type="button" aria-haspopup="dialog">
             {title}
@@ -82,13 +86,13 @@ export default function EventList({ groups, held, known = null, companyLinks = t
         {/* The roles are written out because narrow windows show the rows as blocks, and some browsers then forget that it is a table. */}
         <table role="table" className={`${shared.table} ${shared.log} ${styles.events}`} aria-label="Events, newest first">
           <colgroup>
-            {COLUMNS.map(({ name, width }) => (
+            {columns.map(({ name, width }) => (
               <col key={name} style={{ width }} />
             ))}
           </colgroup>
           <thead role="rowgroup">
             <tr role="row">
-              {COLUMNS.map(({ name }) => (
+              {columns.map(({ name }) => (
                 <th key={name} role="columnheader" scope="col">
                   {name}
                 </th>
@@ -98,7 +102,7 @@ export default function EventList({ groups, held, known = null, companyLinks = t
           {byDay(groups).map(({ day, groups }) => (
             <tbody key={day} role="rowgroup">
               <tr role="row" className={styles.day}>
-                <th role="rowheader" scope="rowgroup" colSpan={COLUMNS.length}>
+                <th role="rowheader" scope="rowgroup" colSpan={columns.length}>
                   {dayName(day)}
                 </th>
               </tr>

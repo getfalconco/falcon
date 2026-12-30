@@ -43,7 +43,7 @@ test("another currency is another table, and lenders, funds and foreign companie
   const { currency, quarters, years, note } = figuresOf(f)!;
   assert.deepEqual([currency, quarters.length, years.map((y) => y.sales!.value)], ["EUR", 0, [7]]);
   assert.match(note!, /once a year/);
-  assert.match(figuresOf(reports([row("netIncome", Q, 3, 1)], { kind: "lender" }))!.note!, /only the net income/);
+  assert.match(figuresOf(reports([row("netIncome", Q, 3, 1)], { kind: "lender" }))!.note!, /only its profit/);
   assert.equal(isOld(reports([row("revenue", "2025-12-31", 12, 1)]), "2026-12-24"), true);
   assert.equal(isOld(f, "2026-12-24"), false);
 });
@@ -91,8 +91,8 @@ test("price against profit: all shares at the close over four quarters, a loss i
   const past = pastOf(pack, 0, f);
   near(past.profit!.middle, 10);
   assert.deepEqual([past.profit!.count, past.profit!.since, past.free], [9, "2024-09-30", null]);
-  const { rows, day, sector } = shown(valuationOf(pack, 0, f, null));
-  assert.deepEqual([rows.map((r) => r.by), day, sector], [["profit", "sales", "free"], "2026-12-24", "Energy"]);
+  const { rows } = shown(valuationOf(pack, 0, f, null));
+  assert.deepEqual(rows.map((r) => r.by), ["profit", "sales", "free"]);
   assert.deepEqual(shown(valuationOf(pack, 0, { ...f, kind: "lender" }, null)).rows.map((r) => r.by), ["profit"]);
 });
 
@@ -111,15 +111,15 @@ test("a split changes the price and the shares, not the valuation, and one that 
   near(multiplesOn(market([{ close: () => 4, splits: [[split, 2]] }]), 0, reports(TEN), LAST)!.profit, 20);
   const unclear = market([{ close: () => 4, breaks: [split] }]);
   assert.equal(multiplesOn(unclear, 0, reports(TEN), LAST), null);
-  assert.match((valuationOf(unclear, 0, reports(TEN), null) as { none: string }).none, /not sure, because of a split/);
+  assert.match((valuationOf(unclear, 0, reports(TEN), null) as { none: string }).none, /split/);
 });
 
-test("the report that the figures end with is named, and the valuation names the one that was known at its close", () => {
+test("the report that the figures end with is named", () => {
   assert.equal(upTo(reports([])), null);
   const f = reports([...TEN, row("netIncome", "2026-12-31", 12, 1, { at: Date.parse("2026-12-26T15:00:00Z") })]);
-  assert.equal(upTo(f), "the report for the year to Dec 2026, filed on Dec 26, 2026");
-  const { upTo: known } = shown(valuationOf(market([{ close: () => 4 }]), 0, f, null));
-  assert.equal(known, "the report for the quarter to Sep 2026, filed on Nov 3, 2026");
+  assert.equal(upTo(f), "Dec 2026, filed Dec 26, 2026");
+  const known = upTo(f, Date.parse("2026-12-25T00:00:00Z"));
+  assert.equal(known, "Sep 2026, filed Nov 3, 2026");
   // A correction of the same report is not a newer one.
   assert.equal(upTo(reports([...TEN, row("netIncome", Q, 3, 2, { at: Date.parse("2026-12-20T15:00:00Z"), form: "10-Q/A" })])), known);
 });
@@ -129,9 +129,9 @@ test("newer results than the figures have are said, and nothing is said when tha
   const release = (day: string) => [{ at: Date.parse(`${day}T21:00:00Z`), url: "" }];
   const sheet = (end: string) => ({ at: Date.parse("2026-12-08T03:00:00Z"), end, until: "2027-06-30", debt: 1, cash: 1, currency: "USD", url: null });
   // Its next quarter ended with October: results from November on are of that one.
-  assert.equal(newerOf(f, release("2026-11-19"), null), "It published newer results on Nov 19, 2026. Their figures are not in SEC's data yet, so they are not on this page.");
+  assert.equal(newerOf(f, release("2026-11-19"), null), "without the results of Nov 19, 2026");
   // The report itself, by the evening of its day in New York.
-  assert.match(newerOf(f, release("2026-11-19"), sheet("2026-10-31"))!, /^It filed a newer report on Dec 7, 2026\. /);
+  assert.equal(newerOf(f, release("2026-11-19"), sheet("2026-10-31")), "without the report of Dec 7, 2026");
   for (const day of ["2026-08-20", "2026-09-10", "2026-10-31"]) assert.equal(newerOf(f, release(day), sheet("2026-07-31")), null, day);
   assert.equal(newerOf(f, [], null), null);
   // The same quarter, whose end is told some days apart.
@@ -140,7 +140,7 @@ test("newer results than the figures have are said, and nothing is said when tha
   assert.equal(newerOf({ ...f, foreign: true }, release("2026-11-19"), sheet("2026-10-31")), null);
 });
 
-test("why there is no valuation is said in one sentence", () => {
+test("why there is no valuation is said in a few words", () => {
   const splits = { days: DAYS, splits: [], breaks: [] };
   const why = (f: Parameters<typeof whyNone>[0]) => whyNone(f, splits);
   assert.match(why(null)!, /no reports/);

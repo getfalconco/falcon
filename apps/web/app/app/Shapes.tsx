@@ -90,42 +90,46 @@ const Portfolio = () => (
   </div>
 );
 
-const Company = () => {
-  // Only for those who may see prices the page has charts of them.
+const Company = ({ ticker }: { ticker: string }) => {
+  // Only for those who may see prices the page has them, and a chart.
   const { prices } = useAccount();
   return (
-    <div className={company.page}>
-      <div className={company.top}>
-        <p className={company.does}>
-          <Bar width={190} height={16} />
-          <Bar width={120} />
-        </p>
-        {prices && <Bar width={300} height={44} />}
-      </div>
-      <div className={company.out}>
-        <h2>
-          <Bar width={110} />
-        </h2>
-        {several(3).map((i) => (
-          <Bar key={i} width={["70%", "55%", "62%"][i]} height={14} />
+    <div className={`${overview.page} ${company.company}`}>
+      <section className={`${overview.panel} ${company.first}`}>
+        <div className={company.head}>
+          <div>
+            <h1>
+              <span>{ticker}</span>
+            </h1>
+            <p>
+              <Bar width={150} height={21} />
+            </p>
+          </div>
+          <Bar width={170} height={44} />
+        </div>
+        <div className={company.values}>
+          {prices && (
+            <div>
+              <Bar width={230} height={80} />
+              <Bar width={230} height={80} />
+            </div>
+          )}
+          <p className={`${company.out} ${styles.said}`}>
+            <Bar width="88%" height={18} />
+            <Bar width="52%" height={18} />
+          </p>
+        </div>
+        {prices && <div className={`${styles.chart} ${styles.stock}`} />}
+      </section>
+      <section className={`${overview.panel} ${company.questions}`}>
+        {several(4).map((i) => (
+          <div key={i} className={`${company.question} ${styles.question}`}>
+            <Bar width={[130, 150, 230, 160][i]} height={18} />
+            <Bar width={[210, 230, 260, 280][i]} height={14} />
+            <Bar width={170} height={40} />
+          </div>
         ))}
-      </div>
-      {several(prices ? 2 : 0).map((i) => (
-        <section key={i} className={company.section}>
-          <h2>
-            <Bar width={110} height={14} />
-          </h2>
-          <div className={styles.closes} />
-        </section>
-      ))}
-      {several(2).map((i) => (
-        <section key={i} className={company.section}>
-          <h2>
-            <Bar width={110} height={14} />
-          </h2>
-          <Rows count={8} />
-        </section>
-      ))}
+      </section>
     </div>
   );
 };
@@ -198,7 +202,7 @@ export default function Shapes({ path }: { path?: string }) {
 
   const at = path ?? (open.replace(/^\/app(?=\/|$)/, "") || "/");
   const ticker = /^\/company\/([\w.-]{1,20})$/.exec(at)?.[1].toUpperCase();
-  const { name, body: Body = () => <Listed rows={10} /> } = at === "/" ? { name: "Portfolio" } : at === "/account" ? { name: "Your account" } : (PAGES[at] ?? { name: ticker ?? "", body: at.startsWith("/company/") ? Company : undefined });
+  const { name, body: Body = () => <Listed rows={10} /> } = at === "/" ? { name: "Portfolio" } : at === "/account" ? { name: "Your account" } : (PAGES[at] ?? { name: ticker ?? "" });
   const status = (
     <p role="status" className={shared.announced}>
       Loading {name}
@@ -209,6 +213,13 @@ export default function Shapes({ path }: { path?: string }) {
       <main className={`${overview.canvas} ${styles.shapes}`} data-loading>
         {status}
         <Portfolio />
+      </main>
+    );
+  if (ticker)
+    return (
+      <main className={`${overview.canvas} ${styles.shapes}`} data-loading>
+        {status}
+        <Company ticker={ticker} />
       </main>
     );
   if (at === "/account")
@@ -228,8 +239,8 @@ export default function Shapes({ path }: { path?: string }) {
   return (
     <main className={`${app.canvas} ${styles.shapes}`} data-loading>
       {status}
-      <div className={`${shared.head} ${ticker ? company.head : ""}`}>
-        <h1>{ticker ? <span className={`${shared.ticker} ${shared.flat}`}>{ticker}</span> : name || <Bar width={120} height={16} />}</h1>
+      <div className={shared.head}>
+        <h1>{name || <Bar width={120} height={16} />}</h1>
       </div>
       <div className={`${shared.body} ${styles.body}`}>
         <Body />

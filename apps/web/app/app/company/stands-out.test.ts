@@ -1,8 +1,8 @@
 // Run: pnpm --filter web test
-// "What stands out": each rule just true and just not, what is not known, and which three are shown.
+// "What stands out": each rule just true and just not, what is not known, and which two are shown.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { insiderLine, insidersOf } from "./insiders";
+import { insidersOf } from "./insiders";
 import { NONE, reports, row, series } from "./invented";
 import { MOST, RULES, standsOut, type Looked } from "./stands-out";
 
@@ -25,35 +25,35 @@ const eight = (first: number, ...rest: number[]) => [100, 100, 100, 100, ...rest
 
 /** For each rule: just true, the number that has to be in the sentence, and just not. */
 const EDGES: Record<string, [is: Looked, says: RegExp, isNot: Looked]> = {
-  "sales far up": [sales(100, 1, 1, 1, 150), /quarter to Sep 2026 were 50% higher/, sales(100, 1, 1, 1, 149)],
-  "sales far down": [sales(100, 1, 1, 1, 85), /15% lower/, sales(100, 1, 1, 1, 86)],
-  "sales up each quarter": [sales(...eight(120.1, 100, 130, 125)), /at least 20% .* last 3 quarters up to Sep 2026/, sales(...eight(120, 100, 119, 125))],
+  "sales far up": [sales(100, 1, 1, 1, 150), /rose 50% in a year, quarter to Sep 2026/, sales(100, 1, 1, 1, 149)],
+  "sales far down": [sales(100, 1, 1, 1, 85), /fell 15%/, sales(100, 1, 1, 1, 86)],
+  "sales up each quarter": [sales(...eight(120.1, 100, 130, 125)), /at least 20% .* last 3 quarters/, sales(...eight(120, 100, 119, 125))],
   "sales down each quarter": [sales(...eight(97, 100, 90, 96)), /at least 3% .* last 3 quarters/, sales(...eight(98, 100, 90, 96))],
   "sales up each year": [yearly("revenue", 1, 2, 3, 4, 5, 6, 7), /last 6 years/, yearly("revenue", 2, 2, 3, 4, 5, 6, 7)],
   "sales down each year": [yearly("revenue", 1, 5, 4, 3, 2), /last 3 years/, yearly("revenue", 1, 4, 4, 3, 2)],
   "from loss to profit": [profit(-4_000_000, 1_000_000), /profit of \$1 million.*loss of \$4 million/, profit(0, 1)],
   "from profit to loss": [profit(4_000_000, -1_000_000), /loss of \$1 million.*profit of \$4 million/, profit(4, 0)],
-  "margin up": [margin(-50, 50), /profit of 5% of sales, the year before a loss of 5%/, margin(-49, 50)],
-  "margin down": [margin(301, 200), /profit of 20% of sales, the year before a profit of 30%/, margin(299, 200)],
+  "margin up": [margin(-50, 50), /profit of 5% of sales .*, a loss of 5% the year before/, margin(-49, 50)],
+  "margin down": [margin(301, 200), /profit of 20% of sales .*, a profit of 30% the year before/, margin(299, 200)],
   "profit each year": [yearly("netIncome", 1, 1, 1, 1, 1, 1), /profit in each of the last 6/, yearly("netIncome", 0, 1, 1, 1, 1, 1)],
   "loss each year": [yearly("netIncome", -1, -1, -1, -1, -1), /loss in each of the last 5/, yearly("netIncome", 0, -1, -1, -1, -1)],
-  "far more cash than debt": [money(5, 100), /\$100 is 20 times its debt of \$5/, money(5, 99)],
-  "far more debt than cash": [money(100, 5), /\$100 is 20 times its cash of \$5/, money(99, 5)],
-  "much free cash": [money(1, 1, 20), /^20% of the sales in the 12 months to Sep 2026 were left over/, money(1, 1, 19)],
-  "cash for less than a year": [money(20, 19, -20), /12 months to Sep 2026, \$20 more went out .* \$19 of cash/, money(20, 20, -20)],
-  "insiders bought": [traded("bought", 3, 250_000), /buying shares for \$250,000 .* 3 reports/, traded("bought", 2, 9_000_000)],
-  "insiders sold": [traded("sold", 3, 8_000_000), /selling shares for \$8 million .* 3 reports/, traded("sold", 3, 7_900_000)],
+  "far more cash than debt": [money(5, 100), /\$100 is 20 times its debt/, money(5, 99)],
+  "far more debt than cash": [money(100, 5), /\$100 is 20 times its cash/, money(99, 5)],
+  "much free cash": [money(1, 1, 20), /^20% of its sales in a year were left as free cash/, money(1, 1, 19)],
+  "cash for less than a year": [money(20, 19, -20), /used up \$20 in 12 months and has \$19 of cash/, money(20, 20, -20)],
+  "insiders bought": [traded("bought", 3, 250_000), /bought \$250 thousand of shares/, traded("bought", 2, 9_000_000)],
+  "insiders sold": [traded("sold", 3, 8_000_000), /sold \$8 million of shares/, traded("sold", 3, 7_900_000)],
   buyback: [bought("2026-09-29", 5_000_000), /\$5 million on Sep 29, 2026/, bought("2026-09-26", 5_000_000)],
   "bad notice": [with_([], { filed: [{ type: "restate", at: at("2026-09-29") }] }), /^On Sep 29, 2026 it told SEC .* no longer be relied on\.$/, with_([], { filed: [{ type: "restate", at: at("2026-09-26") }, { type: "earnings", at: at("2026-12-01") }] })],
   "fewer shares": [priced({ shares: { now: 96, before: 100 } }), /4% fewer/, priced({ shares: { now: 96.1, before: 100 } })],
   "more shares": [priced({ shares: { now: 130, before: 100 } }), /30% more/, priced({ shares: { now: 129, before: 100 } })],
-  "price far up": [priced({ year: { change: 0.5, closes: [2, 4, 3] } }), /50% higher/, priced({ year: { change: 0.49, closes: [2, 4, 3] } })],
-  "price far down": [priced({ year: { change: -0.7, closes: [10, 2, 3] } }), /70% lower/, priced({ year: { change: -0.69, closes: [10, 2, 3] } })],
-  "highest close": [priced({ year: { change: 0.1, closes: [2, 1, 3] } }), /highest of the last 12 months/, priced({ year: { change: 0.1, closes: [2, 3.1, 3] } })],
-  "lowest close": [priced({ year: { change: -0.1, closes: [3, 4, 2] } }), /lowest of the last 12 months/, priced({ year: { change: -0.1, closes: [3, 1.9, 2] } })],
+  "price far up": [priced({ year: { change: 0.5, closes: [2, 4, 3] } }), /rose 50%/, priced({ year: { change: 0.49, closes: [2, 4, 3] } })],
+  "price far down": [priced({ year: { change: -0.7, closes: [10, 2, 3] } }), /fell 70%/, priced({ year: { change: -0.69, closes: [10, 2, 3] } })],
+  "highest close": [priced({ year: { change: 0.1, closes: [2, 1, 3] } }), /highest in 12 months/, priced({ year: { change: 0.1, closes: [2, 3.1, 3] } })],
+  "lowest close": [priced({ year: { change: -0.1, closes: [3, 4, 2] } }), /lowest in 12 months/, priced({ year: { change: -0.1, closes: [3, 1.9, 2] } })],
   "up after results": [priced({ moves: [1, 1, 1, 1, 0.001, -1] }), /rose after each of the last 5/, priced({ moves: [1, 1, 1, 1, null, 1] })],
   "down after results": [priced({ moves: [-1, -1, -1, -1, -0.001] }), /fell after each of the last 5/, priced({ moves: [-1, -1, -1, -1, 0] })],
-  "cheaper than before": [valued(9.9), /10 times .* 6 quarter ends .* between 11 and 20/, valued(10.1)],
+  "cheaper than before": [valued(9.9), /10 times its yearly profit, before it was 11 to 20/, valued(10.1)],
   "dearer than before": [valued(20.1), /20 times/, valued(20)],
 };
 const ids = (k: Looked) => standsOut(k).map((r) => r.id);
@@ -83,16 +83,16 @@ test("a quarter that is not known or was worked out breaks a row of them", () =>
   assert.equal(says("sales up each year", with_(series("revenue", 12, Y, [1, 2, 3, null, 5, 6, 7]))), null);
 });
 
-test("three at most, the rarest first, one of a topic, and good news has no advantage", () => {
+test("two at most, the rarest first, one of a topic, and good news has no advantage", () => {
   const all: Looked = {
     ...with_([...series("revenue", 3, Q, eight(150, 100, 130, 125)), ...series("netIncome", 12, Y, [1, 1, 1, 1, 1, 1])]),
     filed: [{ type: "late", at: at("2026-12-01") }],
     records: traded("sold", 3, 9_000_000).records,
     prices: { ...NO_PRICES, year: { change: -0.8, closes: [10, 3, 2] }, moves: [-1, -1, -1, -1, -1] },
   };
-  assert.deepEqual(ids(all), ["lowest close", "down after results", "insiders sold"]);
+  assert.deepEqual(ids(all), ["lowest close", "down after results"]);
   const { prices: _, ...free } = all;
-  assert.deepEqual(ids(free), ["insiders sold", "bad notice", "sales up each quarter"]);
+  assert.deepEqual(ids(free), ["insiders sold", "bad notice"]);
   assert.equal(standsOut(all).length, MOST);
   // For each good rule a bad one of the same topic, and together they are about as common.
   const [good, bad] = (["good", "bad"] as const).map((side) => RULES.filter((r) => r.side === side));
@@ -111,10 +111,12 @@ test("no sentence gives advice or promises anything", () => {
   for (const [id, [is]] of Object.entries(EDGES)) assert.doesNotMatch(says(id, is)!, /[Tt]arget|will reach|upside|should (buy|sell)|valued|cheap|strong|weak|[—·]|NaN|undefined|null/, id);
 });
 
-test("insiders in one line: six months, planned trades apart", () => {
+test("no sentence is longer than its place beside the numbers", () => {
+  for (const [id, [is]] of Object.entries(EDGES)) assert.ok(says(id, is)!.length <= 100, `${id}: ${says(id, is)!.length}`);
+});
+
+test("insiders: six months, planned trades apart", () => {
   const row = (day: string, side: "bought" | "sold", value: number, planned = false) => ({ at: at(day), side, value, role: "CEO" as const, planned, url: "" });
-  const line = (...rows: ReturnType<typeof row>[]) => insiderLine(insidersOf(rows, "2026-12-26"));
-  assert.equal(line(row("2026-12-01", "bought", 1_000_000), row("2026-07-01", "sold", 2_000_000), row("2026-07-02", "sold", 3_000_000), row("2026-06-25", "sold", 9e9), row("2026-12-02", "sold", 4_000_000, true)), "In the last 6 months: 1 report of buying for $1 million and 2 reports of selling for $5 million. Counted apart, by a plan made long before: 1 report of selling for $4 million.");
-  assert.equal(line(), "In the last 6 months insiders reported no trades.");
-  assert.match(line(row("2026-12-01", "sold", 5, true)), /no trades but those by a plan/);
+  const all = insidersOf([row("2026-12-01", "bought", 1), row("2026-07-01", "sold", 2), row("2026-07-02", "sold", 3), row("2026-06-25", "sold", 9e9), row("2026-12-02", "sold", 4, true)], "2026-12-26");
+  assert.deepEqual(all, { bought: { reports: 1, value: 1 }, sold: { reports: 2, value: 5 }, planned: { bought: { reports: 0, value: 0 }, sold: { reports: 1, value: 4 } } });
 });

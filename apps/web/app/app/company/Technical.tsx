@@ -1,0 +1,169 @@
+"use client";
+
+import { useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { fullDate, percent } from "../portfolio";
+import shared from "../portfolio.module.css";
+import { SawError } from "../usage/Usage";
+import { amount, level, price, stepOf } from "./bars";
+import type { Shown } from "./Chart";
+import { Dates, Levels } from "./Simple";
+import styles from "./company.module.css";
+import { averageOf, beginning, rsiOf, type Daily } from "./daily";
+import type { Tool } from "./setting";
+
+const LONGEST = 15_000;
+/** Heights, in pixels: the prices, and the lanes of the volume and the RSI below them with what is between. */
+const [PRICES, VOLUME, RSI, GAP] = [330, 66, 92, 26];
+
+/** "2.3 million" */
+const pieces = (n: number) => amount(n).slice(1);
+
+type Props = { cik: string; name: string; /** The first day of the range, or all days. */ from: string; all: boolean; off: Tool[]; shown: (Shown & { day: string })[] };
+
+export default function Technical(props: Props) {
+  const [daily, setDaily] = useState<Daily | "failed" | null>(null);
+  const { cik } = props;
+  useEffect(() => {
+    setDaily(null);
+    const gone = new AbortController();
+    fetch(`/company/candles?cik=${encodeURIComponent(cik)}`, { signal: AbortSignal.any([gone.signal, AbortSignal.timeout(LONGEST)]) })
+      .then(async (r) => setDaily(r.ok ? await r.json() : "failed"))
+      .catch(() => !gone.signal.aborted && setDaily("failed"));
+    return () => gone.abort();
+  }, [cik]);
+  if (daily === null) return <div className={styles.waiting} role="status" aria-label="Loading the candles" />;
+  if (daily === "failed" || daily.days.length < 2)
+    return (
+      <div className={styles.nothing}>
+        {daily === "failed" && <SawError />}
+        <p>{daily === "failed" ? "Could not read the candles" : "No daily candles of this company"}</p>
+      </div>
+    );
+  return <Candles {...props} daily={daily} />;
+}
+
+function Candles({ daily, name, from, all, off, shown }: Props & { daily: Daily }) {
+  const [at, setAt] = useState<number | null>(null);
+  const [byKey, setByKey] = useState(false);
+  // Over all days there are, also those before the range.
+  const lines = useMemo(() => ({ a50: averageOf(daily.close, 50), a200: averageOf(daily.close, 200), rsi: rsiOf(daily.close) }), [daily]);
+
+  const last = daily.days.length - 1;
+  const asked = all ? 0 : Math.max(0, daily.days.findIndex((d) => d >= from));
+  const first = Math.min(beginning(daily.days.length, asked, all), last - 1);
+  const count = last - first + 1;
+  const { days, open, high, low, close, volume } = Object.fromEntries(Object.entries(daily).map(([key, values]) => [key, values.slice(first)])) as Daily;
+  /** A line that begins after the first day is not drawn at all. */
+  const of = (line: "a50" | "a200" | "rsi") => (!off.includes(line) && lines[line][first] !== null ? (lines[line].slice(first) as number[]) : null);
+  const [a50, a200, rsi, volumes] = [of("a50"), of("a200"), of("rsi"), !off.includes("volume")];
+
+  const volumeTop = PRICES + 22;
+  const rsiTop = volumeTop + (volumes ? VOLUME + GAP : 0);
+  const height = rsi ? rsiTop + RSI : rsiTop - (volumes ? GAP : 22);
+  const seen = [...high, ...low, ...(a50 ?? []), ...(a200 ?? [])];
+  const [bottom, top] = [seen.reduce((a, b) => Math.min(a, b)) * 0.992, seen.reduce((a, b) => Math.max(a, b)) * 1.008];
+  const slot = 1000 / count;
+  const middle = (i: number) => ((i + 0.5) * slot).toFixed(2);
+  const y = (n: number) => ((top - n) / (top - bottom)) * PRICES;
+  const yRsi = (n: number) => rsiTop + 8 + ((100 - n) / 100) * 76;
+  const step = stepOf(top - bottom, 6);
+  const ticks = Array.from({ length: Math.floor(top / step) - Math.ceil(bottom / step) + 1 }, (_, i) => (Math.ceil(bottom / step) + i) * step);
+  const busiest = volume.reduce((a, b) => Math.max(a, b), 1);
+  const rose = (i: number) => close[i] >= open[i];
+  const each = (up: boolean, draw: (i: number) => string) => days.map((_, i) => (rose(i) === up ? draw(i) : "")).join("");
+  const box = (i: number, top: number, height: number) => `M${((i + 0.17) * slot).toFixed(2)} ${top.toFixed(1)}h${(slot * 0.66).toFixed(2)}v${height.toFixed(1)}h${(-slot * 0.66).toFixed(2)}Z`;
+  const wick = (i: number) => `M${middle(i)} ${y(high[i]).toFixed(1)}V${y(low[i]).toFixed(1)}`;
+  const body = (i: number) => box(i, y(Math.max(open[i], close[i])), Math.max(1.4, y(Math.min(open[i], close[i])) - y(Math.max(open[i], close[i]))));
+  const bar = (i: number) => box(i, volumeTop + VOLUME * (1 - volume[i] / busiest), VOLUME * (volume[i] / busiest));
+  const path = (values: number[], y: (n: number) => number) => values.map((n, i) => `${i ? "L" : "M"}${middle(i)} ${y(n).toFixed(1)}`).join("");
+
+  const here = Math.min(at ?? count - 1, count - 1);
+  const place = new Map(days.map((day, i) => [day, i]));
+  const marks = shown.flatMap((m) => (place.has(m.day) ? [{ ...m, i: place.get(m.day)! }] : []));
+  const happened = marks.find((m) => m.i === here);
+  const words = happened && [...happened.filed.map((f) => f.title), ...happened.trades.map((t) => t.text)].join(", ");
+  const facts: [string, string, string?][] = [["Open", price(open[here])], ["High", price(high[here])], ["Low", price(low[here])], ["Close", price(close[here]), rose(here) ? shared.gain : shared.loss], ["Volume", pieces(volume[here])]];
+
+  const point = (e: PointerEvent<HTMLDivElement>) => {
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    setByKey(false);
+    setAt(Math.max(0, Math.min(count - 1, Math.floor(((e.clientX - left) / width) * count))));
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const next = { ArrowLeft: here - 1, ArrowRight: here + 1, PageUp: here - 21, PageDown: here + 21, Home: 0, End: count - 1, ArrowUp: marks.findLast((m) => m.i < here)?.i, ArrowDown: marks.find((m) => m.i > here)?.i }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setByKey(true);
+    setAt(Math.max(0, Math.min(count - 1, next)));
+  };
+
+  return (
+    <div className={styles.plot} data-technical>
+      <div>
+        <p className={styles.facts}>
+          <b>{fullDate(days[here])}</b>
+          {facts.map(([name, value, tone]) => (
+            <span key={name}>
+              {name} <i className={tone}>{value}</i>
+            </span>
+          ))}
+          {words && <span data-words>{words}</span>}
+        </p>
+        <div
+          className={styles.candles}
+          style={{ height }}
+          tabIndex={0}
+          role="application"
+          aria-label={`Daily candles of ${name} from ${fullDate(days[0])} to ${fullDate(days[count - 1])}, from ${price(low.reduce((a, b) => Math.min(a, b)))} to ${price(high.reduce((a, b) => Math.max(a, b)))}, change ${percent(close[count - 1] / close[0] - 1, { plus: true, decimals: 1 })}. Left and right go from day to day, up and down from filing to filing.`}
+          onPointerMove={(e) => e.pointerType === "mouse" && point(e)}
+          onPointerLeave={(e) => e.pointerType === "mouse" && setAt(null)}
+          onClick={(e) => e.detail > 0 && point(e as unknown as PointerEvent<HTMLDivElement>)}
+          onKeyDown={onKeyDown}
+        >
+          <svg viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" aria-hidden>
+            <path className={styles.grid} d={ticks.map((t) => `M0 ${y(t).toFixed(1)}H1000`).join("")} />
+            {volumes && (
+              <>
+                <path className={styles.volumeUp} d={each(true, bar)} />
+                <path className={styles.volumeDown} d={each(false, bar)} />
+              </>
+            )}
+            {a200 && <path className={styles.a200} d={path(a200, y)} />}
+            {a50 && <path className={styles.a50} d={path(a50, y)} />}
+            <path className={styles.wickUp} d={each(true, wick)} />
+            <path className={styles.wickDown} d={each(false, wick)} />
+            <path className={styles.bodyUp} d={each(true, body)} />
+            <path className={styles.bodyDown} d={each(false, body)} />
+            {rsi && (
+              <>
+                <path className={styles.band} d={`M0 ${yRsi(70)}H1000V${yRsi(30)}H0Z`} />
+                <path className={styles.edges} d={`M0 ${yRsi(70)}H1000M0 ${yRsi(30)}H1000`} />
+                <path className={styles.rsi} d={path(rsi, yRsi)} />
+              </>
+            )}
+          </svg>
+          {volumes && (
+            <span className={styles.lane} style={{ top: volumeTop - 16 }}>
+              Volume
+            </span>
+          )}
+          {rsi && (
+            <span className={styles.lane} style={{ top: rsiTop - 12 }}>
+              RSI {rsi[here].toFixed(0)}
+            </span>
+          )}
+          {marks.map((m) => (
+            <button key={m.day} type="button" className={styles.flag} data-own={m.trades.length > 0 || undefined} title={[...m.filed.map((f) => f.title), ...m.trades.map((t) => t.text)].join(", ")} aria-label={`${fullDate(m.day)}: ${[...m.filed.map((f) => f.title), ...m.trades.map((t) => t.text)].join(", ")}`} style={{ left: `${((m.i + 0.5) / count) * 100}%`, top: y(low[m.i]) + 12 }} onClick={(e) => e.detail === 0 && (setByKey(true), setAt(m.i))} />
+          ))}
+          {at !== null && <span className={styles.cross} style={{ left: `${((here + 0.5) / count) * 100}%` }} />}
+        </div>
+        <Dates days={days} width={100} />
+        <span className={shared.announced} aria-live="polite">
+          {byKey && `${fullDate(days[here])}: ${facts.map(([name, value]) => `${name} ${value}`).join(", ")}${words ? `, ${words}` : ""}`}
+        </span>
+      </div>
+      <Levels height={height} at={[...ticks.map((t) => ({ top: y(t) / height, text: level(t, step) })), ...(rsi ? [70, 30].map((n) => ({ top: yRsi(n) / height, text: String(n) })) : [])]} />
+    </div>
+  );
+}

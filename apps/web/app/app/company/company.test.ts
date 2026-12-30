@@ -1,7 +1,6 @@
 // Run: pnpm --filter web test
 // The page of a company as it is sent: with the right to see prices and without. No name and no number here is a real one.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import React, { Suspense, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
@@ -10,15 +9,17 @@ import type { Query } from "@/lib/falcon/db";
 import { TERMS_VERSION } from "@/lib/terms";
 import { guarded } from "../data/read";
 import { flow } from "../workflows/fixtures/small";
+import type { ShownForecast } from "../forecast/types";
 import type { FilesPack } from "../workflows/pack-files";
 import type { Time } from "../workflows/saved";
 import type { Placed } from "../workflows/together";
 import { DAYS, LAST, NONE, dayAt, market, moment, reports, row, series } from "./invented";
-import { loadCompany, readShown, tickerIn, type CompanyData } from "./load";
+import { loadCompany, loadMore, readShown, tickerIn, type CompanyData, type More } from "./load";
+import { marksOf, resultsText } from "./marks";
 import { closesOf, lastCloseOf, pricedFacts } from "./prices";
-import { CAP, TESTED, fanOf, inTodaysShares, inWords, projectedOf } from "./projection";
-import { FORECAST_WARNING, forecastFor, moveAfter, releasesOf } from "./results";
-import { positionsIn, reactsOf, yoursOf } from "./yours";
+import { FORECAST_TESTED, forecastFor, moveAfter, releasesOf } from "./results";
+import type { placesOf as Places } from "./Simple";
+import { positionsIn, reactsOf, tradesIn, yoursOf } from "./yours";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.invalid";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
@@ -64,8 +65,13 @@ const sealed = (more: Partial<FilesPack> = {}) => {
   for (const name of ["open", "close", "volume", "typical", "index"]) Object.defineProperty(files, name, { get: () => assert.fail("a price was read") });
   return files;
 };
-const numbers = (...n: number[]) => ({ p10: n[0], p25: n[1], p50: n[2], p75: n[3], p90: n[4] });
-const LOCKED = { day: "2026-12-21", close: 43.108, late: false, months3: numbers(31.13, 37.17, 43.23, 49.29, 57.31), months12: numbers(19.37, 29.41, 44.43, 61.47, 83.53) };
+const LOCKED = {
+  ...{ day: "2026-12-21", close: 43.108, months3: 44.21, low: 31.13, mid: 57.37, high: 83.53, until: "2027-12-21", record: "3 months: 90 finished" },
+  rows: [
+    { name: "Sales", last: "$361.0M", low: "$370.4M", mid: "$398.6M", high: "$412.2M" },
+    { name: "Profit margin", last: null, low: "7.4%", mid: "9.6%", high: "10.9%", note: "one-time losses left out" },
+  ],
+} satisfies ShownForecast;
 const FORECAST = { forecast: 0.0613, lo50: 0.0217, hi50: 0.0819, lo80: 0.0067, hi80: 0.1423, report_date: "2027-01-28" };
 
 const filing = (day: string, type: string) => ({ day, who: "1", accession: day + type, cik: "1", ticker: "A", company: "A Co", form: "8-K", items: [], type, strength: "medium", evidence: "x", url: "https://www.sec.gov/a", happened_on: null, accepted_at: new Date(`${day}T15:00:00Z`), seen_at: null });
@@ -73,45 +79,64 @@ const DAY_WITH = ["2026-12-22", "2026-11-02", "2026-10-01", "2026-09-01", "2026-
 let questions: string[] = [];
 const base = (sql: string): unknown[] => {
   questions.push(sql);
-  if (sql.includes("falcon.projections")) return [{ lock: { models: [{ version: "2" }], shown: "2", day: new Date().toISOString().slice(0, 10), late: false, reasons: {} }, row: { cik: 1, close: 43.108, points: [31.13, 37.17, 43.23, 49.29, 57.31, 0.5, 19.37, 29.41, 44.43, 61.47, 83.53, 0.5], reason: "" } }];
   if (sql.includes("earnings_forecast")) return [{ payload: FORECAST, day: "2026-12-23" }];
+  if (sql.includes("falcon.prices")) return [{ day: "2026-12-24", open: 53, high: 54, low: 52, close: 53.31, volume: 1200 }];
   if (sql.includes("select sic")) return [{ sic: 3571 }];
   if (sql.includes("falcon.companies")) return [{ cik: "1", ticker: "A", name: "A Co", sector: null }];
   return sql.includes("origin") ? [{ day: "2026-12-22" }] : DAY_WITH.map((d) => filing(d, "buyback"));
 };
 type Given = Partial<Parameters<typeof loadCompany>[0]>;
-const asked = (prices: boolean, more: Given = {}) => ({ ticker: "a", page: 1, today: "2026-12-28", prices, query: (async (sql: string) => base(sql)) as unknown as Query, pack: async () => (prices ? pack() : sealed()), financials: async () => FULL, projection: async () => LOCKED, failed: () => () => null, ...more });
+const asked = (prices: boolean, more: Given = {}) => ({ ticker: "a", today: "2026-12-28", prices, query: (async (sql: string) => base(sql)) as unknown as Query, pack: async () => (prices ? pack() : sealed()), financials: async () => FULL, forecast: async (): Promise<ShownForecast> => LOCKED, failed: () => () => null, ...more });
+const more = (prices: boolean, query: (sql: string) => unknown = base, page = 1) => loadMore({ cik: "1", page, today: "2026-12-28", prices, query: (async (sql: string) => query(sql)) as unknown as Query, failed: () => () => null });
 const shownFor = async (prices: boolean, more: Given = {}) => (await loadCompany(asked(prices, more)))!.data;
 const NOT_ALL = { page: 1, events: false, trades: false };
 const router = (children: ReactNode) => createElement(AppRouterContext.Provider, { value: {} as AppRouterInstance }, children);
 /** Without what the markup itself says: the names of styles, and links that open a new page. */
 const plain = (html: string) => html.replace(/ (?:class|aria-hidden|target|rel)="[^"]*"/g, "");
-async function render(data: CompanyData, shown = NOT_ALL) {
-  const { default: Company } = await import("./Company");
-  return plain(renderToStaticMarkup(router(createElement(Company, { data, shown }))));
+/** Everything open, as the browser gets it: what is closed comes too, for the click. */
+function allOpen() {
+  const open = (props: { title: string; answer?: string; picture?: ReactNode; children?: ReactNode }) => createElement("div", null, createElement("h2", null, props.title), createElement("p", null, props.answer), props.picture, props.children);
+  for (const name of ["./Question", "./Fold"]) {
+    const at = require.resolve(name);
+    require.cache[at] = { ...module, id: at, filename: at, loaded: true, exports: { __esModule: true, default: open } } as unknown as NodeModule;
+  }
+}
+allOpen();
+async function render(data: CompanyData, shown = NOT_ALL, behind?: More, parts: object = {}) {
+  const [{ default: Company }, { default: Everything }] = [await import("./Company"), await import("./Everything")];
+  return plain(renderToStaticMarkup(router(createElement(Company, { data, shown, today: "2026-12-28", ...parts }, createElement(Everything, { data, shown, more: behind ?? (await more("prices" in data)) })))));
 }
 
 /* ------------------------------------------------------------------ who sees what */
 
 /** Whatever a number of prices could look like on this page, and every word that would say that one is missing. */
-const FROM_PRICES = /53\.3|43\.1|7\.8%|7\.77|\+23\.|31\.13|37\.17|43\.23|49\.29|57\.31|19\.37|29\.41|44\.43|61\.47|83\.53|6\.1%|2\.2%|8\.2%|14\.2%/;
-const WORDS = /price|closes?\b|chart|projection|valuation|forecast|dividend|owner only|events like these|not allowed/i;
+const FROM_PRICES = /53\.3|43\.1|7\.8%|7\.77|\+23\.|44\.21|31\.13|57\.37|83\.53|361\.0|6\.1%|2\.2%|8\.2%|14\.2%/;
+const WORDS = /price|closes?\b|chart|projection|valuation|expensive|forecast|usual move|dividend|owner only|events like these|not allowed/i;
 
 test("without the right to see prices none is read and nothing worked out from one is in the data, and no key or word tells of it", async () => {
   questions = [];
-  const data = await shownFor(false, { projection: async () => assert.fail("a projection was asked for") });
-  assert.ok(!questions.some((q) => /locks|projection/.test(q)), "the locks were read");
-  assert.ok(!("prices" in data));
+  const data = await shownFor(false, { forecast: async () => assert.fail("a forecast was asked for") });
+  assert.deepEqual(["prices" in data, "forecast" in data], [false, false]);
   assert.doesNotMatch(JSON.stringify(data), FROM_PRICES);
   assert.doesNotMatch(JSON.stringify(data), WORDS);
 
   const mine = await shownFor(true);
   assert.match(JSON.stringify(mine.prices), FROM_PRICES);
+  assert.deepEqual(mine.forecast, LOCKED);
   // Everything else is the same for both, but for what stands out, where a rule may need prices.
-  const { prices: _, out, ...rest } = mine;
+  const { prices: _, forecast: __, out, ...rest } = mine;
   const { out: free, ...others } = data;
   assert.deepEqual(rest, others);
   assert.ok(out.some((o) => WORDS.test(o.text)) && !free.some((o) => WORDS.test(o.text)));
+  // What comes from the database for the part that is closed at first.
+  questions = [];
+  const behind = await more(false);
+  assert.ok(!("nextMove" in behind) && !questions.some((q) => /locks/.test(q)));
+  assert.deepEqual((await more(true)).nextMove!.middle, 0.0613);
+  // Whoever may see prices and no forecast gets neither it nor a word of it.
+  const without = await shownFor(true, { forecast: null });
+  assert.ok(!("forecast" in without));
+  assert.doesNotMatch(await render(without), /Falcon Forecast/);
 });
 
 let who = "tester@example.com";
@@ -162,25 +187,35 @@ test("the real page: a tester gets neither a number nor a word of it, not in the
     return { late, html: plain(renderToStaticMarkup(router(page))), given: JSON.stringify(given), questions };
   };
   const owner = await open("owner@example.com");
-  for (const words of [/\$53\.31/, /In 3 months: middle \$43\.23/, /Price to earnings/, /After events like these/, /a move of about 6\.1%/, /\+7\.8%/]) assert.match(owner.html, words);
+  for (const words of [/53\.31|\$53<[^>]*>\.31/, /Is it expensive\?/, /Falcon Forecast<\/strong> not made yet/, /Price to a year of profit/, /After events like these/, /tested on only 77 results/, /\+7\.8%/, /usual move/]) assert.match(owner.html, words);
   const tester = await open("tester@example.com");
   // "Yours" is empty here. What a position is worth depends on what it is told of the right.
-  assert.deepEqual([owner.late, tester.late], [[true], [false]]);
+  assert.deepEqual([owner.late, tester.late], [[true, true], [false, false]]);
   for (const text of [tester.html, tester.given]) {
     assert.doesNotMatch(text, FROM_PRICES);
     assert.doesNotMatch(text, WORDS);
   }
   assert.ok(!tester.questions.some((q) => /locks|projection/.test(q)));
   // And still a full page, in the order of the other one, without a hole.
-  const titles = (html: string) => [...html.matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1]);
-  assert.deepEqual(titles(tester.html), ["What stands out", "Results", "Financials", "Events", "Insider trades", "Buybacks", "Debt and cash", "Yours"]);
-  assert.deepEqual(titles(owner.html), ["What stands out", "Price", "Falcon projection", "Results", "Financials", "Valuation", "Events", "Insider trades", "Buybacks", "Debt and cash", "Yours"]);
-  assert.match(tester.html, /expected around Jan 28, 2027/);
+  const titles = (html: string) => [...html.matchAll(/<h[23]>(.*?)<\/h[23]>/g)].map((m) => m[1]);
+  assert.deepEqual(titles(tester.html), ["Is it growing?", "What do its people do?", "What comes next?", "All events and figures", "Events", "Figures", "Buybacks", "Debt and cash", "Yours"]);
+  assert.deepEqual(titles(owner.html), ["Is it growing?", "Is it expensive?", "What do its people do?", "What comes next?", "All events and figures", "Events", "After events like these", "Moves after results", "Figures", "Buybacks", "Debt and cash", "Yours"]);
+  assert.match(tester.html, /Results expected around Jan 28/);
   // The routes that the page asks later refuse by themselves.
   const { GET } = require("../events/after/route") as { GET: (r: Request) => Promise<Response> };
   const route = await GET(new Request("https://app.getfalcon.co/events/after?kind=results&cik=1"));
   assert.equal(route.status, 404);
   assert.deepEqual(await route.json(), { problem: "Not found" });
+  const { GET: candles } = require("./candles/route") as { GET: (r: Request) => Promise<Response> };
+  const ask = (query: string) => candles(new Request(`https://app.getfalcon.co/company/candles${query}`));
+  questions = [];
+  const refused = await ask("?cik=1");
+  assert.deepEqual([refused.status, await refused.json(), questions], [404, { problem: "Not found" }, []]);
+  who = "owner@example.com";
+  const daily = await ask("?cik=1");
+  assert.deepEqual([daily.status, daily.headers.get("cache-control")], [200, "private, no-store"]);
+  assert.deepEqual(await daily.json(), { days: ["2026-12-24"], open: [53], high: [54], low: [52], close: [53.31], volume: [1200] });
+  assert.deepEqual([(await ask("?cik=1'")).status, (await ask("")).status, (await ask("?cik=99")).status], [400, 400, 404]);
 });
 
 test("without an account nothing is read", async () => {
@@ -190,76 +225,93 @@ test("without an account nothing is read", async () => {
 
 /* ------------------------------------------------------------------ what the page says */
 
-test("a full page: what it does, the last close with its day, results with moves, and debt that is said once", async () => {
+test("a full page: the two numbers, the forecast that adds up, results with moves, and no word of advice", async () => {
   const html = await render(await shownFor(true));
-  for (const words of [/Electronic computers/, /Close of Dec 24, 2026\. End of day, not live\./, /expected around/, /\+7\.8%/, /Not tested yet: our prices only go back to July 2024\./, /How this is made/, /href="\/projection"/, /\$22 million/, /\$61 million/, /Read the filing at SEC/]) assert.match(html, words);
-  assert.ok(html.includes(FORECAST_WARNING));
+  for (const words of [/Electronic computers/, /<h1>A Co <span>A<\/span><\/h1>/, /\$57<[^>]*>\.37|\$57\.37/, /Falcon Forecast<\/strong> Dec 2027/, /\+8%/, /2027 forecast/, /one-time losses left out/, /\$398\.6M/, /3 months: 90 finished/, /\+7\.8%/, /\$22 million/, /\$61 million/, /SEC filing/]) assert.match(html, words);
+  assert.ok(html.includes(FORECAST_TESTED));
+  // A figure that is not known is said.
+  assert.match(html, /Profit margin.*?Not known.*?7\.4%/s);
   assert.doesNotMatch(html, /[Tt]arget|will reach|upside|buy signal|—|·|undefined|NaN|evil\.example/);
+});
+
+test("no forecast: the reason in its place, no table, and the closes have the whole chart", async () => {
+  for (const [forecast, why] of [[async () => ({ none: "a foreign company" }), "a foreign company"], [async () => Promise.reject(new Error("down")), "it could not be read"]] as const) {
+    const html = await render(await shownFor(true, { forecast }));
+    assert.match(html, new RegExp(`No forecast</p>.*?Falcon Forecast</strong> ${why}`, "s"));
+    assert.doesNotMatch(html, /2027 forecast|in 3 months/);
+  }
+});
+
+test("a split since the forecast: it waits for the next one", async () => {
+  const split = (day: string, breaks: number[] = []) => shownFor(true, { pack: async () => pack({ splits: [[[dayAt(day), 10]], []], breaks: [breaks, []] } as Partial<FilesPack>) });
+  assert.deepEqual((await split("2026-12-22")).forecast, { none: "a split since the last one" });
+  assert.deepEqual((await split("2026-12-21")).forecast, LOCKED);
+  assert.deepEqual((await split("2026-12-21", [dayAt("2026-12-23")])).forecast, { none: "a split since the last one" });
 });
 
 test("what is not known is said and is never a zero", async () => {
   const older = { at: Date.parse("2026-11-03T03:00:00Z"), end: Q, until: "2027-04-18", debt: null, cash: 5_000_000, currency: "EUR", url: null };
   const files = async () => sealed({ recordsOf: () => ({ ...NONE, ...records, sheet: older }) });
   const html = await render(await shownFor(false, { financials: async () => null, pack: files }));
-  for (const words of [/Not known: Falcon found no yearly or quarterly report/, /Size not known/, /EUR 5 million/, /\$1\.2 million/, /Sector not known/]) assert.match(html, words);
+  for (const words of [/Not known, no reports with figures/, /Size not known/, /EUR 5 million/, /\$1,234,567/]) assert.match(html, words);
   assert.doesNotMatch(html, /\$0|null|undefined|NaN/);
-  assert.match(await render(await shownFor(false, { financials: async () => null, pack: files, today: "2027-05-01" })), /This report is old/);
+  assert.match(await render(await shownFor(false, { financials: async () => null, pack: files, today: "2027-05-01" })), /Balance sheet of, old/);
 });
 
 test("the page names the report its figures go up to, and says when newer results are known, to everybody", async () => {
   const now = await render(await shownFor(false));
-  assert.match(now, /Up to the report for the quarter to Sep 2026, filed on Nov 3, 2026\./);
-  assert.doesNotMatch(now, /newer results|newer report|up to Dec 28/);
+  assert.match(now, /Up to Sep 2026, filed Nov 3, 2026/);
+  assert.doesNotMatch(now, /without the re/i);
   // SEC's data still ends with the quarter before the results of October 29.
   const behind = reports(FULL.rows.filter((r) => r.end !== Q && r.at < Date.parse("2026-10-01")));
   for (const prices of [false, true]) {
-    const data = await shownFor(prices, { financials: async () => behind });
-    const html = await render(data);
-    assert.match(html, /<p>It published newer results on Oct 29, 2026\. Their figures are not in SEC&#x27;s data yet, so they are not on this page\.<\/p>/);
-    assert.match(html, /Up to the report for the quarter to Jun 2026, filed on Aug 3, 2026\./);
+    const html = await render(await shownFor(prices, { financials: async () => behind }));
+    assert.match(html, /Up to Jun 2026, filed Aug 3, 2026, without the results of Oct 29, 2026/);
+    assert.match(html, /Is it growing\?.*?Without the results of Oct 29, 2026.*?What do its people do\?/s);
   }
-  const { later } = (await loadCompany(asked(true, { financials: async () => behind })))!;
-  const { ValuationTable } = await import("./parts");
-  const { valuationOf } = await import("./valuation");
-  const valued = plain(renderToStaticMarkup(createElement(ValuationTable, { valuation: valuationOf(later!.pack, 0, behind, null), newer: later!.newer })));
-  assert.match(valued, /against 12 months of its reports, up to the report for the quarter to Jun 2026, filed on Aug 3, 2026\. It published newer results on Oct 29, 2026\./);
 });
 
 test("nothing found is not the same as not covered", async () => {
   // A bank: its net income is known from reports without debt and cash.
   const lender = await render(await shownFor(false, { financials: async () => reports(series("netIncome", 3, Q, Array(12).fill(8e6)), { kind: "lender" }), pack: async () => sealed({ recordsOf: () => NONE }) }));
-  assert.match(lender, /Falcon found neither of them in the reports it has/);
+  assert.match(lender, /Not known, not in the reports that Falcon has/);
+  assert.match(lender, /Profit \$32 million/);
   const quiet = await render(await shownFor(false, { pack: async () => sealed({ recordsOf: () => NONE }) }));
-  assert.match(quiet, /None reported from Jul 1, 2024 to Dec 26, 2026/);
+  assert.match(quiet, /No trades reported in 6 months/);
+  assert.match(quiet, /None found since Jul 1, 2024/);
   assert.doesNotMatch(quiet, /does not have these filings/);
   const uncovered = await render(await shownFor(false, { financials: async () => null, pack: async () => sealed({ recordsOf: () => ({ ...NONE, through: { insider: null, buybacks: null, sheet: null } }) }) }));
-  assert.equal(uncovered.split("does not have these filings").length, 4);
-  assert.match(await render(await shownFor(false, { pack: async () => sealed({ placeOf: () => -1 }) })), /not in the files/);
+  assert.equal(uncovered.split("does not have these filings").length, 3);
+  assert.match(uncovered, /Not known, no filings of them/);
+  assert.match(await render(await shownFor(false, { pack: async () => sealed({ placeOf: () => -1 }) })), /Not known, no filings of them/);
   const down = await render(await shownFor(true, { pack: async () => null }));
-  assert.match(down, /Could not read these/);
-  assert.match(down, /Falcon has no prices of this company/);
+  assert.match(down, /Could not (be )?read/);
+  assert.match(down, /No prices of this company/);
 });
 
 test("one part may fail alone, a company without events says since when they are collected, and an unknown one is no error", async () => {
   const only = (sql: string) => (sql.includes("falcon.companies") ? base(sql) : assert.fail("down"));
-  const data = await shownFor(true, { query: (async (sql: string) => only(sql)) as unknown as Query, projection: async () => assert.fail("down") });
-  assert.deepEqual([data.events, data.prices!.forecast], [null, null]);
-  assert.match(await render(data), /Could not read the events.*There is no projection for this company yet|There is no projection for this company yet.*Could not read the events/s);
-  const quiet = await shownFor(false, { query: (async (sql: string) => (sql.includes("e.accession") ? [] : base(sql))) as unknown as Query });
-  assert.match(await render(quiet), /No events\. Falcon collects them since Dec 22, 2026/);
+  const data = await shownFor(true, { query: (async (sql: string) => only(sql)) as unknown as Query });
+  const failed = await more(true, only);
+  assert.deepEqual([failed.events, failed.nextMove], [null, null]);
+  assert.match(await render(data, NOT_ALL, failed), /Could not read the events/);
+  const quiet = await more(false, (sql) => (sql.includes("e.accession") ? [] : base(sql)));
+  assert.match(await render(await shownFor(false), NOT_ALL, quiet), /No events since Dec 22, 2026/);
   assert.equal(await loadCompany(asked(true, { query: (async () => []) as unknown as Query })), null);
 });
 
-test("five events and five trades until somebody asks for all", async () => {
-  const many = { ...NONE, ...records, insider: Array.from({ length: 7 }, (_, i) => ({ ...records.insider[0], url: `https://www.sec.gov/i${i}` })) };
+test("five events and six trades until somebody asks for all", async () => {
+  const many = { ...NONE, ...records, insider: Array.from({ length: 8 }, (_, i) => ({ ...records.insider[0], url: `https://www.sec.gov/i${i}` })) };
   const data = await shownFor(false, { pack: async () => sealed({ recordsOf: () => many }) });
   const few = await render(data);
-  assert.equal(few.split("https://www.sec.gov/i").length - 1, 5);
+  assert.equal(few.split("https://www.sec.gov/i").length - 1, 6);
   assert.match(few, /href="\/company\/A\?events=all"[^>]*>Show all 7/);
-  assert.match(few, /href="\/company\/A\?trades=all"[^>]*>Show all 7/);
+  assert.match(few, /href="\/company\/A\?trades=all"[^>]*>Show all 8/);
   const all = await render(data, { page: 1, events: true, trades: true });
-  assert.equal(all.split("https://www.sec.gov/i").length - 1, 7);
-  assert.doesNotMatch(all, /Show all 7/);
+  assert.equal(all.split("https://www.sec.gov/i").length - 1, 8);
+  assert.doesNotMatch(all, /Show all [78]/);
+  // On its own page the events do not name the company again.
+  assert.doesNotMatch(all, /A Co<\/span><\/span><\/td>/);
 });
 
 test("an address: other symbols pass, nonsense does not", () => {
@@ -273,22 +325,35 @@ test("an address: other symbols pass, nonsense does not", () => {
 
 /* ------------------------------------------------------------------ prices */
 
-test("closes: marks on the day or the next one with trading, a break where prices cannot be compared, and a kind with too many left out", () => {
+test("marks: on the day or the next one with trading, a move for each, no planned trade, and a kind with too many left out", () => {
   const weekend = Date.parse("2026-12-12T15:00:00Z");
   const files = market([{ close, breaks: [dayAt("2026-06-01")], events: [["earnings", moment("2026-10-29", 8)], ["officer", weekend], ["late", weekend], ["insider", moment("2026-11-02", 1)], ...Array.from({ length: 13 }, (_, i): ["offering", number] => ["offering", moment("2026-03-02", 1) + i])] }]);
-  const got = closesOf(files, 0)!;
-  assert.deepEqual(got.marks.map((m) => [got.days[m.at], m.filed.map((f) => f.type)]), [["2026-10-29", ["earnings"]], ["2026-12-14", ["officer", "late"]]]);
-  assert.deepEqual([got.left, got.cuts], [["offering"], [dayAt("2026-06-01")]]);
+  const closes = closesOf(files, 0)!;
+  assert.deepEqual(closes.cuts, [dayAt("2026-06-01")]);
+  const marks = marksOf(files, 0, closes, FULL);
+  assert.deepEqual(marks.map((m) => [closes.days[m.at], m.filed.map((f) => f.title)]), [["2026-10-29", ["Published its results"]], ["2026-12-14", ["Changed directors or officers", "Announced a late report"]]]);
+  const [{ next, text }] = marks[0].filed;
+  assert.deepEqual([next!.move.toFixed(4), next!.sameDay, text], ["0.0777", false, "Sales $99 million, +13%"]);
+  assert.equal(marks[1].filed[0].on, "2026-12-12");
+  const two = marksOf(pack(), 0, closes, null).flatMap((m) => m.filed.map((f) => f.title)).filter((t) => /chief/.test(t));
+  assert.deepEqual(two, [], "a trade by a plan is no mark");
   assert.equal(closesOf(market([{ close: () => NaN }]), 0), null);
+});
+
+test("results in a mark: the last quarter that was over, and nothing when it is not known", () => {
+  assert.equal(resultsText(FULL, Date.parse("2026-04-30")), "Sales $90 million, +5%");
+  assert.equal(resultsText(FULL, Date.parse("2023-01-01")), "");
+  assert.equal(resultsText(null, Date.parse("2026-04-30")), "");
+  assert.equal(resultsText(reports(series("netIncome", 3, Q, [1, 1, 1, 5e6, -2e6])), Date.parse("2026-10-29")), "Loss $2 million");
 });
 
 test("the last close: its day, how far it is from earlier ones, and why a change is not known", () => {
   const all = (first = 0, breaks: number[] = [], stop = LAST + 1) => closesOf(market([{ first, breaks, close: (d) => (d >= stop ? NaN : close(d)) }]), 0)!;
   const { day, close: last, behind, changes } = lastCloseOf(all(), DAYS[LAST]);
   assert.deepEqual([day, last, behind], ["2026-12-24", 53.31, null]);
-  assert.deepEqual(changes.map((c) => [c.name, c.change!.toFixed(4)]), [["1 day", "0.2367"], ["1 month", "0.2367"], ["1 year", "0.3328"]]);
-  assert.deepEqual(lastCloseOf(all(LAST - 60), DAYS[LAST]).changes[2], { name: "1 year", change: null, why: "Not traded then" });
-  assert.equal(lastCloseOf(all(0, [LAST - 100]), DAYS[LAST]).changes[2].why, "Not known");
+  assert.deepEqual(changes.map((c) => [c.name, c.change!.toFixed(4)]), [["1 day", "0.2367"], ["1 year", "0.3328"]]);
+  assert.deepEqual(lastCloseOf(all(LAST - 60), DAYS[LAST]).changes[1], { name: "1 year", change: null, why: "not traded a year ago" });
+  assert.equal(lastCloseOf(all(0, [LAST - 100]), DAYS[LAST]).changes[1].why, "not known, split");
   assert.equal(lastCloseOf(all(0, [], LAST - 3), DAYS[LAST]).behind, "2026-12-24");
 });
 
@@ -296,7 +361,7 @@ test("a year is the same at the top and in what stands out, also when it began o
   const began = dayAt("2025-12-24");
   const files = market([{ close: (d) => (d === began ? NaN : d < began ? 40 : 50) }]);
   const closes = closesOf(files, 0)!;
-  const top = lastCloseOf(closes, DAYS[LAST]).changes[2].change;
+  const top = lastCloseOf(closes, DAYS[LAST]).changes[1].change;
   assert.equal(top, 0.25);
   assert.equal(pricedFacts(files, 0, null, closes, []).year!.change, top);
 });
@@ -318,50 +383,18 @@ test("the locked forecast: only for results still to come, and only when it is w
   assert.equal(await forecastFor(answer({ ...FORECAST, lo80: null }), "1", "2026-12-28"), null);
 });
 
-/* ------------------------------------------------------------------ the projection */
+/* ------------------------------------------------------------------ the forecast in the chart */
 
-const SPLITS = { days: DAYS, splits: [], breaks: [] };
-const all = closesOf(pack(), 0)!;
-
-test("the test's results on the page are those of the file", () => {
-  const { reports: r } = JSON.parse(readFileSync("../../research/projection/final.json", "utf8")).months3;
-  const two = r["Version 2"].all;
-  assert.deepEqual(TESTED, { half: Math.round(two.in50 * 100) / 100, most: Math.round(two.in80 * 100) / 100, outcomes: two.n, better: Math.round((1 - two.loss / r["(b)"].all.loss) * 100) / 100 });
-});
-
-test("the projection in words, and none of the words that would promise something", async () => {
-  assert.equal(inWords("3 months", LOCKED.months3), "In 3 months: middle $43.23. Half of the outcomes lie between $37.17 and $49.29, 8 of 10 between $31.13 and $57.31.");
-  const html = await render(await shownFor(true));
-  assert.match(html, /Falcon does not know whether the price will go up or down/);
-  assert.match(html, /48% of 175,795 outcomes .* 79% .* only 1% better/s);
-  assert.doesNotMatch(html, /50% chance/);
-  for (const none of ["It is a fund.", "No projections are locked yet."]) assert.match(await render(await shownFor(true, { projection: async () => ({ none }) })), new RegExp(none.startsWith("It") ? `There is no projection\\. ${none}` : `>${none}`));
-});
-
-test("a split since the lock: the same in today's shares, or nothing when it is not known", () => {
-  const now = inTodaysShares(LOCKED, { ...SPLITS, splits: [[dayAt("2026-12-22"), 10]] })!;
-  assert.equal(now.months3.p50.toFixed(4), "4.3230");
-  assert.equal(inTodaysShares(LOCKED, { ...SPLITS, splits: [[dayAt("2026-12-21"), 10]] })!.close, LOCKED.close);
-  const unknown = projectedOf(LOCKED, all, { ...SPLITS, breaks: [dayAt("2026-12-22")] });
-  assert.ok("none" in unknown && /split/.test(unknown.none));
-});
-
-test("the fan opens from its close, holds the numbers of the words at 3 and 12 months, and is cut off when it is very wide", () => {
-  const fan = fanOf(all, LOCKED)!;
-  const top = fan.levels.at(-1)!.value;
-  const [low] = fan.levels.map((l) => l.value);
-  const y = (n: number) => 100 * (1 - (n - low) / (top - low));
-  const points = fan.most.slice(1, -1).split("L").map((p) => p.split(" ").map(Number));
-  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.02, `${a} is not ${b}`);
-  near(points[0][1], y(LOCKED.close));
-  near(points.find(([x]) => x === 100)![1], y(83.53));
-  near(points.findLast(([x]) => x === 100)![1], y(19.37));
-  assert.equal(fan.capped, null);
-  assert.ok(fan.now < fan.months3 && fan.months3 < 100 && fan.since !== null);
-  const wide = fanOf(all, { ...LOCKED, months12: { ...LOCKED.months12, p90: 4000 } })!;
-  assert.ok(wide.capped! >= CAP * LOCKED.close && wide.capped! < 2 * CAP * LOCKED.close);
-  assert.ok(!/-\d/.test(wide.most), "nothing is drawn outside of the box");
-  assert.equal(fanOf(all, { ...LOCKED, day: "2024-01-01" }), null);
+test("the three numbers at the right edge never stand on each other, however near or far the prices are", () => {
+  const { placesOf } = require("./Simple") as { placesOf: typeof Places };
+  for (let mid = 30; mid <= 350; mid += 5)
+    for (const [up, down] of [[0, 0], [2, 3], [25, 60], [400, 10], [10, 300]]) {
+      const [high, low] = [Math.max(0, mid - up), Math.min(365, mid + down)];
+      const at = placesOf(low, mid, high);
+      const all = [[at.high, 20], [at.aim, 24], [at.low, 20]].sort((a, b) => a[0] - b[0]);
+      assert.ok(all[0][0] + all[0][1] <= all[1][0] && all[1][0] + all[1][1] <= all[2][0], `${high} ${mid} ${low}: ${JSON.stringify(at)}`);
+      assert.ok(all[0][0] >= 0 && all[2][0] + all[2][1] <= 380, `${high} ${mid} ${low} leaves the chart: ${JSON.stringify(at)}`);
+    }
 });
 
 /* ------------------------------------------------------------------ the reader's own */
@@ -375,6 +408,17 @@ test("own positions: what they are worth only with the right to see prices", () 
   assert.deepEqual([positions[0].hand, positions[0].name, reacts, on], [true, "You", [], 0], "a trade by hand is no workflow");
   assert.deepEqual(positionsIn(times, { days: DAYS }, { placed }, 0, false), [{ workflow: "w", name: "Mine", side: "bought", opened: DAYS[5] }]);
   assert.deepEqual(positionsIn(times, { days: DAYS }, { placed }, 0, true), [{ workflow: "w", name: "Mine", side: "bought", opened: DAYS[5], worth: 533, profit: 78 }]);
+});
+
+test("own trades in the chart: a day and who, never a number", () => {
+  const position = { company: 0, side: -1, opened: 5, closed: 9, shares: 10, last: 53.31, profit: 77.7 };
+  const placed = [{ time: 0, position }, { time: 1, position: { ...position, side: 1, closed: null } }, { time: 0, position: { ...position, company: 1 } }] as unknown as Placed[];
+  const times = [{ workflow: "w 1", name: "Mine" }, { workflow: "d", name: "You", hand: { company: 0, reason: "x" } }] as unknown as Time[];
+  assert.deepEqual(tradesIn(times, { days: DAYS }, { placed }, 0), [
+    { day: DAYS[5], text: "Mine shorted", href: "/workflows?id=w%201" },
+    { day: DAYS[9], text: "Mine bought back", href: "/workflows?id=w%201" },
+    { day: DAYS[5], text: "You bought", href: "/decisions" },
+  ]);
 });
 
 test("a workflow reacts to a company unless a rule about its sector is in the way, and says what else it asks", () => {

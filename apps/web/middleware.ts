@@ -16,6 +16,8 @@ const APP_PAGES = new Map([
   ["/workflows", "/app/workflows"],
   // Not a page: counts a workflow on the server's price data. Only answers POST.
   ["/workflows/run", "/app/workflows/run"],
+  // Not a page: the daily candles of one company. Only for those who may see prices.
+  ["/company/candles", "/app/company/candles"],
   // Not a page: why the signals of one led to no trade. Only answers POST.
   ["/workflows/skipped", "/app/workflows/skipped"],
   // Not a page: gives, saves and deletes the workflows of the account.

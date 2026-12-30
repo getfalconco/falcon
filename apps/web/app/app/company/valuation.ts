@@ -11,7 +11,6 @@ import { fullDate } from "../portfolio";
 import { closeOf, known as priced } from "../workflows/pack";
 import type { FilesPack } from "../workflows/pack-files";
 import { currencyOf, isOld, twelveMonths } from "./figures";
-import { upTo } from "./reach";
 
 export const BY = { profit: "netIncome", sales: "revenue", free: "freeCash" } as const;
 export type By = keyof typeof BY;
@@ -31,16 +30,16 @@ function sharesAt(f: Financials, splits: Splits, day: string, moment: number): n
   return inSharesOf(last, splits.days[splits.days.length - 1], splits, f.rows);
 }
 
-/** Why there is no valuation at all, in one sentence, or null when there can be one. */
+/** Why there is no valuation at all, in a few words, or null when there can be one. */
 export function whyNone(f: Financials | null, splits: Splits): string | null {
   const day = splits.days[splits.days.length - 1];
-  if (!f) return "Not known: Falcon has no reports of this company with figures in them.";
-  if (f.foreign) return "Not known: it reports as a foreign company, once a year, and its share in New York can stand for several of its own.";
-  if (f.kind === "fund") return "Not known: a fund is measured by what it holds, not by what it earns.";
-  if (isOld(f, day)) return "Not known: its last report is too old.";
-  if (currencyOf(f) !== "USD") return `Not known: it reports in ${currencyOf(f)}, and its price is in dollars.`;
-  if (known(f.rows, "shares", 0).length === 0) return "Not known: its reports give no single number of shares. That is so when a company has several kinds of them.";
-  if (sharesAt(f, splits, day, Infinity) === null) return "Not known: how many shares there are today is not sure, because of a split or an old count.";
+  if (!f) return "Not known, no reports with figures";
+  if (f.foreign) return "Not known, a foreign company";
+  if (f.kind === "fund") return "Not known, a fund";
+  if (isOld(f, day)) return "Not known, its last report is too old";
+  if (currencyOf(f) !== "USD") return `Not known, its reports are in ${currencyOf(f)}`;
+  if (known(f.rows, "shares", 0).length === 0) return "Not known, it has several kinds of shares";
+  if (sharesAt(f, splits, day, Infinity) === null) return "Not known, its number of shares is not sure, a split or an old count";
   return null;
 }
 
@@ -97,8 +96,7 @@ export function sectorsOf(pack: Pick<FilesPack, "sectors">, all: { place: number
   return Object.fromEntries([...by].filter(([sector]) => sector !== "Unknown").map(([sector, l]) => [sector, { profit: middle(l.profit), sales: middle(l.sales), free: middle(l.free) }]));
 }
 
-/** `upTo`: the report its twelve months end with, in words. */
-export type Valuation = { none: string } | { day: string; upTo: string; sector: string | null; rows: { by: By; now: Multiple; past: Past | null; sector: Middle | null }[] };
+export type Valuation = { none: string } | { rows: { by: By; now: Multiple; past: Past | null; sector: Middle | null }[] };
 
 /** What the page shows of it. A lender is only measured by its profit. */
 export function valuationOf(pack: FilesPack, place: number, f: Financials | null, sectors: Sectors | null): Valuation {
@@ -106,9 +104,9 @@ export function valuationOf(pack: FilesPack, place: number, f: Financials | null
   if (none) return { none };
   const last = pack.days.length - 1;
   const now = multiplesOn(pack, place, f!, last);
-  if (!now) return { none: `Not known: it has no close on ${fullDate(pack.days[last])}, the last day of the prices.` };
+  if (!now) return { none: `Not known, no close on ${fullDate(pack.days[last])}` };
   const past = pastOf(pack, place, f!);
   const sector = pack.sectors[place] === "Unknown" ? null : pack.sectors[place];
   const shown: By[] = f!.kind === "lender" ? ["profit"] : ["profit", "sales", "free"];
-  return { day: pack.days[last], upTo: upTo(f!, pack.closes[last])!, sector, rows: shown.map((by) => ({ by, now: now[by], past: past[by], sector: (sector ? sectors?.[sector]?.[by] : null) ?? null })) };
+  return { rows: shown.map((by) => ({ by, now: now[by], past: past[by], sector: (sector ? sectors?.[sector]?.[by] : null) ?? null })) };
 }

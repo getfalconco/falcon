@@ -1,113 +1,1341 @@
-/* One company's page. Its tables, chips and buttons are the portfolio's and the Data page's. */
-.head h1 {
+/* One company's page: panels like the Portfolio page's (overview.module.css), and what stands in them. */
+.company {
+  --navy: #263456;
+  --soft: #c9d3ea;
+  --quiet: #55554f;
+}
+
+.company button:focus-visible,
+.company a:focus-visible,
+.company [tabindex]:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+.company .first {
+  padding: 24px var(--side) 26px;
+}
+
+.head,
+.values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.head {
+  align-items: center;
+}
+
+.head > :first-child {
+  min-width: 0;
+}
+
+.company .head h1 {
+  color: var(--text);
+  font-size: 27px;
+  font-weight: 500;
+  letter-spacing: -0.028em;
+  line-height: 34px;
+  overflow-wrap: anywhere;
+}
+
+.head h1 span {
+  color: #85857f;
+}
+
+.head p {
+  margin-top: 2px;
+  color: var(--label);
+  font-size: 15px;
+  line-height: 21px;
+}
+
+/* Follow and Order: the words alone, in the size that a finger needs. */
+.buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.head .buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: auto;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(20, 20, 20, 0.16);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.head .buttons button:hover {
+  background: #f6f6f3;
+}
+
+.head .buttons > button {
+  background: #1c1c1c;
+  box-shadow: none;
+  color: #ffffff;
+}
+
+.head .buttons > button:hover {
+  background: #333333;
+}
+
+/* Where the button says what went wrong. Empty it takes no room. */
+.head .buttons > span > :empty {
+  position: absolute;
+}
+
+.head .buttons button::after,
+.head .buttons button svg,
+.head .buttons button [data-hidden] {
+  display: none;
+}
+
+/* The last close, the forecast and what stands out */
+.values {
+  gap: 16px 56px;
+  margin-top: 18px;
+}
+
+.values > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 52px;
+}
+
+.big {
+  font-size: 46px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 52px;
+}
+
+.big span {
+  color: #8e8e88;
+}
+
+.big[data-way="up"],
+.big[data-way="up"] span,
+.middle [data-way="up"] {
+  color: var(--gain);
+}
+
+.big[data-way="down"],
+.big[data-way="down"] span,
+.middle [data-way="down"] {
+  color: var(--loss);
+}
+
+.big.no {
+  color: #8e8e88;
+  font-size: 27px;
+  letter-spacing: -0.028em;
+}
+
+.under {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-top: 8px;
+  color: var(--label);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.under b,
+.under strong {
+  font-weight: 500;
+}
+
+.under strong {
+  color: var(--text);
+}
+
+.under i {
+  font-style: normal;
+}
+
+.out {
+  flex: 0 1 520px;
+  margin-top: 2px;
+  color: var(--label);
+  font-size: 21px;
+  letter-spacing: -0.012em;
+  line-height: 31px;
+  text-wrap: pretty;
+}
+
+.out > :first-child {
+  color: var(--text);
+}
+
+/* The chart: which one, its tools and its range */
+.controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-top: 20px;
 }
 
-/* Wider lines are hard to read, and the charts gain nothing. */
+.kinds,
+.ranges,
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.kinds {
+  padding: 3px;
+  border-radius: 999px;
+  background: #f0f0ec;
+}
+
+.ranges {
+  gap: 2px;
+}
+
+.controls button {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  color: #62625d;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.controls button:hover {
+  background: #f4f4f1;
+}
+
+.controls button[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.kinds button[aria-pressed="true"] {
+  background: #ffffff;
+}
+
+.ranges button[aria-pressed="true"] {
+  background: #f0f0ec;
+}
+
+.controls button:disabled {
+  background: none;
+  color: #a9a9a3;
+  cursor: var(--cursor-unavailable);
+}
+
+.tools {
+  gap: 6px;
+  margin-right: auto;
+}
+
+.controls .tools button {
+  gap: 8px;
+  height: 38px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.controls .tools button:hover:not(:disabled) {
+  background: #f6f6f3;
+}
+
+.tools i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1.5px #a9a9a3;
+}
+
+.tools [aria-pressed="true"] i {
+  box-shadow: none;
+}
+
+.tools [aria-pressed="true"][data-tool="a50"] i {
+  background: var(--navy);
+}
+
+.tools [aria-pressed="true"][data-tool="a200"] i {
+  background: #93a6d3;
+}
+
+.tools [aria-pressed="true"][data-tool="volume"] i {
+  background: #9fb8a5;
+}
+
+.tools [aria-pressed="true"][data-tool="rsi"] i {
+  background: #1c1c1c;
+}
+
+/* The drawing, with its scale on the right */
+.plot {
+  display: flex;
+  margin-top: 18px;
+}
+
+.plot[data-technical] {
+  margin-top: 12px;
+}
+
+.plot > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.plot path {
+  fill: none;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.levels {
+  position: relative;
+  flex: none;
+  align-self: flex-end;
+  margin-bottom: 30px;
+  color: var(--label);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.levels span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.dates {
+  position: relative;
+  height: 30px;
+  color: var(--label);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.dates span {
+  position: absolute;
+  top: 10px;
+  transform: translateX(-50%);
+}
+
+.dates [data-place="first"] {
+  transform: none;
+}
+
+.dates [data-place="last"] {
+  right: 0;
+  left: auto !important;
+  transform: none;
+}
+
+.simple {
+  position: relative;
+  background: radial-gradient(#dadad4 1px, transparent 1px) -5px -5px / 12px 12px;
+}
+
+.simple svg {
+  overflow: hidden;
+}
+
+.plot .line {
+  stroke: #1c1c1c;
+  stroke-width: 1.9;
+}
+
+.plot .way {
+  stroke: var(--text);
+  stroke-width: 2.6;
+}
+
+.plot .way[data-way="up"] {
+  stroke: var(--gain);
+}
+
+.plot .way[data-way="down"] {
+  stroke: var(--loss);
+}
+
+.plot .sides {
+  stroke: #8e8e88;
+  stroke-width: 1.3;
+  stroke-dasharray: 4 5;
+}
+
+/* A day with a filing. It is as large as a finger, its square is not. */
+.mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.mark span {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: #ffffff;
+  box-shadow:
+    inset 0 0 0 2px var(--navy),
+    0 0 0 4px #ffffff;
+}
+
+.mark[data-own] span,
+.mark[aria-expanded="true"] span {
+  background: var(--navy);
+}
+
+.mark[aria-expanded="true"] span {
+  width: 15px;
+  height: 15px;
+}
+
+.company .mark:focus-visible {
+  outline-offset: -8px;
+}
+
+.point {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--text);
+  box-shadow: 0 0 0 4px #ffffff;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.point[data-size="now"] {
+  width: 13px;
+  height: 13px;
+}
+
+.point[data-size="aim"] {
+  width: 15px;
+  height: 15px;
+}
+
+.point[data-way="up"] {
+  background: var(--gain);
+}
+
+.point[data-way="down"] {
+  background: var(--loss);
+}
+
+.soon,
+.aim,
+.side {
+  position: absolute;
+  background: #ffffff;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.soon {
+  padding: 0 4px;
+  color: var(--label);
+  transform: translate(-50%, 14px);
+}
+
+.soon[data-over] {
+  transform: translate(-50%, -34px);
+}
+
+.soon b,
+.side b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.aim,
+.side {
+  right: 0;
+  padding-left: 5px;
+}
+
+.side {
+  color: var(--label);
+}
+
+.aim {
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 24px;
+}
+
+.aim[data-way="up"] {
+  color: var(--gain);
+}
+
+.aim[data-way="down"] {
+  color: var(--loss);
+}
+
+.stem {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  border-left: 1px solid var(--navy);
+  pointer-events: none;
+}
+
+.card {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  box-sizing: border-box;
+  width: 268px;
+  max-height: calc(100% - 12px);
+  padding: 14px 16px 12px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(20, 20, 20, 0.08),
+    0 18px 34px -18px rgba(20, 20, 20, 0.35);
+  transform: translateX(12px);
+}
+
+.card[data-side="left"] {
+  transform: translateX(calc(-100% - 12px));
+}
+
+.card > p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--label);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+
+.card > p b {
+  font-weight: 500;
+}
+
+.card h3 {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 22px;
+}
+
+.card li + li {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--row-line);
+}
+
+.card li p {
+  margin-top: 4px;
+  color: var(--quiet);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.card .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.close {
+  float: right;
+  min-height: 32px;
+  margin-top: -32px;
+  color: var(--label);
+  font-size: 14px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.link,
+.toFiling {
+  font-size: 14px;
+  line-height: 20px;
+  text-decoration: underline;
+  text-decoration-color: rgba(20, 20, 20, 0.28);
+  text-underline-offset: 3px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.link:hover,
+.toFiling:hover {
+  text-decoration-color: currentColor;
+}
+
+.toFiling {
+  font-size: inherit;
+}
+
+/* The technical chart */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  min-height: 34px;
+  color: var(--label);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+
+.facts b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.facts i {
+  font-style: normal;
+}
+
+/* What happened on that day never makes the line higher, or the chart would jump under the pointer. */
+.facts [data-words] {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.facts i:not([class]) {
+  color: var(--text);
+}
+
+.candles {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.candles .grid {
+  stroke: #ebebe6;
+}
+
+.candles .volumeUp,
+.candles .volumeDown {
+  fill-opacity: 0.34;
+}
+
+.candles .bodyUp,
+.candles .volumeUp {
+  fill: var(--gain-line);
+}
+
+.candles .bodyDown,
+.candles .volumeDown {
+  fill: var(--loss-line);
+}
+
+.candles .wickUp {
+  stroke: var(--gain-line);
+  stroke-width: 1.2;
+}
+
+.candles .wickDown {
+  stroke: var(--loss-line);
+  stroke-width: 1.2;
+}
+
+.candles .a50 {
+  stroke: var(--navy);
+  stroke-width: 2;
+}
+
+.candles .a200 {
+  stroke: #93a6d3;
+  stroke-width: 2;
+}
+
+.candles .band {
+  fill: #f3f4f8;
+}
+
+.candles .edges {
+  stroke: #b4b4ae;
+  stroke-dasharray: 3 4;
+}
+
+.candles .rsi {
+  stroke: #1c1c1c;
+  stroke-width: 1.5;
+}
+
+.lane {
+  position: absolute;
+  left: 0;
+  padding: 1px 6px 1px 0;
+  background: #ffffff;
+  color: var(--label);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+.flag {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  border-radius: 3px;
+  background: #ffffff;
+  box-shadow:
+    inset 0 0 0 2px var(--navy),
+    0 0 0 3px #ffffff;
+}
+
+.flag[data-own] {
+  background: var(--navy);
+}
+
+.cross {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed #8e8e88;
+  pointer-events: none;
+}
+
+/* While the candles are read, and when there are none: as high as the chart. */
+.waiting,
+.nothing {
+  display: grid;
+  place-items: center;
+  height: 604px;
+  margin-top: 12px;
+  color: var(--label);
+}
+
+.waiting {
+  border-radius: 8px;
+  background: #f6f6f3;
+}
+
+/* A table */
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: var(--least);
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  box-sizing: border-box;
+  height: 48px;
+  padding: 12px 8px 12px 0;
+  border-bottom: 1px solid var(--row-line);
+  font-weight: 400;
+  text-align: left;
+}
+
+.table th {
+  color: var(--label);
+}
+
+.table thead th {
+  height: auto;
+  padding-top: 0;
+  font-size: 13px;
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.table .right {
+  text-align: right;
+}
+
+.table small {
+  margin-left: 8px;
+  font-size: 13px;
+}
+
+.unknown {
+  color: var(--label);
+}
+
+/* The forecast */
+.company .forecast {
+  padding: 26px var(--side) 20px;
+}
+
+.company .forecast h2 {
+  font-size: 21px;
+  letter-spacing: -0.015em;
+  line-height: 28px;
+}
+
+.forecast .scroll {
+  margin-top: 14px;
+}
+
+.forecast thead th:nth-child(4) {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.table .middle {
+  font-weight: 500;
+}
+
+.table .sum > td {
+  height: 56px;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.record {
+  padding: 10px 0 4px;
+  color: var(--label);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The questions, and what opens under the last of them */
+.company .questions {
+  padding-block: 6px;
+}
+
+.question + .question {
+  border-top: 1px solid var(--row-line);
+}
+
+.company .questions h2 {
+  font-size: inherit;
+  letter-spacing: normal;
+}
+
+.question h2 > button,
+.question h2:not(:has(> button)),
+.fold h2 > button {
+  display: flex;
+  align-items: center;
+  gap: 6px 28px;
+  width: 100%;
+  min-height: 72px;
+  padding: 12px 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.question h2 > button,
+.fold h2 > button {
+  cursor: var(--cursor-pointing-hand);
+}
+
+.company .question h2 span {
+  margin: 0;
+  color: inherit;
+}
+
+.company .question h2 span:nth-of-type(1),
+.fold h2 > button {
+  flex: 0 1 250px;
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 26px;
+}
+
+.company .question h2 span:nth-of-type(2) {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--quiet);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+}
+
+.company .question h2 .picture {
+  flex: none;
+  width: 170px;
+  height: 40px;
+}
+
+.question h2:not(:has(> button)) {
+  padding-right: 48px;
+}
+
+.picture svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.soft {
+  fill: var(--soft);
+}
+
+.ink {
+  fill: var(--navy);
+}
+
+.rose {
+  fill: var(--gain-line);
+}
+
+.fell {
+  fill: var(--loss-line);
+}
+
+.question h2 > button > svg,
+.fold h2 > button > svg {
+  flex: none;
+  color: var(--label);
+}
+
+.question h2 > button[aria-expanded="true"] > svg,
+.fold h2 > button[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.fold h2 > button {
+  justify-content: space-between;
+}
+
+.question > div {
+  padding-bottom: 28px;
+}
+
+.columns,
+.moves {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.columns li {
+  min-width: 0;
+}
+
+.columns li > div {
+  position: relative;
+  max-width: 58px;
+  margin: 0 auto 6px;
+}
+
+.columns li > div > * {
+  position: absolute;
+  right: 0;
+  left: 0;
+}
+
+.columns small,
+.moves small {
+  font-size: inherit;
+}
+
+.columns li > span,
+.moves li > span:last-child {
+  color: var(--label);
+}
+
+.company [data-of="sales"],
+.company [data-of="past"] {
+  background: var(--soft);
+}
+
+.company [data-of="profit"],
+.company [data-of="now"] {
+  background: var(--navy);
+}
+
+.company [data-of="loss"] {
+  background: var(--loss-line);
+}
+
+.columns [data-of="sales"],
+.columns [data-of="loss"],
+.columns [data-alone],
+.columns [data-over] {
+  border-radius: 4px;
+}
+
+.columns [data-of="profit"]:not([data-alone], [data-over]) {
+  border-radius: 0 0 4px 4px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 22px;
+  margin-top: 18px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 8px;
+  border-radius: 3px;
+}
+
+.legend .link {
+  padding-block: 6px;
+  margin-left: auto;
+}
+
+/* Three ratios: today, its own past and the middle of its sector */
+.ratios {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding-top: 6px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+}
+
+.ratios li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 28px;
+}
+
+.ratios li > :first-child {
+  flex: 0 0 250px;
+}
+
+.ratios li > :last-child {
+  flex: 0 0 190px;
+  margin-left: auto;
+  color: var(--label);
+  text-align: right;
+}
+
+.ratios b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.track {
+  position: relative;
+  flex: 1 1 240px;
+  height: 34px;
+}
+
+.track::before {
+  position: absolute;
+  top: 9px;
+  right: 0;
+  left: 0;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--row-line);
+  content: "";
+}
+
+.track > * {
+  position: absolute;
+}
+
+.track [data-of="past"] {
+  top: 9px;
+  height: 6px;
+  border-radius: 2px;
+}
+
+.track [data-of="now"] {
+  top: 5px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 3px;
+}
+
+.track [data-of="sector"] {
+  top: 3px;
+  height: 18px;
+  border-left: 2px solid var(--text);
+}
+
+.track > span {
+  top: 18px;
+  padding: 0 7px;
+  color: var(--label);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* The moves after its results */
+.moves {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.moves li > span:first-child {
+  position: relative;
+  display: block;
+  height: 150px;
+  margin-bottom: 6px;
+}
+
+.moves li > span:first-child::before {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  border-top: 1px solid #d5d5cf;
+  content: "";
+}
+
+.moves i {
+  position: absolute;
+  left: 50%;
+  width: min(38px, 100%);
+  border-radius: 4px;
+  background: var(--gain-line);
+  transform: translateX(-50%);
+}
+
+.moves i[data-way="down"] {
+  background: var(--loss-line);
+}
+
+.moves b {
+  position: absolute;
+  right: -5px;
+  left: -5px;
+  font-weight: 400;
+}
+
+.all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  text-decoration: underline;
+  text-decoration-color: rgba(20, 20, 20, 0.28);
+  text-underline-offset: 3px;
+  cursor: var(--cursor-pointing-hand);
+}
+
+.all:hover {
+  text-decoration-color: currentColor;
+}
+
+/* All events and figures */
+.part {
+  padding: 22px 0;
+  border-top: 1px solid var(--row-line);
+  outline: none;
+}
+
+.company .part h3 {
+  margin-bottom: 12px;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 23px;
+}
+
+.pairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 36px;
+  margin-bottom: 18px;
+}
+
+.pairs dt {
+  color: var(--label);
+  font-size: 13px;
+}
+
+.pairs dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.yours li + li {
+  margin-top: 6px;
+}
+
+.yours .link {
+  font-size: inherit;
+}
+
+/* The switch above the figures is as wide as its buttons. */
+.part [role="group"][aria-label="Periods"] {
+  width: fit-content;
+}
+
+/* One small chart for each figure, all over the same periods. */
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 36px;
+  margin: 16px 0 14px;
+  touch-action: pan-y;
+}
+
+.bars figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-bottom: 10px;
+  color: var(--label);
+  font-size: 13px;
+}
+
+.bars figcaption b {
+  color: var(--text);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.barPlot {
+  position: relative;
+  height: 124px;
+  margin-right: 56px;
+}
+
+.level {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--row-line);
+}
+
+.level[data-zero] {
+  border-top-color: #b4b4ae;
+}
+
+.level span {
+  position: absolute;
+  left: calc(100% + 8px);
+  color: var(--label);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.periods {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+/* The whole height of a period can be pointed at, not only its bar. */
+.periods > span {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: center;
+}
+
+.periods > span[data-on] {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.periods i {
+  position: absolute;
+  width: min(24px, 100% - 4px);
+  border-radius: 3px;
+  background: var(--navy);
+  pointer-events: none;
+}
+
+.periods i[data-worked],
+.key i[data-worked] {
+  background: repeating-linear-gradient(135deg, var(--navy) 0 2px, var(--soft) 2px 5px);
+}
+
+.barEnds {
+  display: flex;
+  justify-content: space-between;
+  margin: 7px 56px 0 0;
+  color: var(--label);
+  font-size: 12px;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 14px;
+  color: var(--label);
+  font-size: 13px;
+}
+
+.key span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.key i {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+/* The page of the projections (../projection) is made of these. */
 .page {
   max-width: 1120px;
   margin-inline: auto;
   padding: 20px 20px 36px;
-}
-
-.top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px 40px;
-}
-
-/* What it does, in SEC's words, and its sector. */
-.does {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  color: var(--label);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-
-.does b {
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.last {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 32px;
-}
-
-.last p {
-  display: flex;
-  flex-direction: column;
-}
-
-.last p b {
-  font-size: 27px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
-
-.last p span,
-.last dt {
-  color: var(--label);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.last p span {
-  max-width: 320px;
-}
-
-.last dl {
-  display: flex;
-  gap: 20px;
-}
-
-.last dd {
-  font-size: 13.5px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.out {
-  margin-top: 18px;
-  padding: 14px 16px;
-  border: 1px solid var(--control-line);
-  border-radius: 8px;
-  background: #ffffff;
-}
-
-.out h2 {
-  margin-bottom: 6px;
-  color: var(--label);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.out li {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.5;
-}
-
-.out li + li {
-  margin-top: 5px;
-  padding-top: 5px;
-  border-top: 1px solid var(--line);
 }
 
 .section {
@@ -121,76 +1349,6 @@
   font-weight: 600;
 }
 
-.part {
-  margin-top: 18px;
-}
-
-.part h3 {
-  margin-bottom: 8px;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* A sentence that tells what a table is about to show. */
-.say,
-.words {
-  max-width: 860px;
-  margin-bottom: 12px;
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.55;
-}
-
-.say b {
-  font-weight: 600;
-}
-
-.words p + p {
-  margin-top: 4px;
-}
-
-.words em {
-  color: var(--label);
-  font-style: normal;
-}
-
-.unknown {
-  color: var(--label);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.beside {
-  margin-left: 8px;
-  color: var(--label);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.forecast {
-  max-width: 860px;
-  margin-bottom: 14px;
-  padding: 11px 14px;
-  border: 1px solid var(--control-line);
-  border-radius: 6px;
-  background: #ffffff;
-  font-weight: 500;
-  line-height: 1.55;
-}
-
-.forecast b {
-  font-weight: 600;
-}
-
-.forecast p + p {
-  margin-top: 4px;
-  color: var(--label);
-  font-size: 12px;
-}
-
 .note {
   max-width: 860px;
   margin-top: 8px;
@@ -200,444 +1358,10 @@
   line-height: 1.5;
 }
 
-.section .all {
-  display: inline-flex;
-  margin-top: 10px;
-  cursor: var(--cursor-pointing-hand);
-}
-
-/* The switches above a chart are as wide as their buttons. */
-.page [role="group"][aria-label="Days shown"],
-.page [role="group"][aria-label="Periods"] {
-  width: fit-content;
-}
-
-.section .chart {
-  margin-top: 14px;
-}
-
-.all:focus-visible {
-  outline: 2px solid var(--muted);
-  outline-offset: 1px;
-}
-
-/* The chart: the prices stand in the room on the right, the days below. */
-.chart {
-  position: relative;
-  padding: 8px 56px 0 0;
-}
-
-.plot {
-  position: relative;
-  height: 240px;
-  touch-action: pan-y;
-}
-
-.plot[data-mark] {
-  cursor: var(--cursor-pointing-hand);
-}
-
-.plot:focus-visible {
-  outline: 2px solid var(--muted);
-  outline-offset: 4px;
-}
-
-.plot svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.plot .line,
-.plot .middle {
-  fill: none;
-  stroke: #3d3d3d;
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-}
-
-/* The projection: one navy, lighter where the range is wider. */
-.plot .middle {
-  stroke: #1e3a6b;
-  stroke-width: 2;
-}
-
-.most {
-  fill: #dde4ef;
-}
-
-.half {
-  fill: #a9b9d4;
-}
-
-.until {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-left: 1px solid rgba(30, 58, 107, 0.35);
-}
-
-.level {
-  position: absolute;
-  right: 0;
-  left: 0;
-  border-top: 1px solid rgba(0, 0, 0, 0.09);
-}
-
-.level span {
-  position: absolute;
-  left: calc(100% + 8px);
-  color: var(--label);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  line-height: 14px;
-  white-space: nowrap;
-  transform: translateY(-50%);
-}
-
-.dot,
-.here {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #2f6db0;
-  box-shadow: 0 0 0 1.5px var(--page);
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-}
-
-.dot[data-on] {
-  width: 11px;
-  height: 11px;
-}
-
-.here {
-  background: #3d3d3d;
-}
-
-.cross {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: rgba(0, 0, 0, 0.35);
-  pointer-events: none;
-}
-
-.tip {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 6px 9px;
-  border-radius: 5px;
-  background: #ffffff;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.08),
-    0 2px 8px rgba(0, 0, 0, 0.14);
-  color: var(--label);
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.tip b {
-  color: #262626;
-  font-weight: 600;
-}
-
-.event {
-  color: #262626;
-}
-
-.dates {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 10px;
-  color: var(--label);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* Under the fan: where it begins, and the two days that are projected. */
-.ends {
-  position: relative;
-  height: 16px;
-  margin-top: 8px;
-  color: var(--label);
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.ends span {
-  position: absolute;
-  transform: translateX(-50%);
-}
-
-.ends span:first-child {
-  left: 0;
-  transform: none;
-}
-
-.ends span:last-child {
-  right: 0;
-  transform: none;
-}
-
-.ends i {
-  font-style: normal;
-}
-
-.legend,
-.key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  color: var(--label);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.legend li,
-.key span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.legend i,
-.key i {
-  width: 14px;
-  height: 10px;
-  border-radius: 2px;
-}
-
-.legend [data-of="line"],
-.legend [data-of="middle"] {
-  height: 2px;
-  background: #3d3d3d;
-}
-
-.legend [data-of="middle"] {
-  background: #1e3a6b;
-}
-
-.legend [data-of="half"] {
-  background: #a9b9d4;
-}
-
-.legend [data-of="most"] {
-  background: #dde4ef;
-}
-
-.how {
-  max-width: 860px;
-  margin-top: 12px;
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1.55;
-}
-
-.how summary {
-  width: fit-content;
-  font-weight: 600;
-  cursor: var(--cursor-pointing-hand);
-}
-
-.how summary:focus-visible {
-  border-radius: 2px;
-  outline: 2px solid var(--muted);
-  outline-offset: 2px;
-}
-
-.how div {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-  color: #3a3a3a;
-}
-
-.how a,
-.yours a {
-  text-decoration: underline;
-  text-decoration-color: rgba(0, 0, 0, 0.3);
-  text-underline-offset: 3px;
-  cursor: var(--cursor-pointing-hand);
-}
-
-/* What was filed on a marked day, under the chart. */
-.filed {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 12px;
-  padding: 11px 12px 12px 14px;
-  border: 1px solid var(--control-line);
-  border-radius: 6px;
-  background: #ffffff;
-  font-weight: 500;
-  line-height: 1.5;
-}
-
-.filed li + li {
-  margin-top: 8px;
-}
-
-.filed b {
-  font-weight: 600;
-}
-
-.on {
-  margin-left: 8px;
-  color: var(--label);
-  font-size: 12px;
-}
-
-.filed button:disabled {
-  color: #9a9a9a;
-}
-
-/* One small chart for each figure, all over the same periods. */
-.charts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px 36px;
-  margin: 16px 0 14px;
-  touch-action: pan-y;
-}
-
-.charts:focus-visible {
-  outline: 2px solid var(--muted);
-  outline-offset: 6px;
-}
-
-.bars figcaption {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 8px;
-  margin-bottom: 10px;
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.bars figcaption b {
-  font-weight: 600;
-  font-size: 14.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.bars figcaption span {
-  color: var(--label);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.barPlot {
-  position: relative;
-  height: 124px;
-  margin-right: 56px;
-}
-
-.level[data-zero] {
-  border-top-color: rgba(0, 0, 0, 0.45);
-}
-
-.columns {
-  position: absolute;
-  inset: 0;
-  display: flex;
-}
-
-/* The whole height of a period can be pointed at, not only its bar. */
-.columns > span {
-  position: relative;
-  display: flex;
-  flex: 1;
-  justify-content: center;
-}
-
-.columns > span[data-on] {
-  background: rgba(0, 0, 0, 0.05);
-}
-
-.columns i {
-  position: absolute;
-  width: min(24px, 100% - 4px);
-  border-radius: 3px 3px 0 0;
-  background: #44689c;
-  pointer-events: none;
-}
-
-.columns i[data-below] {
-  border-radius: 0 0 3px 3px;
-}
-
-.columns i[data-worked],
-.key i[data-worked] {
-  background: repeating-linear-gradient(135deg, #44689c 0 2px, #c3d0e3 2px 5px);
-}
-
-.barEnds {
-  display: flex;
-  justify-content: space-between;
-  margin: 7px 56px 0 0;
-  color: var(--label);
-  font-size: 11.5px;
-}
-
-.key {
-  margin-bottom: 14px;
-}
-
-/* Nothing to show is one line, not a hole. */
-.page .none {
-  max-width: 860px;
-  padding: 12px 14px;
-  text-align: left;
-}
-
-.toFiling {
-  text-decoration: underline;
-  text-decoration-color: rgba(0, 0, 0, 0.22);
-  text-underline-offset: 3px;
-  cursor: var(--cursor-pointing-hand);
-}
-
-.toFiling:hover {
-  text-decoration-color: currentColor;
-}
-
-.yours {
-  max-width: 860px;
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.55;
-}
-
-.yours p + p,
-.yours ul {
-  margin-top: 6px;
-}
-
-.yours li + li {
-  margin-top: 4px;
-}
-
-.yours li span {
-  margin-left: 10px;
-  color: var(--label);
-  font-size: 12.5px;
+@media (max-width: 1100px) {
+  .soon:not([data-over]) {
+    transform: translate(-20%, 14px);
+  }
 }
 
 @media (max-width: 860px) {
@@ -646,18 +1370,146 @@
   }
 }
 
+@media (max-width: 700px) {
+  .dates [data-wide],
+  .simple .soon {
+    display: none;
+  }
+
+  .simple .card {
+    left: 0 !important;
+    transform: none;
+  }
+
+  .controls button {
+    height: 40px;
+  }
+
+  .facts {
+    align-content: flex-start;
+    min-height: 92px;
+  }
+
+  .facts [data-words] {
+    flex-basis: 100%;
+  }
+
+  /* The question over its answer and its picture */
+  .question h2 > button,
+  .question h2:not(:has(> button)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20px;
+    padding: 16px 0;
+  }
+
+  .company .question h2 span:nth-of-type(n + 2) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .question h2 > button > svg {
+    grid-area: 1 / 2;
+  }
+
+  .question .picture:empty {
+    display: none;
+  }
+
+  /* The first column over the others */
+  .scroll[data-stacked] .table {
+    display: block;
+    min-width: 0;
+    font-size: 13px;
+  }
+
+  .scroll[data-stacked] :is(thead, tbody) {
+    display: block;
+  }
+
+  .scroll[data-stacked] tr {
+    display: grid;
+    grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+    padding: 8px 0;
+    border-bottom: 1px solid var(--row-line);
+  }
+
+  .scroll[data-stacked] tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .scroll[data-stacked] :is(th, td) {
+    width: auto !important;
+    height: auto;
+    padding: 2px 4px 2px 0;
+    border: 0;
+  }
+
+  .scroll[data-stacked] tbody tr > :first-child {
+    grid-column: 1 / -1;
+    color: var(--label);
+  }
+
+  .scroll[data-stacked] thead th {
+    font-size: 12px;
+  }
+
+  .scroll[data-stacked] thead th:first-child {
+    display: none;
+  }
+
+  .scroll[data-stacked] .sum > td {
+    font-size: 15px;
+    letter-spacing: -0.03em;
+  }
+
+  .columns {
+    gap: 6px;
+  }
+
+  .columns small,
+  .moves small {
+    display: block;
+  }
+
+  .columns[data-many] {
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+  }
+
+  .columns[data-many] li:nth-last-child(n + 9) {
+    display: none;
+  }
+
+  .moves {
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .legend .link {
+    margin-left: 0;
+  }
+
+  .ratios li > :first-child {
+    flex: 1 1 auto;
+  }
+
+  .ratios li > :last-child {
+    order: 1;
+    flex: 0 1 auto;
+  }
+
+  .track > [data-side="left"] {
+    transform: translateX(-100%);
+  }
+
+  .ratios .track {
+    order: 2;
+    flex: 1 1 100%;
+  }
+}
+
 @media (max-width: 640px) {
   .page {
     padding-inline: 14px;
-  }
-
-  .last {
-    width: 100%;
-  }
-
-  .ends i,
-  .ends span:first-child {
-    display: none;
   }
 
   /* The tables are small: with two lines in a cell they fit without scrolling sideways. */
@@ -676,7 +1528,6 @@
 
   .section [aria-label$=" table"] table th,
   .section [aria-label$=" table"] table td,
-  .section [aria-label$=" table"] table .toFiling,
   .section [aria-label$=" table"] table span {
     white-space: normal;
   }
@@ -692,40 +1543,12 @@
     padding-left: 6px;
   }
 
-  .section [aria-label$=" table"] table .toFiling,
   .section [aria-label$=" table"] table td span {
     font-size: 11px;
-  }
-
-  .section [aria-label$=" table"] svg {
-    display: none;
   }
 
   .section [aria-label$=" table"] table td [class*="percentChip"] {
     min-width: 0;
     padding-inline: 3px;
-  }
-
-  /* Six columns: "SEC" says by itself what the last one is. */
-  .section [aria-label="Insider trades table"] th:last-child span {
-    font-size: 0;
-  }
-
-  .page .section .beside {
-    display: block;
-    margin-left: 0;
-  }
-
-  .ends span:nth-child(2) {
-    transform: translateX(-100%);
-  }
-
-  .yours li span {
-    display: block;
-    margin-left: 0;
-  }
-
-  .dates span:nth-child(even) {
-    display: none;
   }
 }

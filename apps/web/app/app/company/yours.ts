@@ -61,3 +61,16 @@ export function yoursOf(times: Time[], pack: Pick<Pack, "days" | "sectors">, cou
     on: on.length,
   };
 }
+
+/** The days on which the reader's workflows or the reader traded this company, for its chart: a day by itself, no number. */
+export function tradesIn(times: Time[], pack: Pick<Pack, "days">, { placed }: Pick<Together, "placed">, company: number): { day: string; text: string; href: string }[] {
+  return placed
+    .filter((p) => p.position.company === company)
+    .flatMap(({ time, position: { side, opened, closed } }) => {
+      const { hand, name, workflow } = times[time];
+      const who = hand ? "You" : name;
+      const href = hand ? "/decisions" : `/workflows?id=${encodeURIComponent(workflow)}`;
+      const [first, then] = side === -1 ? ["shorted", "bought back"] : ["bought", "sold"];
+      return [{ day: pack.days[opened], text: `${who} ${first}`, href }, ...(closed === null ? [] : [{ day: pack.days[closed], text: `${who} ${then}`, href }])];
+    });
+}

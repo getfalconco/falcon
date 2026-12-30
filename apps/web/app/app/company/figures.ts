@@ -12,7 +12,7 @@ export type Figures = {
   /** Oldest first, one for each quarter or year, also for those with nothing known. */
   quarters: Period[];
   years: Period[];
-  /** Why something is not there at all, in one sentence. */
+  /** Why something is not there at all, in a few words. */
   note: string | null;
 };
 
@@ -80,9 +80,9 @@ function table(f: Financials, months: 3 | 12, count: number): Period[] {
 }
 
 const NOTES = {
-  lender: "For banks, brokers and insurers Falcon shows only the net income: they have no sales and no free cash flow in this sense.",
-  fund: "A fund has no sales, so only its net income is shown.",
-  foreign: "Foreign companies report to SEC once a year, so there are no quarters.",
+  lender: "a bank or insurer, only its profit",
+  fund: "a fund, only its profit",
+  foreign: "a foreign company, once a year",
 };
 
 /** Null when nothing is known of it. */
@@ -90,5 +90,5 @@ export function figuresOf(f: Financials): Figures | null {
   const quarters = f.foreign ? [] : table(f, 3, QUARTERS);
   const years = table(f, 12, YEARS);
   if (quarters.length + years.length === 0) return null;
-  return { currency: currencyOf(f), quarters, years, note: f.kind === "company" ? (f.foreign ? NOTES.foreign : null) : `${NOTES[f.kind]}${f.foreign ? ` ${NOTES.foreign}` : ""}` };
+  return { currency: currencyOf(f), quarters, years, note: f.kind === "company" ? (f.foreign ? NOTES.foreign : null) : `${NOTES[f.kind]}${f.foreign ? `, ${NOTES.foreign}` : ""}` };
 }

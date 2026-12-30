@@ -50,5 +50,5 @@ export async function forecastFor(query: Query, cik: string, today: string): Pro
   if (!all.every((n): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0)) return null;
   return { locked: row.day, middle: all[0] as number, half: [all[1], all[2]] as [number, number], most: [all[3], all[4]] as [number, number] };
 }
-/** What was tested when these forecasts began: `ACCURACY_NOTE` in packages/data-jobs/src/forecast.ts, in plain words. */
-export const FORECAST_WARNING = "This forecast is barely tested: only on 77 results of December 2026. It says how large the move may be, never whether it goes up or down.";
+/** What was tested when these forecasts began: `ACCURACY_NOTE` in packages/data-jobs/src/forecast.ts. */
+export const FORECAST_TESTED = "tested on only 77 results";

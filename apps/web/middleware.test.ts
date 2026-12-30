@@ -210,7 +210,7 @@ test("admin host: 404 for everything", async () => {
 });
 
 test("app host: events, a company and the search need an account too, and the site does not have them", async () => {
-  const pages = ["/events?type=buyback&page=2", "/events/new?since=x", "/events/after?kind=buyback", "/company/BRK-B", "/search?q=a", "/search/list"];
+  const pages = ["/events?type=buyback&page=2", "/events/new?since=x", "/events/after?kind=buyback", "/company/BRK-B", "/company/candles?cik=1", "/search?q=a", "/search/list"];
   for (const path of pages) {
     assert.equal(await outcome(APP, path), `307 https://${APP}/sign-in?next=${encodeURIComponent(path)}`, path);
     assert.equal((await visit(APP, path, {}, "POST")).status, 401, path);
@@ -241,7 +241,7 @@ function everyAddress(dir = "app/app", at = ""): string[] {
 
 test("app host: every page and route is for the owner and the testers, and tells everybody else why", async () => {
   const all = everyAddress();
-  for (const path of ["/", "/data", "/events", "/events/new", "/events/after", "/company/AAPL", "/search", "/search/list", "/workflows", "/workflows/run", "/workflows/skipped", "/skipped", "/data/testers", "/data/testers/screenshot", "/feedback", "/follow", "/decisions", "/decisions/save", "/usage", "/problem", "/projection", "/first"]) assert.ok(all.includes(path), path);
+  for (const path of ["/", "/data", "/events", "/events/new", "/events/after", "/company/AAPL", "/company/candles", "/search", "/search/list", "/workflows", "/workflows/run", "/workflows/skipped", "/skipped", "/data/testers", "/data/testers/screenshot", "/feedback", "/follow", "/decisions", "/decisions/save", "/usage", "/problem", "/projection", "/first"]) assert.ok(all.includes(path), path);
   const stranger = { sub: "s", email: "stranger@example.com" };
   const shut = {
     stranger,

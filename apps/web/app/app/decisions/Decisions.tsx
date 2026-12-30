@@ -274,7 +274,7 @@ export default function Decisions({ shown, summary }: { shown: Shown[]; summary:
         <section className={styles.card}>
           <h2>No decision yet</h2>
           <p>
-            Open a company from the search at the top, or an event on the <Link href="/events">Events</Link> page, and press &quot;Buy or short&quot;. You write down why, and at the end you see whether your reason held.
+            Open a company from the search at the top, or an event on the <Link href="/events">Events</Link> page, and press &quot;Order&quot; there, &quot;Buy or short&quot; at an event. You write down why, and at the end you see whether your reason held.
           </p>
         </section>
       </div>

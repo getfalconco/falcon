@@ -4,8 +4,6 @@ import { money } from "../portfolio";
 
 /** Below a dollar two digits are not enough. */
 export const price = (n: number) => money(n, { decimals: n < 1 ? 4 : 2 });
-/** Nobody knows a range to a hundredth of a cent. */
-export const about = (n: number) => money(n, { decimals: n < 0.1 ? 4 : 2 });
 export const level = (n: number, step: number) => money(n, { decimals: Number.isInteger(step) ? 0 : step > 0.1 ? 2 : 4 });
 
 /** "Sep 2026", for a quarter and a year alike: many years do not end in December. */
@@ -32,3 +30,17 @@ export function barsOf(values: (number | null)[]): Bars | null {
     bars: values.map((v) => (v === null ? null : { top: Math.min(y(v), y(0)), height: Math.abs(y(v) - y(0)), below: v < 0 })),
   };
 }
+
+const UNITS = [[1e12, "trillion"], [1e9, "billion"], [1e6, "million"], [1e3, "thousand"]] as const;
+/** The unit in which numbers up to this size are read: [1e9, "billion"], or [1, ""]. */
+export const unitOf = (most: number): readonly [by: number, word: string] => UNITS.find(([by]) => Math.abs(most) >= by) ?? [1, ""];
+/** "$24.4 billion", "$245 thousand", "EUR 1.2 million" */
+export function amount(n: number, currency = "USD") {
+  // What rounds up to a thousand of a unit is one of the next.
+  const [by, word] = unitOf(Number(n.toPrecision(3)));
+  const shown = Math.abs(n) / by;
+  return `${n < 0 ? "-" : ""}${currency === "USD" ? "$" : `${currency} `}${shown.toLocaleString("en-US", { maximumFractionDigits: shown < 100 && by >= 1e6 ? 1 : 0 })}${word && ` ${word}`}`;
+}
+
+/** A price of the forecast, as its table counts them (../forecast): in whole dollars for a share from $50 on, in cents below. `close`: that of the day it starts from. */
+export const priceAt = (close: number) => (n: number) => money(n, { decimals: close >= 50 ? 0 : close < 1 ? 4 : 2 });

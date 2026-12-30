@@ -89,7 +89,8 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   account; closes on a company's page are read on the server only for those `maySeePrices` lets in.
 - `lib/auth/price-views.ts` is the one place that decides who gets what is worked out from prices: `FALCON_PRICE_VIEWS`
   is `owner` (default, also for an unknown value) or `testers`, only once Databento has allowed it. For anybody else it is
-  not in the answer. Portfolio and Workflows are outside of it by an earlier decision.
+  not in the answer. Portfolio and Workflows are outside of it by an earlier decision. `maySeeForecast` with `FALCON_FORECAST_VIEWS`
+  (the same two values) is for the Falcon Forecast, and only for those who may see prices too.
 - "After events like this one" (`app/app/after`): one workflow by the counting of `workflows/evidence.ts`, never a second
   way of counting. `kinds.ts` is the one table from Falcon's types to those with years of data; checks are in
   `research/after-events`.
@@ -98,8 +99,12 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
 - The company page (`app/app/company`): `load.ts` makes all data of it, components only draw. What is worked out from prices is one key, `prices`,
   read only with `maySeePrices`: for anybody else there is no key, no number and no word of it (`company.test.ts` looks at the whole page). A new
-  part from prices goes into that key. `stands-out.ts` has the rules of "What stands out" in one table with measured shares: good and bad must stay
-  about equally common. Unknown is never zero and breaks a row of quarters. Debt and cash come from `sheet.ts` alone. What the
+  part from prices goes into that key; the Falcon Forecast is the key `forecast` (`app/app/forecast/types.ts`), only a locked one, in the shares of today.
+  The order: head with two numbers, one chart (`Simple.tsx`, `Technical.tsx`), the forecast's table, four questions (`questions.tsx`), and everything
+  else behind "All events and figures" (`Fold.tsx`, `Everything.tsx`), which comes after the page and which `?events=all`, `?page=` and the ids in `PARTS` open.
+  The candles are read for one stock when the technical chart opens (`candles/route.ts`, 404 without `maySeePrices`) and brought to today's shares by the
+  pack's splits (`daily.ts`, with the averages and Wilder's RSI): no line may begin in the middle of the chart. No sentence there explains the page.
+  `stands-out.ts` has the rules of the two sentences in the head in one table with measured shares: good and bad must stay about equally common. Unknown is never zero and breaks a row of quarters. Debt and cash come from `sheet.ts` alone. What the
   browser draws with is in `bars.ts` and `chart-range.ts`: a client file must not import a value from `figures.ts` (it reads files).
 - First questions (`app/app/first`, over any page in an account's first days): each can be skipped. From the answers ONE ready
   workflow of a fixed table (`ready.ts`, results in `research/first-workflows`), only here and not on the Workflows page. Only

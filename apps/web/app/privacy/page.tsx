@@ -49,7 +49,7 @@ const PARTS: Part[] = [
     body: (
       <>
         <p>The app sets one kind of cookie: the one that keeps you signed in, until you sign out. While you reset a password there is a second one, for 15 minutes. This site, getfalcon.co, sets none.</p>
-        <p>The app also uses your browser&apos;s storage: for changes to a workflow that are not saved in your account yet, for older workflows that were only ever kept there, and to remember that you have seen the first screens.</p>
+        <p>The app also uses your browser&apos;s storage: for changes to a workflow that are not saved in your account yet, for older workflows that were only ever kept there, to remember that you have seen the first screens, and for how you set the chart of a company.</p>
       </>
     ),
   },
