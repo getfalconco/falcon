@@ -241,7 +241,10 @@ quarter counts at any trade) and in 6% of the rest.
 
 Tried and left out: the count against the balance sheet of the same report. Of 2,109 companies it was a quarter off at 32, nearly all of
 them companies whose count had also grown since the one before, or that hold their own shares. The age alone says little up to
-five months. What stays open: shares sold after the last count by a company that had not done so before.
+five months. What stays open: shares sold after the last count by a company that had
+not done so before, and a company on forms 10-Q whose traded paper stands for several ordinary shares. Only the words of the cover say that, and
+the file has none. The covers of all 3,850 companies with a number or a forecast were read once: 12 name such papers, at four each is one share,
+at five three or more, at three it is not said; none of the last eight had a forecast.
 
 ### Over all companies
 
