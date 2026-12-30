@@ -14,7 +14,7 @@ export function factsOf({ kind, size, wider, times, from, through, rows }: After
   const [least, most] = [Math.min(...costs), Math.max(...costs)].map((n) => share(n));
   const { name, note } = KINDS[kind] as { name: string; note?: string };
   return [
-    ["Happened", `${name}, ${plural(times, "time")} since ${fullDate(from)}`],
+    ["Past events", `${name}, ${plural(times, "time")} since ${fullDate(from)}`],
     ...(costs.length === 0 ? [["Cases", `${rows.find((r) => r.days === 20)!.cases}, too few`] as [string, string]] : []),
     ["Companies", size ? `Similar size, ${SIZES[size]} traded a day` : `All sizes, ${wider === "few" ? "too few of a similar size" : "its own not known"}`],
     ...(note ? [["Also in this count", note] as [string, string]] : []),

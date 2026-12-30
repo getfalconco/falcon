@@ -5,12 +5,12 @@ import { fullDate } from "../portfolio";
 import { HORIZONS, type Held, type Outcome } from "./read";
 
 const COLUMNS = [
-  { name: "Model", width: 190 },
+  { name: "Model", width: 150 },
   { name: "Weeks", width: 80 },
   { name: "Outcomes", width: 110 },
   { name: "In the 50% range", width: 150 },
   { name: "In the 80% range", width: 150 },
-  { name: "Left the market, last price", width: 200 },
+  { name: "Left, last price", width: 140 },
   { name: "Not known", width: 110 },
 ];
 
@@ -34,7 +34,7 @@ function Outcomes({ name, rows }: { name: string; rows: Outcome[] }) {
   return (
     <Table label={`After ${name}`} columns={COLUMNS}>
       {rows.map((o) => line(o.version, `Version ${o.version}`, o, o.in50, o.in80))}
-      {line("simple", "Last close, usual moves", most, most.simple50, most.simple80)}
+      {line("simple", "Usual moves", most, most.simple50, most.simple80)}
     </Table>
   );
 }

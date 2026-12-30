@@ -113,7 +113,7 @@ test("too few of its size: all sizes, and it says so; still too few: only their 
   assert.deepEqual([wide.size, wide.wider, wide.times], [null, "few", 130]);
   const facts = (data: After) => Object.fromEntries(factsOf(data));
   assert.equal(facts(wide).Companies, "All sizes, too few of a similar size");
-  assert.equal(facts(wide).Happened, "Buyback, 130 times since Jan 2, 2026");
+  assert.equal(facts(wide)["Past events"], "Buyback, 130 times since Jan 2, 2026");
   const unknown = await countAfter("buyback", -1, last, pack);
   assert.deepEqual([unknown.size, unknown.wider, facts(unknown).Companies], [null, "unknown", "All sizes, its own not known"]);
   const few = await countAfter("bought", 0, last, pack);
