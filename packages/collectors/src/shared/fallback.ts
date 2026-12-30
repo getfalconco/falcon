@@ -97,8 +97,8 @@ export class ClaudeOrFree {
   }
 }
 
-/** The fallback of a run, or null without OPENROUTER_API_KEY. */
+/** The fallback of a run, or null without OPENROUTER_API_KEY (or _2, the key for when the first is refused). */
 export function claudeOrFree(env: Env, guard: SpendGuard, log?: (line: string) => void, opts?: FreeModelOptions): ClaudeOrFree | null {
-  const key = envValue(env, "OPENROUTER_API_KEY");
-  return key ? new ClaudeOrFree(new FreeModelClient(key, freeModels(env), guard, opts), log, opts?.now) : null;
+  const keys = [...new Set([envValue(env, "OPENROUTER_API_KEY"), envValue(env, "OPENROUTER_API_KEY_2")])].filter((k): k is string => Boolean(k));
+  return keys.length ? new ClaudeOrFree(new FreeModelClient(keys, freeModels(env), guard, { log, ...opts }), log, opts?.now) : null;
 }

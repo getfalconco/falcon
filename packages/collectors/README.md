@@ -147,6 +147,10 @@ changes. The code is `src/shared/fallback.ts` (when) and
   bought 10 credits), kept by the code. When the day's are used up and Claude is
   still away, the run stops and names both. What was not done is taken by a
   later run.
+- **A second key:** `OPENROUTER_API_KEY_2` takes over for the rest of the run
+  when the first is refused (401) or out of credit (402). Not when the day's
+  requests are used up: OpenRouter's terms (section 7) forbid getting around
+  its limits with another account.
 - **These rows are not Claude's.** They pass the same validation, which checks
   form, numbers and quotes, not judgment. Each has `"service": "openrouter"`,
   the exact `model` and the `host` that ran it (rows without `service` are
