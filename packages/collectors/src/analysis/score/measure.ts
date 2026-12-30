@@ -49,6 +49,9 @@ export type OutcomeRow = {
   abnormalReturn: number | null;
   status: OutcomeStatus;
   priceSource: string;
+  /** Only when a free model, not Claude, wrote the label (ClassificationRecord). */
+  service?: "openrouter";
+  model?: string;
 };
 
 export const PRICE_SOURCE = "EQUS.SUMMARY daily+splits; etf yahoo split-adjusted";
@@ -215,6 +218,7 @@ export function measureLabels(
   return labels.flatMap((l) => {
     const s = byId.get(l.storyId);
     if (!s || l.status !== "ok" || !l.label) return [];
-    return measureClassification({ ...prices, storyId: l.storyId, measureAt: measureAt(s), affected: l.label.affected, sectorOf });
+    const rows = measureClassification({ ...prices, storyId: l.storyId, measureAt: measureAt(s), affected: l.label.affected, sectorOf });
+    return l.service ? rows.map((r) => ({ ...r, service: l.service, model: l.model })) : rows;
   });
 }

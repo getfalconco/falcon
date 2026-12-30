@@ -15,6 +15,7 @@ import fs from "node:fs";
 import { anthropicClient, worstCaseUsd } from "../../shared/anthropic.ts";
 import { dataPath } from "../../shared/data.ts";
 import { requireEnv, type Env } from "../../shared/env.ts";
+import { NoServiceError, claudeOrFree } from "../../shared/fallback.ts";
 import { BudgetError, SpendGuard } from "../../shared/spend.ts";
 import { buildStories, EXACT_WINDOW_H, measureAt, prefilterRule, primaryTicker, type KnownStory, type PrefilterCounts, type SourceRow, type Story } from "./stories.ts";
 import { indexNames, loadGraph, storyContext, type GraphIndex, type NameIndex, type StoryContext } from "./context.ts";
@@ -129,9 +130,12 @@ export type Highs = Record<string, string>;
 /**
  * The impact rule (impact-rule.ts) as a step after each label. `highs` grows
  * with every high it keeps, so a later story about the same company and
- * reaction day is a repeat.
+ * reaction day is a repeat. A high from a free model counts only against
+ * other free models' labels: it must not lower one of Claude's, now or when
+ * the story is labeled again.
  */
 export function impactRuleAdjuster(earnings: ReadonlyMap<string, readonly EarningsReport[]>, highs: Highs, capOf: ReadonlyMap<string, number> = marketCaps()): (s: Story, rec: ClassificationRecord) => ClassificationRecord {
+  const freeHighs: Highs = {};
   return (s, rec) => {
     if (rec.status !== "ok" || !rec.label) return rec;
     const label = rec.label;
@@ -140,8 +144,8 @@ export function impactRuleAdjuster(earnings: ReadonlyMap<string, readonly Earnin
     const reactionDay = reactionDayOf(at);
     const key = `${primary}|${reactionDay}`;
     const reports = primary ? [...(earnings.get(primary) ?? []), ...(primary.includes(".") ? earnings.get(primary.replace(/\./g, "-")) ?? [] : [])] : [];
-    const r = ruleImpact({ impact: label.impact, eventType: label.event_type, confidence: label.confidence, primary, marketCapUsdBn: primary ? (capOf.get(primary) ?? null) : null, reports, reactionDay, earlierHigh: (highs[key] ?? "9") <= at });
-    if (r.impact === "high") highs[key] = at;
+    const r = ruleImpact({ impact: label.impact, eventType: label.event_type, confidence: label.confidence, primary, marketCapUsdBn: primary ? (capOf.get(primary) ?? null) : null, reports, reactionDay, earlierHigh: (highs[key] ?? "9") <= at || (rec.service !== undefined && (freeHighs[key] ?? "9") <= at) });
+    if (r.impact === "high") (rec.service ? freeHighs : highs)[key] = at;
     return { ...rec, promptVersion: RULED_PROMPT_VERSION, label: { ...label, impact: r.impact }, modelImpact: label.impact, impactRule: impactRuleNote(r.reason) };
   };
 }
@@ -178,6 +182,15 @@ export async function classifyLive(stories: Story[], opts: LiveOptions): Promise
   let next = 0;
   let unanswered = 0;
   let halted: string | null = null;
+  const add = (u: Usage) => {
+    usage = {
+      inputTokens: usage.inputTokens + u.inputTokens,
+      outputTokens: usage.outputTokens + u.outputTokens,
+      cacheReadTokens: usage.cacheReadTokens + u.cacheReadTokens,
+      cacheWriteTokens: usage.cacheWriteTokens + u.cacheWriteTokens,
+      costUsd: usage.costUsd + u.costUsd,
+    };
+  };
   const worker = async () => {
     for (;;) {
       if (halted) return;
@@ -188,18 +201,20 @@ export async function classifyLive(stories: Story[], opts: LiveOptions): Promise
       try {
         got = await classifyStory(s, { classifier: opts.classifier, universe: opts.universe.tickers, context: contextFor(s, opts.ctx) });
       } catch (err) {
+        if (err instanceof NoServiceError) {
+          unanswered++;
+          add((err as NoServiceError & { usage?: Usage }).usage ?? ZERO_USAGE);
+          if (!halted) log(`${s.id}: ${err.message}; ${err.stop ? "stopping" : "left for a later run"}`);
+          if (!err.stop) continue;
+          halted ??= err.stop;
+          return;
+        }
         if (!(err instanceof BudgetError)) throw err;
         if (!halted) log(`${s.id}: ${err.message}; stopping`);
         halted ??= "budget";
         return;
       }
-      usage = {
-        inputTokens: usage.inputTokens + got.usage.inputTokens,
-        outputTokens: usage.outputTokens + got.usage.outputTokens,
-        cacheReadTokens: usage.cacheReadTokens + got.usage.cacheReadTokens,
-        cacheWriteTokens: usage.cacheWriteTokens + got.usage.cacheWriteTokens,
-        costUsd: usage.costUsd + got.usage.costUsd,
-      };
+      add(got.usage);
       // No answer came back at all (rate limits, outages): not a label.
       if (got.status === "failed" && got.usage.inputTokens === 0 && got.usage.outputTokens === 0 && got.usage.cacheReadTokens === 0) {
         unanswered++;
@@ -231,13 +246,23 @@ export type ClassifyState = {
   highs: Highs;
 };
 
-export type PlanOptions = { universe: Universe; previous?: Partial<ClassifyState> | null; limit?: number; log?: Log };
+export type PlanOptions = {
+  universe: Universe;
+  previous?: Partial<ClassifyState> | null;
+  /** Only these stories, labeled before by a free model, again and by Claude alone. */
+  redo?: ReadonlySet<string>;
+  limit?: number;
+  log?: Log;
+};
 
 /** Stories, duplicates and the price of labeling them. Free. */
 export function planClassification(articles: readonly ArticleInput[], filings: readonly FilingInput[], opts: PlanOptions) {
-  const built = prepareStories(sourceRows(articles, filings), opts.previous?.known ?? [], opts.universe);
+  const { redo } = opts;
+  const built = prepareStories(sourceRows(articles, filings), (opts.previous?.known ?? []).filter((k) => !redo?.has(k.id)), opts.universe);
   opts.log?.(prefilterLine(built.counts));
-  const stories = built.stories.slice(0, opts.limit ?? Infinity);
+  const wanted = redo ? built.stories.filter((s) => redo.has(s.id)) : built.stories;
+  if (redo) opts.log?.(`${wanted.length} of ${redo.size} stories to label again are in the input`);
+  const stories = wanted.slice(0, opts.limit ?? Infinity);
   const ctx = contexts(opts.universe);
   return { ...built, stories, ctx, estimate: estimateClassification(stories, ctx) };
 }
@@ -255,11 +280,16 @@ export type ClassifyOptions = PlanOptions & {
   classifier?: (guard: SpendGuard) => Classifier;
 };
 
-/** Groups the rows into stories and labels each one. Paid: at most `maxUsd`. */
+/**
+ * Groups the rows into stories and labels each one. Paid: at most `maxUsd`.
+ * With OPENROUTER_API_KEY in `env`, a free model labels what Claude cannot be
+ * had for; `fallback` in the result counts those requests.
+ */
 export async function classifyNews(articles: readonly ArticleInput[], filings: readonly FilingInput[], opts: ClassifyOptions) {
   const guard = new SpendGuard(opts.maxUsd);
   const plan = planClassification(articles, filings, opts);
-  const classifier = opts.classifier ? opts.classifier(guard) : haikuClassifier(anthropicClient(requireEnv(opts.env, "ANTHROPIC_API_KEY"), 60_000), guard);
+  const fallback = opts.classifier || opts.redo ? null : claudeOrFree(opts.env, guard, opts.log);
+  const classifier = opts.classifier ? opts.classifier(guard) : haikuClassifier(anthropicClient(requireEnv(opts.env, "ANTHROPIC_API_KEY"), 60_000), guard, fallback);
   const highs: Highs = { ...opts.previous?.highs };
   const run = await classifyLive(plan.stories, {
     classifier,
@@ -275,10 +305,10 @@ export async function classifyNews(articles: readonly ArticleInput[], filings: r
   // Only labeled stories count as known: one the budget left out is a story again next time.
   const labeled = new Set(run.records.map((r) => r.storyId));
   const known: KnownStory[] = [
-    ...(opts.previous?.known ?? []),
+    ...(opts.previous?.known ?? []).filter((k) => !labeled.has(k.id)),
     ...plan.stories.filter((s) => labeled.has(s.id)).map((s) => ({ id: s.id, kind: s.kind, headline: s.headline, url: s.url, symbols: s.symbols, publishedAt: s.publishedAt })),
   ];
   const newest = Math.max(0, ...known.map((k) => Date.parse(k.publishedAt)));
   const next: ClassifyState = { known: known.filter((k) => newest - Date.parse(k.publishedAt) <= EXACT_WINDOW_H * 3_600_000), highs };
-  return { stories: plan.stories, links: plan.links, counts: plan.counts, estimate: plan.estimate, labels: run.records, usage: run.usage, costUsd: guard.spentUsd, stoppedBy: run.halted, next };
+  return { stories: plan.stories, links: plan.links, counts: plan.counts, estimate: plan.estimate, labels: run.records, usage: run.usage, costUsd: guard.spentUsd, stoppedBy: run.halted, fallback: fallback?.free.stats ?? null, next };
 }

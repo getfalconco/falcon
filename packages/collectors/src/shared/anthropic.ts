@@ -34,10 +34,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * One paid request inside the budget. Throws BudgetError before sending when
- * the worst case does not fit. Rate limits and server errors get two retries,
- * each reserved again.
+ * the worst case does not fit. Rate limits and server errors get `retries`
+ * more tries, each reserved again.
  */
-export async function withinBudget<T>(guard: SpendGuard, what: string, worstUsd: number, call: () => Promise<{ value: T; costUsd: number }>, waitMs = 1_000): Promise<T> {
+export async function withinBudget<T>(guard: SpendGuard, what: string, worstUsd: number, call: () => Promise<{ value: T; costUsd: number }>, waitMs = 1_000, retries = RETRIES): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     guard.reserve(worstUsd, what);
     try {
@@ -49,7 +49,7 @@ export async function withinBudget<T>(guard: SpendGuard, what: string, worstUsd:
       const status = (err as { status?: unknown } | null)?.status;
       if (typeof status !== "number") throw err;
       guard.release(worstUsd);
-      if ((status !== 429 && status < 500) || attempt >= RETRIES) throw err;
+      if ((status !== 429 && status < 500) || attempt >= retries) throw err;
       await sleep(waitMs * 2 ** attempt);
     }
   }

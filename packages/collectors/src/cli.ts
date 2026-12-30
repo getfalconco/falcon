@@ -36,7 +36,7 @@ import type { Listing as PriceListing } from "./sources/prices/listings.ts";
 import type { PriceRow } from "./sources/prices/types.ts";
 import { graphTickers, loadPitEdges, mergeUniverse } from "./sources/prices/universe.ts";
 import { collectShortInterest } from "./sources/short-interest/collect.ts";
-import type { ClassificationRecord } from "./analysis/classify/classify.ts";
+import { preferClaude, type ClassificationRecord } from "./analysis/classify/classify.ts";
 import { classifyNews, planClassification, type ClassifyState } from "./analysis/classify/run.ts";
 import type { Story } from "./analysis/classify/stories.ts";
 import type { EarningsReport } from "./analysis/classify/impact-rule.ts";
@@ -118,6 +118,14 @@ const byTicker = <T extends { ticker: string }>(rows: readonly T[]): Map<string,
   for (const r of rows) out.set(r.ticker, [...(out.get(r.ticker) ?? []), r]);
   return out;
 };
+
+/** The labels to work from, Claude's before a free model's, with a word about any that a free model wrote. */
+function labelsOf(input: Rows, log: (line: string) => void): ClassificationRecord[] {
+  const labels = preferClaude(input.of<ClassificationRecord>("label"));
+  const free = labels.filter((l) => l.service).length;
+  if (free) log(`${free} of ${labels.length} labels are a free model's, not Claude's (their rows have "service": "openrouter"); classify --redo-free labels those stories again with Claude`);
+  return labels;
+}
 
 export const COMMANDS: Record<string, Command> = {
   news: {
@@ -418,12 +426,13 @@ export const COMMANDS: Record<string, Command> = {
 
   classify: {
     what: "Groups articles and filings into stories and labels each one: impact, event type, affected companies (Claude Haiku)",
-    keys: "ANTHROPIC_API_KEY to spend (FINNHUB_API_KEY optional, narrows the ticker list)",
+    keys: "ANTHROPIC_API_KEY to spend (FINNHUB_API_KEY optional, narrows the ticker list; OPENROUTER_API_KEY optional, free models while Claude cannot be had)",
     paid: "Anthropic",
     flags: {
       in: INPUT("news and filings"),
       limit: { type: "string", help: "the first n stories" },
       "impact-rule": { type: "boolean", help: "apply the impact rule to each label (earnings dates come from calendar output in --in)" },
+      "redo-free": { type: "boolean", help: "only the stories --previous has a free model's label for, again, with Claude alone (--in: the same rows as then)" },
       "max-usd": MAX_USD,
       previous: PREVIOUS,
     },
@@ -433,7 +442,9 @@ export const COMMANDS: Record<string, Command> = {
       const filings = input.of<FilingRow>("filing");
       if (!articles.length && !filings.length) throw new UsageError("--in has no articles or filings");
       const limit = int(flags, "limit");
-      const plan = { universe: await loadUniverse(io.env), previous: previous.next<ClassifyState>(), log: io.log, ...(limit ? { limit } : {}) };
+      const redo = flags["redo-free"] ? new Set(preferClaude(previous.of<ClassificationRecord>("label")).filter((l) => l.service).map((l) => l.storyId)) : null;
+      if (redo && !redo.size) throw new UsageError("--previous has no label of a free model that Claude has not replaced");
+      const plan = { universe: await loadUniverse(io.env), previous: previous.next<ClassifyState>(), log: io.log, ...(redo ? { redo } : {}), ...(limit ? { limit } : {}) };
       if (maxUsd === null) {
         const { stories, estimate: e } = planClassification(articles, filings, plan);
         return `${stories.length} stories, ${e.toModel} for the model: about ${usd(e.expectedUsd)}, at most ${usd(e.worstUsd)} (${DRY})`;
@@ -447,7 +458,10 @@ export const COMMANDS: Record<string, Command> = {
       });
       for (const s of r.stories) io.row("story", s);
       io.row("next", r.next);
-      return `${r.labels.length} of ${r.stories.length} stories labeled, ${usd(r.costUsd)} spent${r.stoppedBy ? `; stopped: ${r.stoppedBy}` : ""}`;
+      const free = r.labels.filter((l) => l.service).length;
+      const f = r.fallback;
+      const byFree = f?.requests ? `; ${free} of them by free models instead of Claude (${Object.entries(f.byModel).map(([m, n]) => `${m} ${n}`).join(", ") || "none answered"}; ${f.requests} requests, ${f.rejected} answers failed validation, ${usd(f.costUsd)})` : "";
+      return `${r.labels.length} of ${r.stories.length} stories labeled, ${usd(r.costUsd)} spent${byFree}${r.stoppedBy ? `; stopped: ${r.stoppedBy}` : ""}`;
     },
   },
 
@@ -465,7 +479,7 @@ export const COMMANDS: Record<string, Command> = {
     },
     async run({ flags, previous, input, io }) {
       const maxUsd = budget(flags);
-      const labels = new Map(input.of<ClassificationRecord>("label").map((l) => [l.storyId, l.label]));
+      const labels = new Map(labelsOf(input, io.log).map((l) => [l.storyId, l.label]));
       const want = list(flags, "stories");
       const impacts = new Set<string>(list(flags, "impact") ?? ["high"]);
       const filings = input.of<FilingRow>("filing");
@@ -501,7 +515,7 @@ export const COMMANDS: Record<string, Command> = {
     async run({ input, io }) {
       const dotted = <T extends { ticker: string }>(rows: T[]): T[] => rows.map((r) => ({ ...r, ticker: r.ticker.replace(/-/g, ".") }));
       const bars = byTicker(dotted(input.of<PriceRow>("bar")));
-      const labels = input.of<ClassificationRecord>("label");
+      const labels = labelsOf(input, io.log);
       const days = [...bars.values()].flatMap((b) => b.map((x) => x.date)).sort();
       if (!labels.length || !days.length) throw new UsageError("--in needs the output of classify and of prices");
       const lastDate = days.at(-1)!;
