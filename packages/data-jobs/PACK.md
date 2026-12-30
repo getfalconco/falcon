@@ -24,7 +24,9 @@ The `daily` job builds it after every trading day from what is new and from what
 - The page: https://www.sec.gov/Archives/edgar/data/CIK/ACCESSION-WITHOUT-DASHES/ACCESSION-index.htm
 
 **insider.json**: columns by time, complete from `from` through `through`; a later day is unknown, not quiet.
-- `company`, `side` (0 bought, 1 sold), `value` (dollars, the sum of the filing's trades on that side), `role` (place in `roles`, the first that fits), `planned` (1: the filing is marked as a 10b5-1 plan), `accession`. One row per filing and side.
+- `company`, `side` (0 bought, 1 sold), `value` (dollars, the sum of the filing's trades on that side), `role` (place in `roles`, the first that fits), `planned` (1: the filing is marked as a 10b5-1 plan), `accession`, `person`. One row per filing and side.
+- `person` is a number that only tells which rows are about the same one: the owner with the row's role, by SEC's number. Of a filing of several people that was read one by one before December 30, 2026 it is the first of them.
+- `since`: by company, when the first filing about its shares by any of its people (Forms 3, 4 and 5, also without a purchase or sale; for the running quarter only Form 4) was known, or null. Before that nobody knows if its people report.
 - `at` is 22:00 New York on the filing day, the latest SEC takes these forms: the files have no time.
 - From SEC's quarterly files of Form 4, codes P and S; the filings of the running quarter are read one by one, by the same rules. In 104 filings of September read both ways, every row was the same but for cents that SEC's files round. P can also be a private purchase. A trade that several holders report counts once. Left out: corrections (4/A), Form 5, trades reported over 30 days late, other papers than the share, trades without a price or with one far from the market, and sums far above what is traded.
 - People at foreign companies did not have to report before 18 March 2026, and some still do not.

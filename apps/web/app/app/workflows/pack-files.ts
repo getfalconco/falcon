@@ -13,6 +13,7 @@ import type { DataState, Periods } from "./data";
 import { OLD_AFTER } from "./limits";
 import { EVENTS, ROLES, type EventType, type Offer, type Role } from "./model";
 import type { Ended, Filing, Pack, Report } from "./pack";
+import { isNumbers, NUMBERS, type NumbersFile } from "../numbers/file";
 import { kindOf } from "@/lib/alerts";
 import { tell } from "@/lib/report";
 import { packFolder } from "./pack-fetch";
@@ -39,7 +40,7 @@ type Filings = { built: string; from: string; through: string; types: string[]; 
 type Own = { built: string; from: string; through: string; company: number[]; at: number[] };
 type Extras = {
   /** What insiders bought and sold, one row for each filing and side. Its `at` is only the end of the day. */
-  insider: (Own & { side: number[]; value: number[]; role: number[]; roles: string[]; planned: number[]; accession: string[] }) | null;
+  insider: (Own & { side: number[]; value: number[]; role: number[]; roles: string[]; planned: number[]; accession: string[]; /** Both not in older packs. */ person?: number[]; since?: (number | null)[] }) | null;
   /** New (0) and increased (1) programs. `amount`: null when the size is not known. */
   buyback: (Own & { kind: number[]; amount: (number | null)[]; form: number[]; forms: string[]; accession: string[] }) | null;
   /** For each release the day the next one was expected on, a place in `sessions`, or -1. */
@@ -99,8 +100,9 @@ async function readOwn<K extends keyof Extras>(folder: string, m: Manifest, kind
     must(f.at.every((at, i) => i === 0 || at >= f.at[i - 1]) && f.company.every((c) => c >= 0 && c < m.companies.ticker.length), "order");
     must(isDate(f.from) && isDate(f.through) && f.from <= f.through, "period");
     if (kind === "insider") {
-      const { roles, role, side, value } = f as unknown as NonNullable<Extras["insider"]>;
+      const { roles, role, side, value, person, since } = f as unknown as NonNullable<Extras["insider"]>;
       must(role.every((r) => (ROLES as readonly string[]).includes(roles[r])) && side.every((s) => s === 0 || s === 1) && value.every((v) => v > 0), "trades");
+      must((!person || person.length === role.length) && (!since || since.length === m.companies.ticker.length), "people");
     }
     if (kind === "balance") {
       const { end, until, debt, cash, currency, currencies } = f as unknown as NonNullable<Extras["balance"]>;
@@ -121,6 +123,21 @@ async function readOwn<K extends keyof Extras>(folder: string, m: Manifest, kind
 async function readExtras(folder: string, m: Manifest): Promise<Extras> {
   const [insider, buyback, upcoming, balance] = await Promise.all([readOwn(folder, m, "insider"), readOwn(folder, m, "buyback"), readOwn(folder, m, "upcoming"), readOwn(folder, m, "balance")]);
   return { insider, buyback, upcoming, balance };
+}
+/** Null when there is none, when it belongs to another set or is not as described: then the page is without them. */
+async function readCounted(folder: string, m: Manifest): Promise<NumbersFile | null> {
+  const text = await readFile(path.join(folder, NUMBERS), "utf8").catch(() => null);
+  if (text === null) return null;
+  try {
+    const f = JSON.parse(text) as NumbersFile;
+    if (f.built !== m.built) return null;
+    must(isNumbers(f, m.companies.ticker.length), "numbers");
+    return f;
+  } catch (e) {
+    console.error(`${NUMBERS} cannot be used:`, e instanceof Error ? e.message : e);
+    await tell({ where: `Workflows, ${NUMBERS} cannot be used`, kind: kindOf(e) });
+    return null;
+  }
 }
 function periodsOf({ days }: Manifest, filings: Filings | null, extras: Extras): Periods {
   const all = [...(filings?.types ?? []).filter((t) => Object.hasOwn(EVENTS, t)).map((t) => [t, filings!] as const), ...EVENT_FILES.map((kind) => [kind, extras[kind]] as const)];
@@ -178,6 +195,8 @@ export type CompanyRecords = {
 };
 export type RealPack = Pack & { built: string };
 export type FilesPack = RealPack & {
+  /** What "The numbers" of a company's page are read from (../numbers), or null: they are counted after the rest of a pack is there. */
+  numbers?: NumbersFile | null;
   /** A company's place in the lists by its SEC number, or -1. */
   placeOf: (cik: string) => number;
   cikOf: (place: number) => string;
@@ -187,7 +206,7 @@ export type FilesPack = RealPack & {
 /** All of a set, or an error when it is not there or not as described. */
 export async function readPack(folder = PACK_FOLDER): Promise<FilesPack> {
   const m = await readManifest(folder);
-  const [bytes, filings, extras] = await Promise.all([readFile(path.join(folder, "prices.bin")), readFilings(folder, m), readExtras(folder, m)]);
+  const [bytes, filings, extras, numbers] = await Promise.all([readFile(path.join(folder, "prices.bin")), readFilings(folder, m), readExtras(folder, m), readCounted(folder, m)]);
   must(bytes.byteLength === m.cells * 16, "size of the prices");
   // A large file has a buffer of its own; a small one may share one and begin anywhere in it.
   const { buffer, byteOffset } = bytes.byteOffset % 4 === 0 ? bytes : new Uint8Array(bytes);
@@ -206,7 +225,7 @@ export async function readPack(folder = PACK_FOLDER): Promise<FilesPack> {
   const { insider, buyback, upcoming, balance } = extras;
   // Filings first, for they decide who comes first of several at one company at the same moment.
   insider?.company.forEach((company, i) => {
-    recorded.push({ type: "insider", company, at: insider.at[i] * 1000, about: { side: insider.side[i] === 0 ? "bought" : "sold", value: insider.value[i], role: ROLES.find((r) => r === insider.roles[insider.role[i]]), planned: insider.planned[i] === 1 } });
+    recorded.push({ type: "insider", company, at: insider.at[i] * 1000, about: { side: insider.side[i] === 0 ? "bought" : "sold", value: insider.value[i], role: ROLES.find((r) => r === insider.roles[insider.role[i]]), planned: insider.planned[i] === 1, ...(insider.person && { person: insider.person[i] }) } });
     places.push(i);
   });
   buyback?.company.forEach((company, i) => {
@@ -267,6 +286,8 @@ export async function readPack(folder = PACK_FOLDER): Promise<FilesPack> {
     periods: periodsOf(m, filings, extras),
     ...(balance && balance.through < m.days[m.days.length - 1] && { reportsThrough: balance.through }),
     ...(c.ended && { ended: c.ended }),
+    ...(insider?.since && { reportedSince: insider.since.map((s) => (s === null ? null : s * 1000)) }),
+    numbers,
     offer: offerOf(m, filings, extras),
     lot: (company, day) => lot(c.cik[company], day),
   };
@@ -302,7 +323,7 @@ export async function readState(folder = PACK_FOLDER, now = Date.now()): Promise
 /** Changes when a file does, or the folder. Throws when one of the first two files is not there. */
 const stampOf = async (folder: string) => {
   const at = (file: string) => stat(path.join(folder, file));
-  return folder + (await Promise.all([at("pack.json"), at("prices.bin"), ...["events", ...Object.keys(OWN)].map((f) => at(`${f}.json`).catch(() => null))])).map((s) => `${s?.mtimeMs} ${s?.size}`).join();
+  return folder + (await Promise.all([at("pack.json"), at("prices.bin"), ...[...["events", ...Object.keys(OWN)].map((f) => `${f}.json`), NUMBERS].map((f) => at(f).catch(() => null))])).map((s) => `${s?.mtimeMs} ${s?.size}`).join();
 };
 
 /** The folder with the newest set, for a reader of another file in it (lib/falcon/financials.ts). */

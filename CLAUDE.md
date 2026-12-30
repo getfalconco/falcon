@@ -98,6 +98,11 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/events/read.ts` names the columns of `falcon.events` that may be shown:
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
+- "The numbers" of a company (`app/app/numbers`): eight readings, their place among all stocks and what came after readings like it, only inside
+  the key `prices`. The `daily` job counts them once for all stocks (`packages/data-jobs/src/numbers.ts`) into `numbers.json` beside the pack; a page
+  only reads it with `numbersOf`, never counts, and shows nothing while it is missing. `count.ts` says what a case is; the trades and the similar
+  companies are those of the Workflows page. "ahead" or "behind" only by `clearOf`, corrected for all eight: never call anything else clear, also not
+  by a second look at the same data. After a change of a reading run `research/numbers/check.mts` again. A reading nobody can know is null, never zero.
 - The company page (`app/app/company`): `load.ts` makes all data of it, components only draw. What is worked out from prices is one key, `prices`,
   read only with `maySeePrices`: for anybody else there is no key, no number and no word of it (`company.test.ts` looks at the whole page). A new
   part from prices goes into that key. `stands-out.ts` has the rules of "What stands out" in one table with measured shares: good and bad must stay

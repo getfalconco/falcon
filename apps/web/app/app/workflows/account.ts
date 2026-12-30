@@ -330,3 +330,22 @@ export class Account {
     h.why = `Reached its ${reached} on ${fullDate(this.pack.days[day])}`;
   }
 }
+
+/**
+ * One trade by itself, in an account that has nothing else: the same rules, without asking if there is room for it. In
+ * whole shares of its day, so that a split later on does not decide if it was made. Null when it could not be made.
+ */
+export function alone(pack: Pack, company: number, day: number, box: TradeBox): Position | null {
+  if (cannotTrade(pack, company, day)) return null;
+  const account = new Account(pack, null, true);
+  const ask: Ask = { company, at: 0, box, event: null };
+  account.trade(day, [ask]);
+  const { position } = ask;
+  if (!position) return null;
+  account.settle(day);
+  for (let d = day + 1; d < pack.days.length && position.closed === null; d++) {
+    account.trade(d, []);
+    account.settle(d);
+  }
+  return position;
+}
