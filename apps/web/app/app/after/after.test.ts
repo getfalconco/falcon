@@ -192,6 +192,8 @@ test("the words: what was counted, after costs, against whom, and no promise", a
     }
   assert.equal(factsOf(DATA)[0][1], "Insiders sold, 1,234 times since Jul 1, 2024");
   assert.match(factsOf(DATA)[1][1], /^Similar size, /);
+  // The day up to which the filings of this kind are there. The prices can go on after it.
+  assert.deepEqual(factsOf(DATA).at(-1), ["Newest filings", "Dec 28, 2026"]);
 });
 
 test("with too few cases there is only their number, and no table", async () => {

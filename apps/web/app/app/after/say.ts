@@ -20,7 +20,7 @@ export function factsOf({ kind, size, wider, times, from, through, rows }: After
     ...(note ? [["Also in this count", note] as [string, string]] : []),
     ...(costs.length > 0 ? [["Costs taken off", least === most ? least : `${least} to ${most}`] as [string, string]] : []),
     ["Not counted", "Dividends, most companies that failed"],
-    ["Newest prices", fullDate(through)],
+    ["Newest filings", fullDate(through)],
   ];
 }
 
