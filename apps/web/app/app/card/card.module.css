@@ -7,6 +7,8 @@
   flex-direction: column;
   box-sizing: border-box;
   width: min(380px, 100%);
+  /* Always the same, however much there is in it: room for 8 holdings or 7 transactions, and the pages below them. */
+  height: 820px;
   padding: 6px var(--inset) 14px;
   border: 1px solid #dededa;
   border-radius: 12px;
@@ -52,6 +54,8 @@
 .panels {
   display: grid;
   flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
 }
 
 .panel {
@@ -266,11 +270,6 @@
   margin-top: 6px;
 }
 
-/* The last page is as high as the others. */
-.rows[data-pages] {
-  min-height: 200px;
-}
-
 .rows li {
   position: relative;
 }
@@ -380,6 +379,10 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin-top: 4px;
+  /* A long note below them takes its room from here, not from the card. */
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .ticket {

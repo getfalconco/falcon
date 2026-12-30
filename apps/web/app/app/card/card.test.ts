@@ -110,7 +110,8 @@ test("the card: the total, tabs that belong to their panels, no check mark on wh
   assert.match(text, /Cash \$98,000 AAA Works AAA \$1,100 SSS Works SSS Short \$900/);
   assert.match(text, /Buy After results Tomorrow at the open WWW Works WWW Sell After results 2w ago EEE Works EEE \+\$250 \$1,250/);
   assert.match(text, /EEE was sold a day later\. Page 1 of 2$/);
-  assert.equal(html.match(/aria-label="Done"/g)!.length, 4);
+  // The first page has room for seven: one waits, the others are done.
+  assert.equal(html.match(/aria-label="Done"/g)!.length, 6);
   assert.match(html, /role="img" aria-label="Cash 98.0%, AAA 1.1%, SSS 0.9%"/);
   for (const [, tab, panel] of html.matchAll(/role="tab" id="([^"]+)" aria-controls="([^"]+)"/g)) assert.ok(html.includes(`role="tabpanel" id="${panel}" aria-labelledby="${tab}"`));
   assert.equal(html.match(/role="tab" /g)!.length, 2);

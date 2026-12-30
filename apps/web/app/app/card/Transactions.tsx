@@ -15,7 +15,8 @@ import shared from "../portfolio.module.css";
 import css from "./card.module.css";
 import { SORTS, entriesOf, sorted, whenOf, type Entry, type Sort } from "./entries";
 
-const ON_A_PAGE = 5;
+/** As many as the card has room for (its height in card.module.css). */
+const ON_A_PAGE = 7;
 
 function Ticket({ entry, today, onOpen }: { entry: Entry; today: string; onOpen: (detail: Detail) => void }) {
   const { what, by, ticker, name, day, waits, amount, profit, detail } = entry;
