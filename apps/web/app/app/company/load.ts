@@ -41,8 +41,8 @@ export type CompanyData = {
   reach: { upTo: string | null; newer: string | null };
   /** `next`: the day its results are expected on. Null when the files cannot be read. */
   results: { next: string | null; releases: Release[] } | null;
-  /** From when on its forms 8-K are there, where results and buybacks come from. "none": a foreign company files others, or it is not in the files. */
-  filings: "all" | "since its listing" | "none";
+  /** From when on its forms 8-K are there, where results and buybacks come from. `since`: the first day of its prices, which need not be its first on the market. "none": a foreign company files others, or it is not in the files. */
+  filings: "all" | { since: string } | "none";
   /** Debt and cash. `through`: the last day whose reports were read, null when the files are not there. */
   sheet: { newest: Sheet | null; through: string | null };
   /** Null when the files cannot be read, "none" when the company is not in them. `from`: the first day they cover. */
@@ -137,8 +137,8 @@ export async function loadCompany({ ticker, today, prices, query, pack, financia
       facts: own ? pricedFacts(own, place, f, closes, releases) : undefined,
     };
   };
-  // Filings from before its first day on the market are not in the files.
-  const filings = !own || f?.foreign ? "none" : own.first[place] > 0 ? "since its listing" : "all";
+  // Filings from before its first price are not in the files.
+  const filings = !own || f?.foreign ? "none" : own.first[place] > 0 ? { since: own.days[own.first[place]] } : "all";
   const { shown, facts } = prices ? priced() : { shown: undefined, facts: undefined };
   const filed = own ? own.recorded.filter((e) => e.company === place && e.type !== "insider") : [];
   return {

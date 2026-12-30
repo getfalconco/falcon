@@ -335,7 +335,7 @@ test("results and buybacks come from forms 8-K: who files none of them, and who 
   assert.deepEqual(await parts(true, { pack: async () => pack(quiet), financials: abroad }), [unknown, unknown]);
   assert.deepEqual(await parts(false, { pack: async () => sealed(quiet), financials: abroad }), [undefined, unknown]);
   const young = async () => ({ ...market([{ first: LAST - 20, close }]), numbers: null }) as FilesPack;
-  assert.deepEqual(await parts(true, { pack: young, financials: async () => null }), ["No results filed since its listing", "None found since its listing, small ones are left out"]);
+  assert.deepEqual(await parts(true, { pack: young, financials: async () => null }), ["No results filed since Nov 26, 2026", "None found since Nov 26, 2026, small ones are left out"]);
   assert.deepEqual(await parts(true, { pack: async () => pack(quiet) }), ["No results filed since July 2024", "None found since Jul 1, 2024, small ones are left out"]);
   // A few of them do file one: then it is shown.
   assert.match(await render(await shownFor(true, { financials: abroad })), /Oct 29, 2026, \d\d:\d\d.*?\+7\.8%/s);
@@ -347,7 +347,7 @@ test("the first day of a stock: its close is there, without a change and without
     assert.deepEqual([data.prices!.last!.day, data.prices!.last!.close, data.prices!.last!.behind], ["2026-12-24", 12.34, null]);
     assert.equal(data.prices!.chart?.days.length ?? 1, days);
     const html = await render(data);
-    assert.match(html, /\$12<span>\.34<\/span>.*?Dec 24.*?not traded a year ago/s);
+    assert.match(html, /\$12<span>\.34<\/span>.*?Dec 24.*?<i>1 year not known<\/i>/s);
     assert.doesNotMatch(html, /No prices of this company|NaN|undefined/);
     assert.equal(/Kind of chart/.test(html), days === 2);
   }
@@ -432,7 +432,8 @@ test("the last close: its day, how far it is from earlier ones, and why a change
   const { day, close: last, behind, changes } = lastCloseOf(all(), DAYS[LAST]);
   assert.deepEqual([day, last, behind], ["2026-12-24", 53.31, null]);
   assert.deepEqual(changes.map((c) => [c.name, c.change!.toFixed(4)]), [["1 day", "0.2367"], ["1 year", "0.3328"]]);
-  assert.deepEqual(lastCloseOf(all(LAST - 60), DAYS[LAST]).changes[1], { name: "1 year", change: null, why: "not traded a year ago" });
+  // Prices that begin later than a year ago do not say that it was not on the market.
+  assert.deepEqual(lastCloseOf(all(LAST - 60), DAYS[LAST]).changes[1], { name: "1 year", change: null, why: "1 year not known" });
   assert.equal(lastCloseOf(all(0, [LAST - 100]), DAYS[LAST]).changes[1].why, "not known, split");
   assert.equal(lastCloseOf(all(0, [], LAST - 3), DAYS[LAST]).behind, "2026-12-24");
   // It did not trade for months around that day: an older close is not the one of a year ago, at the top and in what stands out.

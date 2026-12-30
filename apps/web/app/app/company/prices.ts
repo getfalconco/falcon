@@ -33,10 +33,10 @@ function yearBefore({ days, closes }: Closes): number {
   const at = days.findLastIndex((d, i) => d <= from && closes[i] !== null);
   return at >= 0 && Date.parse(from) - Date.parse(days[at]) <= NEAR ? at : -1;
 }
-/** From an earlier close to the last one, or why that is not known. */
-function changeSince({ closes, cuts }: Closes, at: number): number | string {
+/** From an earlier close to the last one, or why that is not known. Prices that begin later do not say that it was not traded before. */
+function changeSince({ days, closes, cuts }: Closes, at: number): number | string {
   const last = closes.length - 1;
-  if (at < 0) return "not traded a year ago";
+  if (at < 0) return days[0] <= monthsBefore(days[last], 12) ? "not traded a year ago" : "1 year not known";
   return cuts.some((c) => c > at && c <= last) ? "not known, split" : closes[last]! / closes[at]! - 1;
 }
 

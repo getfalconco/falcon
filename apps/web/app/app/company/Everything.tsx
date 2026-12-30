@@ -92,7 +92,7 @@ function Results({ releases, filings, moves, next }: { releases: NonNullable<Com
         </dl>
       )}
       {releases.length === 0 ? (
-        <Empty>{filings === "none" ? NOT_FILED : `No results filed since ${filings === "all" ? "July 2024" : "its listing"}`}</Empty>
+        <Empty>{filings === "none" ? NOT_FILED : `No results filed since ${filings === "all" ? "July 2024" : fullDate(filings.since)}`}</Empty>
       ) : (
         <Table
           label="Results"
@@ -128,7 +128,7 @@ const NOT_FILED = "Not known, no forms 8-K of this company";
 function Buybacks({ rows, filings, from, through }: { rows: CompanyRecords["buybacks"]; filings: CompanyData["filings"]; from: string; through: string | null }) {
   if (!through) return <Empty>{NOT_THERE}</Empty>;
   if (rows.length === 0 && filings === "none") return <Empty>{NOT_FILED}</Empty>;
-  if (rows.length === 0) return <Empty>None found since {filings === "all" ? fullDate(from) : "its listing"}, small ones are left out</Empty>;
+  if (rows.length === 0) return <Empty>None found since {fullDate(typeof filings === "object" ? filings.since : from)}, small ones are left out</Empty>;
   return (
     <>
       <Table
