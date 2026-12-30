@@ -19,6 +19,10 @@
  *
  *   ... pack [--out ../../apps/web/.data/workflows] [--full] [--prices-only]
  *
+ * It ends with the numbers of all stocks for the company pages. They can be counted again by themselves, from the files that are there:
+ *
+ *   ... numbers [--out ../../apps/web/.data/workflows]
+ *
  * This week's projections from that folder, for the page of a development server while their tables are not there (git-ignored, never read in production):
  *
  *   ... projection-file [--pack ../../apps/web/.data/workflows] [--out ../../apps/web/.data/projection/current.json]
@@ -50,6 +54,7 @@ import { runDaily, runEvents, type Deps } from "./jobs.ts";
 import { LOGINS, newLogin } from "./login.ts";
 import { buildPack, type Built } from "./pack.ts";
 import { keepCache, packStore, publishPack } from "./pack-store.ts";
+import { addNumbers } from "./numbers.ts";
 import { newestWeek } from "./projection-locks.ts";
 import { supabaseStore } from "./raw.ts";
 import { readRates } from "./treasury.ts";
@@ -72,7 +77,11 @@ async function main(): Promise<void> {
   if (values["env-file"]) loadEnvFile(values["env-file"]);
   const command = positionals[0] ?? "";
   const folder = path.resolve(values.out ?? path.join(import.meta.dirname, "../../../apps/web/.data/workflows"));
-  if (command === "pack") return void (await buildPack({ databaseUrl: need("FALCON_READER_DATABASE_URL"), out: folder, keepPrices: !values.full, pricesOnly: values["prices-only"], log }));
+  if (command === "pack") {
+    await buildPack({ databaseUrl: need("FALCON_READER_DATABASE_URL"), out: folder, keepPrices: !values.full, pricesOnly: values["prices-only"], log });
+    return void (await addNumbers(folder, log));
+  }
+  if (command === "numbers") return void (await addNumbers(folder, log));
   if (command === "projection-file") {
     const data = path.join(import.meta.dirname, "../../../apps/web/.data");
     const file = path.resolve(values.out ?? path.join(data, "projection/current.json"));
@@ -94,7 +103,7 @@ async function main(): Promise<void> {
     return log(`${kept.files} files of the financials sent, ${Math.round(kept.bytes / 1e6)} MB`);
   }
   const byHand = BY_HAND.includes(command);
-  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, pack-seed, financials, financials-seed, projection-file, ${BY_HAND.join(", ")}`);
+  if (!byHand && !["events", "daily", "check", "pack-seed"].includes(command)) throw new Error(`commands: events, daily, check, pack, numbers, pack-seed, financials, financials-seed, projection-file, ${BY_HAND.join(", ")}`);
 
   // Somebody is watching a command run by hand: its messages stay on the screen.
   const send = byHand || command === "check" || command === "pack-seed" ? async (text: string) => log(text) : discord(need("ALERTS_DISCORD_WEBHOOK_URL"));
@@ -142,7 +151,7 @@ async function main(): Promise<void> {
       if (values.quote) await priceGaps(new DatabentoClient({ apiKey: need("DATABENTO_API_KEY") }), r, log);
       return;
     }
-    const deps: Deps = { db, send, databentoKey: need("DATABENTO_API_KEY"), finnhubKey: env("FINNHUB_API_KEY"), store: supabaseStore(...storage()), pack: { store: packStore(...storage()), build: (p) => buildPack({ ...p, databaseUrl: need("FALCON_JOBS_DATABASE_URL") }) }, log };
+    const deps: Deps = { db, send, databentoKey: need("DATABENTO_API_KEY"), finnhubKey: env("FINNHUB_API_KEY"), store: supabaseStore(...storage()), pack: { store: packStore(...storage()), build: (p) => buildPack({ ...p, databaseUrl: need("FALCON_JOBS_DATABASE_URL") }), numbers: addNumbers }, log };
     if (command === "events") await runEvents(deps);
     else if (command === "daily") await runDaily(deps);
     else if (command === "fill-days") await fillDays(deps, Number(values["max-usd"] ?? 0));

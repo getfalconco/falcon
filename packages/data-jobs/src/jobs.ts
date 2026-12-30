@@ -53,7 +53,7 @@ export type Deps = {
   emails?: Pick<Parameters<typeof emailsJob>[0], "env" | "pack" | "sender">;
   askSplits?: Parameters<typeof confirmSplits>[3];
   /** Without it no pack is made. */
-  pack?: { store: PackStore; build: (o: Pick<PackOptions, "out" | "nowMs" | "log">) => Promise<Built> };
+  pack?: { store: PackStore; build: (o: Pick<PackOptions, "out" | "nowMs" | "log">) => Promise<Built>; /** Counts what the company pages show of all stocks, and puts it beside a finished pack (numbers.ts). */ numbers?: (folder: string, log: Deps["log"]) => Promise<string> };
   rates?: (dir: string, from: number, day: string) => Promise<Rates>;
 };
 
@@ -217,7 +217,7 @@ export async function runPack(d: Deps): Promise<void> {
   const day = (await d.db.query(`select max(date)::text as d from falcon.prices`))[0]!.d as string | null;
   if (!day || !(await openDays(d.db, "pack", [day])).length) return;
   if ((await d.db.query(`select count(*)::int as n from falcon.runs where job = 'pack' and due_for = $1 and status = 'failed'`, [day]))[0]!.n >= PACK_TRIES) return;
-  const { store, build } = d.pack;
+  const { store, build, numbers } = d.pack;
   await withRun(d.db, "pack", day, async ({ counts }) => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), "pack-"));
     try {
@@ -231,6 +231,14 @@ export async function runPack(d: Deps): Promise<void> {
         d.log(`pack: ${kept.files} changed files kept, ${Math.round(kept.bytes / 1e6)} MB`);
       }
       if (made.last !== day) throw new Error(`built up to ${made.last}, the prices go to ${day}`);
+      // Without them the pack is as good as before: it goes out, and the run says what is missing.
+      if (numbers) {
+        const { through, problems } = made;
+        made = await numbers(out, d.log).then(
+          (counted) => ({ ...made, through: { ...through, numbers: counted } }),
+          (err) => ({ ...made, through: { ...through, numbers: null }, problems: [...problems, `numbers: ${err instanceof Error ? err.message : String(err)}`] }),
+        );
+      }
       const behind = Object.entries(made.through).filter(([, t]) => t === null || t < day).map(([kind, t]) => `${kind} ${t === null ? "is missing" : `ends on ${t}`}`);
       const last = (await d.db.query(`select last_day::text as day, through from falcon.packs order by built desc limit 1`))[0];
       const same = last?.day === day && Object.entries(made.through).every(([k, t]) => last.through[k] === t);
