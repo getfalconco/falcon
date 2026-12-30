@@ -2,7 +2,7 @@
 // The averages and the RSI of the technical chart against values worked out by hand, and the splits. No number here is a real price.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { averageOf, beginning, dailyOf, rsiOf } from "./daily";
+import { averageOf, beginning, dailyOf, rangeOf, rsiOf } from "./daily";
 import { DAYS, dayAt, market } from "./invented";
 
 const near = (a: number | null, b: number) => assert.ok(a !== null && Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
@@ -72,4 +72,25 @@ test("no line begins in the middle of the chart", () => {
   assert.equal(beginning(300, 0, true), 49);
   assert.equal(beginning(60, 0, true), 14);
   assert.equal(beginning(18, 0, true), 0);
+});
+
+test("which lines are known goes by the days of the candles: just when they are drawn", () => {
+  const known = (days: string[], from: string, all: boolean) => {
+    const { first, isKnown } = rangeOf(days, from, all);
+    const closes = days.map((_, i) => 10 + (i % 7));
+    const drawn = { a50: averageOf(closes, 50)[first], a200: averageOf(closes, 200)[first], rsi: rsiOf(closes)[first] };
+    for (const line of ["a50", "a200", "rsi"] as const) assert.equal(isKnown(line), drawn[line] !== null, `${line} of ${days.length} days`);
+    return [first, isKnown("a50"), isKnown("a200"), isKnown("rsi")];
+  };
+  const year = DAYS[DAYS.length - 262];
+  // All days of the prices, and a stock of which the table has only the last 120 or 30.
+  assert.deepEqual(known(DAYS, year, false), [DAYS.length - 262, true, true, true]);
+  assert.deepEqual(known(DAYS.slice(-120), year, false), [0, false, false, false]);
+  assert.deepEqual(known(DAYS.slice(-150), year, false), [14, false, false, true]);
+  assert.deepEqual(known(DAYS.slice(-120), year, true), [49, true, false, true]);
+  assert.deepEqual(known(DAYS.slice(-30), year, true), [14, false, false, true]);
+  for (const few of [2, 3, 14, 15, 16]) known(DAYS.slice(-few), year, true);
+  assert.deepEqual([rangeOf([], year, false).first, rangeOf(["2026-12-24"], year, true).first], [0, 0]);
+  // A range that begins after the last candle has all of them.
+  assert.equal(rangeOf(DAYS.slice(0, 300), "2027-01-04", false).first, rangeOf(DAYS.slice(0, 300), DAYS[0], false).first);
 });

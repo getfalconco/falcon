@@ -3,9 +3,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { monthsBefore } from "../chart-range";
 import Simple, { type Ahead } from "./Simple";
-import Technical from "./Technical";
+import Technical, { useDaily } from "./Technical";
 import styles from "./company.module.css";
-import { beginning, LINES } from "./daily";
+import { rangeOf } from "./daily";
 import type { Mark } from "./marks";
 import type { Closes } from "./prices";
 import { TOOLS, useSetting, type Tool } from "./setting";
@@ -44,9 +44,11 @@ export default function Chart({ days, closes, cuts, marks, name, cik, ahead, chi
   }
   const shown: Shown[] = [...marks.map((m) => ({ ...m, trades: own.get(m.at) ?? [] })), ...[...own].filter(([at]) => !marks.some((m) => m.at === at)).map(([at, trades]) => ({ at, filed: [], trades }))].sort((a, b) => a.at - b.at);
   const first = Math.min(from(range), last - 1);
-  // A line that would begin in the middle of the chart is not drawn, and its button says why.
-  const begins = beginning(days.length, first, range === "All");
-  const isKnown = (tool: Tool) => tool === "volume" || begins >= LINES[tool] - 1;
+  // A line that would begin in the middle of the chart is not drawn, and its button says why. That goes by the candles
+  // themselves: they can be fewer than the closes. Until they are there it says nothing.
+  const daily = useDaily(cik, technical);
+  const drawn = daily && daily !== "failed" ? rangeOf(daily.days, days[first], range === "All") : null;
+  const isKnown = (tool: Tool) => tool === "volume" || !drawn || drawn.isKnown(tool);
 
   return (
     <>
@@ -76,7 +78,7 @@ export default function Chart({ days, closes, cuts, marks, name, cik, ahead, chi
           ))}
         </div>
       </div>
-      {technical ? <Technical cik={cik} name={name} from={days[first]} all={range === "All"} off={off} shown={shown.map((m) => ({ ...m, day: days[m.at] }))} /> : <Simple {...{ days, closes, cuts, name, ahead, first }} marks={shown.filter((m) => m.at >= first)} />}
+      {technical ? <Technical daily={daily} name={name} first={drawn?.first ?? 0} off={off} shown={shown.map((m) => ({ ...m, day: days[m.at] }))} /> : <Simple {...{ days, closes, cuts, name, ahead, first }} marks={shown.filter((m) => m.at >= first)} />}
       <Tell.Provider value={setTrades}>{children}</Tell.Provider>
     </>
   );

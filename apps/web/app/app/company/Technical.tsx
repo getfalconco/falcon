@@ -8,7 +8,7 @@ import { amount, level, price, stepOf } from "./bars";
 import type { Shown } from "./Chart";
 import { Dates, Levels } from "./Simple";
 import styles from "./company.module.css";
-import { averageOf, beginning, rsiOf, type Daily } from "./daily";
+import { averageOf, rsiOf, type Daily } from "./daily";
 import type { Tool } from "./setting";
 
 const LONGEST = 15_000;
@@ -18,19 +18,27 @@ const [PRICES, VOLUME, RSI, GAP] = [330, 66, 92, 26];
 /** "2.3 million" */
 const pieces = (n: number) => amount(n).slice(1);
 
-type Props = { cik: string; name: string; /** The first day of the range, or all days. */ from: string; all: boolean; off: Tool[]; shown: (Shown & { day: string })[] };
-
-export default function Technical(props: Props) {
-  const [daily, setDaily] = useState<Daily | "failed" | null>(null);
-  const { cik } = props;
+/** The candles of a company, read once when they are `wanted`. Null until they are there; what failed is asked for again the next time. */
+export function useDaily(cik: string, wanted: boolean): Daily | "failed" | null {
+  const [read, setRead] = useState<{ cik: string; daily: Daily | "failed" } | null>(null);
+  const daily = read?.cik === cik ? read.daily : null;
+  const isThere = daily !== null && daily !== "failed";
   useEffect(() => {
-    setDaily(null);
+    if (!wanted || isThere) return;
+    setRead(null);
+    const setDaily = (daily: Daily | "failed") => setRead({ cik, daily });
     const gone = new AbortController();
     fetch(`/company/candles?cik=${encodeURIComponent(cik)}`, { signal: AbortSignal.any([gone.signal, AbortSignal.timeout(LONGEST)]) })
       .then(async (r) => setDaily(r.ok ? await r.json() : "failed"))
       .catch(() => !gone.signal.aborted && setDaily("failed"));
     return () => gone.abort();
-  }, [cik]);
+  }, [cik, wanted, isThere]);
+  return daily;
+}
+
+type Props = { name: string; /** The first of the candles that is drawn. */ first: number; off: Tool[]; shown: (Shown & { day: string })[] };
+
+export default function Technical({ daily, ...props }: Props & { daily: Daily | "failed" | null }) {
   if (daily === null) return <div className={styles.waiting} role="status" aria-label="Loading the candles" />;
   if (daily === "failed" || daily.days.length < 2)
     return (
@@ -42,16 +50,13 @@ export default function Technical(props: Props) {
   return <Candles {...props} daily={daily} />;
 }
 
-function Candles({ daily, name, from, all, off, shown }: Props & { daily: Daily }) {
+function Candles({ daily, name, first, off, shown }: Props & { daily: Daily }) {
   const [at, setAt] = useState<number | null>(null);
   const [byKey, setByKey] = useState(false);
   // Over all days there are, also those before the range.
   const lines = useMemo(() => ({ a50: averageOf(daily.close, 50), a200: averageOf(daily.close, 200), rsi: rsiOf(daily.close) }), [daily]);
 
-  const last = daily.days.length - 1;
-  const asked = all ? 0 : Math.max(0, daily.days.findIndex((d) => d >= from));
-  const first = Math.min(beginning(daily.days.length, asked, all), last - 1);
-  const count = last - first + 1;
+  const count = daily.days.length - first;
   const { days, open, high, low, close, volume } = Object.fromEntries(Object.entries(daily).map(([key, values]) => [key, values.slice(first)])) as Daily;
   /** A line that begins after the first day is not drawn at all. */
   const of = (line: "a50" | "a200" | "rsi") => (!off.includes(line) && lines[line][first] !== null ? (lines[line].slice(first) as number[]) : null);

@@ -71,3 +71,10 @@ export function beginning(days: number, from: number, all: boolean): number {
   }
   return from;
 }
+
+/** What is drawn of the candles in a range that begins on the day `from`: the first of `days`, and whether a line is known on it. */
+export function rangeOf(days: readonly string[], from: string, all: boolean): { first: number; isKnown: (line: keyof typeof LINES) => boolean } {
+  const asked = all ? 0 : Math.max(0, days.findIndex((d) => d >= from));
+  const first = Math.max(0, Math.min(beginning(days.length, asked, all), days.length - 2));
+  return { first, isKnown: (line) => first >= LINES[line] - 1 };
+}
