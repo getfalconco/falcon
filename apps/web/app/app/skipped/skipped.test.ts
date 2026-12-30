@@ -51,50 +51,41 @@ const real = () => ({ ...market, built: "test", placeOf: () => -1, cikOf: () => 
 const files = require("../workflows/pack-files") as typeof import("../workflows/pack-files");
 replace(require.resolve("../workflows/pack-files"), { ...files, packNow: async () => real() });
 
-const TIMES: { flow: Flow; [more: string]: unknown }[] = [{ user_id: ME, workflow_id: "33333333-3333-4333-8333-333333333333", name: "After a fall", version: 1, flow: FELL, since: new Date(at(1, 1)).toISOString(), until: null }];
 globalThis.fetch = (async (input: string) => {
   const { pathname } = new URL(String(input));
   if (pathname.endsWith("/user")) return Response.json(person());
   if (pathname.endsWith("/account_terms")) return Response.json([{ version: TERMS_VERSION, accepted_at: "2026-06-01T00:00:00Z" }]);
-  return Response.json(pathname.endsWith("/demo_workflow_times") ? TIMES : pathname.endsWith("/demo_workflows") ? [{ id: TIMES[0].workflow_id }] : []);
+  return Response.json([]);
 }) as typeof fetch;
 
-const { GET } = require("./route") as typeof import("./route");
 const { POST } = require("../workflows/skipped/route") as typeof import("../workflows/skipped/route");
 const said = async (r: Response) => [r.status, r.status < 300 ? await r.json() : null] as const;
-const all = async (query = "") => said(await GET(new Request(`https://${HOST}/skipped${query}`)));
 const one = async (more: object = {}) =>
   said(await POST(new Request(`https://${HOST}/workflows/skipped`, { method: "POST", headers: { host: HOST, origin: `https://${HOST}`, "content-type": "application/json" }, body: JSON.stringify({ flow: FELL, ...more }) })));
 
 test("the owner sees the number of a price condition and may compare; a tester sees the same counts, without either", async () => {
-  for (const ask of [() => all(), () => one()]) {
-    account = "owner@example.com";
-    const [, mine] = (await ask()) as [number, Skips];
-    assert.deepEqual([mine.signals, mine.trades, mine.reasons.map((r) => [r.name, r.at, r.count]), mine.compare], [2, 1, [["Price move before the event", true, 1]], true]);
-    assert.equal(mine.rows[0].text, "Its price rose 3.7% in 1 trading day, and had to fall at least 10%");
-    account = "tester@example.com";
-    const [, theirs] = (await ask()) as [number, Skips];
-    assert.deepEqual([theirs.signals, theirs.trades, theirs.reasons], [mine.signals, mine.trades, mine.reasons]);
-    assert.equal(theirs.rows[0].text, "Its price had to fall at least 10% in 1 trading day");
-    assert.ok(!("compare" in theirs));
-    assert.doesNotMatch(JSON.stringify(theirs), /3\.7|rose/);
-  }
+  account = "owner@example.com";
+  const [, mine] = (await one()) as [number, Skips];
+  assert.deepEqual([mine.signals, mine.trades, mine.reasons.map((r) => [r.name, r.at, r.count]), mine.compare], [2, 1, [["Price move before the event", true, 1]], true]);
+  assert.equal(mine.rows[0].text, "Its price rose 3.7% in 1 trading day, and had to fall at least 10%");
+  account = "tester@example.com";
+  const [, theirs] = (await one()) as [number, Skips];
+  assert.deepEqual([theirs.signals, theirs.trades, theirs.reasons], [mine.signals, mine.trades, mine.reasons]);
+  assert.equal(theirs.rows[0].text, "Its price had to fall at least 10% in 1 trading day");
+  assert.ok(!("compare" in theirs));
+  assert.doesNotMatch(JSON.stringify(theirs), /3\.7|rose/);
 });
 
 test("an event that is itself a move or a volume: a tester gets the kind and the day, without what was measured", async () => {
   const never: Body = { kind: "condition", join: "and", rules: [{ rule: "move", way: "rose", percent: 90, days: 1 }] };
   const moved = flow({ e: { kind: "event", event: "jump", percent: 10, way: "fell" }, c: never, a: BUY }, "ec", "ca");
-  TIMES[0].flow = moved;
-  for (const ask of [() => all(), () => one({ flow: moved })]) {
-    account = "owner@example.com";
-    const [, mine] = (await ask()) as [number, Skips];
-    assert.deepEqual(mine.rows.map((r) => [r.ticker, r.event]), [["BBB", `Price fell 20% on ${said3}`]]);
-    account = "tester@example.com";
-    const [, theirs] = (await ask()) as [number, Skips];
-    assert.deepEqual(theirs.rows.map((r) => [r.ticker, r.event]), [["BBB", `Large price move on ${said3}`]]);
-    assert.doesNotMatch(JSON.stringify(theirs), /fell|20%|0\.2/);
-  }
-  TIMES[0].flow = FELL;
+  account = "owner@example.com";
+  const [, mine] = (await one({ flow: moved })) as [number, Skips];
+  assert.deepEqual(mine.rows.map((r) => [r.ticker, r.event]), [["BBB", `Price fell 20% on ${said3}`]]);
+  account = "tester@example.com";
+  const [, theirs] = (await one({ flow: moved })) as [number, Skips];
+  assert.deepEqual(theirs.rows.map((r) => [r.ticker, r.event]), [["BBB", `Large price move on ${said3}`]]);
+  assert.doesNotMatch(JSON.stringify(theirs), /fell|20%|0\.2/);
   account = "owner@example.com";
   const busy = { type: "volume", company: 1, at: at(2, 16), day: 3, n: 2, value: 5.2, lot: 0 } as const;
   assert.deepEqual([reasonOf(market, busy).text, reasonOf(market, busy, false).text], [`5.2 times the usual volume on ${said3}`, `Unusual volume on ${said3}`]);
@@ -102,9 +93,9 @@ test("an event that is itself a move or a volume: a tester gets the kind and the
 
 test("the comparison is there only for whoever may see what comes from prices", async () => {
   account = "tester@example.com";
-  assert.deepEqual([(await all("?compare=1"))[0], (await one({ compare: true }))[0]], [404, 404]);
+  assert.equal((await one({ compare: true }))[0], 404);
   process.env.FALCON_PRICE_VIEWS = "testers";
-  assert.deepEqual([(await all("?compare=1"))[0], (await one({ compare: true }))[0]], [200, 200]);
+  assert.equal((await one({ compare: true }))[0], 200);
   delete process.env.FALCON_PRICE_VIEWS;
   account = "owner@example.com";
   const [, answer] = (await one({ compare: true })) as unknown as [number, Comparison];
@@ -113,11 +104,10 @@ test("the comparison is there only for whoever may see what comes from prices", 
 });
 
 test("a question that makes no sense, and nobody signed in", async () => {
-  for (const query of ["?skip=-1", "?skip=x", "?skip=1.5", `?reason=${"x".repeat(501)}`]) assert.equal((await all(query))[0], 400, query);
-  for (const more of [{ skip: "1" }, { reason: 1 }, { compare: "1" }, { flow: null }]) assert.equal((await one(more))[0], 400, JSON.stringify(more));
-  assert.deepEqual((await all("?reason=nothing"))[1]!.rows, []);
+  for (const more of [{ skip: -1 }, { skip: 1.5 }, { skip: "1" }, { reason: "x".repeat(501) }, { reason: 1 }, { compare: "1" }, { flow: null }]) assert.equal((await one(more))[0], 400, JSON.stringify(more));
+  assert.deepEqual((await one({ reason: "nothing" }))[1]!.rows, []);
   account = "";
-  assert.deepEqual([(await all())[0], (await one())[0]], [401, 401]);
+  assert.equal((await one())[0], 401);
   account = "owner@example.com";
 });
 
@@ -179,7 +169,7 @@ test("better or worse: the same days and costs for both, by the week, and nothin
 test("the words", () => {
   const skips = { signals: 38, trades: 6, again: 0, waiting: 0, reasons: [{ key: "a", name: "Debt and cash", at: true, count: 21 }], total: 32, rows: [] } satisfies Skips;
   assert.equal(`${sumOf(skips)} ${saidOf(skips)}`, "38 signals, 6 trades. 21 stopped at Debt and cash.");
-  assert.equal(saidOf({ ...skips, waiting: 1, again: 2, reasons: [{ key: "b", name: "No free place", at: false, count: 1200 }] }), "1,200 stopped: no free place. Some signals led to more than one trade, 2 more in all. 1 more waits for an open to come.");
+  assert.equal(saidOf({ ...skips, waiting: 1, again: 2, reasons: [{ key: "b", name: "No free place", at: false, count: 1200 }] }), "1,200 stopped: no free place. 2 extra trades from the same signals. 1 waiting for an open.");
   assert.equal(`${sumOf({ signals: 0, trades: 0 })} ${saidOf({ ...skips, signals: 0, trades: 0, reasons: [] })}`, "0 signals, 0 trades. ");
   assert.deepEqual(
     [{ cases: 0, trades: 50 }, { cases: 12, trades: 50 }, { cases: 40, trades: 8 }, { cases: 40, trades: 50, ahead: null }, { cases: 40, trades: 50, ahead: 0.014 }, { cases: 1, trades: 1 }, { cases: 400, trades: 50, ahead: -0.02 }].map(comparedOf),

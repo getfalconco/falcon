@@ -454,7 +454,7 @@ function Board({ controls, arrangeFirst, onFlow, onMenu, title, tools, version, 
         </ReactFlow>
         {flow.boxes.length === 0 && (
           <div className={styles.start}>
-            <p>Start with an event, then say what should happen after it.</p>
+            <p>No boxes yet</p>
             <button type="button" className={styles.button} {...opens("menu-start", openFrom)} onClick={(e) => addMenu(e.currentTarget, "event")}>
               Add an event
             </button>

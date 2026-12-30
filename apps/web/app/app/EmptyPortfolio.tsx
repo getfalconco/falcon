@@ -16,8 +16,8 @@ export default function EmptyPortfolio({ portfolio }: { portfolio: Overview }) {
             <Value dollars={value} />
           </div>
           <p className={styles.said}>
-            <span>{waits ? "No trade yet." : "Your line starts with the first trade."}</span>
-            {waits && (waiting ? " A workflow only acts on events that come after it was turned on." : " What you decided on opens at the next market open, if there is room.")}
+            <span>No trade yet</span>
+            {waits && (waiting ? ", waiting for a new event" : ", opens at the next market open if there is room")}
           </p>
         </div>
         <div className={`${styles.chart} ${styles.still}`} aria-hidden>

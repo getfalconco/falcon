@@ -237,7 +237,7 @@ export default function List({ keeper }: { keeper: Keeper }) {
               {start}
             </div>
             <section className={styles.examples} aria-labelledby="examples">
-              <h2 id="examples">Or open a copy of one of these</h2>
+              <h2 id="examples">Examples</h2>
               <p>An example to learn from, not a recommendation.</p>
               <ul className={styles.items}>
                 {EXAMPLES.map(({ name, about, flow }) => (

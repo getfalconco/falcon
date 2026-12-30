@@ -24,7 +24,7 @@ export default function FirstAnswers({ answers }: { answers: Answers | null }) {
       {now ? (
         <>
           <p className={styles.text}>
-            Your first answers: {[now.interest && `interested in ${INTERESTS[now.interest].name.toLowerCase()}`, now.hold && `keeps a stock for ${HOLDS[now.hold].name.toLowerCase()}`].filter(Boolean).join(", ")}. They only choose the ready workflow that Falcon shows you.
+            Your first answers: {[now.interest && `interested in ${INTERESTS[now.interest].name.toLowerCase()}`, now.hold && `keeps a stock for ${HOLDS[now.hold].name.toLowerCase()}`].filter(Boolean).join(", ")}
           </p>
           <p className={`${styles.help} ${styles.text}`}>
             <a className={styles.link} href={questions}>

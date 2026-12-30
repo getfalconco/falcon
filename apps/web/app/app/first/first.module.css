@@ -35,6 +35,10 @@
   color: var(--muted);
 }
 
+.body[data-short] {
+  min-height: 0;
+}
+
 .body p + p {
   margin-top: 10px;
 }
@@ -111,22 +115,10 @@
   border-bottom: 1px solid var(--line);
 }
 
-.ticker {
-  flex: none;
-  min-width: 48px;
-  color: var(--text);
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .name small {

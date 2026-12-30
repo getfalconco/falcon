@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import shared from "../portfolio.module.css";
 import styles from "./after.module.css";
 import { likeOf, type After as Data, type Kind } from "./kinds";
-import { PAST, howCounted, howOften, share, verdictOf, whatCame, whyWider } from "./say";
+import { PAST, factsOf, share, verdictOf } from "./say";
 
 /** Null: it could not be read. The browser keeps nothing; the server has each answer ready after the first time. */
 function useAfter(question: string) {
@@ -20,17 +21,12 @@ function useAfter(question: string) {
 }
 
 export function AfterText({ data }: { data: Data }) {
-  const wider = whyWider(data);
   // With too few cases everywhere there is only their number.
   return (
     <>
-      <p>
-        {howOften(data)} <b>{whatCame(data)}</b>
-      </p>
-      {wider && <p>{wider}</p>}
       {data.rows.some((r) => r.shown) && (
-        <>
           <table className={styles.table}>
+            <caption>Against similar companies, after costs</caption>
             <thead>
               <tr>
                 <th scope="col">Trading days after</th>
@@ -53,15 +49,16 @@ export function AfterText({ data }: { data: Data }) {
               ))}
             </tbody>
           </table>
-          <p className={styles.small}>Percent ahead of similar companies, after costs. {PAST}</p>
-        </>
       )}
-      <details className={styles.small}>
-        <summary>How this is counted</summary>
-        {howCounted(data).map((text) => (
-          <p key={text}>{text}</p>
+      <dl className={`${shared.detailFacts} ${styles.facts}`}>
+        {factsOf(data).map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
         ))}
-      </details>
+      </dl>
+      {data.rows.some((r) => r.shown) && <p className={styles.small}>{PAST}</p>}
     </>
   );
 }
@@ -72,7 +69,7 @@ export function AfterKind({ kind, cik, at }: { kind: Kind; cik: string; at?: str
   if (data) return <AfterText data={data} />;
   return (
     <p role="status" className={styles.wait}>
-      {data === null ? "This could not be counted right now." : "Counting past events..."}
+      {data === null ? "This could not be counted right now." : "Counting"}
     </p>
   );
 }

@@ -66,7 +66,6 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 8px;
   min-width: 0;
   min-height: 34px;
   padding: 4px 8px;
@@ -84,15 +83,7 @@
   outline-offset: 1px;
 }
 
-.ticker {
-  flex: none;
-  min-width: 48px;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-}
-
 .name {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   font-weight: 600;
@@ -103,6 +94,8 @@
 .sector {
   flex: none;
   max-width: 40%;
+  margin-left: auto;
+  padding-left: 10px;
   overflow: hidden;
   color: #505050;
   font-size: 11.5px;

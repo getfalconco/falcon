@@ -131,7 +131,7 @@ export function Pages({ filters, shown, more }: { filters: Filters; shown: numbe
   return (
     <nav className={styles.pages} aria-label="Pages">
       <span>{shown ? `Rows ${(first + 1).toLocaleString("en-US")} to ${(first + shown).toLocaleString("en-US")}` : `Page ${filters.page}`}</span>
-      {filters.page === LAST_PAGE && <span>Search or pick a date to go further back</span>}
+      {filters.page === LAST_PAGE && <span>Last page</span>}
       <span className={styles.steps}>
         {step(filters.page - 1, filters.page > 1, "Previous", ArrowLeft01Icon)}
         {step(filters.page + 1, more, "Next", ArrowRight01Icon)}

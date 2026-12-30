@@ -27,18 +27,15 @@ export default async function AccountPage() {
   return (
     <Card title="Your account">
       <p className={styles.text}>
-        You are signed in as <strong>{user.email}</strong>.
+        <strong>{user.email}</strong>
       </p>
-      <p className={styles.text}>
-        Read the{" "}
+      <p className={`${styles.help} ${styles.text}`}>
         <a className={styles.link} href={siteUrl(host, "/terms")}>
-          terms
-        </a>{" "}
-        and the{" "}
-        <a className={styles.link} href={siteUrl(host, "/privacy")}>
-          privacy page
+          Terms
         </a>
-        .
+        <a className={styles.link} href={siteUrl(host, "/privacy")}>
+          Privacy
+        </a>
       </p>
       <BackToFalcon />
       <form method="post" action="/auth/sign-out">

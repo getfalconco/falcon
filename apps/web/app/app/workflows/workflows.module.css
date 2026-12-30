@@ -1291,9 +1291,6 @@
 }
 
 .replayEvent {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin: 12px 0 5px;
 }
 
@@ -1722,21 +1719,6 @@
 }
 
 /* In "How this is counted": a box and where its data comes from */
-.sources {
-  display: grid;
-  gap: 8px;
-}
-
-.sources dt {
-  font-weight: 500;
-}
-
-.sources dd {
-  margin: 0;
-  color: #262626;
-  line-height: 1.5;
-}
-
 /* About as high as a finger needs. In the sentence of a box a press just above or below a value counts as well. */
 @media (pointer: coarse) {
   .itemTools {

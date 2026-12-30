@@ -14,8 +14,8 @@ import styles from "./decisions.module.css";
 import { send } from "./send";
 
 const SIDES = [
-  { side: "buy", name: "Buy", text: "You expect the price to rise." },
-  { side: "short", name: "Short", text: "You expect the price to fall." },
+  { side: "buy", name: "Buy", text: "Gains when the price rises" },
+  { side: "short", name: "Short", text: "Gains when the price falls" },
 ] as const;
 
 type Of = { cik: string; name: string; /** The filing that is the reason, when there is one. */ accession?: string };
@@ -81,14 +81,14 @@ function Form({ cik, accession, typed, onType, onDone }: Of & { typed: Typed; on
             trading days
           </span>
           <small id={`${id}-days`}>
-            {LIMITS.days.min} to {LIMITS.days.max}. Five are a week.
+            {LIMITS.days.min} to {LIMITS.days.max}
           </small>
         </label>
       </div>
       <label>
         Why?
         <textarea rows={4} maxLength={REASON.max} value={typed.reason} onChange={(e) => put({ reason: e.target.value })} aria-describedby={`${id}-reason`} />
-        <small id={`${id}-reason`}>{length < REASON.min ? `One sentence of at least ${REASON.min} characters. ${length} so far.` : "You see it again when the trade has ended."}</small>
+        <small id={`${id}-reason`}>{length < REASON.min ? `${length} of at least ${REASON.min} characters` : `${length} of ${REASON.max} characters`}</small>
       </label>
       <label>
         <span>
@@ -110,15 +110,12 @@ function Form({ cik, accession, typed, onType, onDone }: Of & { typed: Typed; on
             <input type="text" inputMode="decimal" autoComplete="off" value={typed.percent} onChange={(e) => put({ percent: e.target.value })} aria-describedby={`${id}-percent`} />%
           </span>
           <small id={`${id}-percent`}>
-            {PRICE.min} to {PRICE.max}, from the price it is opened at to the end of a day
+            {PRICE.min} to {PRICE.max}, from the opening price to a day&apos;s close
           </small>
         </label>
       )}
-      {typed.wrong !== "" && <p className={styles.small}>{typed.wrong === "self" ? "Falcon does not check this one." : "Falcon checks it when new data comes and tells you. It does not close the trade."}</p>}
-      <ul className={styles.rules}>
-        <li>It opens at the next market open if there is room, and pays the same costs as a workflow&apos;s trade.</li>
-        <li>Until that open you can take it back. After that your reason and the time stay as they are.</li>
-      </ul>
+      {typed.wrong !== "" && <p className={styles.small}>{typed.wrong === "self" ? "Not checked by Falcon" : "Checked by Falcon, does not close the trade"}</p>}
+      <p className={styles.rules}>Opens at the next market open, if there is room. Cannot be taken back after that.</p>
       <div role="alert" className={styles.problem}>
         {problem && <p>{problem}</p>}
       </div>
@@ -157,7 +154,7 @@ export default function Decide({ order, ...of }: Of & { order?: true }) {
           ) : (
             <div className={styles.saved} role="status">
               <p>
-                Saved with your reason. It opens at {shown.opens ? `the market open on ${longDate(shown.opens)}` : "the next market open"}, if there is room. Until then you can take it back.
+                Saved. Opens at {shown.opens ? `the market open on ${longDate(shown.opens)}` : "the next market open"}, if there is room.
               </p>
               <Link href="/decisions">Your decisions</Link>
             </div>

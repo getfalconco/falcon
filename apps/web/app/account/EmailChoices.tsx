@@ -28,7 +28,7 @@ export default function EmailChoices({ kinds, zone }: EmailSettings) {
   return (
     <section id="emails" className={styles.delete} aria-labelledby={`${id}title`}>
       <h2 id={`${id}title`}>Emails</h2>
-      <p className={styles.text}>At most one in two hours and five a day. The rest waits for the next one. Prices and results stay in Falcon.</p>
+      <p className={styles.text}>At most 5 a day</p>
       <form method="post" onSubmit={submit} onChange={reset}>
         <div className={styles.ticks}>
           {ALL_KINDS.map((kind) => (
@@ -50,13 +50,13 @@ export default function EmailChoices({ kinds, zone }: EmailSettings) {
               </option>
             ))}
           </select>
-          <p className={styles.hint}>The letter comes on Saturday at 8 in the morning there.</p>
+          <p className={styles.hint}>Letter on Saturday at 8:00</p>
         </div>
         <button type="submit" className={styles.second} disabled={zones.length === 0} aria-disabled={busy} aria-busy={busy}>
           Save
         </button>
         <p role="status" className={problem ? styles.problem : styles.hint}>
-          {problem ? MESSAGES[problem] : sent && !busy ? (on.length > 0 ? "Saved." : "Saved. You get none of these emails.") : ""}
+          {problem ? MESSAGES[problem] : sent && !busy ? (on.length > 0 ? "Saved" : "Saved, all emails off") : ""}
         </p>
       </form>
     </section>

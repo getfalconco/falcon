@@ -11,30 +11,26 @@ type What = {
   box: EventBox;
   /** On the company's page. */
   name: string;
-  /** `who`: "Companies of a similar size". */
-  said: (who: string) => string;
-  /** Where the counted filings are more, or others, than the words say. */
+  /** What is in the count as well, where the filings are more, or others, than the name says. */
   note?: string;
 };
 
 export const KINDS = {
-  earnings: { box: { kind: "event", event: "earnings" }, name: "Results", said: (who) => `${who} published results`, note: "Early results and operating numbers are in this count as well." },
-  buyback: { box: { kind: "event", event: "buyback" }, name: "Buyback", said: (who) => `${who} announced a new or larger buyback`, note: "The buybacks were found by rules in form 8-K, so some are wrong. Small ones are left out. An event on the Events page may only mention a buyback. About half came together with results." },
-  officer: { box: { kind: "event", event: "officer" }, name: "Change of directors or officers", said: (who) => `${who} filed news about their directors or officers`, note: "This count has every filing of the kind, also about a single director or about pay." },
-  offering: { box: { kind: "event", event: "offering" }, name: "Prospectus for shares or notes", said: (who) => `${who} filed a prospectus for new shares or notes`, note: "Some of these prospectuses sell notes and not shares, and one sale can have several." },
-  contract: { box: { kind: "event", event: "contract" }, name: "End of an agreement", said: (who) => `${who} reported the end of an important agreement`, note: "Often that is a loan that was replaced or a merger that was called off." },
-  delist: { box: { kind: "event", event: "delist" }, name: "Listing notice or change", said: (who) => `${who} reported a listing notice or a change of their listing`, note: "This count has every filing of the kind, also a move to another exchange or a company that is being bought." },
-  impairment: { box: { kind: "event", event: "impairment" }, name: "Write-down", said: (who) => `${who} reported a write-down` },
-  debt: { box: { kind: "event", event: "debt" }, name: "Debt due early or larger", said: (who) => `${who} reported a debt due early or a larger debt` },
-  restate: { box: { kind: "event", event: "restate" }, name: "Past figures not reliable", said: (who) => `${who} withdrew past financial statements` },
-  late: { box: { kind: "event", event: "late" }, name: "Late report", said: (who) => `${who} announced a late report` },
-  bought: { box: { kind: "event", event: "insider", side: "bought" }, name: "Insiders bought", said: (who) => `Insiders at ${lower(who)} reported buying shares`, note: "One report counts once. Purchases can be private, and trades planned long before are counted too." },
-  sold: { box: { kind: "event", event: "insider", side: "sold" }, name: "Insiders sold", said: (who) => `Insiders at ${lower(who)} reported selling shares`, note: "One report counts once. Trades planned long before are counted too." },
+  earnings: { box: { kind: "event", event: "earnings" }, name: "Results", note: "Early results and operating numbers" },
+  buyback: { box: { kind: "event", event: "buyback" }, name: "Buyback", note: "Some found wrongly by the rules, about half came with results" },
+  officer: { box: { kind: "event", event: "officer" }, name: "Change of directors or officers", note: "Filings about a single director or about pay" },
+  offering: { box: { kind: "event", event: "offering" }, name: "Prospectus for shares or notes", note: "Notes, and several filings for one sale" },
+  contract: { box: { kind: "event", event: "contract" }, name: "End of an agreement", note: "Replaced loans and mergers that were called off" },
+  delist: { box: { kind: "event", event: "delist" }, name: "Listing notice or change", note: "Moves to another exchange and companies being bought" },
+  impairment: { box: { kind: "event", event: "impairment" }, name: "Write-down" },
+  debt: { box: { kind: "event", event: "debt" }, name: "Debt due early or larger" },
+  restate: { box: { kind: "event", event: "restate" }, name: "Past figures not reliable" },
+  late: { box: { kind: "event", event: "late" }, name: "Late report" },
+  bought: { box: { kind: "event", event: "insider", side: "bought" }, name: "Insiders bought", note: "Private purchases and trades planned long before" },
+  sold: { box: { kind: "event", event: "insider", side: "sold" }, name: "Insiders sold", note: "Trades planned long before" },
 } satisfies Record<string, What>;
 export type Kind = keyof typeof KINDS;
 export const isKind = (text: string): text is Kind => Object.hasOwn(KINDS, text);
-
-const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 type Filed = Pick<FiledEvent, "type" | "form" | "items">;
 /** Falcon's types that have such a kind, and what the filing itself has to be: the count knows only forms and item numbers. */
@@ -53,15 +49,15 @@ export const LIKE: Record<string, { kind: Kind; item?: string; form?: RegExp }> 
 };
 
 const NOT = {
-  short: "Falcon reads filings of this kind only since December 2026. That is too short to say what came after them.",
-  parts: "Most older filings of this kind cannot be told apart from full results, so they have no count of their own.",
-  correction: "This corrects an earlier filing. Corrections are not counted.",
-  foreign: "Foreign companies report this on another form, and Falcon reads that form only since December 2026.",
-  words: "Falcon found this by words in the filing. It has older filings of this kind only by their form and item number.",
+  short: "Too little history, only since December 2026",
+  parts: "Not counted, older ones cannot be told apart from full results",
+  correction: "Not counted, corrects an earlier filing",
+  foreign: "Too little history, foreign form only since December 2026",
+  words: "Not counted, found by words in the filing",
 };
 export const PARTS = ["early results", "operating numbers", "other results filing"];
 
-/** The kind to count for a filing, or in one sentence why there is none. */
+/** The kind to count for a filing, or in a few words why there is none. */
 export function likeOf({ type, form, items }: Filed): { kind: Kind } | { not: string } {
   if (PARTS.includes(type)) return { not: NOT.parts };
   const like = Object.hasOwn(LIKE, type) ? LIKE[type] : null;

@@ -47,8 +47,8 @@ export function saidOf({ signals, again, waiting, reasons }: Skips): string {
   const n = (count: number) => count.toLocaleString("en-US");
   return [
     ...(first ? [first.at ? `${n(first.count)} stopped at ${first.name}.` : `${n(first.count)} stopped: ${first.name.charAt(0).toLowerCase()}${first.name.slice(1)}.`] : signals > 0 ? ["None was skipped."] : []),
-    ...(again > 0 ? [`Some signals led to more than one trade, ${n(again)} more in all.`] : []),
-    ...(waiting > 0 ? [`${n(waiting)} ${signals > 0 ? "more " : ""}${waiting === 1 ? "waits" : "wait"} for an open to come.`] : []),
+    ...(again > 0 ? [`${plural(again, "extra trade")} from the same signals.`] : []),
+    ...(waiting > 0 ? [`${n(waiting)} waiting for an open.`] : []),
   ].join(" ");
 }
 
@@ -61,12 +61,4 @@ export function comparedOf({ cases, trades, ahead }: Comparison[string]): string
   return ahead === null ? `${n}, no clear difference` : `${n}, ${(Math.abs(ahead) * 100).toFixed(1)} points ${ahead > 0 ? "better" : "worse"}`;
 }
 
-export const HOW = [
-  "A signal is every event the workflow starts from while it is on. Each one led to a trade, or one box or rule stopped it. The reason is written down by the count itself.",
-  "Where an event goes several ways, the last thing that stopped it is named.",
-];
-export const HOW_COMPARED = [
-  "Better or worse than the trades: both are followed in the same way, from the open they were for and as many trading days as the box says, without loss limits, after costs and against the middle one of the similar companies.",
-  "Many companies file in the same weeks, so chance is judged by weeks. No clear difference means that chance could have made it. Stocks that could not be bought then are no cases.",
-  "This is the past. It does not tell what happens next.",
-];
+export const PAST = "This is the past. It does not tell what happens next.";

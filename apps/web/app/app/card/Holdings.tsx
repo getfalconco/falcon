@@ -12,6 +12,7 @@ import { direction, fullDate, money } from "../portfolio";
 import Pages from "./Pages";
 import Ring from "./Ring";
 import SortBy from "./SortBy";
+import shared from "../portfolio.module.css";
 import css from "./card.module.css";
 import { detailOf } from "./entries";
 import { SORTS, rowsOf, slicesOf, type Row, type Sort } from "./parts";
@@ -47,7 +48,7 @@ function What({ row: { name, amount, color, held }, sort }: { row: Row; sort: So
       <span className={css.name} title={held && name}>
         {name}
       </span>
-      {held && <span className={css.ticker}>{held.ticker}</span>}
+      {held && <span className={shared.tickerText}>{held.ticker}</span>}
       {held?.short && <span className={css.short}>Short</span>}
       <span className={css.amount}>
         {whole(amount)}

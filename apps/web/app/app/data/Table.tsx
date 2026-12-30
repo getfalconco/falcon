@@ -60,8 +60,8 @@ export const Chip = ({ children }: { children: ReactNode }) => (
 export const Company = ({ ticker, name }: { ticker: string | null; name: string | null }) => (
   <td className={shared.words} title={name ?? undefined}>
     <span className={shared.symbolContent}>
-      {ticker && <span className={`${shared.ticker} ${shared.flat}`}>{ticker}</span>}
       <span className={shared.company}>{name ?? "-"}</span>
+      {ticker && <span className={shared.tickerText}>{ticker}</span>}
     </span>
   </td>
 );

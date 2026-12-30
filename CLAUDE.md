@@ -117,7 +117,7 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   workflow of a fixed table (`ready.ts`, results in `research/first-workflows`), only here and not on the Workflows page. Only
   the user's click makes it and turns it on. Its past is the Workflows page's own count (`look.ts`), always with what it
   lost, and for others than those of `maySeePrices` without numbers. The answers are in `demo_first_answers`, one row for each user.
-- "Why did it not buy?" (`app/app/skipped`, `/skipped` and POST `/workflows/skipped`): why each signal led to no trade. The count itself
+- "Why did it not buy?" (`app/app/skipped`, POST `/workflows/skipped`): why each signal led to no trade. The count itself
   tells it, through the `Tally` of `workflows/stops.ts`: never work a reason out a second time. A new box or rule that can stop a signal
   must tell it too, for signals = trades + skipped (`stops.test.ts` counts every example). It is counted only when somebody opens the list. The numbers a
   price condition measured, and the comparison with the trades (`workflows/compare.ts`), are only for whoever `maySeePrices` lets in.
@@ -151,6 +151,8 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   result, percent or share count in a mail, for nobody. The link that stops them (`/emails/stop`) works without an account.
 - Errors: catch them with `report(where, error)` (`lib/report.ts`), never `console.error` with a message: it can carry
   addresses or what was typed. The live app tells the owner on Discord, the same error once an hour (`falcon.site_alerts`).
+- Words: a ticker is grey text behind the company's name (`.tickerText` in `portfolio.module.css`), never in a box. No sentence explains a page, a
+  table or a chart and no heading has a subtitle: a label, a number, a unit, and what has to be known stands in the label ("could be chance").
 - Styles are CSS modules used inside `.frame` (`app.module.css`): nothing may reach the
   marketing pages. `portfolio.module.css` is shared by the pages, `overview.module.css` is the Portfolio page's own.
   The outer frame's color and sizes are variables at its top.

@@ -64,6 +64,6 @@ test("the record: only the day of the first results until there are some, then e
   assert.doesNotMatch(empty, /<table|%|>0</);
   const one = { version: "1", sessions: 63, weeks: 1, finished: 4000, in50: 1900, in80: 3140, simple50: 1880, simple80: 3100, early: 31, unknown: 2 };
   const some = html([one, { ...one, version: "2", in50: 2000 }], { missed: 1 });
-  for (const text of ["Version 1", "Version 2", "Simple method", "47.5%", "50.0%", "47.0%", "78.5%", "4,000", "The first results come on Jan 7, 2028.", "14 weeks since Dec 28, 2026, 1 more missed"]) assert.ok(some.includes(text), text);
+  for (const text of ["Version 1", "Version 2", "Usual moves", "47.5%", "50.0%", "47.0%", "78.5%", "4,000", "The first results come on Jan 7, 2028.", "14 weeks since Dec 28, 2026, 1 more missed, overlapping"]) assert.ok(some.includes(text), text);
   assert.doesNotMatch(some, /target|will reach|upside|buy|—|·/i);
 });

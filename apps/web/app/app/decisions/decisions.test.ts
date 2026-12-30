@@ -311,7 +311,7 @@ test("the page: every decision with its reason, event, result against similar co
 
   const page = await render(shown);
   const text = textOf(page);
-  for (const part of ["Did your reason hold?", "Against similar companies", "It wrote off part of its value, Jun 1, 2026", "Still think so.", "Waiting for your answer", "Take it back", "Close it early", "The summary comes with 20 finished decisions. You have 1.", WHY]) assert.ok(text.includes(part), part);
+  for (const part of ["Did your reason hold?", "Against similar companies", "It wrote off part of its value, Jun 1, 2026", "Still think so.", "Waiting for your answer", "Take it back", "Close it early", "Summary after 20 finished and answered decisions, 1 so far", WHY]) assert.ok(text.includes(part), part);
   assert.doesNotMatch(text, /[\u2014\u00b7]|undefined|NaN|null|target|upside/i);
   // Whole dollars and tenths of a percent: no price and no number of shares.
   const sent = JSON.stringify(shown) + page;

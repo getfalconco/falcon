@@ -46,8 +46,8 @@ function Row({ entry: e, name, tinted, onReplay }: { entry: Entry; name: string;
       </th>
       <td className={shared.words} title={e.company}>
         <span className={shared.symbolContent}>
-          <span className={`${shared.ticker} ${shared.flat}`}>{e.event.ticker}</span>
           <span className={shared.company}>{e.company}</span>
+          <span className={shared.tickerText}>{e.event.ticker}</span>
         </span>
       </td>
       <td className={shared.words}>{EVENTS[e.event.type].short}</td>
@@ -75,8 +75,8 @@ function TradeList({ run: { entries, listed, reasons }, names, tinted, onReplay 
     <>
       {(reasons.length > 0 || entries.length < listed.trades + listed.others) && (
         <div className={styles.summary}>
-          {entries.length < listed.trades + listed.others && <p>The newest of {plural(listed.trades, "trade")} and {plural(listed.others, "other event")}. All of them are counted.</p>}
-          {reasons.length > 0 && <p>Skipped trades: {reasons.map(({ note, count }) => `${note.charAt(0).toLowerCase()}${note.slice(1)} (${count.toLocaleString("en-US")})`).join(", ")}.</p>}
+          {entries.length < listed.trades + listed.others && <p>Newest of {plural(listed.trades, "trade")} and {plural(listed.others, "other event")}</p>}
+          {reasons.length > 0 && <p>Skipped trades: {reasons.map(({ note, count }) => `${note.charAt(0).toLowerCase()}${note.slice(1)} (${count.toLocaleString("en-US")})`).join(", ")}</p>}
         </div>
       )}
       <div className={shared.tableBox} tabIndex={0} role="group" aria-label="Trade list">

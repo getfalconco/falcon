@@ -189,7 +189,7 @@ test("before any workflow is on: all the money, and nothing else", async () => {
   assert.deepEqual([p.value, p.cash, p.days, p.positions, p.closed, p.waiting], [100_000, 100_000, [], [], [], false]);
   const { empty } = await render(p);
   const text = textOf(empty);
-  assert.match(text, /Portfolio \$100,000 \.00 Your line starts with the first trade\./);
+  assert.match(text, /Portfolio \$100,000 \.00 No trade yet Holdings/);
   assert.equal(empty.match(/href="[^"]*"/g), null);
   assert.doesNotMatch(text, /[—–·]/);
 });
@@ -199,7 +199,7 @@ test("the first days: a workflow waits, and there is no invented trade", async (
   const p = viewOf([time("Write-downs", flow({ e: E, a: BUY }, "ea"), at(9, 7)), time("Old", flow({ e: L, a: BUY }, "ea"), at(9, 7), { until: iso(at(9, 9)) })], market);
   assert.deepEqual([p.value, p.positions, p.closedCount, p.waiting], [100_000, [], 0, true]);
   const text = textOf((await render(p)).empty);
-  assert.match(text, /No trade yet\./);
+  assert.match(text, /No trade yet , waiting for a new event /);
   assert.doesNotMatch(text, /Turn on a workflow|[—–·]/);
 });
 

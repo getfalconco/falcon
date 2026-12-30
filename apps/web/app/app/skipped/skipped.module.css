@@ -84,20 +84,24 @@
   border-bottom: 1px solid var(--line);
 }
 
-.stock,
+.stock {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.stock b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .what {
   display: grid;
   align-content: start;
   min-width: 0;
 }
 
-.stock span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stock span,
 .what span,
 .day {
   color: var(--dim);
@@ -151,16 +155,6 @@
 
 .wait {
   margin-top: 14px;
-}
-
-.small p {
-  max-width: 720px;
-  margin-top: 6px;
-}
-
-.small summary {
-  width: fit-content;
-  cursor: var(--cursor-pointing-hand);
 }
 
 @media (max-width: 640px) {

@@ -63,7 +63,7 @@ export default function FlowList({ controls, title, tools, version, history, res
           );
         })}
         <p className={styles.larger} data-larger tabIndex={-1}>
-          {flow.boxes.length === 0 ? "This workflow is empty. " : ""}Open it on a larger screen to add, connect or remove boxes.
+          {flow.boxes.length === 0 ? "No boxes yet. " : ""}Add and connect boxes on a larger screen
         </p>
       </div>
       {results}

@@ -69,6 +69,17 @@
 }
 
 /* A ticker or contract, tinted by today's sign. */
+/* A ticker is grey text behind the name of its company, everywhere. */
+.tickerText {
+  flex: none;
+  margin-left: 7px;
+  color: var(--label);
+  font-size: 0.93em;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* The older grey box. Only the company page still has it. */
 .ticker {
   padding: 2px 5px;
   border-radius: 3px;
@@ -77,12 +88,10 @@
   font-weight: 500;
 }
 
-.ticker.gain,
 .percentChip.gain {
   background: var(--gain-soft);
 }
 
-.ticker.loss,
 .percentChip.loss {
   background: var(--loss-soft);
 }
@@ -144,10 +153,6 @@
   font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
-}
-
-.metricValue .ticker {
-  line-height: 16px;
 }
 
 /* Small bordered buttons, alone or joined */
@@ -502,13 +507,7 @@
 
 .symbolContent {
   display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.symbolContent .ticker {
-  flex: none;
-  line-height: 17px;
+  align-items: baseline;
 }
 
 .company {
@@ -683,11 +682,6 @@
 
   .table .symbol .company {
     display: none;
-  }
-
-  .symbolContent .ticker {
-    flex: initial;
-    margin-block: 4px;
   }
 }
 

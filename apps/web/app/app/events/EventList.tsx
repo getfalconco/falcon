@@ -50,14 +50,14 @@ export default function EventList({ groups, held, known = null, companyLinks = t
         {companyLinks && (
           <td role="cell" className={styles.company} title={newest.company}>
             <span className={shared.symbolContent}>
+              <span className={styles.name}>{newest.company}</span>
               {newest.cik ? (
-                <Link href={companyPath(newest.ticker)} prefetch={false} className={`${shared.ticker} ${shared.flat} ${styles.link}`} onClick={(e) => e.stopPropagation()}>
+                <Link href={companyPath(newest.ticker)} prefetch={false} className={`${shared.tickerText} ${styles.link}`} onClick={(e) => e.stopPropagation()}>
                   {newest.ticker}
                 </Link>
               ) : (
-                <span className={`${shared.ticker} ${shared.flat}`}>{newest.ticker}</span>
+                <span className={shared.tickerText}>{newest.ticker}</span>
               )}
-              <span className={styles.name}>{newest.company}</span>
             </span>
           </td>
         )}

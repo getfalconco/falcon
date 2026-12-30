@@ -19,7 +19,7 @@ import type { FilesPack } from "../workflows/pack-files";
 import { sent } from "../workflows/run/answer";
 import { countAfter, flowOf } from "./count";
 import { KINDS, LIKE, PARTS, likeOf, type After, type Kind } from "./kinds";
-import { howCounted, howOften, verdictOf, whatCame, whyWider } from "./say";
+import { factsOf, verdictOf } from "./say";
 
 // Next compiles the components otherwise: here they look for React, and every style is called by its own name.
 Object.assign(globalThis, { React });
@@ -93,8 +93,7 @@ test("a rise after an event is found, nothing is no clear difference, and one bu
   // 5% less the costs of 1.025%, on every trade.
   assert.deepEqual(rise.rows.map((r) => [r.days, r.shown?.middle, r.shown?.low, r.shown?.high, r.shown?.costs, r.shown?.clear]), [5, 20, 60].map((d) => [d, 0.04, 0.04, 0.04, 0.01, "ahead"]));
   assert.deepEqual(nothing.rows.map((r) => [r.shown?.middle, r.shown?.clear]), Array(3).fill([-0.01, null]), "the costs alone are no difference");
-  assert.match(whatCame(rise), /^After 20 trading days the middle one was 4\.0% ahead of similar companies, after costs\.$/);
-  assert.match(whatCame(nothing), /^No clear difference to similar companies after 20 trading days\.$/);
+  assert.deepEqual([rise, nothing].map((data) => verdictOf(data.rows[1].shown)), ["Ahead", "No clear difference"]);
   assert.equal(busy.rows[0].cases, 38, "two times 19: the costs leave no money for the 20th");
   assert.equal(busy.rows[0].shown!.clear, null);
 });
@@ -112,13 +111,14 @@ test("too few of its size: all sizes, and it says so; still too few: only their 
   const pack = market((p) => (p.typical as Float32Array).fill(30e6, p.start[place(p, "C2")], p.start[place(p, "C2")] + DAYS.length));
   const wide = await countAfter("buyback", place(pack, "C2"), last, pack);
   assert.deepEqual([wide.size, wide.wider, wide.times], [null, "few", 130]);
-  assert.match(whyWider(wide)!, /^Fewer than 30 cases could be counted at companies of a similar size/);
-  assert.match(howOften(wide), /^Companies of any size announced a new or larger buyback 130 times since Jan 2, 2026\.$/);
+  const facts = (data: After) => Object.fromEntries(factsOf(data));
+  assert.equal(facts(wide).Companies, "All sizes, too few of a similar size");
+  assert.equal(facts(wide)["Past events"], "Buyback, 130 times since Jan 2, 2026");
   const unknown = await countAfter("buyback", -1, last, pack);
-  assert.deepEqual([unknown.size, unknown.wider], [null, "unknown"]);
+  assert.deepEqual([unknown.size, unknown.wider, facts(unknown).Companies], [null, "unknown", "All sizes, its own not known"]);
   const few = await countAfter("bought", 0, last, pack);
   assert.deepEqual(few.rows, [5, 20, 60].map((days) => ({ days, cases: 0 })));
-  assert.match(whatCame({ ...few, rows: [{ days: 20, cases: 12 }] }), /^Only 12 cases could be counted\. That is too few/);
+  assert.equal(facts({ ...few, rows: [{ days: 20, cases: 12 }] }).Cases, "12, too few");
   assert.equal(verdictOf(undefined), "Too few cases");
 });
 
@@ -165,8 +165,8 @@ test("which past filings are like one: by its form and item, else one sentence w
   for (const type of [...Object.keys(LIKE), ...PARTS]) assert.notEqual(titleOf({ ...filing(type, "8-K"), evidence: null }), titleOf({ ...filing("no such type", "8-K"), evidence: null }), type);
   assert.match(like("toString", "8-K"), /only since December 2026/);
   assert.match(like("early results", "8-K", "2.02"), /cannot be told apart/);
-  assert.match(like("earnings", "8-K/A", "2.02"), /Corrections are not counted/);
-  assert.match(like("earnings", "6-K"), /Foreign companies/);
+  assert.match(like("earnings", "8-K/A", "2.02"), /Not counted, corrects an earlier filing/);
+  assert.match(like("earnings", "6-K"), /foreign form only since December 2026/);
   assert.match(like("late filing", "NT 20-F"), /by words/);
   assert.match(like("share offering", "8-K", "8.01"), /by words/);
   assert.match(like("restatement", "8-K", "8.01"), /by words/);
@@ -179,23 +179,26 @@ test("the words: what was counted, after costs, against whom, and no promise", a
   for (const kind of Object.keys(KINDS) as Kind[])
     for (const size of ["small", null] as const) {
       const data: After = { ...DATA, kind, size, ...(size ? {} : { wider: "few" as const }) };
-      const text = renderToStaticMarkup(createElement(AfterText, { data })) + howCounted(data).join(" ");
+      const text = renderToStaticMarkup(createElement(AfterText, { data }));
       assert.doesNotMatch(text, /NaN/, kind);
       assert.doesNotMatch(text, /—|–|·|undefined|null|\b(?:will|target|upside|buy signal|should|advice)\b/i, kind);
       assert.match(text, /1,234 times since Jul 1, 2024/);
-      assert.match(text, /After 20 trading days the middle one was 3\.0% behind similar companies, after costs\./);
+      assert.match(text, /Against similar companies, after costs/);
+      assert.match(text, /20<span>Behind<\/span><\/th><td>-3\.0%<\/td>/);
+      assert.match(text, /Dividends, most companies that failed/);
       assert.match(text, /This is the past\. It does not tell what happens next\./);
       assert.match(text, /Too few cases/);
-      assert.match(text, /about 0\.5% to 1\.2%/);
+      assert.match(text, /0\.5% to 1\.2%/);
     }
-  assert.match(howOften(DATA), /^Insiders at companies of a similar size reported selling shares/);
+  assert.equal(factsOf(DATA)[0][1], "Insiders sold, 1,234 times since Jul 1, 2024");
+  assert.match(factsOf(DATA)[1][1], /^Similar size, /);
 });
 
 test("with too few cases there is only their number, and no table", async () => {
   const { AfterText } = await import("./After");
   const html = renderToStaticMarkup(createElement(AfterText, { data: { ...DATA, rows: DATA.rows.map(({ days }) => ({ days, cases: 12 })) } }));
-  assert.match(html, /Only 12 cases could be counted/);
-  assert.doesNotMatch(html, /<table|Percent ahead/);
+  assert.match(html, /12, too few/);
+  assert.doesNotMatch(html, /<table|Against similar|%/);
 });
 
 test("an event's panel has it for those who may see what comes from prices, and says nothing of it to others", async () => {
@@ -206,8 +209,8 @@ test("an event's panel has it for those who may see what comes from prices, and 
     const panel = createElement(EventPanel, { group: { key: "k", day: "2026-12-22", events }, held: false, known: null, companyLink: false, onClose: () => {} });
     return renderToStaticMarkup(createElement(AccountProvider, { email: "", owner: false, prices, isNew: false } as Parameters<typeof AccountProvider>[0], panel));
   };
-  assert.match(show(true), /After events like this one.*Counting past events/);
+  assert.match(show(true), /After events like this one.*Counting/);
   assert.match(show(true, [{ ...event, type: "permit" }]), /only since December 2026/);
-  assert.match(show(true, [{ ...event, form: "8-K/A" }, event]), /Counting past events/, "the first that can be counted");
+  assert.match(show(true, [{ ...event, form: "8-K/A" }, event]), /Counting</, "the first that can be counted");
   assert.doesNotMatch(show(false), /After events|Counting|price/i);
 });

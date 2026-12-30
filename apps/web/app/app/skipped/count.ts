@@ -83,7 +83,7 @@ export function pageOf(counted: Counted, pack: Pack, { reason, skip = 0 }: { rea
 }
 
 type Kept = { data: string; counts: Map<string, Promise<Counted>> };
-/** They hold on to the pack they were counted on, so with another one all of them go. The two routes are built apart, so this is kept for the whole process. */
+/** They hold on to the pack they were counted on, so with another one all of them go. This file can be loaded more than once, so this is kept for the whole process. */
 const shared = globalThis as { falconSkipped?: Kept };
 const KEPT = 6;
 const nobodyStops = new AbortController().signal;

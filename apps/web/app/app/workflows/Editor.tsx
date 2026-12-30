@@ -269,7 +269,6 @@ export default function Editor({ view, keeper }: { view: Kept; keeper: Keeper })
       groups: [
         { label: `Version ${version}, now`, items: [], note: [past(present), ...(workflow.followed ?? []).map(saidOf)].join("\n") },
         ...history.toReversed().map((h) => ({ label: `Version ${h.version}, until ${fullDate(h.until)}`, items: [], note: [past(said(h.results)), ...(h.followed ?? []).map(saidOf)].join("\n") })),
-        { label: "What makes a version", items: [], note: "A change to a workflow that was on starts the next version. The old one keeps its results, and its open trades run to their own end." },
       ],
     });
   };
@@ -331,7 +330,7 @@ export default function Editor({ view, keeper }: { view: Kept; keeper: Keeper })
         className={`${styles.button} ${styles.dark}`}
         aria-label={on ? "On. Turn off" : undefined}
         aria-disabled={!canSwitch || undefined}
-        title={on ? "Turn off" : gaps.length > 0 ? "Something is still missing" : counting ? "Its results have to be counted first" : undefined}
+        title={on ? "Turn off" : gaps.length > 0 ? "Something is missing" : counting ? "Counting" : undefined}
         onClick={(e) => toggle(e.currentTarget)}
       >
         {on ? "On" : "Turn on"}
