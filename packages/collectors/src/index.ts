@@ -12,6 +12,7 @@ export { collectOptions, type DailyOptions, type DailySummary } from "./sources/
 export { yahooMarketData } from "./sources/options/market.ts";
 export type { OptionsRow } from "./sources/options/rows.ts";
 export { collectPrices, pricesUniverse, type PricesOptions, type PricesSummary } from "./sources/prices/collect.ts";
+export { detectRelistings } from "./sources/prices/listings.ts";
 export type { PriceRow } from "./sources/prices/types.ts";
 export { collectShortInterest, type ShortInterestOptions, type ShortInterestResult } from "./sources/short-interest/collect.ts";
 export type { ShortRecord } from "./sources/short-interest/math.ts";

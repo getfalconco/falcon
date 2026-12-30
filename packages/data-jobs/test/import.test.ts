@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { companyRows } from "../src/companies.ts";
 import { PLAN_SHARE, peak, readDisk, used, waitForRoom } from "../src/disk.ts";
-import { backfill, copyPrices, copyReleases, dryRun, fillDays, plan } from "../src/import.ts";
+import { backfill, copyPrices, copyReleases, dryRun, fillDays, fillHistory, plan } from "../src/import.ts";
 import { lockForecasts } from "../src/forecast.ts";
 import { addressFor, newLogin, verifier } from "../src/login.ts";
 import { nyInstant, sessions } from "../src/calendar.ts";
@@ -80,6 +80,34 @@ test("the purchase asks only for the companies without any price, and buys nothi
   await backfill(d, 0);
   assert.match(said.at(-1)!, /every company has prices/);
   assert.equal(bento.bought.length, n);
+});
+
+test("the days before a late first price: priced by default, then only those days, and not those of an older company with the ticker", async () => {
+  const { db, owner } = await old();
+  await copyPrices(db, list, quick);
+  // Heard of late: the job bought September 4 for CCC, DDD and FFF, though only FFF is new. DDD's ticker was another company's until July 19.
+  await owner(`insert into falcon.companies (cik, name, ticker, symbols, ticker_history) select x.cik, x.t || ' Inc', x.t, array[x.t], jsonb_build_array(jsonb_build_object('ticker', x.t, 'from', x.f, 'to', null)) from (values (11, 'CCC', null), (12, 'DDD', null), (13, 'FFF', '2024-09-04')) x(cik, t, f)`);
+  await owner(`insert into falcon.prices (cik, date, open, high, low, close, volume) select c, '2024-09-04', 10, 11, 9, 10, 1000 from unnest(array[11, 12, 13]) c`);
+  const bento = fakeDatabento({ bar: (s, day) => (s === "DDD" && day > "2024-07-19" && day < "2024-08-28" ? null : sessions(day, day).length ? { open: 10, high: 11, low: 9, close: 10, volume: 1000 } : null) });
+  const said: string[] = [];
+  const d = { ...deps(db, bento, { nowMs: nyInstant("2026-12-26", 600) }), log: (l: string) => void said.push(l) };
+  const stored = () => owner("select cik::int as cik, count(*)::int as n, min(date)::text as a from falcon.prices where cik > 10 and cik < 20 group by 1 order by 1");
+
+  await assert.rejects(fillHistory(d, undefined, 0), /--from is needed/);
+  await fillHistory(d, "2024-08-01", 0);
+  assert.deepEqual(said.filter((l) => l.startsWith("  ")), ["  CCC  CCC Inc  first price 2024-09-04", "  DDD  DDD Inc  first price 2024-09-04"]);
+  assert.match(said.at(-1)!, /of 2 companies would cost \$0\.0100/);
+  await assert.rejects(fillHistory(d, "2024-08-01", 1), /--disk-gb is needed/);
+  assert.equal(bento.bought.length, 0);
+
+  await fillHistory(d, "2024-08-01", 1, "8");
+  assert.deepEqual(bento.bought, [{ symbols: ["CCC", "DDD"], start: "2024-07-02", end: "2024-09-04" }]);
+  assert.deepEqual(await stored(), [{ cik: 11, n: sessions("2024-07-02", "2024-09-04").length, a: "2024-07-02" }, { cik: 12, n: 5, a: "2024-08-28" }, { cik: 13, n: 1, a: "2024-09-04" }]);
+  assert.equal((await owner("select ticker_history->-1->>'from' as f from falcon.companies where cik = 12"))[0].f, "2024-08-28");
+  // Nothing is asked for a second time: CCC starts with the prices themselves, DDD where its ticker became its own.
+  await fillHistory(d, "2024-08-01", 1, "8");
+  assert.match(said.at(-1)!, /no company has its first price/);
+  assert.equal(bento.bought.length, 1);
 });
 
 test("the reader's address and verifier", () => {

@@ -5,13 +5,13 @@
  * only read. Running it again adds only days that are new there.
  */
 
-import { DatabentoClient, collectFilings } from "@falcon/collectors";
+import { DatabentoClient, collectFilings, collectPrices, detectRelistings, type PriceRow } from "@falcon/collectors";
 import { addDays, newYork, sessions } from "./calendar.ts";
 import { dashed, listedCompanies, saveCompanies, type CikMap, type Company, type CompanyRow } from "./companies.ts";
 import type { Db, Query } from "./db.ts";
 import { diskSize, inMb, peak, PLAN_SHARE, readDisk, used, waitForRoom, type Disk } from "./disk.ts";
 import { paidRun, type Deps } from "./jobs.ts";
-import { PRICES_START, buyHistory } from "./prices.ts";
+import { PRICES_START, buyHistory, listingsOf, markSplits, savePrices, saveSplits } from "./prices.ts";
 import { withRun, type RunCounts } from "./runs.ts";
 
 /** SEC's company list (one request). */
@@ -223,6 +223,79 @@ export async function backfill(d: Deps, maxUsd: number, symbols: readonly string
     if (s.stopped) throw new Error(s.stopped);
   });
   if (!ok) throw new Error("the backfill did not finish; run it again, saved files are not bought twice");
+}
+
+/** Longer than there are sessions: a history in one request. In quarters, one without any of the tickers is refused whole. */
+const IN_ONE = 100_000;
+
+/**
+ * The days before the first price of every company whose first one is on `from` or later. The daily job buys only the day
+ * itself, so a company it hears of later starts there, however long it has traded; `backfill` is for those without any
+ * price. Without --max-usd it names them and says what the days cost.
+ *
+ * Days from before a month without a trade are left out, also where the price fits: a blank-check company often has the
+ * ticker of an older one, and both cost ten dollars. The ticker then counts from the first day after it.
+ */
+export async function fillHistory(d: Deps, from: string | undefined, maxUsd: number, diskGb?: string): Promise<void> {
+  if (!Number.isFinite(maxUsd) || maxUsd < 0) throw new Error("--max-usd must be a dollar amount");
+  if (!from || !/^\d{4}-\d\d-\d\d$/.test(from) || from <= PRICES_START) throw new Error(`--from is needed: a day after ${PRICES_START}`);
+  await needCopy(d.db);
+  type Late = Company & { name: string; first: string; open: number; high: number; low: number; close: number };
+  const late = (await d.db.query(
+    `select c.cik::float8 as cik, c.ticker, c.name, c.ticker_history->-1->>'from' as "from", p.date::text as first, p.open, p.high, p.low, p.close
+     from falcon.companies c cross join lateral (select * from falcon.prices p where p.cik = c.cik order by p.date limit 1) p
+     where c.ticker is not null and p.date >= $1 and coalesce(c.ticker_history->-1->>'from', '') < p.date::text order by p.date, c.ticker`,
+    [from],
+  )) as Late[];
+  if (!late.length) return d.log(`fill-history: no company has its first price on ${from} or later`);
+  const groups = [...new Set(late.map((c) => c.first))].map((first) => ({ first, companies: late.filter((c) => c.first === first) }));
+  const ask = (client: DatabentoClient, g: (typeof groups)[number], dryRun: boolean, onRows?: (rows: PriceRow[]) => void) =>
+    collectPrices({ client, mode: "backfill", tickers: g.companies.map((c) => c.ticker), listings: listingsOf(g.companies), from: PRICES_START, to: addDays(g.first, -1), chunkSessions: IN_ONE, dryRun, onRows });
+  /** HTTP 422: none of them had a ticker before that day, so there is nothing to buy. */
+  const priced = (client: DatabentoClient, g: (typeof groups)[number]) => ask(client, g, true).catch((err: Error) => (/could be resolved/.test(err.message) ? null : Promise.reject(err)));
+
+  if (maxUsd === 0) {
+    const client = new DatabentoClient({ apiKey: d.databentoKey, http: d.http, sleep: d.sleep });
+    let usd = 0;
+    for (const g of groups) {
+      const s = await priced(client, g);
+      if (s?.stopped) throw new Error(s.stopped);
+      usd += s?.pricedUsd ?? 0;
+      for (const c of g.companies) d.log(`  ${c.ticker}  ${c.name}  first price ${c.first}`);
+      d.log(`before ${g.first}: ${g.companies.length} companies, ${s ? `$${s.pricedUsd.toFixed(4)}` : "nothing older"}`);
+    }
+    return d.log(`fill-history: the days before the first price of ${late.length} companies would cost $${usd.toFixed(4)}; to buy, add --max-usd and --disk-gb`);
+  }
+  const disk = await readDisk(d.db.query);
+  const most = groups.reduce((n, g) => n + g.companies.length * sessions(PRICES_START, addDays(g.first, -1)).length, 0);
+  if (!plan(disk, most, diskSize(diskGb, disk), d.log)) throw new Error("nothing was bought: the disk is too small for it");
+  const ok = await paidRun(d, "backfill", null, maxUsd, async (client, counts) => {
+    for (const g of groups) {
+      if (!(await priced(client, g))) continue;
+      const bars = new Map<string, PriceRow[]>(g.companies.map((c) => [c.ticker, []]));
+      const s = await ask(client, g, false, (rows) => rows.forEach((r) => bars.get(r.ticker)?.push(r)));
+      if (s.stopped) throw new Error(s.stopped);
+      const rows: PriceRow[] = [];
+      for (const c of g.companies) {
+        const own = bars.get(c.ticker)!.sort((a, b) => a.date.localeCompare(b.date));
+        const restart = detectRelistings(c.ticker, [...own, { ...c, date: c.first, volume: 0 }]).at(-1);
+        if (restart) {
+          d.log(`fill-history: ${c.ticker} counts from ${restart.listedFrom} on: ${restart.detail}`);
+          await d.db.query(`update falcon.companies set ticker_history = jsonb_set(ticker_history, '{-1,from}', to_jsonb($2::text)), updated_at = now() where cik = $1`, [c.cik, restart.listedFrom]);
+        }
+        for (const r of own) if (!restart || r.date >= restart.listedFrom) rows.push(r);
+      }
+      const cikOf = new Map(g.companies.map((c) => [c.ticker, c.cik]));
+      counts.rowsIn += s.rows;
+      counts.rowsSaved += await savePrices(d.db, rows, cikOf);
+      await saveSplits(d.db, s.splits, cikOf);
+      // Where the bought days meet the first one that was there.
+      await markSplits(d.db, g.first, d.log);
+      d.log(`before ${g.first}: ${rows.length} prices of ${new Set(rows.map((r) => r.ticker)).size} companies`);
+    }
+    counts.note = `the days before the first price of ${late.length} companies`;
+  });
+  if (!ok) throw new Error("not finished; run it again, saved files are not bought twice");
 }
 
 /** For every session, the companies that have prices before and after it but none on it. */
