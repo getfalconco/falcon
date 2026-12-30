@@ -5,6 +5,7 @@ import overview from "../overview.module.css";
 import shared from "../portfolio.module.css";
 import Chart from "./Chart";
 import Fold from "./Fold";
+import AiForecastTable from "./AiForecast";
 import ForecastTable from "./ForecastTable";
 import { endName, price, priceAt } from "./bars";
 import styles from "./company.module.css";
@@ -68,13 +69,13 @@ function Ahead({ forecast, now }: { forecast: NonNullable<CompanyData["forecast"
         </p>
       </div>
     );
-  const { mid, until } = forecast;
+  const { mid, until, ai } = forecast;
   return (
     <div>
       <Big text={priceAt(forecast.close)(mid)} way={wayOf(mid, now)} />
       <p className={styles.under}>
         <span>
-          <strong>Falcon Forecast</strong> {endName(until)}
+          <strong>{ai ? "Falcon AI Forecast" : "Falcon Forecast"}</strong> {endName(until)}
         </span>
         <span>
           <Changed by={mid / now - 1} decimals={0} />
@@ -141,7 +142,7 @@ export default function Company({ data: { company, out, figures, reach, results,
       </section>
       {there && (
         <section className={`${overview.panel} ${styles.forecast}`} aria-label="Falcon Forecast">
-          <ForecastTable forecast={there} now={last!.close} />
+          {there.ai ? <AiForecastTable forecast={{ ...there, ai: there.ai }} /> : <ForecastTable forecast={there} now={last!.close} />}
         </section>
       )}
       <section className={`${overview.panel} ${styles.questions}`} aria-label="Four questions">

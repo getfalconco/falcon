@@ -46,7 +46,7 @@ const row = (o: Partial<Row> = {}): Row => {
   const close = o.close ?? 40;
   return {
     cik: 1, ticker: "AAA", day, close, model: "claude-opus-5-6", prompt: "1", effort: "medium", why: ["first"], changed: [], items: ["news-1"], request_sha256: sha256(REQUEST), status: "forecast", reason: "", months3: horizon(0, close), months12: horizon(10, close), previous: null,
-    formula3: close * 0.95, formula12: close * 0.9, formula_none: "", tokens: { input: 1, cacheWrite: 0, cacheRead: 0, output: 1 }, cost_usd: 0.1, answer: "{}", results_from: { 63: sessionsAfter(day, 69), 252: sessionsAfter(day, 258) }, ...o,
+    formula3: close * 0.95, formula12: close * 0.9, formula_none: "", tokens: { input: 1, cacheWrite: 0, cacheRead: 0, output: 1 }, cost_usd: 0.1, answer: "{}", until: sessionsAfter(day, 252), results_from: { 63: sessionsAfter(day, 69), 252: sessionsAfter(day, 258) }, ...o,
   };
 };
 

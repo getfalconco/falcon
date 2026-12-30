@@ -25,6 +25,8 @@ create table falcon.ai_forecasts (
   -- The session whose close it starts from, and that close as printed that day.
   day date not null,
   close double precision not null check (close > 0),
+  -- The session 12 months later.
+  until date not null check (until > day),
   made_at timestamptz not null,
   -- What it was asked with. Two versions of the words are never counted as one.
   model text not null check (model <> ''),

@@ -11,7 +11,7 @@ import { guarded } from "../../data/read";
 import Decide from "../../decisions/Decide";
 import Follow from "../../follow/Follow";
 import { followHere } from "../../follow/my-follows";
-import { forecastOf } from "../../forecast/read";
+import { shownForecastOf } from "../../forecast/ai";
 import overview from "../../overview.module.css";
 import shared from "../../portfolio.module.css";
 import { SawError } from "../../usage/Usage";
@@ -58,7 +58,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const shown = readShown(searchParams);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const [found, here] = await Promise.all([
-    ticker === null ? null : loadCompany({ ticker, today, prices, query: read, pack: packNow, financials: financialsOf, forecast: maySeeForecast(user, process.env) ? forecastOf : null, failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
+    ticker === null ? null : loadCompany({ ticker, today, prices, query: read, pack: packNow, financials: financialsOf, forecast: maySeeForecast(user, process.env) ? shownForecastOf : null, failed }).catch(async (e) => (await failed("company")(e), "failed" as const)),
     ticker === null ? null : followHere(read, ticker).catch(failed("followed companies")),
   ]);
   if (found === "failed")

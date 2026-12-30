@@ -47,7 +47,7 @@ export async function makeForecast(d: Deps, from: From, ready: Ready, said: { wh
   const base = {
     cik: from.cik, ticker: from.ticker, day: from.day, close: from.close, model: settings.model, prompt: promptOf(settings), effort: EFFORT, ...said, items: ready.input.items.map((i) => i.id), request_sha256: ready.sha256,
     formula3: "none" in from.formula ? null : from.formula.months3, formula12: "none" in from.formula ? null : from.formula.months12, formula_none: "none" in from.formula ? from.formula.none : "",
-    cost_usd: got.costUsd, results_from: Object.fromEntries(HORIZONS.map((h) => [h, sessionsAfter(from.day, h + SETTLE_WAIT)])),
+    cost_usd: got.costUsd, until: sessionsAfter(from.day, HORIZONS[1]), results_from: Object.fromEntries(HORIZONS.map((h) => [h, sessionsAfter(from.day, h + SETTLE_WAIT)])),
   };
   const no = (status: "rejected" | "failed", reason: string, tokens: Tokens | null, answer: string): Row => ({ ...base, status, reason, months3: null, months12: null, tokens, answer });
   if ("failed" in got) return no("failed", got.failed, null, "");

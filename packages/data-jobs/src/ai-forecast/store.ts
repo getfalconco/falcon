@@ -45,6 +45,8 @@ export type Row = {
   cost_usd: number;
   /** Word for word. */
   answer: string;
+  /** The session 12 months later. */
+  until: string;
   /** The first pack that has what came, by sessions. */
   results_from: Record<string, string>;
 };

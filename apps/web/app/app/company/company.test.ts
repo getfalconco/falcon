@@ -263,6 +263,17 @@ test("no forecast: the reason in its place, no table, and the closes have the wh
   }
 });
 
+test("the AI's forecast stands where the formula's stood: its prices, its reasons with links, and what it said before", async () => {
+  const months3 = { change: 0, low: 37.93, mid: 43.11, high: 49.02, nothingNew: true, reasons: [] };
+  const months12 = { change: 12, low: 31.13, mid: 48.28, high: 66.4, nothingNew: false, reasons: [{ text: "A new plant is not in the figures yet.", sources: [{ title: "A 8-K: A plant", link: "https://www.sec.gov/plant", date: "2026-12-18" }, { title: "Interest rates", link: null, date: "2026-12-18" }] }] };
+  const ai = { ...LOCKED, months3: months3.mid, low: months12.low, mid: months12.mid, high: months12.high, rows: [], record: null, ai: { months3, months12, before: { day: "2026-12-01", months3: 2, months12: 4, news: [{ title: "A plant opens", link: "https://example.com/n", date: "2026-12-18" }], moved: true } } } satisfies ShownForecast;
+  const html = await render(await shownFor(true, { forecast: async () => ai }));
+  for (const words of [/Falcon AI Forecast<\/strong> Dec 2027/, /\$48<[^>]*>\.28/, /3 months<small[^>]*>nothing new/, /\+12\.0%/, /\$43\.11/, /\$66\.40/, /A new plant is not in the figures yet\./, /href="https:\/\/www\.sec\.gov\/plant"/, /Since Dec 1: 3 months \+2\.0% to 0\.0%, 12 months \+4\.0% to \+12\.0%\. New: /, /; the price/]) assert.match(html, words);
+  assert.doesNotMatch(html, /Profit margin.*?Not known|\u2014|\u00b7|undefined|NaN|<strong>Falcon Forecast/);
+  // For anybody else there is no word of it.
+  assert.doesNotMatch(await render(await shownFor(false, { forecast: async () => ai })), /AI Forecast|new plant|48\.28/);
+});
+
 test("the numbers: a panel of their own, and nothing in its place when the files are without them", async () => {
   const html = await render(await shownFor(true));
   assert.match(html, /What comes next\?.*?The numbers.*?Against its 200-day average.*?\+91\.7%.*?higher than 61 of 100.*?could be chance.*?48,213.*?All events and figures/s);
