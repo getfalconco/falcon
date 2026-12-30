@@ -87,18 +87,6 @@ const NOTES = {
   foreign: "a foreign company, once a year",
 };
 
-/** Of SEC's industry codes, those of banks, brokers and insurers, and the two of funds. */
-const LENDER = { from: 6000, to: 6411 };
-const FUNDS = [6221, 6726];
-/**
- * The file knows a fund by words of its statements that insurers and a few other companies use too. Whoever has an industry
- * code of something else is no fund, so it stands as what that code says. Its sales are not in the file and stay unknown.
- */
-export function byIndustry(f: Financials, sic: number | null): Financials {
-  if (f.kind !== "fund" || sic === null || FUNDS.includes(sic)) return f;
-  return { ...f, kind: sic >= LENDER.from && sic <= LENDER.to ? "lender" : "company" };
-}
-
 /** Null when nothing is known of it. */
 export function figuresOf(f: Financials): Figures | null {
   const quarters = f.foreign ? [] : table(f, 3, QUARTERS);

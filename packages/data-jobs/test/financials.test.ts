@@ -6,7 +6,7 @@ import { test } from "node:test";
 import zlib from "node:zlib";
 import { sheetsIn } from "../src/balance.ts";
 import { nyInstant } from "../src/calendar.ts";
-import { coversIn, figuresAlong, filedIn, financialsBeside, financialsIn, monthOf, nearestMonth, packed, pick, rowsOf, type FaceLine, type Figure, type Filed, type Lined, type Value } from "../src/financials.ts";
+import { coversIn, figuresAlong, filedIn, financialsBeside, financialsIn, isFund, monthOf, nearestMonth, packed, pick, rowsOf, tellsNetAssets, type FaceLine, type Figure, type Filed, type Lined, type Value } from "../src/financials.ts";
 
 const m = (day: string) => monthOf(day);
 const [Q1, Q2, Q3, Y] = [m("2025-03-31"), m("2025-06-30"), m("2025-09-30"), m("2025-12-31")];
@@ -32,6 +32,20 @@ test("banks, insurers and funds have no sales, and nothing similar is taken", ()
   assert.equal(value("revenue", [line("IS", "Revenues", "Total revenues", 100)], 6022), null);
   assert.equal(value("revenue", [line("IS", "Revenues", "Total investment income", 100), line("IS", "NetInvestmentIncome", "Net investment income", 40)], 0), null);
   assert.equal(value("netIncome", [line("IS", "NetIncomeLoss", "Net income", 7)], 6022), 7);
+});
+
+test("a fund: by its industry code, else by its words, and with the code of something else only with a balance sheet of net assets", () => {
+  // Words, industry code, net assets.
+  assert.deepEqual([isFund(false, 6726, false), isFund(true, 6221, false), isFund(true, null, false)], [true, true, true], "funds, commodity trusts, lending funds");
+  assert.deepEqual([isFund(true, 6199, true), isFund(true, 6500, true)], [true, true], "a fund with the code of something else");
+  assert.deepEqual([6311, 6324, 6331, 6282, 6199, 5912, 6798].map((sic) => isFund(true, sic, false)), Array(7).fill(false), "insurers and others tell their net investment income too");
+  assert.deepEqual([isFund(false, null, true), isFund(false, 6221, true), isFund(false, 2834, true)], [false, false, false], "net assets alone say nothing");
+  assert.deepEqual(["Total net assets", "NET ASSETS", "Net Assets (Note 8)", "Net asset value per share (in dollars per share)"].map(tellsNetAssets), Array(4).fill(true));
+  assert.deepEqual(["Net assets in liquidation", "Net assets of consolidated funds", "Total stockholders' equity", "Other invested assets, at net asset value"].map(tellsNetAssets), Array(4).fill(false));
+  const lines = [line("IS", "Revenues", "Total revenues", 100), line("IS", "NetInvestmentIncome", "Net investment income", 40), line("IS", "OperatingIncomeLoss", "Operating income", 20)];
+  assert.deepEqual([value("revenue", lines, 5912), value("operatingIncome", lines, 5912)], [100, 20], "a company with an insurer in it has its sales");
+  assert.equal(value("revenue", lines, 6331), null);
+  assert.equal(pick(lines, Q1, 6500, undefined, true).revenue, undefined);
 });
 
 test("net income and equity: what belongs to the company's own shareholders", () => {
@@ -134,6 +148,16 @@ test("a filing that is a thousand times too large against two others is left out
   assert.equal(of(got, "equity", Y - 12, 0).length, 1);
 });
 
+test("the kind of a company: by its last report and the last balance sheet that was read", () => {
+  const kind = (sic: number | null, fund: boolean, netAssets?: boolean) => {
+    const all = year().map((f) => ({ ...f, sic, ...(fund && { fund: 1 as const }) }));
+    // The last report has no sheet yet.
+    return rowsOf(all, new Map(netAssets === undefined ? [] : [[all[1]!.accession, { end: "2025-06-30", debt: null, cash: null, currency: "USD", netAssets }]]), {}).kind;
+  };
+  assert.deepEqual([kind(6331, true, false), kind(6331, true), kind(5912, true, false), kind(6022, false), kind(3571, false)], ["lender", "lender", "company", "lender", "company"]);
+  assert.deepEqual([kind(null, true, true), kind(null, true), kind(6221, true, false), kind(6726, false), kind(6199, true, true), kind(6500, true, true)], Array(6).fill("fund"));
+});
+
 test("two filings of one moment, and a changed fiscal year", () => {
   const [a] = year();
   const same = { ...a!, accession: "0000000001-25-999999", figures: { revenue: { tag: "revenue", v: [[Q1, 3, 101]] as Value[] } } };
@@ -231,6 +255,18 @@ test("SEC's file: whole companies only, the moment of acceptance, the exact one 
   assert.equal(f!.at, nyInstant("2025-05-01", 18 * 60 + 2) / 1000 + 30);
   assert.deepEqual(f!.figures.revenue, { tag: "Revenues", v: [[Q1, 3, 100]] });
   assert.deepEqual([f!.figures.eps!.v, f!.figures.equity!.v, f!.issued], [[[Q1, 3, 1.5]], [[Q1, 0, 500]], 70]);
+});
+
+test("SEC's file: a fund with the code of something else is told by its balance sheet, an insurer keeps being one", async () => {
+  const as = async (sic: number, equity: string) => {
+    const along = figuresAlong();
+    const words = `\n${A}|4|3|IS|0|NetInvestmentIncome|us-gaap/2025|Net investment income`.replaceAll("|", "\t");
+    const sheets = await sheetsIn(zip({ "sub.txt": SET["sub.txt"].replace("3571", String(sic)), "pre.txt": SET["pre.txt"].replace("Equity", equity).replace("Equity\n", `${equity}\n`) + words, "num.txt": `${SET["num.txt"]}\n${`${A}|NetInvestmentIncome|us-gaap/2025|20250331|1|USD|||40`.replaceAll("|", "\t")}` }), along);
+    return { f: along.filed()[0]!, labels: sheets[0]!.lines.map((l) => l[1]) };
+  };
+  const [shop, fund] = [await as(5912, "Total equity"), await as(6500, "Total net assets")];
+  assert.deepEqual([shop.f.fund, shop.f.figures.revenue?.v], [1, [[Q1, 3, 100]]]);
+  assert.deepEqual([fund.f.fund, fund.f.figures.revenue], [1, undefined]);
 });
 
 test("a report of the running month, from SEC's list of one company, by the lines of its last one", () => {

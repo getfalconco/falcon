@@ -20,7 +20,7 @@ import { resultsFrom } from "../expected";
 import { numbersOf } from "../numbers/read";
 import type { Reading } from "../numbers/types";
 import type { CompanyRecords, FilesPack } from "../workflows/pack-files";
-import { byIndustry, figuresOf, type Figures } from "./figures";
+import { figuresOf, type Figures } from "./figures";
 import INDUSTRIES from "./industries.json";
 import { insidersOf, type Insiders } from "./insiders";
 import { marksOf, type Mark } from "./marks";
@@ -109,13 +109,12 @@ export async function loadCompany({ ticker, today, prices, query, pack, financia
   const found = await companyOf(query, ticker);
   if (!found) return null;
   const { cik, ...company } = found;
-  const [sic, files, told, locked] = await Promise.all([
+  const [sic, files, f, locked] = await Promise.all([
     sicOf(query, cik).catch(failed("industry")),
     pack().catch(failed("files")),
     financials(cik).catch(failed("financials")),
     prices && forecast ? forecast(query, cik).catch(failed("forecast")) : null,
   ]);
-  const f = told && byIndustry(told, sic);
   const place = files?.placeOf(cik) ?? -1;
   const own = files && place >= 0 ? files : null;
   const releases = own ? releasesOf(own, place) : [];

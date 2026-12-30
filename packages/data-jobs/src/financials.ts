@@ -80,7 +80,7 @@ export type Filed = {
   /** The month its period ends with. */
   end: number;
   sic: number | null; currency: string;
-  /** A fund has no sales; what it earns on its investments is something else. */
+  /** Its statements have words of a fund. Insurers use some of them too: `isFund` decides. */
   fund?: 1;
   /** Shares are of several classes. `shares`: the sum of the classes on the balance sheet, to compare. */
   classes?: number;
@@ -123,12 +123,12 @@ function less(whole: FaceLine, parts: readonly FaceLine[]): Value[] {
 
 /**
  * The line of a filing for each figure, or none. `before`: the lines the company's last filing had, for a list of figures
- * that does not say which of them stand on a statement. Pure.
+ * that does not say which of them stand on a statement. `netAssets`: see `isFund`. Pure.
  */
-export function pick(lines: readonly FaceLine[], end: number, sic: number | null, before?: Partial<Record<Lined, Picked>>): Partial<Record<Lined, Picked>> {
+export function pick(lines: readonly FaceLine[], end: number, sic: number | null, before?: Partial<Record<Lined, Picked>>, netAssets = false): Partial<Record<Lined, Picked>> {
   const out: Partial<Record<Lined, Picked>> = {};
   const lender = isLender(sic);
-  const fund = isFund(lines, sic);
+  const fund = isFund(wordsOfFund(lines), sic, netAssets);
   for (const figure of LINED) {
     if ((lender || fund) && (figure === "revenue" || figure === "grossProfit" || figure === "operatingIncome")) continue;
     const mine = lines.filter((l) => STATEMENTS[figure].test(l.statement) || l.statement === "");
@@ -202,8 +202,17 @@ export function pick(lines: readonly FaceLine[], end: number, sic: number | null
   return out;
 }
 const NONE: FaceLine = { tag: "", own: false, statement: "", place: 0, label: "", values: [] };
-/** Industry code 6726 are funds; many have none, so the words of their statements count too. */
-const isFund = (lines: readonly FaceLine[], sic: number | null) => sic === 6726 || lines.some((l) => !l.own && FUND.test(l.tag) && l.values.length > 0);
+const wordsOfFund = (lines: readonly FaceLine[]) => lines.some((l) => !l.own && FUND.test(l.tag) && l.values.length > 0);
+/** Where a company has equity, the balance sheet of a fund ends with net assets. Not those in liquidation, nor those of somebody else. */
+const NET_ASSETS = /^(?:total )?net assets?\b(?! (?:in|of|held|related|attributable))|^net asset value\b/;
+export const tellsNetAssets = (label: string): boolean => NET_ASSETS.test(plain(label));
+/**
+ * The one place that says what a fund is. It has no sales; what it earns on its investments is something else. Of SEC's
+ * industry codes 6726 is for funds. Commodity trusts have 6221 and lending funds none at all: there the words of the
+ * statements count. Insurers and some others use these words too, and a few funds have the code of something else: with
+ * any other code it is a fund only when its balance sheet is one of net assets. Pure.
+ */
+export const isFund = (words: boolean, sic: number | null, netAssets: boolean): boolean => sic === 6726 || (words && (!sic || sic === 6221 || netAssets));
 
 /* ------------------------------------------------------------------ from SEC's files */
 
@@ -230,30 +239,31 @@ function currencyOf(units: Iterable<string>): string {
 export type Raw = { end: number; months: number; value: number; unit: string };
 type Head = Omit<Filed, "figures" | "currency">;
 type RawLine = Omit<FaceLine, "values"> & { raw: Raw[] };
-export function filedFrom(head: Head, lines: readonly RawLine[], before?: Filed["figures"]): Filed {
+export function filedFrom(head: Head, lines: readonly RawLine[], before?: Filed["figures"], netAssets = false): Filed {
   const currency = currencyOf([...new Set(lines.map((l) => l.raw))].flatMap((raw) => raw.map((r) => r.unit)));
   const own = lines.map(({ raw, ...l }): FaceLine => ({ ...l, values: raw.filter((r) => r.unit === currency).map((r) => [r.end, r.months, r.value]) }));
   // Some name a wrong day for their own period: then it is the newest one with a value that can be true.
   const ends = own.flatMap((l) => l.values.map((v) => v[0])).filter((e) => e <= monthOf(head.filed));
   const end = ends.includes(head.end) || !ends.length ? head.end : Math.max(...ends);
   const figures: Filed["figures"] = {};
-  for (const [figure, p] of Object.entries(pick(own, end, head.sic, before)) as Array<[Lined, Picked]>) {
+  for (const [figure, p] of Object.entries(pick(own, end, head.sic, before, netAssets)) as Array<[Lined, Picked]>) {
     const v = usable(p.v, { ...head, end }, figure === "equity");
     if (v.length) figures[figure] = { ...p, v };
   }
-  return { ...head, end, currency, ...(isFund(own, head.sic) && { fund: 1 as const }), figures };
+  return { ...head, end, currency, ...(wordsOfFund(own) && { fund: 1 as const }), figures };
 }
 
 const dayOf = (s: string) => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
 
 /** Reads along with `sheetsIn` and has the figures of every yearly and quarterly report in the file afterwards. */
-export function figuresAlong(): Along & { drafts: () => Array<[Head, RawLine[]]>; filed: () => Filed[] } {
-  type Draft = { head: Head; lines: Map<string, RawLine>; raw: Map<string, Raw[]>; classes: Map<string, number> };
+export function figuresAlong(): Along & { drafts: () => Array<[Head, RawLine[], netAssets: boolean]>; filed: () => Filed[] } {
+  type Draft = { head: Head; lines: Map<string, RawLine>; raw: Map<string, Raw[]>; classes: Map<string, number>; netAssets: boolean };
   const drafts = new Map<string, Draft>();
   const read = () =>
-    [...drafts.values()].map(({ head, lines, classes }): [Head, RawLine[]] => [
+    [...drafts.values()].map(({ head, lines, classes, netAssets }): [Head, RawLine[], boolean] => [
       { ...head, ...(classes.size > 1 && { classes: [...classes.values()].reduce((n, x) => n + x, 0) }) },
       [...lines.values()].sort((a, b) => a.place - b.place),
+      netAssets,
     ]);
   return {
     filing(r) {
@@ -262,13 +272,14 @@ export function figuresAlong(): Along & { drafts: () => Array<[Head, RawLine[]]>
       const [, date, h, m, s] = /^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d)/.exec(r("accepted")) ?? [];
       const filed = dayOf(r("filed"));
       const at = date ? nyInstant(date, Number(h) * 60 + Number(m)) / 1000 + Number(s) : knownAt(filed);
-      drafts.set(r("adsh"), { head: { cik: Number(r("cik")), accession: r("adsh"), form, filed, at, end: monthOf(dayOf(r("period"))), sic: Number(r("sic")) || null }, lines: new Map(), raw: new Map(), classes: new Map() });
+      drafts.set(r("adsh"), { head: { cik: Number(r("cik")), accession: r("adsh"), form, filed, at, end: monthOf(dayOf(r("period"))), sic: Number(r("sic")) || null }, lines: new Map(), raw: new Map(), classes: new Map(), netAssets: false });
     },
     line(r) {
       const d = drafts.get(r("adsh"));
       const statement = r("stmt");
       if (!d || r("inpth") === "1" || !/^(?:IS|CI|CF|BS|UN)$/.test(statement)) return;
       const [tag, own] = [r("tag"), r("version") === d.head.accession];
+      if (statement === "BS" && tellsNetAssets(r("plabel"))) d.netAssets = true;
       if (!matters(tag, own, r("plabel"), statement)) return;
       const [id, key] = [`${tag}|${r("version")}`, `${tag}|${r("version")}|${statement}`];
       if (!d.raw.has(id)) d.raw.set(id, []);
@@ -289,7 +300,7 @@ export function figuresAlong(): Along & { drafts: () => Array<[Head, RawLine[]]>
       if (raw && !raw.some((x) => x.end === end && x.months === months && x.unit === unit)) raw.push({ end, months, value, unit });
     },
     drafts: read,
-    filed: () => read().map(([head, lines]) => filedFrom(head, lines)),
+    filed: () => read().map(([head, lines, netAssets]) => filedFrom(head, lines, undefined, netAssets)),
   };
 }
 
@@ -342,8 +353,9 @@ export function impairmentsIn({ facts }: Facts): Record<string, Value[]> {
  */
 export type Row = { figure: Figure; end: number; months: number; value: number; filing: number; tag: string; worked: boolean; other?: number };
 export type CompanyRows = { cik: number; kind: "company" | "lender" | "fund"; foreign: boolean; filings: Array<Pick<Filed, "accession" | "form" | "at" | "end" | "currency">>; rows: Row[] };
-/** What `amounts` says about a filing's balance sheet. */
-export type Sheets = ReadonlyMap<string, { end: string; debt: number | null; cash: number | null; currency: string }>;
+/** What `amounts` says about a filing's balance sheet. `netAssets`: see `isFund`. */
+export type Weighed = { end: string; debt: number | null; cash: number | null; currency: string; netAssets?: boolean };
+export type Sheets = ReadonlyMap<string, Weighed>;
 
 /** In what a figure was written: whole thousands, whole millions. */
 const unitOf = (n: number) => (n % 1e6 === 0 ? 1e6 : n % 1e3 === 0 ? 1e3 : 1);
@@ -435,9 +447,12 @@ export function rowsOf(all: readonly Filed[], sheets: Sheets, covers: Readonly<R
     }
   });
   const last = filed.at(-1);
+  // By its last report, and the last balance sheet that was read of it.
+  const netAssets = filed.findLast((f) => sheets.has(f.accession));
+  const fund = !!last && isFund(!!last.fund, last.sic, !!netAssets && !!sheets.get(netAssets.accession)!.netAssets);
   return {
     cik: last?.cik ?? 0,
-    kind: last?.fund ? "fund" : isLender(last?.sic ?? null) ? "lender" : "company",
+    kind: fund ? "fund" : isLender(last?.sic ?? null) ? "lender" : "company",
     foreign: isForeign(filed.filter((f) => YEARLY.test(f.form)).at(-1)?.form ?? ""),
     filings: filed.map(({ accession, form, at, end, currency }) => ({ accession, form, at, end, currency })),
     rows,
@@ -570,9 +585,9 @@ export function financialsIn(dir: string, ciks: ReadonlySet<number>, through: st
   const add = (f: Filed | null) => {
     if (f && ciks.has(f.cik) && f.filed <= through) byCompany.set(f.cik, [...(byCompany.get(f.cik) ?? []), f]);
   };
-  const sheets = new Map<string, { end: string; debt: number | null; cash: number | null; currency: string }>();
+  const sheets = new Map<string, Weighed>();
   const weigh = (s: Sheet | null) => {
-    if (s && ciks.has(s.cik)) sheets.set(s.accession, { end: s.end, currency: s.currency, ...pickAmounts(amounts(s, notes[s.accession])) });
+    if (s && ciks.has(s.cik)) sheets.set(s.accession, { end: s.end, currency: s.currency, ...pickAmounts(amounts(s, notes[s.accession])), netAssets: s.lines.some(([, label]) => tellsNetAssets(label)) });
   };
   const seen = new Set<string>();
   for (const name of names) {

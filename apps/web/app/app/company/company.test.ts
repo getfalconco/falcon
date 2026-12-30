@@ -351,11 +351,10 @@ test("the first day of a stock: its close is there, without a change and without
   }
 });
 
-test("an insurer that the file takes for a fund is none, on the whole page", async () => {
-  const taken = async () => reports([...series("netIncome", 3, Q, Array(12).fill(8e6)), row("shares", "2026-10-15", 0, 1e7)], { kind: "fund" });
-  const as = async (sic: number | null) => (await loadCompany(asked(true, { financials: taken, query: (async (sql: string) => (sql.includes("select sic") ? [{ sic }] : base(sql))) as unknown as Query })))!;
-  for (const [sic, kind, note] of [[6331, "lender", "a bank or insurer, only its profit"], [5912, "company", null], [6726, "fund", "a fund, only its profit"], [6221, "fund", "a fund, only its profit"], [null, "fund", "a fund, only its profit"]] as const) {
-    const { data, later } = await as(sic);
+test("what a company is, is what the file of the figures says, whatever its industry code", async () => {
+  const as = async (sic: number | null, own: "company" | "lender" | "fund") => (await loadCompany(asked(true, { financials: async () => reports([...series("netIncome", 3, Q, Array(12).fill(8e6)), row("shares", "2026-10-15", 0, 1e7)], { kind: own }), query: (async (sql: string) => (sql.includes("select sic") ? [{ sic }] : base(sql))) as unknown as Query })))!;
+  for (const [sic, kind, note] of [[6331, "lender", "a bank or insurer, only its profit"], [5912, "company", null], [6726, "fund", "a fund, only its profit"], [6221, "fund", "a fund, only its profit"], [6199, "fund", "a fund, only its profit"], [null, "fund", "a fund, only its profit"]] as const) {
+    const { data, later } = await as(sic, kind);
     assert.deepEqual([later!.f!.kind, data.figures!.note], [kind, note], String(sic));
   }
 });
