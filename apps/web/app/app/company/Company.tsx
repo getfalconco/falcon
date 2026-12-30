@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Numbers } from "../numbers/Numbers";
 import { direction, fullDate, percent, shortDate } from "../portfolio";
 import overview from "../overview.module.css";
 import shared from "../portfolio.module.css";
@@ -94,14 +95,12 @@ type Props = {
   expensive?: ReactNode;
   /** Marks the reader's own trades in the chart (Chart.tsx, Trades). */
   trades?: ReactNode;
-  /** The table of "The numbers" with its panel. */
-  numbers?: ReactNode;
   /** What stands behind "All events and figures" (Everything.tsx). */
   children?: ReactNode;
 };
 
 /** The page of one company. What comes from prices is only there when `data` has it, and nothing says that it is missing. */
-export default function Company({ data: { company, out, figures, reach, results, records, prices, forecast }, shown, today, buttons, expensive, trades, numbers, children }: Props) {
+export default function Company({ data: { company, out, figures, reach, results, records, prices, forecast }, shown, today, buttons, expensive, trades, children }: Props) {
   const { ticker, name, sector, industry } = company;
   const last = prices?.last;
   const there = last && isThere(forecast) ? forecast : null;
@@ -151,8 +150,8 @@ export default function Company({ data: { company, out, figures, reach, results,
         <People ticker={ticker} records={records} shown={shown} />
         <Next results={results} moves={prices?.moves} />
       </section>
-      {/* "The numbers" (../numbers) come here, in a panel of their own. */}
-      {numbers}
+      {/* In a panel of their own. */}
+      {prices?.numbers && <Numbers readings={prices.numbers} />}
       <div className={`${overview.panel} ${styles.questions}`}>
         <Fold title="All events and figures" open={shown.events}>
           {children}

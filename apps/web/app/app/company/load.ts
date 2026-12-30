@@ -17,6 +17,8 @@ import { collectedSince, readCompanyEvents } from "../events/read";
 import type { EventGroup } from "../events/types";
 import type { ShownForecast } from "../forecast/types";
 import { resultsFrom } from "../expected";
+import { numbersOf } from "../numbers/read";
+import type { Reading } from "../numbers/types";
 import type { CompanyRecords, FilesPack } from "../workflows/pack-files";
 import { figuresOf, type Figures } from "./figures";
 import INDUSTRIES from "./industries.json";
@@ -57,6 +59,8 @@ export type Prices = {
   moves: (Move | null)[];
   /** Kinds of events it had, for what came after such events (../after). */
   after: { cik: string; kinds: ReturnType<typeof kindsOf> };
+  /** "The numbers". Null when the pack was made without them, and for a stock of which none is known today. */
+  numbers: Reading[] | null;
 };
 /** For the parts that come later. It stays on the server: it has the prices. */
 export type Later = { pack: FilesPack; place: number; f: Financials | null };
@@ -124,6 +128,7 @@ export async function loadCompany({ ticker, today, prices, query, pack, financia
         chart: chart && { ...chart, marks: marksOf(own!, place, chart, f) },
         moves: own ? releases.map((r) => moveAfter(own, place, r.at)) : [],
         after: { cik, kinds: own ? kindsOf(own, place) : [] },
+        numbers: own && numbersOf(own, place),
       },
       facts: own ? pricedFacts(own, place, f, chart, releases) : undefined,
     };

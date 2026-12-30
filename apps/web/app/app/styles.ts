@@ -8,6 +8,7 @@ import "./overview.module.css";
 import "./portfolio.module.css";
 import "./card/card.module.css";
 import "./company/company.module.css";
+import "./numbers/numbers.module.css";
 import "./data/data.module.css";
 import "./events/events.module.css";
 import "./after/after.module.css";

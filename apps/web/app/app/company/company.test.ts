@@ -10,6 +10,7 @@ import { TERMS_VERSION } from "@/lib/terms";
 import { guarded } from "../data/read";
 import { flow } from "../workflows/fixtures/small";
 import type { ShownForecast } from "../forecast/types";
+import { KEYS, type NumbersFile } from "../numbers/file";
 import type { FilesPack } from "../workflows/pack-files";
 import type { Time } from "../workflows/saved";
 import type { Placed } from "../workflows/together";
@@ -58,11 +59,16 @@ const records = {
   ],
   buybacks: [{ at: Date.parse("2026-12-22T14:00:00Z"), kind: "new" as const, amount: null, url: "https://www.sec.gov/b" }],
 };
-const pack = (more: Partial<FilesPack> = {}) => ({ ...market([{ close, events: [...RELEASES.map((d): ["earnings", number] => ["earnings", moment(d, 8)]), ["buyback", moment("2026-02-02", 8)], ["late", moment("2026-12-01", 8)]], records, announced: LAST + 25 }, { close: () => 10 }]), ...more }) as FilesPack;
+/** What was counted for "The numbers": every reading of company 0 is 0.917, and nothing is known of the other one. */
+const counted = {
+  ...{ built: "2026-12-28T00:00:00Z", day: DAYS[LAST] },
+  readings: Object.fromEntries(KEYS.map((key) => [key, { value: [0.917, null], below: [610, null], same: [0, null], stocks: 1001, group: [0, null], groups: [{ cases: 48_213, middle: 0.0247, clear: null }] }])),
+} as unknown as NumbersFile;
+const pack = (more: Partial<FilesPack> = {}) => ({ numbers: counted, ...market([{ close, events: [...RELEASES.map((d): ["earnings", number] => ["earnings", moment(d, 8)]), ["buyback", moment("2026-02-02", 8)], ["late", moment("2026-12-01", 8)]], records, announced: LAST + 25 }, { close: () => 10 }]), ...more }) as FilesPack;
 /** Whoever reads a price fails. */
 const sealed = (more: Partial<FilesPack> = {}) => {
   const files = pack(more);
-  for (const name of ["open", "close", "volume", "typical", "index"]) Object.defineProperty(files, name, { get: () => assert.fail("a price was read") });
+  for (const name of ["open", "close", "volume", "typical", "index", "numbers"]) Object.defineProperty(files, name, { get: () => assert.fail("a price was read") });
   return files;
 };
 const LOCKED = {
@@ -117,8 +123,8 @@ async function render(data: CompanyData, shown = NOT_ALL, behind?: More, parts: 
 /* ------------------------------------------------------------------ who sees what */
 
 /** Whatever a number of prices could look like on this page, and every word that would say that one is missing. */
-const FROM_PRICES = /53\.3|43\.1|7\.8%|7\.77|\+23\.|44\.21|31\.13|57\.37|83\.53|361\.0|6\.1%|2\.2%|8\.2%|14\.2%/;
-const WORDS = /price|closes?\b|chart|projection|valuation|expensive|forecast|usual move|dividend|owner only|events like these|not allowed/i;
+const FROM_PRICES = /53\.3|43\.1|7\.8%|7\.77|\+23\.|44\.21|31\.13|57\.37|83\.53|361\.0|6\.1%|2\.2%|8\.2%|14\.2%|91\.7|0\.917|48,?213|2\.47/;
+const WORDS = /price|closes?\b|chart|projection|valuation|expensive|forecast|usual move|dividend|owner only|events like these|not allowed|the numbers|average|\brsi\b|volatility|could be chance/i;
 
 test("without the right to see prices none is read and nothing worked out from one is in the data, and no key or word tells of it", async () => {
   questions = [];
@@ -211,9 +217,9 @@ test("the real page: a tester gets neither a number nor a word of it, not in the
   for (const text of [half.html, half.given]) assert.doesNotMatch(text, /Falcon Forecast|2027 forecast|57\.37|44\.21/);
   assert.ok(!half.questions.some((q) => /price_forecast/.test(q)));
   // And still a full page, in the order of the other one, without a hole.
-  const titles = (html: string) => [...html.matchAll(/<h[23]>(.*?)<\/h[23]>/g)].map((m) => m[1]);
+  const titles = (html: string) => [...html.matchAll(/<h[23][^>]*>(.*?)<\/h[23]>/g)].map((m) => m[1]);
   assert.deepEqual(titles(tester.html), ["Is it growing?", "What do its people do?", "What comes next?", "All events and figures", "Events", "Figures", "Buybacks", "Debt and cash", "Yours"]);
-  assert.deepEqual(titles(owner.html), ["Falcon Forecast", "Is it growing?", "Is it expensive?", "What do its people do?", "What comes next?", "All events and figures", "Events", "After events like these", "Moves after results", "Figures", "Buybacks", "Debt and cash", "Yours"]);
+  assert.deepEqual(titles(owner.html), ["Falcon Forecast", "Is it growing?", "Is it expensive?", "What do its people do?", "What comes next?", "The numbers", "All events and figures", "Events", "After events like these", "Moves after results", "Figures", "Buybacks", "Debt and cash", "Yours"]);
   assert.match(tester.html, /Results expected around Jan 28/);
   // The routes that the page asks later refuse by themselves.
   const { GET } = require("../events/after/route") as { GET: (r: Request) => Promise<Response> };
@@ -253,6 +259,16 @@ test("no forecast: the reason in its place, no table, and the closes have the wh
     const html = await render(await shownFor(true, { forecast }));
     assert.match(html, new RegExp(`No forecast</p>.*?Falcon Forecast</strong> ${why}`, "s"));
     assert.doesNotMatch(html, /2027 forecast|in 3 months/);
+  }
+});
+
+test("the numbers: a panel of their own, and nothing in its place when the files are without them", async () => {
+  const html = await render(await shownFor(true));
+  assert.match(html, /What comes next\?.*?The numbers.*?Against its 200-day average.*?\+91\.7%.*?higher than 61 of 100.*?could be chance.*?48,213.*?All events and figures/s);
+  for (const files of [{ numbers: null }, { numbers: undefined }, { numbers: { ...counted, readings: Object.fromEntries(KEYS.map((key) => [key, { ...counted.readings[key], value: [null, null] }])) } as NumbersFile }].map((more) => async () => pack(more))) {
+    const data = await shownFor(true, { pack: files });
+    assert.equal(data.prices!.numbers, null);
+    assert.doesNotMatch(await render(data), /The numbers|200-day average/);
   }
 });
 
