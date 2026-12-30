@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { fullDate, percent } from "../portfolio";
 import shared from "../portfolio.module.css";
 import { SawError } from "../usage/Usage";
@@ -9,11 +9,10 @@ import type { Shown } from "./Chart";
 import { Dates, Levels, useWidth, wordsOf } from "./Simple";
 import styles from "./company.module.css";
 import { averageOf, rsiOf, type Daily } from "./daily";
-import type { Tool } from "./setting";
+import { LANES, heightOf, type Tool } from "./setting";
 
 const LONGEST = 15_000;
-/** Heights, in pixels: the prices, and the lanes of the volume and the RSI below them with what is between. */
-const [PRICES, VOLUME, RSI, GAP] = [330, 66, 92, 26];
+const { prices: PRICES, volume: VOLUME } = LANES;
 /** With a few days a candle does not become a wall. In pixels. */
 const WIDEST = 28;
 /** So far apart are two squares at least: 11 for the square and 3 for the white around it. */
@@ -43,10 +42,11 @@ export function useDaily(cik: string, wanted: boolean): Daily | "failed" | null 
 type Props = { name: string; /** The first of the candles that is drawn. */ first: number; off: Tool[]; shown: (Shown & { day: string })[] };
 
 export default function Technical({ daily, ...props }: Props & { daily: Daily | "failed" | null }) {
-  if (daily === null) return <div className={styles.waiting} role="status" aria-label="Loading the candles" />;
+  const high = { "--high": `${heightOf(!props.off.includes("volume"), !props.off.includes("rsi"))}px` } as CSSProperties;
+  if (daily === null) return <div className={styles.waiting} style={high} role="status" aria-label="Loading the candles" />;
   if (daily === "failed" || daily.days.length < 2)
     return (
-      <div className={styles.nothing}>
+      <div className={styles.nothing} style={high}>
         {daily === "failed" && <SawError />}
         <p>{daily === "failed" ? "Could not read the candles" : "No daily candles of this company"}</p>
       </div>
@@ -67,9 +67,9 @@ function Candles({ daily, name, first, off, shown }: Props & { daily: Daily }) {
   const of = (line: "a50" | "a200" | "rsi") => (!off.includes(line) && lines[line][first] !== null ? (lines[line].slice(first) as number[]) : null);
   const [a50, a200, rsi, volumes] = [of("a50"), of("a200"), of("rsi"), !off.includes("volume")];
 
-  const volumeTop = PRICES + 22;
-  const rsiTop = volumeTop + (volumes ? VOLUME + GAP : 0);
-  const height = rsi ? rsiTop + RSI : rsiTop - (volumes ? GAP : 22);
+  const volumeTop = PRICES + LANES.first;
+  const rsiTop = volumeTop + (volumes ? VOLUME + LANES.gap : 0);
+  const height = heightOf(volumes, rsi !== null);
   const seen = [...high, ...low, ...(a50 ?? []), ...(a200 ?? [])];
   const [bottom, top] = [seen.reduce((a, b) => Math.min(a, b)) * 0.992, seen.reduce((a, b) => Math.max(a, b)) * 1.008];
   const slot = 1000 / count;

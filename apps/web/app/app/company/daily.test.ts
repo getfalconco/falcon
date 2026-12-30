@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { averageOf, beginning, dailyOf, rangeOf, rsiOf } from "./daily";
 import { DAYS, dayAt, market } from "./invented";
+import { heightOf } from "./setting";
 
 const near = (a: number | null, b: number) => assert.ok(a !== null && Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
 
@@ -93,4 +94,8 @@ test("which lines are known goes by the days of the candles: just when they are 
   assert.deepEqual([rangeOf([], year, false).first, rangeOf(["2026-12-24"], year, true).first], [0, 0]);
   // A range that begins after the last candle has all of them.
   assert.equal(rangeOf(DAYS.slice(0, 300), "2027-01-04", false).first, rangeOf(DAYS.slice(0, 300), DAYS[0], false).first);
+});
+
+test("the height of the chart: a lane that is switched off closes", () => {
+  assert.deepEqual([heightOf(true, true), heightOf(false, true), heightOf(true, false), heightOf(false, false)], [536, 444, 418, 330]);
 });

@@ -3,7 +3,7 @@
 // First: the order of all styles.
 import "./styles";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import account from "../account/account.module.css";
 import FalconMark from "./FalconMark";
 import { useGoing } from "./Going";
@@ -12,6 +12,7 @@ import { useAccount } from "./SignOut";
 import app from "./app.module.css";
 import card from "./card/card.module.css";
 import company from "./company/company.module.css";
+import { heightOf, useSetting } from "./company/setting";
 import data from "./data/data.module.css";
 import decisions from "./decisions/decisions.module.css";
 import overview from "./overview.module.css";
@@ -104,6 +105,8 @@ const Portfolio = () => (
 const Company = ({ ticker }: { ticker: string }) => {
   // Only for those who may see prices the page has them, and a chart.
   const { prices } = useAccount();
+  const [{ technical, off }] = useSetting();
+  const high = technical ? { "--more": `${heightOf(!off.includes("volume"), !off.includes("rsi")) - 380 + 28}px` } : undefined;
   return (
     <div className={`${overview.page} ${company.company}`}>
       <section className={`${overview.panel} ${company.first}`}>
@@ -116,31 +119,59 @@ const Company = ({ ticker }: { ticker: string }) => {
               <Bar width={150} height={21} />
             </p>
           </div>
-          <Bar width={170} height={44} />
+          <Bar width={prices ? 166 : 82} height={44} />
         </div>
         <div className={company.values}>
           {prices && (
             <div>
-              <Bar width={230} height={80} />
-              <Bar width={230} height={80} />
+              <Bar width={210} height={79} />
+              <Bar width={242} height={79} />
             </div>
           )}
-          <p className={`${company.out} ${styles.said}`}>
-            <Bar width="88%" height={18} />
-            <Bar width="52%" height={18} />
+          <p className={`${company.out} ${styles.out}`}>
+            <Bar width="92%" height={18} />
+            <Bar width="58%" height={18} />
           </p>
         </div>
-        {prices && <div className={`${styles.chart} ${styles.stock}`} />}
+        {prices && <div className={`${styles.chart} ${styles.stock}`} data-technical={technical || undefined} style={high as CSSProperties} />}
       </section>
-      <section className={`${overview.panel} ${company.questions}`}>
-        {several(4).map((i) => (
-          <div key={i} className={`${company.question} ${styles.question}`}>
-            <Bar width={[130, 150, 230, 160][i]} height={18} />
-            <Bar width={[210, 230, 260, 280][i]} height={14} />
-            <Bar width={170} height={40} />
+      {prices && (
+        <section className={`${overview.panel} ${company.forecast} ${styles.forecast}`}>
+          <Bar width={152} height={21} />
+          {several(6).map((i) => (
+            <div key={i}>
+              <Bar width={[38, 88, 48, 105, 93, 35][i]} />
+              {several(4).map((k) => (
+                <Bar key={k} width={46} />
+              ))}
+            </div>
+          ))}
+        </section>
+      )}
+      {/* The first one is open. Without prices there is one less. */}
+      <section className={`${overview.panel} ${company.questions}`} aria-hidden>
+        {several(prices ? 4 : 3).map((i) => (
+          <div key={i} className={company.question}>
+            <h2>
+              <span>
+                <Bar width={[115, 132, 196, 160][i]} height={16} />
+              </span>
+              <span>
+                <Bar width={[222, 206, 260, 290][i]} height={14} />
+              </span>
+              <span className={company.picture}>
+                <Bar width={170} height={36} />
+              </span>
+            </h2>
+            {i === 0 && <div className={styles.columns} />}
           </div>
         ))}
       </section>
+      {!prices && (
+        <div className={`${overview.panel} ${company.questions} ${styles.fold}`}>
+          <Bar width={186} height={16} />
+        </div>
+      )}
     </div>
   );
 };

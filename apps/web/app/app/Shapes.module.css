@@ -94,25 +94,57 @@
   background: #f4f4f1;
 }
 
-/* The chart of a company, and its questions with the line and the picture beside them. */
-.stock {
-  height: 466px;
-}
-
-.question {
-  display: flex;
-  flex-wrap: wrap;
+/* The page of a company: the lines beside its numbers, its chart, the table of the forecast and the open question. */
+.out {
+  display: grid;
+  grid-auto-rows: 31px;
+  align-content: start;
   align-items: center;
-  gap: 6px 28px;
-  min-height: 72px;
+  width: 100%;
 }
 
-.question > :first-child {
-  margin-right: 120px;
+.stock {
+  /* What the technical chart is higher, for those who keep it. */
+  height: calc(466px + var(--more, 0px));
+  margin-top: 20px;
 }
 
-.question > :last-child {
-  margin-left: auto;
+.shapes .forecast {
+  display: flex;
+  flex-direction: column;
+  height: 448px;
+}
+
+.forecast > :first-child {
+  margin: 4px 0 41px;
+}
+
+.forecast > div {
+  display: grid;
+  flex: none;
+  grid-template-columns: 32fr repeat(4, 17fr);
+  align-items: center;
+  height: 48px;
+  padding-right: 8px;
+  border-top: 1px solid var(--row-line);
+}
+
+.forecast > div > :not(:first-child) {
+  justify-self: end;
+}
+
+.columns {
+  box-sizing: content-box;
+  height: 204px;
+  margin-bottom: 50px;
+  border-radius: 8px;
+  background: #f4f4f1;
+}
+
+.shapes .fold {
+  display: flex;
+  align-items: center;
+  height: 84px;
 }
 
 .item > span:last-child {
@@ -125,6 +157,40 @@
   .fields .bar:not(:last-child) {
     width: 100% !important;
     height: 32px !important;
+  }
+}
+
+/* As the company's own page there (company.module.css): more lines, and the buttons of the chart in two rows. */
+@media (max-width: 700px) {
+  .out {
+    height: 124px;
+  }
+
+  .stock {
+    height: calc(524px + var(--more, 0px));
+  }
+
+  /* The tools have two rows of their own, and the line above the chart three. */
+  .stock[data-technical] {
+    height: calc(674px + var(--more, 0px));
+  }
+
+  .shapes .forecast {
+    height: 584px;
+  }
+
+  .forecast > div {
+    grid-template-columns: repeat(4, 1fr);
+    height: 65px;
+  }
+
+  .forecast > div > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .columns {
+    height: 226px;
+    margin-bottom: 72px;
   }
 }
 

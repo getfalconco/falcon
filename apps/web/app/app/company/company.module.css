@@ -768,7 +768,7 @@
 .nothing {
   display: grid;
   place-items: center;
-  height: 604px;
+  height: calc(var(--high) + 64px);
   margin-top: 12px;
   color: var(--label);
 }
@@ -1432,6 +1432,11 @@
 
   .facts [data-words] {
     flex-basis: 100%;
+  }
+
+  .waiting,
+  .nothing {
+    height: calc(var(--high) + 122px);
   }
 
   /* The question over its answer and its picture */
