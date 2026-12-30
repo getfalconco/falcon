@@ -43,7 +43,7 @@ export default function Card({ portfolio, ...pointing }: Props) {
           </button>
         ))}
       </div>
-      {/* Both stand in the same place, so the card is as high with the one as with the other. */}
+      {/* Both stand in the same place, in a card that is always as high (card.module.css). */}
       <div className={css.panels}>
         {[<Holdings key="holdings" portfolio={portfolio} picked={picked} onPick={onPick} onOpen={setOpen} />, <Transactions key="transactions" portfolio={portfolio} onOpen={setOpen} />].map((panel, i) => (
           <div key={TABS[i].name} role="tabpanel" id={`${id}panel${i}`} aria-labelledby={`${id}tab${i}`} className={css.panel} data-on={i === at || undefined}>

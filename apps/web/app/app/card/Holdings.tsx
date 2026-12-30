@@ -17,7 +17,8 @@ import css from "./card.module.css";
 import { detailOf } from "./entries";
 import { SORTS, rowsOf, slicesOf, type Row, type Sort } from "./parts";
 
-const ON_A_PAGE = 4;
+/** As many as the card has room for (its height in card.module.css). */
+const ON_A_PAGE = 8;
 const whole = (n: number) => money(n, { decimals: 0 });
 
 /** The value at every close, from the first day on. */
@@ -102,7 +103,7 @@ export default function Holdings({ portfolio, picked, onPick, onOpen }: Props) {
           )}
         </div>
       )}
-      <ul className={css.rows} data-pages={count > 1 || undefined}>
+      <ul className={css.rows}>
         {rows.slice(at * ON_A_PAGE, (at + 1) * ON_A_PAGE).map((row) => (
           <li key={row.id} data-on={(slice !== undefined && (row.id === picked || slice.id === picked) && slice.ids.includes(row.id)) || undefined} onPointerEnter={() => onPick(row.id)} onPointerLeave={(e) => e.pointerType !== "touch" && onPick(null)}>
             {row.held ? (

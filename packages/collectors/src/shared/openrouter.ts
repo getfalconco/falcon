@@ -16,6 +16,11 @@
  * Both are kept here; the day's count is read from OpenRouter at the first
  * request.
  *
+ * A second key takes over for the rest of the run when OpenRouter refuses the
+ * first (401: wrong, expired or taken back; 402: no credit). Never when the
+ * day's free requests are used up: OpenRouter's terms (section 7) forbid
+ * getting around its limits with another account.
+ *
  * Free hosts may keep what they are sent and train on it, so only text that
  * is already public may go through here. No key, prompt or answer is ever
  * part of an error or a log line.
@@ -94,9 +99,9 @@ type Reply = {
 type ReplyError = { code?: number | string; metadata?: Record<string, unknown> };
 
 /** What one request came to: an answer, or why not, with how long to leave the model alone (0: only for this item, Infinity: for the run). */
-type Outcome = { answer: FreeAnswer } | { problem: string; restMs: number };
+type Outcome = { answer: FreeAnswer } | { problem: string; restMs: number } | { nextKey: true };
 
-export type FreeModelOptions = { fetch?: typeof fetch; now?: () => number; sleep?: (ms: number) => Promise<void> };
+export type FreeModelOptions = { fetch?: typeof fetch; now?: () => number; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void };
 
 export class FreeModelClient {
   readonly stats: FreeStats = { requests: 0, answers: 0, rejected: 0, costUsd: 0, byModel: {} };
@@ -106,18 +111,24 @@ export class FreeModelClient {
   private readonly fetch: typeof fetch;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly log: (line: string) => void;
+  private readonly keys: readonly string[];
+  /** Which of the keys is in use. */
+  private at = 0;
   private readonly rest = new Map<string, { until: number; failures: number }>();
   private started: number[] = [];
   private left = Infinity;
   private dayRead: Promise<void> | null = null;
 
   constructor(
-    private readonly key: string,
+    keys: string | readonly string[],
     private readonly models: readonly string[],
     private readonly guard: SpendGuard,
     opts: FreeModelOptions = {},
   ) {
     models.forEach(assertFreeModel);
+    this.keys = typeof keys === "string" ? [keys] : keys;
+    this.log = opts.log ?? (() => undefined);
     this.fetch = opts.fetch ?? fetch;
     this.now = opts.now ?? Date.now;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -135,9 +146,12 @@ export class FreeModelClient {
     for (let round = 1; round <= ROUNDS; round++) {
       for (const model of this.models) {
         if (done.has(model) || this.restMs(model) > 0) continue;
-        await this.turn();
-        if (this.stopped) throw new NoFreeAnswer(this.stopped);
-        const got = await this.request(model, params);
+        let got: Outcome;
+        do {
+          await this.turn();
+          if (this.stopped) throw new NoFreeAnswer(this.stopped);
+          got = await this.request(model, params);
+        } while ("nextKey" in got);
         if ("problem" in got) {
           notes.set(model, got.problem);
           if (got.restMs) this.tire(model, got.restMs);
@@ -178,7 +192,9 @@ export class FreeModelClient {
 
   /** Waits for a place within the limits of the minute and the day. */
   private async turn(): Promise<void> {
-    await (this.dayRead ??= this.readDay());
+    // Read again when the key was refused and the next one took over.
+    do await (this.dayRead ??= this.readDay(this.at));
+    while (!this.dayRead && !this.stopped);
     for (;;) {
       if (this.left <= 0) this.stop("today's free requests at OpenRouter are used up (the count starts again at 00:00 UTC)");
       if (this.stopped) return;
@@ -191,12 +207,12 @@ export class FreeModelClient {
   }
 
   /** The free requests left today, as OpenRouter counts them. Unknown when it does not say: its 429 then ends the day. */
-  private async readDay(): Promise<void> {
+  private async readDay(at: number): Promise<void> {
     try {
-      const res = await this.fetch(`${BASE_URL}/key`, { headers: { authorization: `Bearer ${this.key}` }, signal: AbortSignal.timeout(20_000) });
-      if (res.status === 401) return this.stop("OpenRouter refused the key (HTTP 401)");
+      const res = await this.fetch(`${BASE_URL}/key`, { headers: { authorization: `Bearer ${this.keys[at]!}` }, signal: AbortSignal.timeout(20_000) });
+      if (res.status === 401) return void this.keyRefused(at, "OpenRouter refused the key (HTTP 401)");
       const day = ((await res.json()) as { data?: { free_model_daily_requests?: { remaining?: unknown } } }).data?.free_model_daily_requests;
-      if (typeof day?.remaining === "number") this.left = day.remaining;
+      if (typeof day?.remaining === "number" && at === this.at) this.left = day.remaining;
     } catch {
       // Not known; the requests themselves will tell.
     }
@@ -206,15 +222,31 @@ export class FreeModelClient {
     this.stopped ??= why;
   }
 
+  /** Goes on with the next key, or ends the use of OpenRouter when there is none. True when another key is in use now. */
+  private keyRefused(at: number, why: string): boolean {
+    // Requests sent side by side are refused together: only the first of them changes the key.
+    if (at !== this.at) return true;
+    if (at + 1 >= this.keys.length) {
+      this.stop(why);
+      return false;
+    }
+    this.at++;
+    this.left = Infinity;
+    this.dayRead = null;
+    this.log(`${why}; key ${this.at + 1} of ${this.keys.length} from here on`);
+    return true;
+  }
+
   private async request(model: string, params: Anthropic.MessageCreateParamsNonStreaming): Promise<Outcome> {
     const body = chatBody(model, params);
+    const at = this.at;
     // Free, and still through the guard: a run that may not spend makes no request.
     this.guard.reserve(0, "a free model's answer");
     this.stats.requests++;
     let res: Response;
     let reply: Reply;
     try {
-      res = await this.fetch(`${BASE_URL}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs(body.max_tokens)) });
+      res = await this.fetch(`${BASE_URL}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${this.keys[at]!}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs(body.max_tokens)) });
     } catch (err) {
       this.left++;
       return { problem: (err as Error).name === "TimeoutError" ? "timed out" : "unreachable", restMs: 5_000 };
@@ -228,7 +260,7 @@ export class FreeModelClient {
     }
     const choice = reply.choices?.[0];
     const error = reply.error ?? choice?.error;
-    if (!res.ok || error) return this.refused(res, error);
+    if (!res.ok || error) return this.refused(res, error, at);
 
     const cost = reply.usage?.cost;
     if (cost !== 0 || reply.usage?.is_byok) {
@@ -259,14 +291,14 @@ export class FreeModelClient {
   }
 
   /** A refusal: the end for the run (key, credit, the day's limit), for this model, or only for now. */
-  private refused(res: Response, error: ReplyError | undefined): Outcome {
+  private refused(res: Response, error: ReplyError | undefined, at: number): Outcome {
     // Refused requests are not in OpenRouter's count of the day.
-    this.left++;
+    if (at === this.at) this.left++;
     const status = res.ok ? Number(error?.code) || 0 : res.status;
     const code = [error?.metadata?.provider_error_code, error?.metadata?.error_type].find((c) => typeof c === "string" && /^[a-z_]{1,40}$/.test(c));
     const problem = `HTTP ${status}${code ? ` (${code as string})` : ""}`;
-    if (status === 401) this.stop("OpenRouter refused the key (HTTP 401)");
-    if (status === 402) this.stop("OpenRouter refused the account: its credit balance is below zero (HTTP 402)");
+    if (status === 401 && this.keyRefused(at, "OpenRouter refused the key (HTTP 401)")) return { nextKey: true };
+    if (status === 402 && this.keyRefused(at, "OpenRouter refused the account: no credit left (HTTP 402)")) return { nextKey: true };
     if (status === 404) return { problem: `${problem}, not offered`, restMs: Infinity };
     if (status === 429) {
       // Only OpenRouter's own limits say when they reset: within a minute, or at the end of the day.
