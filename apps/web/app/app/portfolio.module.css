@@ -68,7 +68,6 @@
   color: var(--loss);
 }
 
-/* A ticker or contract, tinted by today's sign. */
 /* A ticker is grey text behind the name of its company, everywhere. */
 .tickerText {
   flex: none;
@@ -79,15 +78,6 @@
   white-space: nowrap;
 }
 
-/* The older grey box. Only the company page still has it. */
-.ticker {
-  padding: 2px 5px;
-  border-radius: 3px;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .percentChip.gain {
   background: var(--gain-soft);
 }
@@ -96,7 +86,6 @@
   background: var(--loss-soft);
 }
 
-.ticker.flat,
 .percentChip.flat {
   background: var(--control);
 }
