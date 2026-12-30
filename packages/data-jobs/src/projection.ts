@@ -77,7 +77,7 @@ export const run = (model: Model, inputs: Inputs): Projection => ({ model: model
 
 const SHELL = /\bacquisition\b.*\b(?:corp|corporation|co|company|ltd|limited|inc|plc|[ivx]+|\d+)\b|(?<!de-)\bspac\b|\bblank check\b/i;
 const FUND = /\b(?:etf|funds?)\b/i;
-const kindOf = (f: Firm): Inputs["kind"] => (f.sic === 6770 || SHELL.test(f.name) ? "shell" : f.sector === "Unknown" || FUND.test(f.name) ? "fund" : "company");
+export const kindOf = (f: Firm): Inputs["kind"] => (f.sic === 6770 || SHELL.test(f.name) ? "shell" : f.sector === "Unknown" || FUND.test(f.name) ? "fund" : "company");
 
 /** The group a company belonged to on a day, and its value where the number of shares was public. */
 export function sizeOn(m: Market, f: Firm, day: number, close: number, shares: Shares): { size: Size; value: number | null } {
@@ -142,7 +142,7 @@ const middleOf = (v: readonly number[]): number => {
  * A signed deal, told from the price alone: a jump up and hardly a move since, or hardly a move for a month. Our events
  * read merger agreements only since December 2026.
  */
-function looksSigned(moves: readonly number[]): boolean {
+export function looksSigned(moves: readonly number[]): boolean {
   const [JUMP, SINCE, LARGEST, USUAL, STILL] = [0.1, 10, 0.015, 0.004, 0.003];
   const month = moves.slice(-20);
   if (month.length === 20) {

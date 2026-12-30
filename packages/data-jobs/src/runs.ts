@@ -2,13 +2,13 @@
 
 import type { Db, Query, Row } from "./db.ts";
 
-export type Job = "companies" | "events" | "prices" | "options" | "results" | "pack" | "projection" | "import" | "backfill";
+export type Job = "companies" | "events" | "prices" | "options" | "results" | "pack" | "projection" | "forecast" | "import" | "backfill";
 
 /** A run still 'running' after this long has crashed: the next one closes it and goes on. */
-const STALE_MINUTES: Record<Job, number> = { companies: 15, events: 15, prices: 120, options: 180, results: 60, pack: 150, projection: 30, import: 60, backfill: 600 };
+const STALE_MINUTES: Record<Job, number> = { companies: 15, events: 15, prices: 120, options: 180, results: 60, pack: 150, projection: 30, forecast: 30, import: 60, backfill: 600 };
 
-/** Where a job's runs are. The projections have a table of their own: falcon.runs is from before them and refuses other names. */
-export const runsOf = (job: Job) => (job === "projection" ? "falcon.projection_runs" : "falcon.runs");
+/** Where a job's runs are. The projections and the price forecasts have tables of their own: falcon.runs is from before them and refuses other names. */
+export const runsOf = (job: Job) => (job === "projection" ? "falcon.projection_runs" : job === "forecast" ? "falcon.price_forecast_runs" : "falcon.runs");
 
 export type RunCounts = { rowsIn: number; rowsSaved: number; note?: string };
 

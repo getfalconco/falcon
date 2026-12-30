@@ -8,7 +8,7 @@ WORKDIR /app
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/collectors packages/collectors
 COPY packages/data-jobs packages/data-jobs
-# The one reader of the financials file, for the projections.
+# The one reader of the financials file, for the projections and the price forecasts.
 COPY apps/web/lib/falcon/financials.ts apps/web/lib/falcon/
 # --ignore-scripts: the repo's own install script sets up git hooks, which are not here.
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter "@falcon/data-jobs..."

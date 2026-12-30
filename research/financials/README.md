@@ -1,6 +1,6 @@
 # Company financials from SEC filings
 
-Twelve figures a company, by quarter and by year: revenue, gross profit, operating income, net income, earnings per
+Twelve figures a company (and, since 29 December 2026 and not part of the checks below, `impairment` for the forecast), by quarter and by year: revenue, gross profit, operating income, net income, earnings per
 share (diluted), cash from operations, capital spending, free cash flow, cash, debt, equity, shares outstanding. Each
 as it was first filed, with the filing's time and address. Free data; no price is in it.
 
