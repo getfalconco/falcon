@@ -14,6 +14,7 @@ import { buildHeadline, extractPdufa, filingDocumentText, filingFolder, filingIn
 import { addDays, closeMinute, nyInstant } from "../calendar.ts";
 import type { Filings, Fitted, Site } from "../price-forecast.ts";
 import { dayOf, formulaItem, reportItems, sectorItem, similarItem, universeAt, type Full, type Listed, type Universe } from "./business.ts";
+import { isImportant } from "./due.ts";
 import type { Company, Input, Item } from "./inputs.ts";
 
 export const cutOf = (day: string): number => nyInstant(day, closeMinute(day));
@@ -135,11 +136,17 @@ export const macroItems = (events: readonly MarketEvent[], day: string): Item[] 
 };
 
 const [NEWS_DAYS, MOST_NEWS] = [30, 25];
-/** Headlines only. Pure. */
-export const newsItems = (rows: readonly NewsRow[], company: Company, moment: number): Item[] =>
-  withoutClickbait([...rows].filter((r) => r.symbols.includes(company.ticker) && Date.parse(r.publishedAt) < moment && Date.parse(r.publishedAt) >= moment - NEWS_DAYS * 86_400_000).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)))
-    .slice(0, MOST_NEWS)
+/** All headlines about the company of the last 30 days, the newest first. Pure. */
+const newsOf = (rows: readonly NewsRow[], company: Company, moment: number): NewsRow[] =>
+  withoutClickbait([...rows].filter((r) => r.symbols.includes(company.ticker) && Date.parse(r.publishedAt) < moment && Date.parse(r.publishedAt) >= moment - NEWS_DAYS * 86_400_000).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)));
+/** Headlines only. Of a large company the newest 25 are two days: the important ones of the 30 days come first, then the newest. Pure. */
+export const newsItems = (rows: readonly NewsRow[], company: Company, moment: number): Item[] => {
+  const all = newsOf(rows, company, moment);
+  const kept = new Set([...all.filter((r) => isImportant(r.headline)), ...all.filter((r) => !isImportant(r.headline))].slice(0, MOST_NEWS));
+  return all
+    .filter((r) => kept.has(r))
     .map((r) => ({ id: `news-${r.id}`, type: "news", date: dayOf(Date.parse(r.publishedAt)), link: r.url, cik: company.cik, about: "company", title: `${r.headline} (${r.source})`, data: { headline: r.headline, publisher: r.source } }));
+};
 
 export type Upcoming = { sessions: string[]; company: number[]; at: number[]; day: number[] };
 /** Falcon's own estimate of the day of the next results, by the newest release before the moment. `place`: of the company in the pack. Pure. */
@@ -193,11 +200,12 @@ export async function gather(net: Net, c: Common, company: Omit<Company, "indust
   const approvals = [...fda.values()].map(({ x, p }): Item => ({ ...of(x), id: `event-fda-${p.date}`, type: "event", title: `FDA decision expected ${p.date}`, data: { kind: "approval", on: p.date, what: p.drug, certainty: "as the company said in this filing" } }));
   const debt = await debtItems(net, cik, day);
   const news = c.news && newsItems(c.news, who, moment);
+  const unsent = (c.news ? newsOf(c.news, who, moment).length : 0) - (news?.length ?? 0);
   const results = c.upcoming && c.places.has(cik) ? resultsItem(c.upcoming, c.places.get(cik)!, cik, day, moment) : null;
   const [formula, sector, similar] = [f && formulaItem(c.universe, cik, f, c.params, day, moment, c.site), sectorItem(c.universe, cik, day), similarItem(c.universe, cik, day)];
   const missing: Array<[string, unknown]> = [
     ["Figures of the company", reports.length], ["Recent filings", told.length], ["Guidance: none was found in the filings", looks.length], ["Debt that falls due: the company gives no table of it that can be read", debt.length],
-    [news ? "News: no headlines about the company in 30 days" : "News: it could not be read", news?.length], ["An expected day of the next results", results], ["Dates of approvals: none was found in the filings", approvals.length],
+    [news ? "News: no headlines about the company in 30 days" : "News: it could not be read", news?.length], ["An expected day of the next results", results], ["Dates of approvals: none was found in the filings", approvals.length], [`News: ${unsent} more headlines of these 30 days`, unsent === 0],
     ["What the formula expects of the business: it needs two years of figures in dollars", formula], ["Companies of its sector", sector], ["Similar companies", similar],
     ["Interest rates", c.market.some((i) => i.type === "rates")], ["The calendar of the economy", c.market.some((i) => i.type === "event")],
   ];

@@ -349,6 +349,10 @@ test("guidance, rates, the expected day and headlines", () => {
   const news = newsItems([row(1), row(2, { symbols: ["ELSE"] }), row(3, { publishedAt: "2026-12-29T21:30:00Z" }), row(4, { publishedAt: "2026-10-01T12:00:00Z" })], given().company, cutOf(DAY));
   assert.deepEqual(news.map((n) => n.id), ["news-1"]);
   assert.doesNotMatch(JSON.stringify(news), /SECRET TEXT/);
+  // More than there is room for: the important one stays although it is the oldest, and the order is by time.
+  const minute = (n: number) => new Date(Date.parse("2026-12-28T12:00:00Z") - n * 60_000).toISOString();
+  const full = newsItems([...Array.from({ length: 40 }, (_, i) => row(100 + i, { publishedAt: minute(i) })), row(200, { headline: "Invented Tools cuts its outlook", publishedAt: minute(9_000) })], given().company, cutOf(DAY));
+  assert.deepEqual([full.length, full[0]!.id, full.at(-2)!.id, full.at(-1)!.id], [25, "news-100", "news-123", "news-200"]);
 });
 
 /** Three years of invented figures of 12 companies, told in November; a week of the last one came after the moment. */
