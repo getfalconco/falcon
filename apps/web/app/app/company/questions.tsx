@@ -8,7 +8,7 @@ import { amount, endName } from "./bars";
 import styles from "./company.module.css";
 import type { Figures } from "./figures";
 import { columnsOf, growthLine, inUnit, nameOf } from "./growing";
-import type { Insiders } from "./insiders";
+import { plannedOut, type Insiders } from "./insiders";
 import type { CompanyData, Shown } from "./load";
 import { pathTo } from "./path";
 import { Empty, Num, Source, Table, dayOf } from "./parts";
@@ -170,10 +170,11 @@ export function Expensive({ valuation, reach }: { valuation: Valuation; reach: C
 const WHO: Record<CompanyRecords["insider"][number]["role"], string> = { CEO: "Chief executive", CFO: "Finance chief", Officer: "Officer", Director: "Director", "10% owner": "Owner of 10% or more" };
 const FEW = 6;
 
-function peopleLine({ bought, sold, planned }: Insiders): string {
+function peopleLine(lately: Insiders): string {
+  const { bought, sold, planned } = lately;
   const parts = ([["sold", sold.value], ["bought", bought.value]] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const line = parts.map(([what, n]) => `${what} ${amount(n)}`).join(", ");
-  if (line) return line[0].toUpperCase() + line.slice(1);
+  if (line) return line[0].toUpperCase() + line.slice(1) + plannedOut(lately);
   return planned.sold.reports + planned.bought.reports > 0 ? "Only planned trades in 6 months" : "No trades reported in 6 months";
 }
 

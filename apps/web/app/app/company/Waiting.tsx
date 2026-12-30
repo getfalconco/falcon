@@ -3,7 +3,7 @@ import shared from "../portfolio.module.css";
 
 /** Stands in the place of a part of the page until it is there, about as high. */
 export const Waiting = ({ rows }: { rows: number }) => (
-  <div className={`${shapes.shapes} ${shapes.wait}`} role="status" aria-label="Counting">
+  <div className={shapes.shapes} role="status" aria-label="Counting">
     <div className={`${shared.tableBox} ${shapes.rows}`}>
       <div />
       {Array.from({ length: rows }, (_, i) => (

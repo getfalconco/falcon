@@ -331,6 +331,14 @@ test("one part may fail alone, a company without events says since when they are
   assert.equal(await loadCompany(asked(true, { query: (async () => []) as unknown as Query })), null);
 });
 
+test("what the sums and the list leave out is said beside them", async () => {
+  const html = await render(await shownFor(false));
+  assert.match(html, /What do its people do\?.*?Bought \$900, planned sales left out/s);
+  assert.match(html, /Announced size.*?Found by rules, some wrong or missing, small ones left out/s);
+  const all = { ...records, insider: records.insider.map((t) => ({ ...t, planned: false })) };
+  assert.doesNotMatch(await render(await shownFor(false, { pack: async () => sealed({ recordsOf: () => ({ ...NONE, ...all }) }) })), /planned/);
+});
+
 test("five events and six trades until somebody asks for all", async () => {
   const many = { ...NONE, ...records, insider: Array.from({ length: 8 }, (_, i) => ({ ...records.insider[0], url: `https://www.sec.gov/i${i}` })) };
   const data = await shownFor(false, { pack: async () => sealed({ recordsOf: () => many }) });

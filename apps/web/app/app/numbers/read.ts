@@ -18,7 +18,7 @@ const ABOUT: Record<Key, About> = {
   volume: { name: "Volume, 5 days against 60", words: ["louder", "quieter"], say: (v) => `${v.toFixed(2)}x` },
   // The deepest fall is the lowest number.
   fall: { name: "Deepest fall in a year", words: ["milder", "deeper"], say: (v) => percent(v, { decimals: 1 }) },
-  officers: { name: "Officers selling, 60 days", words: ["more", "fewer"], say: String },
+  officers: { name: "Officers selling, 60 days, unplanned", words: ["more", "fewer"], say: String },
 };
 const CLEAR = { ahead: "ahead of the others", behind: "behind the others" } as const;
 

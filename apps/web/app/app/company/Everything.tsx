@@ -127,24 +127,27 @@ function Buybacks({ rows, from, through }: { rows: CompanyRecords["buybacks"]; f
   if (!through) return <Empty>{NOT_THERE}</Empty>;
   if (rows.length === 0) return <Empty>None found since {fullDate(from)}, small ones are left out</Empty>;
   return (
-    <Table
-      label="Buybacks"
-      columns={[
-        { name: "Announced", width: 25 },
-        { name: "What", width: 25 },
-        { name: "Size", width: 25, right: true },
-        { name: "Source", width: 25, right: true },
-      ]}
-    >
-      {rows.map((b) => (
-        <tr key={b.url}>
-          <td>{dayOf(b.at, through)}</td>
-          <td>{b.kind === "new" ? "New" : "Made larger"}</td>
-          {b.amount === null ? <Num className={styles.unknown}>Size not known</Num> : <Num>{b.kind === "new" ? money(b.amount) : `+${money(b.amount)}`}</Num>}
-          <Source url={b.url} />
-        </tr>
-      ))}
-    </Table>
+    <>
+      <Table
+        label="Buybacks"
+        columns={[
+          { name: "Announced", width: 25 },
+          { name: "What", width: 25 },
+          { name: "Announced size", width: 25, right: true },
+          { name: "Source", width: 25, right: true },
+        ]}
+      >
+        {rows.map((b) => (
+          <tr key={b.url}>
+            <td>{dayOf(b.at, through)}</td>
+            <td>{b.kind === "new" ? "New" : "Made larger"}</td>
+            {b.amount === null ? <Num className={styles.unknown}>Size not known</Num> : <Num>{b.kind === "new" ? money(b.amount) : `+${money(b.amount)}`}</Num>}
+            <Source url={b.url} />
+          </tr>
+        ))}
+      </Table>
+      <p className={styles.record}>Found by rules, some wrong or missing, small ones left out</p>
+    </>
   );
 }
 

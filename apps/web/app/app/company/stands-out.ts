@@ -14,7 +14,7 @@ import { fullDate } from "../portfolio";
 import type { CompanyRecords } from "../workflows/pack-files";
 import { amount, endName } from "./bars";
 import { currencyOf, isOld, lastOf, newestEnd, twelveMonths } from "./figures";
-import { insidersOf } from "./insiders";
+import { insidersOf, plannedOut } from "./insiders";
 import type { Sheet } from "./sheet";
 import type { Multiples, Past } from "./valuation";
 
@@ -135,11 +135,11 @@ export const RULES: Rule[] = [
   } },
   { id: "insiders bought", topic: "insiders", side: "good", prices: false, share: 6.2, say: (k) => {
     const all = insiders(k);
-    return all && all.bought.reports >= 3 && all.bought.value >= INSIDERS.bought && all.bought.value > all.sold.value ? `Insiders bought ${amount(all.bought.value)} of shares in 6 months.` : null;
+    return all && all.bought.reports >= 3 && all.bought.value >= INSIDERS.bought && all.bought.value > all.sold.value ? `Insiders bought ${amount(all.bought.value)} of shares in 6 months${plannedOut(all, "bought")}.` : null;
   } },
   { id: "insiders sold", topic: "insiders", side: "bad", prices: false, share: 6.2, say: (k) => {
     const all = insiders(k);
-    return all && all.sold.reports >= 3 && all.sold.value >= INSIDERS.sold && all.sold.value > all.bought.value ? `Insiders sold ${amount(all.sold.value)} of shares in 6 months.` : null;
+    return all && all.sold.reports >= 3 && all.sold.value >= INSIDERS.sold && all.sold.value > all.bought.value ? `Insiders sold ${amount(all.sold.value)} of shares in 6 months${plannedOut(all, "sold")}.` : null;
   } },
   { id: "buyback", topic: "filings", side: "good", prices: false, share: 3.0, say: (k) => {
     const last = k.records?.buybacks[0];

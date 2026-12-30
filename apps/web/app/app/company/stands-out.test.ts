@@ -2,7 +2,7 @@
 // "What stands out": each rule just true and just not, what is not known, and which two are shown.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { insidersOf } from "./insiders";
+import { insidersOf, plannedOut } from "./insiders";
 import { NONE, reports, row, series } from "./invented";
 import { MOST, RULES, standsOut, type Looked } from "./stands-out";
 
@@ -119,4 +119,11 @@ test("insiders: six months, planned trades apart", () => {
   const row = (day: string, side: "bought" | "sold", value: number, planned = false) => ({ at: at(day), side, value, role: "CEO" as const, planned, url: "" });
   const all = insidersOf([row("2026-12-01", "bought", 1), row("2026-07-01", "sold", 2), row("2026-07-02", "sold", 3), row("2026-06-25", "sold", 9e9), row("2026-12-02", "sold", 4, true)], "2026-12-26");
   assert.deepEqual(all, { bought: { reports: 1, value: 1 }, sold: { reports: 2, value: 5 }, planned: { bought: { reports: 0, value: 0 }, sold: { reports: 1, value: 4 } } });
+  // What is left out is said, and only where something was.
+  assert.deepEqual([plannedOut(all), plannedOut(all, "sold"), plannedOut(all, "bought")], [", planned sales left out", ", planned sales left out", ""]);
+  const none = { reports: 0, value: 0 };
+  assert.deepEqual([{ bought: none, sold: none }, { bought: all.bought, sold: none }, { bought: all.bought, sold: all.sold }].map((planned) => plannedOut({ ...all, planned })), ["", ", planned purchases left out", ", planned trades left out"]);
+  const big = Array.from({ length: 3 }, () => row("2026-12-01", "sold", 4e6));
+  const say = (insider: typeof big) => says("insiders sold", with_([], { records: { ...NONE, insider } }));
+  assert.deepEqual([say(big), say([...big, row("2026-12-02", "sold", 9e9, true)])], ["Insiders sold $12 million of shares in 6 months.", "Insiders sold $12 million of shares in 6 months, planned sales left out."]);
 });

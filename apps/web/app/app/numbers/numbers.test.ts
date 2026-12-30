@@ -308,7 +308,7 @@ test("the words of the page", () => {
     ["Yearly volatility", "23%", "calmer than 76 of 100", "0.2 could be chance"],
     ["Volume, 5 days against 60", "0.84x", "quieter than 71 of 100", "0.2 could be chance"],
     ["Deepest fall in a year", "-19.5%", "milder than 73 of 100", null],
-    ["Officers selling, 60 days", "3", "more than 82 of 100", "-1.1 behind the others"],
+    ["Officers selling, 60 days, unplanned", "3", "more than 82 of 100", "-1.1 behind the others"],
   ]);
   assert.ok(Object.is(all[3].later!.percent, 0), "no minus before a zero");
   near(all[0].among!.at, 0.61);
