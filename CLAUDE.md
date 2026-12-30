@@ -174,6 +174,8 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
 - `options` and `prices` (Databento), `classify` and `process` (Anthropic) cost
   money: a dry run by default, spending only with `--max-usd`. No memory of
   earlier runs, so the same data can be bought twice.
+- With `OPENROUTER_API_KEY`, free models on OpenRouter (ids ending in `:free`, nothing else) stand in for Claude in `classify` and
+  `process` while Anthropic is down. Their rows carry `service`: never mix them with Claude's, and redo them with `--redo-free`.
 - Finnhub allows 60 calls a minute and SEC 10 requests a second, over
   everything that shares the key or address. Keep the pacing in the code.
 
