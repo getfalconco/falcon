@@ -104,7 +104,7 @@ function Card({ of, left, top, last, onClose }: { of: (Shown & { day: string })[
   const card = useRef<HTMLDivElement>(null);
   /** Higher than the chart: it scrolls, and its button stays in sight. */
   const [long, setLong] = useState(false);
-  useLayoutEffect(() => setLong(card.current!.scrollHeight > card.current!.clientHeight));
+  useLayoutEffect(() => setLong(card.current!.scrollHeight > card.current!.clientHeight), [of]);
   return (
     <>
       <span className={styles.stem} style={{ left: `${left}%`, height: Math.max(0, top - 14) }} />
