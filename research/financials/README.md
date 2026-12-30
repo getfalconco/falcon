@@ -197,7 +197,7 @@ part them without a rest: all 86 with code 6221 and 48 of 49 without a code end 
 do 4 trusts with the code of finance services and one lending fund with a real estate code. None of the other 99 does. Net
 assets alone say nothing: many British and Australian companies call their equity so.
 
-**Not whole until SEC's files are read once more.** What is kept of a filing with these words has no sales, gross profit or operating
+**Not whole until SEC's files are read once more** (done on one computer on 30 December 2026; the cache of the live job still needs it)**.** What is kept of a filing with these words has no sales, gross profit or operating
 income, for a fund has none. For lenders that is right. For 34 listed companies that are neither (235 of their filings) these stay
 unknown until `figures/20*.ndjson` and `figures/singles.ndjson` are moved away and `financials` runs again, and then
 `financials-seed`.
