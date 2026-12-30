@@ -2,10 +2,9 @@
 
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { secPage } from "../events/types";
-import { percent } from "../portfolio";
 import shared from "../portfolio.module.css";
 import { money } from "../workflows/known";
-import { barsOf, endName } from "./bars";
+import { barsOf, endName, legible } from "./bars";
 import styles from "./company.module.css";
 import type { Figures, Period, Told } from "./figures";
 import type { CompanyData } from "./load";
@@ -23,7 +22,7 @@ const chartsOf = ({ currency }: Figures): Chart[] => [
   { name: "Sales", of: (p) => p.sales, say: (n) => signed(n, currency), axis: short },
   { name: "Net income", of: (p) => p.profit, say: (n) => signed(n, currency), axis: short },
   { name: "Free cash flow", of: (p) => p.free, say: (n) => signed(n, currency), axis: short },
-  { name: "Net margin", of: (p) => (p.margin === null ? null : { value: p.margin, ...((p.sales?.worked || p.profit?.worked) && { worked: true as const }) }), say: (n) => percent(n, { decimals: 1 }), axis: (n) => percent(n, { decimals: 0 }) },
+  { name: "Net margin", of: (p) => (p.margin === null ? null : { value: p.margin, ...((p.sales?.worked || p.profit?.worked) && { worked: true as const }) }), say: (n) => legible(100 * n, 1, { after: "%" }), axis: (n) => `${Number((100 * n).toFixed(6)).toLocaleString("en-US", { maximumFractionDigits: 6 })}%` },
 ];
 
 /** One figure over time. All of them share the period that is looked at, so its values stand over each other. */
@@ -146,7 +145,7 @@ export default function Financials({ figures, reach, name }: { figures: Figures;
             <td>{endName(p.end)}</td>
             {charts.map((c) =>
               c.name === "Net margin" ? (
-                <Num key={c.name}>{p.margin === null ? <span className={styles.unknown}>Not known</span> : percent(p.margin, { decimals: 1 })}</Num>
+                <Num key={c.name}>{p.margin === null ? <span className={styles.unknown}>Not known</span> : legible(100 * p.margin, 1, { after: "%" })}</Num>
               ) : (
                 cell(c.name, c.name === "Sales" ? p.sales : c.name === "Net income" ? p.profit : p.free)
               ),

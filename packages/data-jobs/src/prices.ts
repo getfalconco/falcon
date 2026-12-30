@@ -40,7 +40,7 @@ export async function savePrices(db: Pick<Db, "query">, rows: readonly PriceRow[
   return saved;
 }
 
-const listingsOf = (companies: readonly Company[]) => companies.filter((c) => c.from).map((c) => ({ ticker: c.ticker, listedFrom: c.from!, status: "cut" as const, source: "manual" as const, detail: "ticker history" }));
+export const listingsOf = (companies: readonly Company[]) => companies.filter((c) => c.from).map((c) => ({ ticker: c.ticker, listedFrom: c.from!, status: "cut" as const, source: "manual" as const, detail: "ticker history" }));
 
 /** The newest session Databento has daily bars for (a free question). */
 export async function newestPrices(client: DatabentoClient): Promise<string> {

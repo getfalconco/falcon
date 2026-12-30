@@ -295,6 +295,50 @@ describe("limits of the free models", () => {
       assert.equal(w.count("free"), 1);
     }
   });
+
+  /** Two keys, "k1" and "k2"; `answer` says what a key gets for a request, `day` for the question about the day. */
+  const twoKeys = (answer: (key: string) => Response, day: (key: string) => Response = () => json({})) => {
+    const asked: string[] = [];
+    const logs: string[] = [];
+    const fetchIt = (async (u: string, init: RequestInit) => {
+      const key = (init.headers as Record<string, string>).authorization!.replace("Bearer ", "");
+      asked.push(`${u.endsWith("/key") ? "day" : "ask"} ${key}`);
+      return u.endsWith("/key") ? day(key) : answer(key);
+    }) as typeof fetch;
+    return { asked, logs, free: new FreeModelClient(["k1", "k2"], [A], new SpendGuard(1), { fetch: fetchIt, sleep: async () => undefined, log: (l) => logs.push(l) }) };
+  };
+  const askTwo = (t: ReturnType<typeof twoKeys>) => t.free.ask(messageParams("x"), () => []);
+
+  it("a second key takes over when the first is refused or out of credit, also side by side", async () => {
+    for (const status of [401, 402]) {
+      const t = twoKeys((k) => (k === "k1" ? freeError(status) : freeOk(A)));
+      assert.equal((await askTwo(t)).model, A);
+      assert.equal((await askTwo(t)).model, A);
+      assert.deepEqual(t.asked, ["day k1", "ask k1", "day k2", "ask k2", "ask k2"]);
+      assert.equal(t.logs.length, 1);
+      assert.doesNotMatch(t.logs[0]!, /k1|k2/);
+      const side = twoKeys((k) => (k === "k1" ? freeError(status) : freeOk(A)));
+      await Promise.all([askTwo(side), askTwo(side), askTwo(side)]);
+      assert.equal(side.logs.length, 1);
+      assert.equal(side.free.stopped, null);
+    }
+    const early = twoKeys(() => freeOk(A), (k) => (k === "k1" ? json({}, 401) : json({})));
+    assert.equal((await askTwo(early)).model, A);
+    assert.deepEqual(early.asked, ["day k1", "day k2", "ask k2"]);
+    const none = twoKeys(() => freeError(401));
+    await assert.rejects(askTwo(none), /refused the key/);
+    assert.deepEqual(none.asked, ["day k1", "ask k1", "day k2", "ask k2"]);
+  });
+
+  it("a second key never gets around the day's limit, nor an answer that was not free", async () => {
+    const counted = twoKeys(() => freeOk(A), () => json({ data: { free_model_daily_requests: { remaining: 0 } } }));
+    await assert.rejects(askTwo(counted), /used up/);
+    const told = twoKeys(() => freeError(429, undefined, { "x-ratelimit-reset": String(Date.now() + 3_600_000) }));
+    await assert.rejects(askTwo(told), /used up/);
+    const paid = twoKeys(() => freeOk(A, { usage: { cost: 0.02 } }));
+    await assert.rejects(askTwo(paid), /cost of 0/);
+    for (const t of [counted, told, paid]) assert.ok(!t.asked.some((a) => a.endsWith("k2")));
+  });
 });
 
 describe("the switch", () => {

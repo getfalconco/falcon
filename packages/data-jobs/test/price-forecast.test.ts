@@ -252,7 +252,8 @@ describe("a forecast", () => {
       return "none" in a ? a.none : a.by;
     };
     assert.equal(why({}), "profit");
-    assert.equal(why({ sector: null }), "fund");
+    assert.deepEqual([why({ sector: null }, null), why({ name: "Invented Growth Fund" }), why({ sector: null }, { ...f, kind: "fund" })], ["fund", "fund", "fund"]);
+    assert.equal(why({ sector: null }), "no sector", "it reports like a company");
     assert.equal(why({ name: "Invented Acquisition Corp. II" }), "shell");
     assert.equal(why({ price: 0.5 }), "below a dollar");
     assert.equal(why({}, null), "no figures");
@@ -261,10 +262,10 @@ describe("a forecast", () => {
     assert.equal(why({}, filingsOf("2025-03-31", growing(0.1))), "old figures");
     assert.equal(why({}, filingsOf(LAST, growing(0.1).slice(-10))), "two years");
     assert.equal(why({ breaks: [D - 5] }), "shares");
-    assert.equal(why({ splits: { [D - 5]: 0.5 } }), "profit");
-    // A million shares are traded on a usual day, and by the last report there are 500,000 of them: only brought over a split that is asked.
+    assert.deepEqual([why({ splits: { [D - 5]: 0.5 } }), why({ splits: { [D - 5]: 2 } })], ["old shares", "profit"], "after a reverse split many new ones are issued");
+    // A million shares are traded on a usual day, and by the last report there are 500,000 of them: nobody trades all of a company in a day.
     const few = filingsOf(LAST, growing(0.1).map((q) => ({ ...q, shares: 5e5 })));
-    assert.deepEqual([why({ splits: { [D - 5]: 0.5 } }, few), why({}, few)], ["shares", "profit"]);
+    assert.deepEqual([why({ splits: { [D - 5]: 0.5 } }, few), why({}, few)], ["shares", "old shares"]);
     assert.equal(why({}, filingsOf(LAST, growing(0.1, -0.2))), "sales", "without a profit it is measured by sales");
     assert.equal(why({}, filingsOf(LAST, growing(0.1, 0.005))), "sales", "and with hardly any");
     assert.equal(why({}, filingsOf(LAST, growing(0.1, -20, 1e6))), "no sales");

@@ -11,6 +11,7 @@
  *                                                           the old price table into falcon.prices; a dry run without --apply
  *   ... copy-releases --disk-gb 8 [--apply]                 the old earnings releases into falcon.events, for the forecasts
  *   ... backfill [--symbols AAA,BBB] [--max-usd 1]          companies without any price: their names and a quote; it buys only the --symbols, with --max-usd
+ *   ... fill-history --from 2026-12-10 [--max-usd 1 --disk-gb 8]   the days before the first price of companies whose first one is on that day or later
  *   ... fill-days [--max-usd 1]                             single days missing between a company's first and last price
  *   ... reader-login                                        a password for the website's read-only role, into the env file
  *   ... jobs-login                                          the same for the jobs' own role, to copy to Railway
@@ -62,7 +63,7 @@ import { addDays, newYork } from "./calendar.ts";
 import { companyRows, facts, type CikMap } from "./companies.ts";
 import { connect } from "./db.ts";
 import { FINANCIALS, isKept, makeFinancials } from "./financials.ts";
-import { backfill, companyList, copyPrices, copyReleases, dryRun, fillDays, priceGaps } from "./import.ts";
+import { backfill, companyList, copyPrices, copyReleases, dryRun, fillDays, fillHistory, priceGaps } from "./import.ts";
 import { runDaily, runEvents, type Deps } from "./jobs.ts";
 import { LOGINS, newLogin } from "./login.ts";
 import { buildPack, type Built } from "./pack.ts";
@@ -81,7 +82,7 @@ function need(...names: string[]): string {
   throw new Error(`${names[0]} is not set`);
 }
 
-const BY_HAND = ["copy-prices", "copy-releases", "backfill", "fill-days", "reader-login", "jobs-login"];
+const BY_HAND = ["copy-prices", "copy-releases", "backfill", "fill-history", "fill-days", "reader-login", "jobs-login"];
 
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -179,6 +180,7 @@ async function main(): Promise<void> {
     const deps: Deps = { db, send, databentoKey: need("DATABENTO_API_KEY"), finnhubKey: env("FINNHUB_API_KEY"), store: supabaseStore(...storage()), pack: { store: packStore(...storage()), build: (p) => buildPack({ ...p, databaseUrl: need("FALCON_JOBS_DATABASE_URL") }), numbers: addNumbers }, log };
     if (command === "events") await runEvents(deps);
     else if (command === "daily") await runDaily(deps);
+    else if (command === "fill-history") await fillHistory(deps, values.from, Number(values["max-usd"] ?? 0), values["disk-gb"]);
     else if (command === "fill-days") await fillDays(deps, Number(values["max-usd"] ?? 0));
     else await backfill(deps, Number(values["max-usd"] ?? 0), values.symbols?.split(",").map((s) => s.trim()).filter(Boolean));
   } finally {

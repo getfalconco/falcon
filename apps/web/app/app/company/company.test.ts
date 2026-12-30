@@ -60,11 +60,13 @@ const records = {
   ],
   buybacks: [{ at: Date.parse("2026-12-22T14:00:00Z"), kind: "new" as const, amount: null, url: "https://www.sec.gov/b" }],
 };
-/** What was counted for "The numbers": every reading of company 0 is 0.917, and nothing is known of the other one. */
-const counted = {
+/** What was counted for "The numbers": every reading of company 0 is 0.917 and `clear` or not, and nothing is known of the other one. */
+const countedAs = (clear: "behind" | null) => ({
   ...{ built: "2026-12-28T00:00:00Z", day: DAYS[LAST] },
-  readings: Object.fromEntries(KEYS.map((key) => [key, { value: [0.917, null], below: [610, null], same: [0, null], stocks: 1001, group: [0, null], groups: [{ cases: 48_213, middle: 0.0247, clear: null }] }])),
-} as unknown as NumbersFile;
+  readings: Object.fromEntries(KEYS.map((key) => [key, { value: [0.917, null], below: [610, null], same: [0, null], stocks: 1001, group: [0, null], groups: [{ cases: 48_213, middle: 0.0247, clear: key === "rsi" ? clear : null }] }])),
+}) as unknown as NumbersFile;
+/** One of the eight is clear. */
+const counted = countedAs("behind");
 const pack = (more: Partial<FilesPack> = {}) => ({ numbers: counted, ...market([{ close, events: [...RELEASES.map((d): ["earnings", number] => ["earnings", moment(d, 8)]), ["buyback", moment("2026-02-02", 8)], ["late", moment("2026-12-01", 8)]], records, announced: LAST + 25 }, { close: () => 10 }]), ...more }) as FilesPack;
 /** Whoever reads a price fails. */
 const sealed = (more: Partial<FilesPack> = {}) => {
@@ -274,13 +276,13 @@ test("the AI's forecast stands where the formula's stood: its prices, its reason
   assert.doesNotMatch(await render(await shownFor(false, { forecast: async () => ai })), /AI Forecast|new plant|48\.28/);
 });
 
-test("the numbers: a panel of their own, and nothing in its place when the files are without them", async () => {
+test("the numbers: a panel of their own once one of them is clear, and until then nothing of them on the page or in its data", async () => {
   const html = await render(await shownFor(true));
   assert.match(html, /What comes next\?.*?The numbers.*?Against its 200-day average.*?\+91\.7%.*?higher than 61 of 100.*?could be chance.*?48,213.*?All events and figures/s);
-  for (const files of [{ numbers: null }, { numbers: undefined }, { numbers: { ...counted, readings: Object.fromEntries(KEYS.map((key) => [key, { ...counted.readings[key], value: [null, null] }])) } as NumbersFile }].map((more) => async () => pack(more))) {
+  for (const files of [{ numbers: countedAs(null) }, { numbers: null }, { numbers: undefined }, { numbers: { ...counted, readings: Object.fromEntries(KEYS.map((key) => [key, { ...counted.readings[key], value: [null, null] }])) } as NumbersFile }].map((more) => async () => pack(more))) {
     const data = await shownFor(true, { pack: files });
-    assert.equal(data.prices!.numbers, null);
-    assert.doesNotMatch(await render(data), /The numbers|200-day average/);
+    assert.ok(data.prices!.last && !("numbers" in data.prices!));
+    for (const text of [JSON.stringify(data), await render(data)]) assert.doesNotMatch(text, /numbers|200-day average|91\.7|48,?213|could be chance|of 100"/i);
   }
 });
 
@@ -344,7 +346,7 @@ test("results and buybacks come from forms 8-K: who files none of them, and who 
   assert.deepEqual(await parts(true, { pack: async () => pack(quiet), financials: abroad }), [unknown, unknown]);
   assert.deepEqual(await parts(false, { pack: async () => sealed(quiet), financials: abroad }), [undefined, unknown]);
   const young = async () => ({ ...market([{ first: LAST - 20, close }]), numbers: null }) as FilesPack;
-  assert.deepEqual(await parts(true, { pack: young, financials: async () => null }), ["No results filed since its listing", "None found since its listing, small ones are left out"]);
+  assert.deepEqual(await parts(true, { pack: young, financials: async () => null }), ["No results filed since Nov 26, 2026", "None found since Nov 26, 2026, small ones are left out"]);
   assert.deepEqual(await parts(true, { pack: async () => pack(quiet) }), ["No results filed since July 2024", "None found since Jul 1, 2024, small ones are left out"]);
   // A few of them do file one: then it is shown.
   assert.match(await render(await shownFor(true, { financials: abroad })), /Oct 29, 2026, \d\d:\d\d.*?\+7\.8%/s);
@@ -356,7 +358,7 @@ test("the first day of a stock: its close is there, without a change and without
     assert.deepEqual([data.prices!.last!.day, data.prices!.last!.close, data.prices!.last!.behind], ["2026-12-24", 12.34, null]);
     assert.equal(data.prices!.chart?.days.length ?? 1, days);
     const html = await render(data);
-    assert.match(html, /\$12<span>\.34<\/span>.*?Dec 24.*?not traded a year ago/s);
+    assert.match(html, /\$12<span>\.34<\/span>.*?Dec 24.*?<i>1 year not known<\/i>/s);
     assert.doesNotMatch(html, /No prices of this company|NaN|undefined/);
     assert.equal(/Kind of chart/.test(html), days === 2);
   }
@@ -441,7 +443,8 @@ test("the last close: its day, how far it is from earlier ones, and why a change
   const { day, close: last, behind, changes } = lastCloseOf(all(), DAYS[LAST]);
   assert.deepEqual([day, last, behind], ["2026-12-24", 53.31, null]);
   assert.deepEqual(changes.map((c) => [c.name, c.change!.toFixed(4)]), [["1 day", "0.2367"], ["1 year", "0.3328"]]);
-  assert.deepEqual(lastCloseOf(all(LAST - 60), DAYS[LAST]).changes[1], { name: "1 year", change: null, why: "not traded a year ago" });
+  // Prices that begin later than a year ago do not say that it was not on the market.
+  assert.deepEqual(lastCloseOf(all(LAST - 60), DAYS[LAST]).changes[1], { name: "1 year", change: null, why: "1 year not known" });
   assert.equal(lastCloseOf(all(0, [LAST - 100]), DAYS[LAST]).changes[1].why, "not known, split");
   assert.equal(lastCloseOf(all(0, [], LAST - 3), DAYS[LAST]).behind, "2026-12-24");
   // It did not trade for months around that day: an older close is not the one of a year ago, at the top and in what stands out.
@@ -585,4 +588,23 @@ test("a workflow reacts to a company unless a rule about its sector is in the wa
   assert.deepEqual(reactsOf(one, "Energy"), { events: ["late"], asks: ["debt"] });
   assert.deepEqual(reactsOf(one, "Health"), { events: [], asks: [] });
   assert.deepEqual(reactsOf(flow({ e: late, a: buy }), "Energy").events, [], "a box without a way to an action");
+});
+
+test("the bars and the table: a thin margin does not read as none, and each level beside them has its own name", async () => {
+  const thin = async () => reports([...series("revenue", 3, Q, Array(12).fill(1e9)), ...series("netIncome", 3, Q, [6e6, -3e6, 2e6, 1e6, 6e6, -3e6, 2e6, 1e6, 6e6, -3e6, 2e6, 0.3e6])]);
+  const html = await render(await shownFor(false, { financials: thin }));
+  const margins = html.match(/Net margin<b>.*?<\/figure>/s)![0];
+  assert.match(margins, /<b>0\.03%<\/b>/);
+  assert.deepEqual([...margins.matchAll(/<span>(-?[\d.]+%)<\/span>/g)].map((m) => m[1]), ["-0.5%", "0%", "0.5%", "1%"]);
+  assert.doesNotMatch(html, />-?0\.0+%?</);
+});
+
+test("fewer shares than a year ago is only told when today's number is sure, more shares also when it is not", () => {
+  // One share in fifty changes hands on a usual day, or more than all of them.
+  const told = (before: number, now: number, typical: number) => {
+    const pack = market([{ close: () => 10, typical }]);
+    const f = reports([row("shares", "2025-11-03", 0, before), row("shares", "2026-08-03", 0, now), row("shares", "2026-11-03", 0, now)]);
+    return pricedFacts(pack, 0, f, closesOf(pack, 0), []).shares;
+  };
+  assert.deepEqual([told(100, 90, 20), told(100, 90, 2000), told(100, 140, 2000)], [{ now: 90, before: 100 }, null, { now: 140, before: 100 }]);
 });

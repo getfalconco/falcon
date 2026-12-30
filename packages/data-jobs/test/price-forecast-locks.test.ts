@@ -106,7 +106,7 @@ test("a week is locked once with its table, its inputs and the reasons for none,
   const by = new Map(stocks.map((s) => [s.cik, s]));
   const one = by.get(1);
   near(one.close, closeOf(1, DAY));
-  assert.deepEqual([one.measured, by.get(4).measured, by.get(6).measured, by.get(5).reason, by.get(5).mid], ["profit", "sales", "lender", "fund", null]);
+  assert.deepEqual([one.measured, by.get(4).measured, by.get(6).measured, by.get(5).reason, by.get(5).mid], ["profit", "sales", "lender", "no sector", null]);
   assert.ok(one.low < one.mid && one.mid < one.high && one.cells.split("|").length === 20 && one.inputs.length === payload.inputs.length);
   near(one.inputs[payload.inputs.indexOf("sales, last 12 months")], 2e9 * 1.01 ** 2);
 
@@ -239,7 +239,7 @@ test("the page reads the locked row, as falcon_reader", async () => {
   assert.deepEqual([got.day, got.close, got.low, got.mid, got.high, got.months3, got.record], [DAY, row.close, row.low, row.mid, row.high, row.months3, "Tested on the past: direction right in 51 of 100"]);
   assert.deepEqual(got.rows.map((r: { name: string }) => r.name), ["Sales", "Profit margin", "Shares", "Profit per share", "Price to profit"]);
   assert.equal(got.rows.flatMap((r: any) => [r.last, r.low, r.mid, r.high]).length, 20);
-  assert.deepEqual(await forecastOf(query, 5, asked), { none: "a fund" });
+  assert.deepEqual(await forecastOf(query, 5, asked), { none: "its sector is not known" });
 });
 
 test("figures that are missing, old or without what was written off lock nothing, and that is told", async () => {

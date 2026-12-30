@@ -76,7 +76,7 @@ export const run = (model: Model, inputs: Inputs): Projection => ({ model: model
 /* ------------------------------------------------------------------ what a day knew */
 
 const SHELL = /\bacquisition\b.*\b(?:corp|corporation|co|company|ltd|limited|inc|plc|[ivx]+|\d+)\b|(?<!de-)\bspac\b|\bblank check\b/i;
-const FUND = /\b(?:etf|funds?)\b/i;
+export const FUND = /\b(?:etf|funds?)\b/i;
 export const kindOf = (f: Firm): Inputs["kind"] => (f.sic === 6770 || SHELL.test(f.name) ? "shell" : f.sector === "Unknown" || FUND.test(f.name) ? "fund" : "company");
 
 /** The group a company belonged to on a day, and its value where the number of shares was public. */

@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { deflateRawSync } from "node:zlib";
 
-import { FILE, allFinancials, canBeAll, comparableCounts, financialsOf, inSharesOf, known, newShares, readFinancials, splitsOfPriceAlone, type Row, type Splits } from "./financials";
+import { FILE, allFinancials, canBeAll, comparableCounts, financialsOf, inSharesOf, known, mayBeOld, newShares, readFinancials, splitsOfPriceAlone, type Row, type Splits } from "./financials";
 
 const FIGURES = ["revenue", "eps", "shares"];
 /** The file as packages/data-jobs writes it (PACK.md): invented figures of two companies. */
@@ -178,4 +178,33 @@ test("all companies one after another, each as it is alone", async (t) => {
   for await (const [cik, f] of (await allFinancials(now))!) got.set(String(cik), f);
   assert.deepEqual([...got.keys()], ["7", "8"]);
   assert.deepEqual(got.get("8"), await readFinancials(name, 8));
+});
+
+test("a number of shares may be out of date: by what the reports say and by what is traded, one rule at a time", () => {
+  const day = "2026-12-01";
+  const moment = Date.parse("2026-12-01T21:00:00Z");
+  const days = ["2024-07-01", "2026-11-20", day];
+  const none = { days, splits: [], breaks: [] };
+  const told = (figure: Row["figure"], end: string, value: number, months: Row["months"] = 0, at = `${end}T21:00:00Z`): Row => ({ figure, end, months, value, currency: "USD", at: Date.parse(at), form: "10-Q", url: "", worked: false, also: null, tag: "" });
+  const counts = (before: number, now: number, end = "2026-11-02") => [told("shares", "2026-08-03", before), told("shares", end, now)];
+  const old = (rows: Row[], traded: number, company: Splits = none, worked = false) => mayBeOld(rows, day, moment, company, traded, worked);
+
+  assert.equal(old(counts(1e6, 1.1e6), 5e3), false);
+  assert.deepEqual([old([], 5e3), old(counts(1e6, 1e6), NaN)], [true, true], "no count, or nobody knows the usual trade");
+  assert.deepEqual([old(counts(1e6, 1e6), 1.9e5), old(counts(1e6, 1e6), 2.1e5)], [false, true], "a fifth of all shares on a usual day");
+  assert.deepEqual([old(counts(1e6, 1e6), 5e3, { ...none, splits: [[1, 2]] }), old(counts(1e6, 1e6), 5e3, { ...none, splits: [[1, 0.5]] })], [false, true], "only after a reverse split");
+  // Issued many since the count before: known when it was once, and it goes on when it is much traded.
+  assert.deepEqual([old(counts(1e6, 1.4e6), 5e3), old(counts(1e6, 1.4e6), 5e4)], [false, true]);
+  assert.equal(old(counts(1e6, 7e5), 5e3), true, "nobody buys back that many: one of the two counts something else");
+  // A later count changes nothing before it was told.
+  assert.equal(old([...counts(1e6, 1e6), told("shares", "2026-11-30", 9e6, 0, "2026-12-02T21:00:00Z")], 5e3), false);
+
+  // Over five months old: a report since then tells it only with the average of its quarter.
+  const quarter = (end: string, average: number) => [told("netIncome", end, 2 * average, 3), told("eps", end, 2, 3)];
+  const aged = [told("shares", "2026-03-30", 1e6), told("shares", "2026-06-15", 1e6)];
+  assert.deepEqual([old(aged, 5e3), old([...aged, ...quarter("2026-09-30", 1.05e6)], 5e3), old([...aged, ...quarter("2026-09-30", 2e6)], 5e3)], [true, false, true]);
+
+  // No single count in its reports: the averages of two quarters stand for it.
+  const averages = (before: number, now: number) => [...quarter("2026-06-30", before), ...quarter("2026-09-30", now)];
+  assert.deepEqual([old(averages(1e6, 1.1e6), 5e3, none, true), old(averages(1e6, 1.4e6), 5e3, none, true), old(averages(1e6, 6e5), 5e3, none, true)], [false, true, true]);
 });
