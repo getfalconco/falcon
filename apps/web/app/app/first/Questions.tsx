@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGoing } from "../Going";
 import Search from "../Search";
 import styles from "../Welcome.module.css";
+import shared from "../portfolio.module.css";
 import { followNow, useFollow } from "../follow/Follow";
 import type { Known } from "../follow/known";
 import { fullDate } from "../portfolio";
@@ -13,7 +14,7 @@ import { savedNow } from "../saved-now";
 import type { Found } from "../search/lookup";
 import css from "./first.module.css";
 import { HOLDS, INTERESTS, holdOf, readyFor, type Answers, type Hold, type Interest, type Look } from "./ready";
-import { NOT_COUNTED, lastSaid, pastSaid } from "./say";
+import { NOT_COUNTED, pastFacts } from "./say";
 import { turnOnReady } from "./turn-on";
 
 const MOST = 5;
@@ -51,9 +52,9 @@ function Chosen({ company, event, known, onRemove }: { company: Found; /** Undef
   const { on, problem, click } = useFollow(company.cik, known);
   return (
     <li>
-      <span className={css.ticker}>{company.ticker}</span>
       <span className={css.name}>
         {company.name}
+        <span className={shared.tickerText}>{company.ticker}</span>
         <small role="status">{problem ?? (event === undefined ? (on ? "Following" : "") : event ? `${fullDate(event.day)}: ${event.title}` : "No event yet")}</small>
       </span>
       <button
@@ -187,7 +188,7 @@ export default function Questions({ onDone }: { onDone: () => void }) {
   const answered = step === "companies" ? chosen.length > 0 : step === "interest" ? interest !== null : hold !== null;
   const heading = step === "ready" ? (ready?.name ?? "") : step === "end" ? (on === "on" ? "Your workflow is on" : on === "already" ? "This workflow is on already" : "That is all") : TITLES[step];
   return (
-    <dialog ref={dialog} className={`${styles.welcome} ${css.questions}`} aria-labelledby="first-title" aria-describedby="first-text" onClose={onDone}>
+    <dialog ref={dialog} className={`${styles.welcome} ${css.questions}`} aria-labelledby="first-title" aria-describedby={step === "interest" || step === "hold" || (step === "end" && !on) ? undefined : "first-text"} onClose={onDone}>
       <div className={css.head}>
         <p className={styles.step}>{question >= 0 ? `Question ${question + 1} of ${count}` : step === "ready" ? "A ready workflow for your answers" : "Falcon"}</p>
         {step !== "end" && step !== "ready" && (
@@ -205,17 +206,18 @@ export default function Questions({ onDone }: { onDone: () => void }) {
           if (question >= 0 && answered) forward();
         }}
       >
-        <div className={css.body}>
+        <div className={css.body} data-short={step === "intro" || step === "end" || undefined}>
           {step === "intro" && (
             <div id="first-text">
-              <p>US companies tell the SEC, the US stock market authority, what happens to them: results, purchases by their own officers, buybacks, bad news. Falcon collects this every day.</p>
-              <p>A workflow says what to do when something like that happens, and Falcon does it. Nothing here is investment advice.</p>
-              <p>{known === null ? "Two" : "Three"} short questions show you how it works. You can skip each of them.</p>
+              <p>{known === null ? "Two" : "Three"} short questions, then one ready workflow</p>
+              <p>Nothing here is investment advice.</p>
             </div>
           )}
           {step === "companies" && (
             <>
-              <p id="first-text">{full ? `That is ${MOST}. You can follow more later: the search is at the top of every page.` : `Choose up to ${MOST}, by name or ticker. Falcon then shows you their newest events.`}</p>
+              <p id="first-text">
+                {chosen.length} of {MOST}
+              </p>
               {known ? (
                 <>
                   {!full && (
@@ -238,37 +240,29 @@ export default function Questions({ onDone }: { onDone: () => void }) {
               )}
             </>
           )}
-          {step === "interest" && (
-            <>
-              <p id="first-text">Falcon shows you one workflow that watches for it.</p>
-              <Choice label="Interest" all={INTERESTS} value={interest} onChange={setInterest} />
-            </>
-          )}
-          {step === "hold" && (
-            <>
-              <p id="first-text">The workflow sells after this time.</p>
-              <Choice label="Time" all={HOLDS} value={hold} onChange={setHold} />
-            </>
-          )}
+          {step === "interest" && <Choice label="Interest" all={INTERESTS} value={interest} onChange={setInterest} />}
+          {step === "hold" && <Choice label="Time" all={HOLDS} value={hold} onChange={setHold} />}
           {step === "ready" && ready && (
             <div id="first-text" className={css.ready}>
               <p className={css.what}>{ready.said}</p>
               <div className={css.past} aria-busy={look === undefined}>
-                {look === undefined ? <p>Counting what it did in the past.</p> : look === null ? <p>{NOT_COUNTED}</p> : [...pastSaid(look), lastSaid(look.last)].map((text) => <p key={text}>{text}</p>)}
+                {look ? (
+                  <dl className={shared.detailFacts}>
+                    {pastFacts(look).map(([name, value]) => (
+                      <div key={name}>
+                        <dt>{name}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p>{look === undefined ? "Counting" : NOT_COUNTED}</p>
+                )}
               </div>
               <p>It shows how Falcon works. It is no advice to buy or sell, and you can turn it off at any time.</p>
             </div>
           )}
-          {step === "end" && (
-            <div id="first-text">
-              {on ? (
-                <p>{on === "on" ? "From now on it waits for new events. " : ""}You see what it does on your Portfolio page. Under Workflows you can look at it, change it or turn it off.</p>
-              ) : (
-                <p>{chosen.length > 0 ? "Under Events you see what the companies you chose reported." : "Under Events you see what companies reported."} Under Workflows you say what Falcon should do then.</p>
-              )}
-              <p>Is something wrong, missing or hard to understand? Press Feedback at the bottom of the bar on the left and write it down.</p>
-            </div>
-          )}
+          {step === "end" && on && <p id="first-text">Change it or turn it off under Workflows</p>}
         </div>
         <p className={css.problem} role="alert">
           {problem}

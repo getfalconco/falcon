@@ -28,7 +28,7 @@ export default function Pages({ filters, more }: { filters: EventFilters; more: 
   return (
     <nav ref={nav} className={data.pages} aria-label="Pages">
       <span>Page {page}</span>
-      {page === LAST_PAGE && <span>Search or pick a date to go further back</span>}
+      {page === LAST_PAGE && <span>Last page</span>}
       <span className={data.steps}>
         {page > 1 && (
           <Link {...link(page - 1)}>

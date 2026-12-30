@@ -32,10 +32,10 @@ function Person({ tester: { email, id, owner, days, lastAt, used, feedback } }: 
       <div className={styles.who}>
         <h2>{email}</h2>
         {id && <span className={shared.fact}>{shortId(id)}</span>}
-        {owner && <span className={shared.fact}>You, not counted above</span>}
+        {owner && <span className={shared.fact}>You, not counted</span>}
       </div>
       {days.length === 0 ? (
-        <p className={styles.quiet}>{id ? "Has an account and never came" : "Has no account yet"}</p>
+        <p className={styles.quiet}>{id ? "Never came" : "No account yet"}</p>
       ) : (
         <dl className={styles.facts}>
           <div>
@@ -92,9 +92,9 @@ async function Content() {
         <b>
           {cameBack(testers, new Date())} of {count}
         </b>{" "}
-        {count === 1 ? "tester" : "testers"} came back on 3 different days in the last 7
+        {count === 1 ? "tester" : "testers"} with 3 days of visits in the last 7
       </p>
-      <p className={styles.quiet}>Days and times are in UTC. Everything here is deleted after 90 days.</p>
+      <p className={styles.quiet}>UTC, kept 90 days</p>
       <ul className={styles.people}>
         {testers.map((t) => (
           <Person key={t.email} tester={t} />

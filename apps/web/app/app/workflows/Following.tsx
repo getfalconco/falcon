@@ -112,7 +112,7 @@ export function SinceNotes({ period: { since, until, seen, done, corrected: all 
         {until === undefined ? `On since ${fullTime(since)} New York.` : `On from ${dayOf(since)} to ${dayOf(until)}.`}
         {seen && ` Counted up to ${fullDate(seen.through)}.`}
         {by !== null && Date.parse(timeNow()) <= by && ` Data expected by ${fullTime(new Date(by).toISOString())} New York.`}
-        {until !== undefined && !done && " Nothing new is opened. Open trades run to their own end."}
+        {until !== undefined && !done && " Open trades still run."}
       </p>
     </>
   );

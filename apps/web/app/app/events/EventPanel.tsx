@@ -23,7 +23,7 @@ import { companyPath, secPage, sentence, type EventGroup, type FiledEvent } from
 function Words({ evidence }: { evidence: string | null }) {
   const [all, setAll] = useState(false);
   const id = useId();
-  if (!evidence?.trim()) return <p className={styles.missing}>Falcon did not keep the text of this filing. Read it at SEC.</p>;
+  if (!evidence?.trim()) return <p className={styles.missing}>Text not kept</p>;
   const beginning = beginningOf(evidence);
   return (
     <>
@@ -113,8 +113,10 @@ export default function EventPanel({ group, held, known, companyLink, onClose }:
               {several ? `${events.length} filings: ${sentence(events[0].type)}` : titleOf(events[0])}
             </h3>
             <p className={styles.who}>
-              <span className={`${shared.ticker} ${shared.flat}`}>{ticker}</span>
-              {company}
+              <span>
+                {company}
+                <span className={shared.tickerText}>{ticker}</span>
+              </span>
               {held && <span className={styles.tag}>In portfolio</span>}
             </p>
             {several && <p>{dayName(day)}</p>}

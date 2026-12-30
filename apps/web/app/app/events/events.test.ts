@@ -32,10 +32,10 @@ test("a day begins at midnight in New York, in winter, in summer and around the 
 test("a day without events is explained: not yet, a weekend or a holiday", () => {
   const at = (day: string) => new Date(`${day}T15:00:00Z`);
   const none = (day: string, f: Partial<EventFilters> = {}, newest = "2026-12-23") => noneToday({ ...NO_FILTERS, ...f }, newest, at(day));
-  assert.equal(none("2026-12-28"), "No strong or medium events yet today, Monday, December 28, 2026.");
-  assert.equal(none("2026-12-28", { strengths: ["strong", "medium", "unsorted", "earnings"] }), "No events yet today, Monday, December 28, 2026.");
-  assert.match(none("2026-12-27")!, /weekend/);
-  assert.match(none("2026-12-25")!, /holiday/);
+  assert.equal(none("2026-12-28"), "No strong or medium events yet today, Monday, December 28, 2026");
+  assert.equal(none("2026-12-28", { strengths: ["strong", "medium", "unsorted", "earnings"] }), "No events yet today, Monday, December 28, 2026");
+  assert.match(none("2026-12-27")!, /^Weekend, no filings$/);
+  assert.match(none("2026-12-25")!, /^Holiday, no filings today$/);
   assert.equal(none("2026-12-28", {}, "2026-12-28"), null);
   for (const f of [{ q: "MU" }, { page: 2 }, { to: "2026-12-01" }, { type: "buyback" }, { mine: true }]) assert.equal(none("2026-12-28", f), null);
   // Half past midnight in New York is a new day there, also for a server that is on another date.

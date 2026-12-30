@@ -88,7 +88,7 @@ function Ask({ id }: { id: string }) {
       <button type="submit" className={styles.send} disabled={!held} aria-disabled={busy}>
         Save the answer
       </button>
-      <small>It is about your reason, not about the money. It cannot be changed later.</small>
+      <small>Cannot be changed later</small>
       <Problem text={problem} />
     </form>
   );
@@ -145,13 +145,13 @@ export function standing(d: Shown): string {
   const [did, back] = d.short ? ["Shorted", "Bought back"] : ["Bought", "Sold"];
   switch (d.state) {
     case "back":
-      return `You took it back on ${fullTime(d.takenBackAt!)}, before it was opened. It never was a trade.`;
+      return `Taken back on ${fullTime(d.takenBackAt!)}, before the open.`;
     case "unpriced":
-      return "Falcon has no prices of this company now, so this trade cannot be counted.";
+      return "Not counted, no prices of this company now.";
     case "refused":
-      return `It was not opened. ${d.note}.`;
+      return `Not opened. ${d.note}.`;
     case "waiting":
-      return `${d.opens ? `It opens at the market open on ${longDate(d.opens)}, if there is room.` : "It waits for its open."} You see it here when the prices of that day are in.`;
+      return d.opens ? `Opens at the market open on ${longDate(d.opens)}, if there is room.` : "Waits for its open.";
     case "open":
       return `${did} on ${longDate(d.opened!)}. Day ${d.day} of ${d.days}. ${d.closedAt ? "You closed it early. It ends" : "It ends"} ${d.ends ? `at the open on ${longDate(d.ends)}` : "when its days are over"}.`;
     case "closed":
@@ -171,17 +171,21 @@ function One({ d }: { d: Shown }) {
       : []),
     ...(d.state === "closed" ? [{ name: "Against similar companies", value: d.against == null ? "Not known" : <Toned text={signed(d.against)} /> }] : []),
     ...(d.answer ? [{ name: "Did your reason hold?", value: `${ANSWERS[d.answer]}, answered on ${fullTime(d.answeredAt!)}` }] : []),
+    // Something else ended it, so it is too early to say.
+    ...(d.state === "closed" && !d.answer && !d.can.includes("answer") ? [{ name: "Did your reason hold?", value: `Asked after its ${plural(d.days, "trading day")}` }] : []),
   ];
   const title = `decision-${d.id}`;
   return (
     <article className={styles.card} aria-labelledby={title}>
       <h3 id={title}>
-        {d.ticker ? (
-          <Link href={companyPath(d.ticker)} prefetch={false} className={`${shared.ticker} ${shared.flat}`}>
-            {d.ticker}
-          </Link>
-        ) : null}
-        <span>{d.name}</span>
+        <span>
+          {d.name}
+          {d.ticker && (
+            <Link href={companyPath(d.ticker)} prefetch={false} className={shared.tickerText}>
+              {d.ticker}
+            </Link>
+          )}
+        </span>
         <span className={styles.mark}>{d.short ? "Short" : "Buy"}</span>
       </h3>
       <blockquote>{d.reason}</blockquote>
@@ -203,8 +207,6 @@ function One({ d }: { d: Shown }) {
         ))}
       </dl>
       {d.can.includes("answer") && <Ask id={d.id} />}
-      {/* Something else ended it, so it is too early to say. */}
-      {d.state === "closed" && !d.answer && !d.can.includes("answer") && <p className={styles.small}>Falcon asks whether your reason held when its {plural(d.days, "trading day")} are over.</p>}
       {d.notes.length > 0 && (
         <ul className={styles.notes} aria-label="Your notes">
           {d.notes.map((note, i) => (
@@ -226,7 +228,7 @@ function One({ d }: { d: Shown }) {
 
 /** How often the reasons held, and what came of it then and otherwise. No word on what to do with it. */
 function Together({ summary: { finished, groups } }: { summary: Summary }) {
-  if (!groups) return <p className={styles.lead}>The summary comes with {ENOUGH} finished decisions. You have {finished}. A decision is finished when its trade has ended and you have answered.</p>;
+  if (!groups) return <p className={styles.lead}>Summary after {ENOUGH} finished and answered decisions, {finished} so far</p>;
   const held = groups.find((g) => g.answer === "yes")?.count ?? 0;
   return (
     <section className={styles.card} aria-labelledby="decisions-together">
@@ -238,7 +240,7 @@ function Together({ summary: { finished, groups } }: { summary: Summary }) {
           <tr>
             <th scope="col">Did it hold?</th>
             <th scope="col">Decisions</th>
-            <th scope="col">Average result</th>
+            <th scope="col">Average result after costs</th>
             <th scope="col">Against similar companies</th>
           </tr>
         </thead>
@@ -255,7 +257,7 @@ function Together({ summary: { finished, groups } }: { summary: Summary }) {
           ))}
         </tbody>
       </table>
-      <p className={styles.small}>After costs, for each trade. The answers are your own. A few trades can be luck, and past results do not show what happens next.</p>
+      <p className={styles.small}>A few trades can be luck, and past results do not show what happens next.</p>
     </section>
   );
 }
@@ -274,7 +276,7 @@ export default function Decisions({ shown, summary }: { shown: Shown[]; summary:
         <section className={styles.card}>
           <h2>No decision yet</h2>
           <p>
-            Open a company from the search at the top, or an event on the <Link href="/events">Events</Link> page, and press &quot;Buy or short&quot;. You write down why, and at the end you see whether your reason held.
+            <Link href="/events">Events</Link>
           </p>
         </section>
       </div>

@@ -16,7 +16,7 @@ import { NAME_LENGTH, RANKINGS, SECTORS, isTrade, newWorkflow, readWorkflow, typ
 import { PACK_FOLDER, readState, type FilesPack } from "../workflows/pack-files";
 import { lookBack } from "./look";
 import { HOLDS, INTERESTS, holdOf, readyFor, type Hold, type Interest, type Look, type Past } from "./ready";
-import { lastSaid, pastSaid } from "./say";
+import { pastFacts } from "./say";
 import { loadAnswers, readAnswers, saveAnswers } from "./store";
 
 // Next compiles the components otherwise: here they look for React, and every style is called by its own name.
@@ -73,21 +73,27 @@ const WORDS = /[—–·]|target|will reach|buy signal|upside|should|guarantee|p
 const past = (p: Partial<Past> = {}): Look => ({ times: 1200, from: "2024-07-01", through: "2026-12-28", last: null, past: { trades: 551, lost: 308, average: 0.004, worst: -0.439, clear: null, left: 0, ...p } });
 
 test("what is said of the past: the bad side always, no difference where there is none, and no promise", () => {
-  assert.deepEqual(pastSaid(past()), [
-    "From Jul 1, 2024 to Dec 28, 2026 this happened 1,200 times. It has room for 20 stocks at a time, so it would have made 551 trades.",
-    "308 of them lost money. The worst one lost 43.9% of what was put in.",
-    "On average a trade made 0.4% after costs. There was no clear difference to similar companies, so chance alone could have made this.",
+  const said = (look: Look) => pastFacts(look).map(([name, value]) => `${name}: ${value}`);
+  assert.deepEqual(said(past()), [
+    "Happened: 1,200 times, Jul 1, 2024 to Dec 28, 2026",
+    "Last time: Not yet in the data",
+    "Its trades: 551, at most 20 at a time",
+    "Lost money: 308 of 551",
+    "Worst trade: -43.9%",
+    "Average after costs: +0.4%",
+    "Against similar companies: No clear difference, could be chance",
   ]);
-  assert.match(pastSaid(past({ worst: -1.218, average: -0.025 })).join(" "), /The worst one lost 121\.8% of what was put in\. A bet on a falling price can lose more than was put in\. On average a trade lost 2\.5%/);
-  assert.match(pastSaid(past({ clear: "behind" })).join(" "), /clearly worse than similar companies/);
-  assert.match(pastSaid(past({ clear: "ahead" })).join(" "), /says nothing about the next trades/);
-  assert.match(pastSaid(past({ left: 1 })).at(-1)!, /^Not in these numbers: 1 trade whose company left the market\.$/);
-  assert.match(pastSaid({ ...past(), past: null }).join(" "), /too few trades to say/);
-  const without = pastSaid({ ...past(), past: undefined }).join(" ");
-  assert.doesNotMatch(without, /%|average|551/);
-  assert.match(without, /Many of its trades lost money\./);
-  assert.equal(lastSaid({ ticker: "AAA", name: "Example", day: "2026-12-23" }), "The last time this happened: Dec 23, 2026, at Example.");
-  for (const text of [...ALL.flatMap((r) => [r.name, r.said]), ...Object.values(INTERESTS).flatMap((i) => [i.name, i.about]), ...pastSaid(past()), without]) assert.doesNotMatch(text, WORDS, text);
+  assert.match(said(past({ worst: -1.218, average: -0.025 })).join(" "), /Worst trade: -121\.8%, a short can lose more than was put in Average after costs: -2\.5%/);
+  assert.match(said(past({ lost: 0, worst: 0.01 })).join(" "), /Lost money: None, the next ones can/);
+  assert.match(said(past({ clear: "behind" })).join(" "), /Against similar companies: Clearly worse/);
+  assert.match(said(past({ clear: "ahead" })).join(" "), /says nothing about the next trades/);
+  assert.equal(said(past({ left: 1 })).at(-1), "Not in these numbers: 1 trade whose company left the market");
+  assert.match(said({ ...past(), past: null }).join(" "), /Its trades: Too few to judge/);
+  const without = said({ ...past(), past: undefined }).join(" ");
+  assert.doesNotMatch(without, /%|average|551/i);
+  assert.match(without, /Its trades: Many lost money/);
+  assert.equal(said({ ...past(), last: { ticker: "AAA", name: "Example", day: "2026-12-23" } })[1], "Last time: Dec 23, 2026, Example");
+  for (const text of [...ALL.flatMap((r) => [r.name, r.said]), ...Object.values(INTERESTS).flatMap((i) => [i.name, i.about]), ...said(past()), without]) assert.doesNotMatch(text, WORDS, text);
 });
 
 test("its past is the count of the Workflows page, with the trades that lost", async () => {
@@ -178,6 +184,6 @@ const html = (element: ReactElement) => renderToStaticMarkup(element).replace(/<
 
 test("the account page: the answers in words, or the way to the questions", () => {
   const FirstAnswers = (require("../../account/FirstAnswers") as typeof import("../../account/FirstAnswers")).default;
-  assert.match(html(createElement(FirstAnswers, { answers: { interest: "bad", hold: "weeks" } })), /interested in bad news, keeps a stock for weeks\..*href="\/\?questions=1".*Change them.*Delete them/);
+  assert.match(html(createElement(FirstAnswers, { answers: { interest: "bad", hold: "weeks" } })), /interested in bad news, keeps a stock for weeks.*href="\/\?questions=1".*Change them.*Delete them/);
   assert.match(html(createElement(FirstAnswers, { answers: null })), /href="\/\?questions=1">Answer the first questions/);
 });

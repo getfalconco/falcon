@@ -54,23 +54,22 @@ function Nothing({ filters, mine, known }: { filters: EventFilters; mine: Mine |
   if (mine?.ciks.length === 0 && !mine.missing.follows && !mine.missing.held)
     return (
       <div className={data.empty} role="status">
-        <p>{known ? "You follow no company, and your workflows hold none now" : "Your workflows hold no company now"}</p>
-        {known && <p>Press Follow on a company&apos;s page, in the search at the top or on an event.</p>}
+        <p>{known ? "No followed or held companies" : "No held companies"}</p>
       </div>
     );
   const off = STRENGTHS.filter((s) => !strengthsOf(filters).includes(s));
   return (
     <div className={data.empty} role="status">
       {filters.page > 1 ? <p>There are no more events</p> : <p>No events match these filters</p>}
-      {filters.page === 1 && off.length > 0 && <p>Switched off now: {off.join(", ")}</p>}
+      {filters.page === 1 && off.length > 0 && <p>Off: {off.join(", ")}</p>}
     </div>
   );
 }
 
 /** What "Mine" lacks because it could not be found out. */
 function missingIn({ missing }: Mine): string | null {
-  if (missing.follows) return `Falcon could not read which companies you follow${missing.held ? " or what your workflows hold" : ", so only those that your workflows hold are here"}. Reload the page in a moment.`;
-  return missing.held ? "Falcon could not count in time what your workflows hold, so only companies that you follow are here. Reload the page in a moment." : null;
+  const what = [missing.follows && "followed", missing.held && "held"].filter(Boolean).join(" and ");
+  return what ? `Not all here: the ${what} companies could not be read. Reload the page in a moment.` : null;
 }
 
 /** The mark comes before the events: one that is written in between is counted as new, never lost. */
@@ -150,7 +149,7 @@ async function Content({ filters }: { filters: EventFilters }) {
           <Suspense
             fallback={
               <p className={styles.quiet} role="status">
-                Counting what your workflows hold now. This takes a few seconds.
+                Counting
               </p>
             }
           >

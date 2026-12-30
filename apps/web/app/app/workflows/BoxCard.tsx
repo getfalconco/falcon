@@ -235,7 +235,7 @@ function Rules({ box, offer, onChange }: { box: ConditionBox; offer: DataState["
 /** What one event did at an action, in words. A single trade proves nothing, so it has no color. */
 export function outcome({ status, act, note, trade }: Entry): string {
   if (status === "skipped") return `Skipped: ${note.charAt(0).toLowerCase()}${note.slice(1)}.`;
-  if (status === "waiting") return "Waits for the next open, which is after the last prices.";
+  if (status === "waiting") return "Waits for the next open.";
   if (status === "unknown") return `The result is not known: ${note.charAt(0).toLowerCase()}${note.slice(1)}.`;
   if (act === "notify") return "Put on the list.";
   const { opened, closed, profit, result } = trade!;

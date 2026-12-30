@@ -19,15 +19,23 @@ section.after {
   font-weight: 600;
 }
 
-.after b {
-  font-weight: 600;
-}
-
 .table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+}
+
+.table caption {
+  padding-bottom: 9px;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.facts dd {
+  color: var(--text);
 }
 
 .table th,
@@ -75,16 +83,10 @@ section.after {
   line-height: 1.5;
 }
 
-.small p {
-  margin-top: 6px;
-}
-
-.after summary,
 .fold summary {
   cursor: var(--cursor-pointing-hand);
 }
 
-.after summary:focus-visible,
 .fold summary:focus-visible {
   border-radius: 2px;
   outline: 2px solid var(--muted);
