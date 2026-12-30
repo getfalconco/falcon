@@ -11,7 +11,7 @@ import { guarded } from "../../data/read";
 import Decide from "../../decisions/Decide";
 import Follow from "../../follow/Follow";
 import { followHere } from "../../follow/my-follows";
-import type { ShownForecast } from "../../forecast/types";
+import { forecastOf } from "../../forecast/read";
 import overview from "../../overview.module.css";
 import shared from "../../portfolio.module.css";
 import { SawError } from "../../usage/Usage";
@@ -29,9 +29,6 @@ export const metadata: Metadata = {
 
 /** Asks who it is before every question, not only once for the page. */
 const read = guarded(requireUser, readAny);
-
-/** Until the locked forecasts can be read (../../forecast/read.ts, forecastOf) there is none. */
-const forecastOf = async (): Promise<ShownForecast> => ({ none: "not made yet" });
 
 const failed = (what: string) => (error: unknown) => report(`Company page, ${what}`, error);
 

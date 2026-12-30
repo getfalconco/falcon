@@ -72,6 +72,11 @@ const LOCKED = {
     { name: "Profit margin", last: null, low: "7.4%", mid: "9.6%", high: "10.9%", note: "one-time losses left out" },
   ],
 } satisfies ShownForecast;
+/** The same as it stands in the database, locked today. */
+const lockedToday = () => ({
+  lock: { day: new Date().toISOString().slice(0, 10), until: "2027-12-21", tested: 51, rows: { profit: ["Sales", "Profit margin"] }, reasons: {} },
+  row: { cik: 1, close: 43.108, months3: 44.21, low: 31.13, mid: 57.37, high: 83.53, measured: "profit", cells: "$361.0M|6.1%|$370.4M|7.4%|$398.6M|9.6%|$412.2M|10.9%", one_time: true, reason: "" },
+});
 const FORECAST = { forecast: 0.0613, lo50: 0.0217, hi50: 0.0819, lo80: 0.0067, hi80: 0.1423, report_date: "2027-01-28" };
 
 const filing = (day: string, type: string) => ({ day, who: "1", accession: day + type, cik: "1", ticker: "A", company: "A Co", form: "8-K", items: [], type, strength: "medium", evidence: "x", url: "https://www.sec.gov/a", happened_on: null, accepted_at: new Date(`${day}T15:00:00Z`), seen_at: null });
@@ -79,6 +84,8 @@ const DAY_WITH = ["2026-12-22", "2026-11-02", "2026-10-01", "2026-09-01", "2026-
 let questions: string[] = [];
 const base = (sql: string): unknown[] => {
   questions.push(sql);
+  if (sql.includes("price_forecast_record")) return [];
+  if (sql.includes("falcon.price_forecasts")) return [lockedToday()];
   if (sql.includes("earnings_forecast")) return [{ payload: FORECAST, day: "2026-12-23" }];
   if (sql.includes("falcon.prices")) return [{ day: "2026-12-24", open: 53, high: 54, low: 52, close: 53.31, volume: 1200 }];
   if (sql.includes("select sic")) return [{ sic: 3571 }];
@@ -187,7 +194,7 @@ test("the real page: a tester gets neither a number nor a word of it, not in the
     return { late, html: plain(renderToStaticMarkup(router(page))), given: JSON.stringify(given), questions };
   };
   const owner = await open("owner@example.com");
-  for (const words of [/53\.31|\$53<[^>]*>\.31/, /Is it expensive\?/, /Falcon Forecast<\/strong> not made yet/, /Price to a year of profit/, /After events like these/, /tested on only 77 results/, /\+7\.8%/, /usual move/]) assert.match(owner.html, words);
+  for (const words of [/53\.31|\$53<[^>]*>\.31/, /Is it expensive\?/, /Falcon Forecast<\/strong> Dec 2027/, /\$398\.6M/, /one-time losses left out/, /Tested on the past: direction right in 51 of 100/, /Price to a year of profit/, /After events like these/, /tested on only 77 results/, /\+7\.8%/, /usual move/]) assert.match(owner.html, words);
   const tester = await open("tester@example.com");
   // "Yours" is empty here. What a position is worth depends on what it is told of the right.
   assert.deepEqual([owner.late, tester.late], [[true, true], [false, false]]);
@@ -196,10 +203,17 @@ test("the real page: a tester gets neither a number nor a word of it, not in the
     assert.doesNotMatch(text, WORDS);
   }
   assert.ok(!tester.questions.some((q) => /locks|projection/.test(q)));
+  // With a right to prices and none to the forecast there is no trace of it, and nobody asks for it.
+  process.env.FALCON_PRICE_VIEWS = "testers";
+  const half = await open("tester@example.com");
+  delete process.env.FALCON_PRICE_VIEWS;
+  assert.match(half.html, /53\.31|\$53<[^>]*>\.31/);
+  for (const text of [half.html, half.given]) assert.doesNotMatch(text, /Falcon Forecast|2027 forecast|57\.37|44\.21/);
+  assert.ok(!half.questions.some((q) => /price_forecast/.test(q)));
   // And still a full page, in the order of the other one, without a hole.
   const titles = (html: string) => [...html.matchAll(/<h[23]>(.*?)<\/h[23]>/g)].map((m) => m[1]);
   assert.deepEqual(titles(tester.html), ["Is it growing?", "What do its people do?", "What comes next?", "All events and figures", "Events", "Figures", "Buybacks", "Debt and cash", "Yours"]);
-  assert.deepEqual(titles(owner.html), ["Is it growing?", "Is it expensive?", "What do its people do?", "What comes next?", "All events and figures", "Events", "After events like these", "Moves after results", "Figures", "Buybacks", "Debt and cash", "Yours"]);
+  assert.deepEqual(titles(owner.html), ["Falcon Forecast", "Is it growing?", "Is it expensive?", "What do its people do?", "What comes next?", "All events and figures", "Events", "After events like these", "Moves after results", "Figures", "Buybacks", "Debt and cash", "Yours"]);
   assert.match(tester.html, /Results expected around Jan 28/);
   // The routes that the page asks later refuse by themselves.
   const { GET } = require("../events/after/route") as { GET: (r: Request) => Promise<Response> };
