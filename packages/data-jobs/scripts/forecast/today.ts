@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { cutAt, readMarket } from "../../src/market.ts";
-import { addsUpTo, falconForecast, forecastOf, inputsOn, readFilings, readParams, type Column, type By } from "../../src/price-forecast.ts";
+import { addsUp, falconForecast, forecastOf, inputsOn, readFilings, readParams } from "../../src/price-forecast.ts";
 
 const { pack, figures, out, day } = parseArgs({ options: { pack: { type: "string" }, figures: { type: "string" }, out: { type: "string" }, day: { type: "string" } } }).values;
 if (!pack || !figures || !out) throw new Error("--pack, --figures and --out are needed");
@@ -21,13 +21,6 @@ const { site, filings } = await readFilings(figures, m.firms.map((f) => f.cik));
 const started = Date.now();
 const inputs = inputsOn(m, m.days.length - 1, { site, filings, closes }, params.margin);
 const model = falconForecast(params);
-const number = (t: string) => ((k) => Number(k[1]) * ({ T: 1e12, B: 1e9, M: 1e6, K: 1e3, "%": 0.01 }[k[2]!] ?? 1))(/^\$?([\d.]+)(.?)$/.exec(t)!);
-const wrong = (by: By, { cells, price }: Column, close: number) => {
-  const v = cells.map(number);
-  const [each, times] = v.slice(-2) as [number, number];
-  const exact = by === "lender" ? each : by === "profit" ? (v[0]! * v[1]!) / v[2]! : v[0]! / v[1]!;
-  return [each, exact].some((n) => !(Math.abs(n * times - price) < addsUpTo(close)));
-};
 const count: Record<string, number> = {};
 const add = (k: string) => (count[k] = (count[k] ?? 0) + 1);
 const ratios: number[] = [];
@@ -47,7 +40,7 @@ const list = inputs.map((i) => {
   if (a.oneTime) add("one-time losses left out");
   if (i.shares!.worked) add("shares worked out");
   if (!(a.low.price <= a.mid.price && a.mid.price <= a.high.price)) add("order wrong");
-  for (const c of [a.last, a.low, a.mid, a.high]) if (wrong(a.by, c, i.close!)) add("does not add up");
+  for (const c of [a.last, a.low, a.mid, a.high]) if (!addsUp(a.by, c, i.close!)) add("does not add up");
   return { i, a };
 });
 ratios.sort((a, b) => a - b);

@@ -267,11 +267,14 @@ export type Inputs = {
 };
 /** The next 12 months: sales, for lenders profit, and the margin where there is one. */
 export type Ahead = { base: number; margin: number | null };
-export type Model = { name: string; version: string; ahead: (i: Inputs) => Ahead };
+/** `tested`: how often of 100 it had the direction right after 3 months on the past. Null: not tested. */
+export type Model = { name: string; version: string; tested: number | null; ahead: (i: Inputs) => Ahead };
 
 export const falconForecast = (p: Fitted): Model => ({
   name: "falcon-forecast",
   version: "1",
+  // research/forecast/REPORT.md, section 2: 50.9 of 100.
+  tested: 51,
   ahead(i) {
     const lender = i.by === "lender";
     const margins = lender ? null : marginsOf(i);
@@ -448,6 +451,15 @@ export function columnOf(p: Parts, close: number, known = false): Column {
     if (near(each.value * times.value) && (p.by === "lender" || near(exact * times.value))) break;
   }
   return best!;
+}
+
+/** Whether a column adds up for somebody with a calculator: from its last two numbers, and from the first ones down. Pure. */
+export function addsUp(by: By, { cells, price }: Column, close: number): boolean {
+  const v = cells.map((t) => ((m) => (m ? Number(m[1]) * ({ T: 1e12, B: 1e9, M: 1e6, K: 1e3, "%": 0.01 }[m[2]!] ?? 1) : NaN))(/^\$?([\d.]+)([TBMK%]?)$/.exec(t)));
+  const [each, times] = v.slice(-2) as [number, number];
+  const exact = by === "lender" ? each : by === "profit" ? (v[0]! * v[1]!) / v[2]! : v[0]! / v[1]!;
+  const shown = Math.abs(exact - each) <= 0.5000001 * 10 ** -(cells.at(-2)!.split(".")[1]?.length ?? 0);
+  return cells.length === ROWS[by].length && shown && [each, exact].every((n) => Math.abs(n * times - price) < addsUpTo(close));
 }
 
 /** The step by which all inputs move until the price is `factor` times as high: shares the other way. Pure. */

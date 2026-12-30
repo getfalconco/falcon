@@ -31,6 +31,21 @@ export async function database(): Promise<{ pg: PGlite; db: Db; owner: (sql: str
   return { pg, db: one, owner: (t, p) => run("", t, p), as: (who, t, p) => run(who, t, p) };
 }
 
+/** Every table, column, check, index, trigger, policy, function and right there is, one line for each. */
+export const CATALOG = `
+  select concat_ws(' ', 'table', c.oid, n.nspname, c.relname, c.relkind, c.relacl, c.relrowsecurity, c.relforcerowsecurity, c.relnatts, c.relowner, c.reloptions) as x
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'column', c.relname, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attacl, pg_get_expr(d.adbin, d.adrelid))
+    from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum where n.nspname in ('public', 'falcon') and a.attnum > 0
+  union all select concat_ws(' ', 'check', c.oid, conrelid::regclass, conname, convalidated, pg_get_constraintdef(c.oid)) from pg_constraint c join pg_namespace n on n.oid = c.connamespace where n.nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'index', indexrelid, pg_get_indexdef(indexrelid)) from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'trigger', oid, pg_get_triggerdef(oid), tgenabled) from pg_trigger where not tgisinternal
+  union all select concat_ws(' ', 'policy', oid, polname, polrelid::regclass, polcmd, polroles, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)) from pg_policy
+  union all select concat_ws(' ', 'function', p.oid, pg_get_functiondef(p.oid), p.proacl) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'schema', nspname, nspacl) from pg_namespace where nspname in ('public', 'falcon')
+  union all select concat_ws(' ', 'role', rolname, rolsuper, rolbypassrls, rolconfig) from pg_roles
+  order by 1`;
+
 /** Listed companies: AAA is cik 1, BBB is cik 2, ... SPY is the benchmark. */
 export async function addCompanies(owner: Query, tickers: readonly string[]): Promise<void> {
   for (const [i, t] of tickers.entries())

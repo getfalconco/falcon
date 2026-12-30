@@ -12,7 +12,7 @@ import { packed, type Row } from "../src/financials.ts";
 import { lockWeek, projectDay, type Stock, type Week } from "../src/projection-locks.ts";
 import { startDays } from "../scripts/projection/guard.ts";
 import { dice } from "../scripts/projection/study.ts";
-import { database, deps, fakeDatabento, memoryStore, migration, rollback } from "./helpers.ts";
+import { CATALOG, database, deps, fakeDatabento, memoryStore, migration, rollback } from "./helpers.ts";
 
 const MIGRATION = "20261230130000_falcon_projections";
 const DAYS = sessions("2026-01-05", "2028-04-28");
@@ -348,21 +348,6 @@ test("without its tables the daily job goes on and says so once", async () => {
   assert.equal(d.sent.filter((s) => s.includes(MIGRATION)).length, 1);
   assert.ok(!d.sent.some((x) => /projection job/.test(x)));
 });
-
-/** Every table, column, check, index, trigger, policy, function and right there is, one line for each. */
-const CATALOG = `
-  select concat_ws(' ', 'table', c.oid, n.nspname, c.relname, c.relkind, c.relacl, c.relrowsecurity, c.relforcerowsecurity, c.relnatts, c.relowner, c.reloptions) as x
-    from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'falcon')
-  union all select concat_ws(' ', 'column', c.relname, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attacl, pg_get_expr(d.adbin, d.adrelid))
-    from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum where n.nspname in ('public', 'falcon') and a.attnum > 0
-  union all select concat_ws(' ', 'check', c.oid, conrelid::regclass, conname, convalidated, pg_get_constraintdef(c.oid)) from pg_constraint c join pg_namespace n on n.oid = c.connamespace where n.nspname in ('public', 'falcon')
-  union all select concat_ws(' ', 'index', indexrelid, pg_get_indexdef(indexrelid)) from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'falcon')
-  union all select concat_ws(' ', 'trigger', oid, pg_get_triggerdef(oid), tgenabled) from pg_trigger where not tgisinternal
-  union all select concat_ws(' ', 'policy', oid, polname, polrelid::regclass, polcmd, polroles, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)) from pg_policy
-  union all select concat_ws(' ', 'function', p.oid, pg_get_functiondef(p.oid), p.proacl) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'falcon')
-  union all select concat_ws(' ', 'schema', nspname, nspacl) from pg_namespace where nspname in ('public', 'falcon')
-  union all select concat_ws(' ', 'role', rolname, rolsuper, rolbypassrls, rolconfig) from pg_roles
-  order by 1`;
 
 test("nothing that was there before changes, by the migration or by its rollback", async () => {
   const { pg, owner } = await database();

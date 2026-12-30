@@ -6,7 +6,7 @@ import { sessions } from "../src/calendar.ts";
 import { impairmentsIn } from "../src/financials.ts";
 import { cutAt, type Market } from "../src/market.ts";
 import { layOut, type PriceRow } from "../src/pack.ts";
-import { addsUpTo, blended, businessAt, columnOf, falconForecast, forecastOf, grows, growthGroups, inputsOn, marginsOf, ROWS, sharesAt, stepFor, weightOf, type By, type Column, type Errors, type Filings, type Fitted, type Inputs, type Site } from "../src/price-forecast.ts";
+import { addsUp, blended, businessAt, columnOf, falconForecast, forecastOf, grows, growthGroups, inputsOn, marginsOf, sharesAt, stepFor, weightOf, type Errors, type Filings, type Fitted, type Inputs, type Site } from "../src/price-forecast.ts";
 import type { FigureRow } from "../src/projection-v2.ts";
 import { businessRows, closing, errorsOf, fit, judgeBusiness, judgePrice, judgeRange, lossOf, monthly, priceRows, startsIn, tenths } from "../scripts/forecast/study.ts";
 import { dice } from "../scripts/projection/study.ts";
@@ -113,6 +113,7 @@ describe("the calculation", () => {
     assert.deepEqual(c, { cells: ["$107.5B", "24.5%", "1.85B", "$14.24", "16.7"], price: 238 });
     const last = columnOf({ by: "profit", base: 99.4e9, margin: 0.237, shares: 1.9e9, multiple: 17.1 }, 212, true);
     assert.deepEqual(last, { cells: ["$99.4B", "23.7%", "1.90B", "$12.40", "17.1"], price: 212 });
+    assert.deepEqual([addsUp("profit", c, 212), addsUp("profit", { ...c, price: 240 }, 212), addsUp("profit", { ...c, cells: ["$107.5B", "24.5%", "1.95B", "$14.24", "16.7"] }, 212)], [true, false, false]);
   });
 
   it("every table adds up from its rounded numbers, whatever the company", () => {
@@ -125,9 +126,9 @@ describe("the calculation", () => {
       const base = (close * shares) / multiple / (margin ?? 1);
       if (base > 1e15 || base < 1000) continue;
       const parts = { by, base, margin, shares, multiple };
-      addsUp(by, columnOf(parts, close, true), close);
+      assert.ok(addsUp(by, columnOf(parts, close, true), close), JSON.stringify([parts, close]));
       const t = columnOf({ ...parts, base: base * between(0.5, 2) }, close);
-      addsUp(by, t, close);
+      assert.ok(addsUp(by, t, close), JSON.stringify([parts, t, close]));
     }
   });
 
@@ -135,27 +136,6 @@ describe("the calculation", () => {
     for (const [by, power] of [["profit", 3], ["sales", 2], ["lender", 2]] as const) for (const factor of [0.2, 0.7, 1, 1.4, 4]) assert.ok(Math.abs((1 + stepFor(by, factor)) ** power / (1 - stepFor(by, factor)) - factor) < 1e-9);
   });
 });
-
-/** The written number, in plain ones. */
-export const read = (text: string): number => {
-  const m = /^\$?([\d.]+)([TBMK%]?)$/.exec(text);
-  if (!m) throw new Error(`${text} is no number`);
-  return Number(m[1]) * { T: 1e12, B: 1e9, M: 1e6, K: 1e3, "%": 0.01, "": 1 }[m[2] as ""];
-};
-/** What somebody with a calculator does with a column. */
-export function addsUp(by: By, { cells, price }: Column, close: number): void {
-  const v = cells.map(read);
-  const step = addsUpTo(close);
-  const near = (n: number, what: string) => assert.ok(Math.abs(n - price) < step, `${what}: ${cells.join(", ")} make ${n} and not ${price}`);
-  assert.equal(cells.length, ROWS[by].length);
-  const [each, times] = v.slice(-2) as [number, number];
-  near(each * times, "the last two");
-  if (by === "lender") return;
-  const exact = by === "profit" ? (v[0]! * v[1]!) / v[2]! : v[0]! / v[1]!;
-  near(exact * times, "from the top");
-  const decimals = cells.at(-2)!.split(".")[1]?.length ?? 0;
-  assert.ok(Math.abs(exact - each) <= 0.5000001 * 10 ** -decimals, `${exact} is not shown as ${each}`);
-}
 
 /* ------------------------------------------------------------------ a market */
 
@@ -204,7 +184,7 @@ describe("a forecast", () => {
     assert.deepEqual([a.by, a.oneTime, i.end], ["profit", false, "2025-09-30"]);
     assert.ok(a.low.price < a.mid.price && a.mid.price < a.high.price && a.last.price === Math.round(i.close!));
     assert.ok(Math.abs(a.months3 - (i.close! + (a.mid.price - i.close!) / 4)) <= 0.5);
-    for (const c of [a.last, a.low, a.mid, a.high]) addsUp(a.by, c, i.close!);
+    for (const c of [a.last, a.low, a.mid, a.high]) assert.ok(addsUp(a.by, c, i.close!));
     assert.ok(Math.abs(Math.log(a.high.price / a.mid.price) - errors[i.size][1]) < 0.02);
   });
 
