@@ -80,3 +80,16 @@ A leak from the future (a test puts wrong figures and prices after the day and n
 - Companies that left before July 2024 have no price here. Of those whose end is not sure (59) there is none either. A company that stopped reporting before its outcome has none for the business part: they are counted and named as a number.
 - Dividends are missing: the prices that came are a little too low.
 - Sector codes are those of the last report.
+
+## Notes
+
+**30 December 2026, before the final run.** The code was tried on the newest day of the pack (28 December 2026, a day without any outcome) to see that real figures go through it. It showed faults in how figures are read, not in the calculation:
+
+- Companies with years of 52 weeks end a period a month earlier or later than the year before. A month end next to the asked one now counts as the same.
+- When a year's four quarters are not all told (the fourth is missing where quarters have 12 and 16 weeks), the last 12 months are the last year, plus this year's months, less the same months of the year before.
+- Sales below zero, worked out from two reports that count another part of the company, are not known.
+- A company with a loss and no line of sales is "no profit and hardly any sales", not "figures missing".
+
+Forecasts went from 2,527 to 2,704 of 5,946 stocks. The fit was run again after it, by the same rules: `fitting.json`.
+
+The rehearsal on the fitting period also showed that profit per share from this calculation was further off there than "same as last year". Nothing was changed for it.

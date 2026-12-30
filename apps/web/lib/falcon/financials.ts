@@ -11,7 +11,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { inflateRaw, inflateRawSync } from "node:zlib";
 
-export type Figure = "revenue" | "grossProfit" | "operatingIncome" | "netIncome" | "eps" | "operatingCash" | "capitalSpending" | "freeCash" | "cash" | "debt" | "equity" | "shares";
+export type Figure = "revenue" | "grossProfit" | "operatingIncome" | "netIncome" | "eps" | "operatingCash" | "capitalSpending" | "freeCash" | "cash" | "debt" | "equity" | "shares" | "impairment";
 /** How long the period is. 0: a moment, for cash, debt, equity and shares. */
 export type Months = 0 | 3 | 6 | 9 | 12;
 

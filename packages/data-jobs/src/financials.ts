@@ -15,7 +15,7 @@ import { nyInstant } from "./calendar.ts";
 import { amounts, FIRST, isLender, months, notesOf, quarters, readBalances, readLines, REPORTS, sheetFile, type Along, type Beside, type Facts, type Notes, type Sheet } from "./balance.ts";
 import { knownAt } from "./insider.ts";
 
-export const FIGURES = ["revenue", "grossProfit", "operatingIncome", "netIncome", "eps", "operatingCash", "capitalSpending", "freeCash", "cash", "debt", "equity", "shares"] as const;
+export const FIGURES = ["revenue", "grossProfit", "operatingIncome", "netIncome", "eps", "operatingCash", "capitalSpending", "freeCash", "cash", "debt", "equity", "shares", "impairment"] as const;
 export type Figure = (typeof FIGURES)[number];
 /** Read from the lines of a filing. Cash and debt come from the balance sheet reader, free cash flow from two of these, shares from the cover. */
 export type Lined = "revenue" | "grossProfit" | "operatingIncome" | "netIncome" | "eps" | "operatingCash" | "capitalSpending" | "equity";
@@ -84,7 +84,7 @@ export type Filed = {
   fund?: 1;
   /** Shares are of several classes. `shares`: the sum of the classes on the balance sheet, to compare. */
   classes?: number;
-  figures: Partial<Record<Lined, Picked>>;
+  figures: Partial<Record<Lined | "impairment", Picked>>;
   /** Shares outstanding on the balance sheet, where they are of one class. */
   issued?: number;
 };
@@ -316,6 +316,23 @@ export function coversIn({ facts }: Facts): Record<string, [day: string, count: 
   return out;
 }
 
+/** One loss is told under several of these, and one of them can hold another: so the largest counts, never a sum. */
+const IMPAIRMENTS = ["AssetImpairmentCharges", "GoodwillAndIntangibleAssetImpairment", "GoodwillImpairmentLoss", "TangibleAssetImpairmentCharges", "OtherAssetImpairmentCharges", "ImpairmentOfLongLivedAssetsHeldForUse", "ImpairmentOfIntangibleAssetsExcludingGoodwill", "ImpairmentOfIntangibleAssetsFinitelived", "ImpairmentOfIntangibleAssetsIndefinitelivedExcludingGoodwill", "ImpairmentOfRealEstate", "ImpairmentOfOilAndGasProperties"];
+/** What was written off in one go, before tax, by filing: only in dollars and for the whole company. Pure. */
+export function impairmentsIn({ facts }: Facts): Record<string, Value[]> {
+  const most = new Map<string, Map<string, Value>>();
+  for (const tag of IMPAIRMENTS) {
+    for (const f of facts?.["us-gaap"]?.[tag]?.units.USD ?? []) {
+      const months = f.start ? Math.round((Date.parse(f.end) - Date.parse(f.start)) / 86_400_000 / 91.3) * 3 : 0;
+      if (!(f.val > 0) || ![3, 6, 9, 12].includes(months)) continue;
+      const end = nearestMonth(f.end);
+      const own = most.get(f.accn) ?? most.set(f.accn, new Map()).get(f.accn)!;
+      if (f.val > (own.get(`${end} ${months}`)?.[2] ?? 0)) own.set(`${end} ${months}`, [end, months, f.val]);
+    }
+  }
+  return Object.fromEntries([...most].map(([accession, own]) => [accession, [...own.values()]]));
+}
+
 /* ------------------------------------------------------------------ one company */
 
 /**
@@ -507,6 +524,7 @@ export function financialsBeside(dir: string): Beside | null {
   if (!fs.existsSync(folder)) return null;
   const at = (name: string) => path.join(folder, name);
   const covers = json<Record<string, [string, number]>>(at("covers.json"), {});
+  const impairments = json<Record<string, Value[]>>(at("impairments.json"), {});
   const singles = new Map(readLines<{ accession: string; filed: Filed | null }>(at("singles.ndjson")).map((l) => [l.accession, l.filed]));
   /** The sheets of the years before balance.ts has notes, and each company's last report. Read when first asked for. */
   let old: Map<string, Sheet> | undefined;
@@ -523,6 +541,7 @@ export function financialsBeside(dir: string): Beside | null {
     hasReport: (accession) => singles.has(accession),
     take(facts, reports) {
       Object.assign(covers, coversIn(facts));
+      Object.assign(impairments, impairmentsIn(facts));
       if (!fs.existsSync(at("old-notes.json"))) {
         old ??= new Map([...Array(FIRST - FIRST_FIGURES).keys()].flatMap((y) => [1, 2, 3, 4].flatMap((q) => readLines<Sheet>(sheetFile(dir, `${FIRST_FIGURES + y}q${q}`)).map((s) => [s.accession, { ...s, lines: [] }] as const))));
         Object.assign(oldNotes, notesOf(facts, old));
@@ -536,6 +555,7 @@ export function financialsBeside(dir: string): Beside | null {
     },
     save(all) {
       put(at("covers.json"), JSON.stringify(covers));
+      put(at("impairments.json"), JSON.stringify(impairments));
       if (all) put(at("old-notes.json"), JSON.stringify(oldNotes));
     },
   };
@@ -562,8 +582,14 @@ export function financialsIn(dir: string, ciks: ReadonlySet<number>, through: st
   for (const { accession, filed } of readLines<{ accession: string; filed: Filed | null }>(at("singles.ndjson"))) if (!seen.has(accession) && filed && filed.filed > covered) seen.add(accession), add(filed);
   for (const { sheet } of readLines<{ sheet: Sheet | null }>(path.join(dir, "pages.ndjson"))) if (sheet && !sheets.has(sheet.accession)) weigh(sheet);
   const covers = json<Record<string, [string, number]>>(at("covers.json"), {});
-  return [...byCompany].sort((a, b) => a[0] - b[0]).map(([, filed]) => rowsOf(filed, sheets, covers));
+  const impairments = json<Record<string, Value[]>>(at("impairments.json"), {});
+  return [...byCompany].sort((a, b) => a[0] - b[0]).map(([, filed]) => rowsOf(filed.map((f) => withImpairment(f, impairments[f.accession])), sheets, covers));
 }
+/** A loss that a filing tells for a period is a figure of that filing like the others. */
+export const withImpairment = (f: Filed, v?: Value[]): Filed => {
+  const own = v && f.currency === "USD" ? usable(v, f, false) : [];
+  return own.length ? { ...f, figures: { ...f.figures, impairment: { tag: "", v: own } } } : f;
+};
 const pickAmounts = ({ debt, cash }: { debt: number | null; cash: number | null }) => ({ debt, cash });
 
 /** The files of the cache that are here for the financials alone, as pack-store.ts names them. */
