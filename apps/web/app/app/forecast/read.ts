@@ -29,6 +29,15 @@ const orNone = (error: { code?: string }): [] => {
   if (error.code === "42P01" || error.code === "42883") return [];
   throw error;
 };
+/**
+ * Asked before the tables are, until they are there: a question to a table that is not there costs the pool its connection,
+ * and whatever the page asks next waits most of a second for a new one.
+ */
+let there = false;
+async function areThere(query: Query): Promise<boolean> {
+  if (!there) there = (await query<{ there: boolean }>("select to_regclass('falcon.price_forecasts') is not null as there").catch(orNone))[0]?.there !== false;
+  return there;
+}
 const inWords = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
 
 type Finished = { finished: number; right: number; error: number };
@@ -47,7 +56,7 @@ const recordOf = (own: Finished | null, tested: number | null): string | null =>
 
 /** What is locked for a company this week, or a few words that say why there is nothing. */
 export async function forecastOf(query: Query, cik: string | number, { env = process.env, now = Date.now(), local = fromFile }: Asked = {}): Promise<ShownForecast> {
-  const [locked] = await query<{ lock: Lock; row: Row | null }>(
+  const [locked] = !(await areThere(query)) ? [] : await query<{ lock: Lock; row: Row | null }>(
     `select l.payload as lock, case when p.cik is null then null else to_jsonb(p) - 'inputs' - 'inputs_sha256' end as row
      from (select seq, payload from falcon.locks where kind = 'view' and key like $2 order by seq desc limit 1) l
      left join falcon.price_forecasts p on p.lock_seq = l.seq and p.cik = $1`,

@@ -58,6 +58,24 @@ test("without the tables only a development server reads its own file", async ()
   await assert.rejects(forecastOf((async () => Promise.reject(new Error("no connection"))) as Query, 1, { now }), /no connection/);
 });
 
+test("while the tables are missing no question goes to them, for it would cost the page a connection", async () => {
+  // The module remembers that they are there, so this one is read anew.
+  delete require.cache[require.resolve("./read")];
+  const { forecastOf: anew } = require("./read") as { forecastOf: typeof forecastOf };
+  let isThere = false;
+  const asked: string[] = [];
+  const query = (async (sql: string) => (asked.push(sql), sql.includes("to_regclass") ? [{ there: isThere }] : sql.includes("price_forecast_record") ? [] : [{ lock, row }])) as Query;
+  const live = { now, env: { NODE_ENV: "production" }, local: () => assert.fail("read on a live server") };
+  assert.deepEqual(await anew(query, 1, live), { none: "none is made yet" });
+  assert.deepEqual(asked.filter((sql) => !sql.includes("to_regclass")), []);
+  // The next page after the migration has them, and from then on nobody asks whether they are there.
+  isThere = true;
+  assert.ok("mid" in (await anew(query, 1, live)));
+  asked.length = 0;
+  assert.ok("mid" in (await anew(query, 1, live)));
+  assert.ok(asked.length > 0 && !asked.some((sql) => sql.includes("to_regclass")));
+});
+
 test("prices are written in the digits in which the table adds up", () => {
   assert.deepEqual([priceText(1238, 1100), priceText(50, 49.99), priceText(3.1, 2.5)], ["$1,238", "$50.00", "$3.10"]);
 });

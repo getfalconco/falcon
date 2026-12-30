@@ -73,7 +73,9 @@ const told = (r: Row | null): Told | null => r && { value: r.value, url: r.url, 
 function table(f: Financials, months: 3 | 12, count: number): Period[] {
   const newest = months === 3 ? newestEnd(f) : newestYear(f);
   if (newest === null) return [];
-  const [sales, profit, free] = (["revenue", "netIncome", "freeCash"] as const).map((figure) => periodsOf(f, figure, months, count, newest).map(told));
+  // A lender and a fund have only their profit: what is filed under the other two means something else there, or is from before it was one.
+  const isTold = (figure: Figure) => f.kind === "company" || figure === "netIncome";
+  const [sales, profit, free] = (["revenue", "netIncome", "freeCash"] as const).map((figure) => periodsOf(f, figure, months, count, newest).map((r) => (isTold(figure) ? told(r) : null)));
   const all = sales.map((s, i): Period => ({ end: endOf(month(newest) - (count - 1 - i) * months), sales: s, profit: profit[i], free: free[i], margin: s && profit[i] && s.value > 0 ? profit[i]!.value / s.value : null }));
   const first = all.findIndex((p) => p.sales || p.profit || p.free);
   return first < 0 ? [] : all.slice(first);
@@ -84,6 +86,18 @@ const NOTES = {
   fund: "a fund, only its profit",
   foreign: "a foreign company, once a year",
 };
+
+/** Of SEC's industry codes, those of banks, brokers and insurers, and the two of funds. */
+const LENDER = { from: 6000, to: 6411 };
+const FUNDS = [6221, 6726];
+/**
+ * The file knows a fund by words of its statements that insurers and a few other companies use too. Whoever has an industry
+ * code of something else is no fund, so it stands as what that code says. Its sales are not in the file and stay unknown.
+ */
+export function byIndustry(f: Financials, sic: number | null): Financials {
+  if (f.kind !== "fund" || sic === null || FUNDS.includes(sic)) return f;
+  return { ...f, kind: sic >= LENDER.from && sic <= LENDER.to ? "lender" : "company" };
+}
 
 /** Null when nothing is known of it. */
 export function figuresOf(f: Financials): Figures | null {

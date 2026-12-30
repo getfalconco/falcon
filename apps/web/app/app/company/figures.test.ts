@@ -44,6 +44,11 @@ test("another currency is another table, and lenders, funds and foreign companie
   assert.deepEqual([currency, quarters.length, years.map((y) => y.sales!.value)], ["EUR", 0, [7]]);
   assert.match(note!, /once a year/);
   assert.match(figuresOf(reports([row("netIncome", Q, 3, 1)], { kind: "lender" }))!.note!, /only its profit/);
+  // What the note says holds for the table: free cash means something else at a bank, and sales are from before it was one.
+  for (const kind of ["lender", "fund"] as const) {
+    const { quarters, years } = figuresOf(reports([row("netIncome", Q, 3, 5), row("freeCash", Q, 3, 7), row("revenue", "2021-12-31", 12, 9), row("netIncome", "2021-12-31", 12, 5)], { kind }))!;
+    assert.deepEqual([...quarters, ...years].map((p) => [p.sales, p.free, p.margin, p.profit!.value]), [[null, null, null, 5], [null, null, null, 5]]);
+  }
   assert.equal(isOld(reports([row("revenue", "2025-12-31", 12, 1)]), "2026-12-24"), true);
   assert.equal(isOld(f, "2026-12-24"), false);
 });

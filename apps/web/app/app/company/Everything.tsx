@@ -63,7 +63,7 @@ function EventsOf({ ticker, events, shown }: { ticker: string; events: Events; s
 }
 
 /** The moves after its results, and the locked one of the next. Only for those who may see prices. */
-function Results({ releases, moves, next }: { releases: NonNullable<CompanyData["results"]>["releases"]; moves: Prices["moves"]; next: More["nextMove"] }) {
+function Results({ releases, filings, moves, next }: { releases: NonNullable<CompanyData["results"]>["releases"]; filings: CompanyData["filings"]; moves: Prices["moves"]; next: More["nextMove"] }) {
   const about = (n: number) => percent(n, { decimals: 1 });
   return (
     <>
@@ -92,7 +92,7 @@ function Results({ releases, moves, next }: { releases: NonNullable<CompanyData[
         </dl>
       )}
       {releases.length === 0 ? (
-        <Empty>No results filed since July 2024</Empty>
+        <Empty>{filings === "none" ? NOT_FILED : `No results filed since ${filings === "all" ? "July 2024" : "its listing"}`}</Empty>
       ) : (
         <Table
           label="Results"
@@ -122,10 +122,13 @@ function Results({ releases, moves, next }: { releases: NonNullable<CompanyData[
 }
 
 const NOT_THERE = "Not known, Falcon does not have these filings now";
+/** Of a company that files other forms than the 8-K, which is the one that is read for them. */
+const NOT_FILED = "Not known, no forms 8-K of this company";
 
-function Buybacks({ rows, from, through }: { rows: CompanyRecords["buybacks"]; from: string; through: string | null }) {
+function Buybacks({ rows, filings, from, through }: { rows: CompanyRecords["buybacks"]; filings: CompanyData["filings"]; from: string; through: string | null }) {
   if (!through) return <Empty>{NOT_THERE}</Empty>;
-  if (rows.length === 0) return <Empty>None found since {fullDate(from)}, small ones are left out</Empty>;
+  if (rows.length === 0 && filings === "none") return <Empty>{NOT_FILED}</Empty>;
+  if (rows.length === 0) return <Empty>None found since {filings === "all" ? fullDate(from) : "its listing"}, small ones are left out</Empty>;
   return (
     <>
       <Table
@@ -177,7 +180,7 @@ function DebtAndCash({ sheet: { newest, through } }: { sheet: CompanyData["sheet
 }
 
 /** What comes from prices is only there when `data` has it. */
-export default function Everything({ data: { company, figures, reach, results, records, sheet, prices }, more: { events, nextMove }, shown, yours }: { data: CompanyData; more: More; shown: Shown; yours?: ReactNode }) {
+export default function Everything({ data: { company, figures, reach, results, filings, records, sheet, prices }, more: { events, nextMove }, shown, yours }: { data: CompanyData; more: More; shown: Shown; yours?: ReactNode }) {
   return (
     <>
       <Section id="events" title="Events">
@@ -190,14 +193,14 @@ export default function Everything({ data: { company, figures, reach, results, r
       )}
       {prices && results && (
         <Section id="results" title="Moves after results">
-          <Results releases={results.releases} moves={prices.moves} next={nextMove} />
+          <Results releases={results.releases} filings={filings} moves={prices.moves} next={nextMove} />
         </Section>
       )}
       <Section id="figures" title="Figures">
         {figures ? <Financials figures={figures} reach={reach} name={company.name} /> : <Empty>Not known, no reports with figures</Empty>}
       </Section>
       <Section id="buybacks" title="Buybacks">
-        {records === null ? <Empty>Could not read these</Empty> : records === "none" ? <Empty>{NOT_THERE}</Empty> : <Buybacks rows={records.buybacks} from={records.from.buybacks} through={records.through.buybacks} />}
+        {records === null ? <Empty>Could not read these</Empty> : records === "none" ? <Empty>{NOT_THERE}</Empty> : <Buybacks rows={records.buybacks} filings={filings} from={records.from.buybacks} through={records.through.buybacks} />}
       </Section>
       <Section id="debt" title="Debt and cash">
         <DebtAndCash sheet={sheet} />
