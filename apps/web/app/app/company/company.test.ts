@@ -471,9 +471,9 @@ test("the locked forecast: only for results still to come, and only when it is w
 
 test("the three numbers at the right edge never stand on each other, however near or far the prices are", () => {
   const { placesOf } = require("./Simple") as { placesOf: typeof Places };
-  for (let mid = 26; mid <= 360; mid += 2)
+  for (let mid = 26; mid <= 368; mid += 2)
     for (const [up, down, falls] of [[0, 0], [2, 3], [25, 60], [400, 10], [10, 300]].flatMap(([a, b]) => [[a, b, false], [a, b, true]] as const)) {
-      const [high, low] = [Math.max(0, mid - up), Math.min(365, mid + down)];
+      const [high, low] = [Math.max(0, mid - up), Math.min(368, mid + down)];
       const at = placesOf(low, mid, high, falls);
       // A line that falls comes from above: its number then stands below, where there is room.
       if (falls && mid < 300) assert.ok(at.aim > mid, `${high} ${mid} ${low}: ${JSON.stringify(at)}`);
@@ -488,6 +488,18 @@ test("the forecast after 3 months stands at its own price, also when the last cl
   const html = await render(await shownFor(true));
   const [now, soon, aim] = html.match(/d="M680 ([\d.]+)L760 ([\d.]+)L1000 ([\d.]+)"/)!.slice(1).map(Number);
   assert.ok(Math.abs((soon - now) / (aim - now) - (LOCKED.months3 - 53.31) / (LOCKED.mid - 53.31)) < 1e-6);
+});
+
+test("the scale of the chart never reaches zero, and nothing leaves it below", async () => {
+  const { default: Simple } = await import("./Simple");
+  const days = DAYS.slice(-100);
+  const draw = (closes: number[], low: number) => plain(renderToStaticMarkup(router(createElement(Simple, { days, closes, cuts: [], name: "A Co", first: 0, marks: [], ahead: { months3: low * 2, low, mid: low * 3, high: low * 4, close: 2, month: "Dec 2027" } }))));
+  for (const [closes, low] of [[days.map((_, i) => 1700 - 17 * i), 1], [days.map(() => 36), 0.15], [days.map(() => 5), 1.75], [days.map(() => 300), 250]] as const) {
+    const html = draw([...closes], low);
+    assert.doesNotMatch(html, />\$0(\.0+)?<|>-\$/);
+    const tops = [...html.matchAll(/data-size="aim"[^>]*top:([\d.]+)px|M680 ([\d.]+)L1000 ([\d.]+)M/g)].flatMap((m) => m.slice(1)).filter(Boolean).map(Number);
+    assert.ok(tops.length === 3 && tops.every((y) => y >= 0 && y <= 380 - 8), `${low}: ${tops}`);
+  }
 });
 
 test("the small picture is left out when it would be empty", async () => {

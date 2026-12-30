@@ -5,7 +5,8 @@
   --quiet: #55554f;
 }
 
-.company button:focus-visible,
+/* Named twice: it counts more than the ring of the frame, in whatever order the styles come. */
+.company.company button:focus-visible,
 .company a:focus-visible,
 .company [tabindex]:focus-visible {
   outline: 2px solid var(--navy);
@@ -147,6 +148,9 @@
   color: #8e8e88;
   font-size: 27px;
   letter-spacing: -0.028em;
+  /* As high as a number, and as close as the name when it has two lines. */
+  line-height: 34px;
+  padding-block: 9px;
 }
 
 .under {
@@ -426,7 +430,7 @@
   height: 15px;
 }
 
-.company .mark:focus-visible {
+.company.company .mark:focus-visible {
   outline-offset: -8px;
 }
 
@@ -1214,6 +1218,11 @@
   padding: 22px 0;
   border-top: 1px solid var(--row-line);
   outline: none;
+}
+
+/* What a list leaves out, under it. */
+.part > :not(h3) + .unknown {
+  margin-top: 10px;
 }
 
 .company .part h3 {

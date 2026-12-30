@@ -21,6 +21,8 @@ const SOON = NOW + (100 - NOW) / 4;
 const REACH = 22;
 /** So far apart are two squares at least, in pixels: 11 for the square and 4 for the white around it. */
 const APART = 15;
+/** Room for a square under the lowest price, in pixels. */
+const FOOT = 12;
 /** A forecast far above every close would press the closes flat: its line then leaves the chart at the top. */
 const MOST = 2.5;
 
@@ -132,9 +134,12 @@ export default function Simple({ days, closes, cuts, name, ahead, first, marks }
   const [least, most] = [Math.min(...known, ahead?.low ?? Infinity), Math.min(Math.max(...known) * MOST, Math.max(...known, ahead?.high ?? 0))];
   // Room for a label over the highest and under the lowest point.
   const room = (most - least) * 0.08;
-  const [low, high] = [Math.min(least * 0.94, least - room), Math.max(most * 1.035, most + room)];
+  const under = Math.min(least * 0.94, least - room);
+  // No price is zero or less: where the room would reach that, the scale ends just under the lowest price, and the room is left below it.
+  const [low, high] = [under > 0 ? under : least / 2, Math.max(most * 1.035, most + room)];
+  const floor = under > 0 ? HEIGHT : HEIGHT - FOOT;
   const x = (i: number) => (width * (i - first)) / (last - first);
-  const y = (n: number) => (HEIGHT * (high - n)) / (high - low);
+  const y = (n: number) => (floor * (high - n)) / (high - low);
   const top = (n: number) => `${(100 * y(n)) / HEIGHT}%`;
   const step = stepOf(high - low, 6);
   const ticks = Array.from({ length: Math.floor(high / step) - Math.ceil(low / step) + 1 }, (_, i) => (Math.ceil(low / step) + i) * step);
@@ -269,8 +274,8 @@ function Labels({ ahead: { months3, low, mid, high, close }, y, now }: { ahead: 
     <>
       <span className={styles.point} data-size="aim" data-way={way} style={{ left: "100%", top: y(mid) }} />
       <span className={styles.point} data-way={way} style={{ left: `${SOON}%`, top: y(months3) }} />
-      {/* On the side from which the line does not go on. */}
-      <span className={styles.soon} data-over={months3 > mid || undefined} style={{ left: `${SOON}%`, top: y(months3) }}>
+      {/* On the side from which the line does not go on, and never below the chart. */}
+      <span className={styles.soon} data-over={months3 > mid || y(months3) + UNDER + SIDE > HEIGHT || undefined} style={{ left: `${SOON}%`, top: y(months3) }}>
         <b>{say(months3)}</b> in 3 months
       </span>
       <span className={styles.aim} data-way={way} style={{ top: at.aim }}>
