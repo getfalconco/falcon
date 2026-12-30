@@ -575,3 +575,12 @@ test("a workflow reacts to a company unless a rule about its sector is in the wa
   assert.deepEqual(reactsOf(one, "Health"), { events: [], asks: [] });
   assert.deepEqual(reactsOf(flow({ e: late, a: buy }), "Energy").events, [], "a box without a way to an action");
 });
+
+test("the bars and the table: a thin margin does not read as none, and each level beside them has its own name", async () => {
+  const thin = async () => reports([...series("revenue", 3, Q, Array(12).fill(1e9)), ...series("netIncome", 3, Q, [6e6, -3e6, 2e6, 1e6, 6e6, -3e6, 2e6, 1e6, 6e6, -3e6, 2e6, 0.3e6])]);
+  const html = await render(await shownFor(false, { financials: thin }));
+  const margins = html.match(/Net margin<b>.*?<\/figure>/s)![0];
+  assert.match(margins, /<b>0\.03%<\/b>/);
+  assert.deepEqual([...margins.matchAll(/<span>(-?[\d.]+%)<\/span>/g)].map((m) => m[1]), ["-0.5%", "0%", "0.5%", "1%"]);
+  assert.doesNotMatch(html, />-?0\.0+%?</);
+});

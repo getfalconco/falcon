@@ -4,7 +4,7 @@ import { direction, money, percent, shortDate } from "../portfolio";
 import shared from "../portfolio.module.css";
 import type { CompanyRecords } from "../workflows/pack-files";
 import Question from "./Question";
-import { amount, endName } from "./bars";
+import { amount, endName, legible } from "./bars";
 import styles from "./company.module.css";
 import type { Figures } from "./figures";
 import { columnsOf, growthLine, inUnit, nameOf } from "./growing";
@@ -103,12 +103,9 @@ const NAMES: Record<By, { name: string; its: string; loss: string }> = {
   sales: { name: "Price to a year of sales", its: "sales", loss: "No sales" },
   free: { name: "Price to a year of free cash", its: "free cash", loss: "None left over" },
 };
-const times = (n: number) => {
-  const digits = n < 2 ? 2 : n < 100 ? 1 : 0;
-  return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-};
+const times = (n: number) => legible(n, n < 2 ? 2 : n < 100 ? 1 : 0);
 /** In a sentence nobody needs the tenth of a large one. */
-const about = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n < 2 ? 2 : n < 10 ? 1 : 0 });
+const about = (n: number) => (n < 0.01 ? legible(n, 2) : n.toLocaleString("en-US", { maximumFractionDigits: n < 2 ? 2 : n < 10 ? 1 : 0 }));
 const shownAs = (now: Multiple, loss: string) => (now === null ? "Not known" : now === "loss" ? loss : times(now));
 
 function valueLine(valuation: Valuation): string {

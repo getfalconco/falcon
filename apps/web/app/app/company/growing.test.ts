@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { figuresOf } from "./figures";
+import { legible } from "./bars";
 import { columnsOf, growthLine, inUnit, nameOf } from "./growing";
 import { reports, row, series } from "./invented";
 
@@ -33,4 +34,14 @@ test("the bars: one unit for all, a year where it changes, and a loss below the 
   assert.equal(inUnit(1.18e9, small.by, small.digits), "1.18");
   assert.equal(columnsOf(figuresOf(reports(profit(5, 6)))!)!.sales, false);
   assert.deepEqual([nameOf("2026-01-31"), nameOf("2026-01-31", "2025-10-31"), nameOf("2026-04-30", "2026-01-31")], ["Jan '26", "Jan '26", "Apr"]);
+});
+
+test("a number that is not zero never reads as zero, zero has no minus, and the unit stays that of the chart", () => {
+  const drawn = columnsOf(figuresOf(reports([...sales(20e9, 3e6, 0, 40e3), ...profit(1, 1, 1, -60e6)]))!)!;
+  assert.deepEqual([drawn.unit, drawn.all.map((c) => inUnit(c.sales!, drawn.by, drawn.digits))], ["billion dollars", ["20.0", "0.003", "0.0", "<0.001"]]);
+  assert.deepEqual([-60e6, -4e6, -40e3, -0, -20e9].map((n) => inUnit(n, 1e9, 1)), ["-0.1", "-0.004", ">-0.001", "0.0", "-20.0"]);
+  assert.deepEqual([legible(0.04, 0, { after: "%", plus: true }), legible(-0.3, 0, { after: "%", plus: true }), legible(0, 0, { after: "%", plus: true }), legible(9, 0, { plus: true })], ["+0.04%", "-0.3%", "0%", "+9"]);
+  for (let power = -9; power < 4; power += 0.25) for (const n of [10 ** power, -(10 ** power)]) for (const digits of [0, 1, 2]) assert.match(legible(n, digits), /^>?<?-?[\d,.]*[1-9]/);
+  // In the line too: a thin margin and a small change are not none.
+  assert.equal(line([...sales(1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1.01e9), ...profit(1e6, 1e6, 1e6, 1e6, 3e6, 3e6, 3e6, 3e6)]), "Sales +0.3%, profit margin 0.3%");
 });

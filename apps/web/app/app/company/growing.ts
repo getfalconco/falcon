@@ -1,6 +1,5 @@
 /** "Is it growing?": the figures of figures.ts in one line and as bars. From filings alone, so for every account. */
-import { percent } from "../portfolio";
-import { amount, endName, unitOf } from "./bars";
+import { amount, endName, legible, unitOf } from "./bars";
 import type { Figures, Period } from "./figures";
 
 const DAY = 86_400_000;
@@ -19,7 +18,7 @@ export function growthLine(figures: Figures | null, today: string): string {
   if (!figures) return "Not known, no reports with figures";
   const { currency } = figures;
   const [sales, profit] = [twice(figures, "sales"), twice(figures, "profit")];
-  const change = (t: typeof sales) => (t && t.before !== null && t.before > 0 && t.now > 0 ? percent(t.now / t.before - 1, { plus: true, decimals: 0 }) : null);
+  const change = (t: typeof sales) => (t && t.before !== null && t.before > 0 && t.now > 0 ? legible(100 * (t.now / t.before - 1), 0, { after: "%", plus: true }) : null);
   const [first] = [sales, profit].filter((t) => t !== null);
   if (!first) return "Not known, a figure is missing in its last reports";
   const { end } = first.from.at(-1)!;
@@ -33,7 +32,7 @@ export function growthLine(figures: Figures | null, today: string): string {
   const by = change(sales);
   // Of the same months, or it is no margin.
   const same = profit && profit.from.at(-1)!.end === end && profit.from.length === sales.from.length;
-  const kept = !same ? null : profit.now < 0 ? profits : `profit margin ${percent(profit.now / sales.now, { decimals: 0 })}`;
+  const kept = !same ? null : profit.now < 0 ? profits : `profit margin ${legible((100 * profit.now) / sales.now, 0, { after: "%" })}`;
   return [by ? `Sales ${by}` : `Sales ${amount(sales.now, currency)}`, kept].filter(Boolean).join(", ") + until;
 }
 
@@ -57,4 +56,5 @@ export function columnsOf({ quarters, years, currency }: Figures): Columns | nul
   const [by, word] = unitOf(Math.max(high, -low));
   return { all, sales: all.some((c) => c.sales !== null), loss: low < 0, by, digits: by === 1 ? 0 : Math.max(high, -low) / by < 10 ? 2 : 1, unit: `${word} ${currency === "USD" ? "dollars" : currency}`.trim(), up: high / most, most };
 }
-export const inUnit = (n: number, by: number, digits: number) => (n / by).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+/** A value in the unit of its chart. */
+export const inUnit = (n: number, by: number, digits: number) => legible(n / by, digits);

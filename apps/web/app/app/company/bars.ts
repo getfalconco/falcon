@@ -65,5 +65,20 @@ export function amount(n: number, currency = "USD") {
   return `${n < 0 ? "-" : ""}${currency === "USD" ? "$" : `${currency} `}${shown.toLocaleString("en-US", { maximumFractionDigits: shown < 100 && by >= 1e6 ? 1 : 0 })}${word && ` ${word}`}`;
 }
 
+/** The most digits behind the point that a small number gets. */
+const MOST_DIGITS = 3;
+/**
+ * A number with so many digits behind the point. One that is not zero never reads as zero: it gets more digits, up to
+ * three, and below that "<0.001". Zero has no minus.
+ */
+export function legible(n: number, digits: number, { after = "", plus = false } = {}): string {
+  const most = Math.max(digits, MOST_DIGITS);
+  for (let d = digits; d <= most; d++) {
+    const text = (n || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+    if (n === 0 || /[1-9]/.test(text)) return `${plus && n > 0 ? "+" : ""}${text}${after}`;
+  }
+  return `${n < 0 ? ">-" : "<"}${(10 ** -most).toFixed(most)}${after}`;
+}
+
 /** A price of the forecast, as its table counts them (../forecast): in whole dollars for a share from $50 on, in cents below. `close`: that of the day it starts from. */
 export const priceAt = (close: number) => (n: number) => money(n, { decimals: close >= 50 ? 0 : close < 1 ? 4 : 2 });
