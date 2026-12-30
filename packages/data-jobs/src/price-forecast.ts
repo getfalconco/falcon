@@ -12,7 +12,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { splitsBetween, printed, type Firm, type Market } from "./market.ts";
 import type { FigureRow, Filings as Told, Known } from "./projection-v2.ts";
-import { kindOf, looksSigned, movesOf, SIZES, type Size } from "./projection.ts";
+import { FUND, kindOf, looksSigned, movesOf, SIZES, type Size } from "./projection.ts";
 
 const DAY = 86_400_000;
 const YEAR = 252;
@@ -28,7 +28,7 @@ const CHEAPEST = 1;
 
 /** The parts of the site's own reader that are needed (apps/web/lib/falcon/financials.ts), handed in, so that there is no second way of asking. */
 export type Splits = { days: readonly string[]; splits: readonly (readonly [number, number])[]; breaks: readonly number[] };
-export type Site = { known: Known; inSharesOf: (row: FigureRow, day: string, c: Splits, rows: readonly FigureRow[]) => number | null; comparableCounts: (older: FigureRow, newer: FigureRow, c: Splits, rows: readonly FigureRow[]) => boolean; canBeAll: (shares: number, told: number, traded: number) => boolean };
+export type Site = { known: Known; inSharesOf: (row: FigureRow, day: string, c: Splits, rows: readonly FigureRow[]) => number | null; comparableCounts: (older: FigureRow, newer: FigureRow, c: Splits, rows: readonly FigureRow[]) => boolean; canBeAll: (shares: number, told: number, traded: number) => boolean; mayBeOld: (rows: readonly FigureRow[], day: string, moment: number, c: Splits, traded: number, worked?: boolean) => boolean };
 export type Filings = Told & { kind: "company" | "lender" | "fund" };
 const FIGURES = new Set(["revenue", "netIncome", "impairment", "equity", "shares", "eps"]);
 
@@ -230,7 +230,7 @@ export function marginsOf(b: Pick<Business, "sales" | "profit">): { now: number;
   return all[0] === null || all[0] === undefined ? null : { now: all[0], middle: middleOf(all.filter((m) => m !== null)) };
 }
 
-export type Reason = "fund" | "shell" | "not traded" | "foreign" | "currency" | "below a dollar" | "no figures" | "old figures" | "takeover" | "two years" | "shares" | "no sales" | "lender loss";
+export type Reason = "fund" | "shell" | "not traded" | "foreign" | "currency" | "below a dollar" | "no figures" | "old figures" | "no sector" | "few prices" | "takeover" | "two years" | "shares" | "old shares" | "no sales" | "lender loss";
 /** In the order in which they are asked. A few words, as they are shown. */
 export const REASONS: Readonly<Record<Reason, string>> = {
   fund: "a fund",
@@ -241,9 +241,12 @@ export const REASONS: Readonly<Record<Reason, string>> = {
   "below a dollar": "costs less than $1",
   "no figures": "figures are missing",
   "old figures": "figures are older than 200 days",
+  "no sector": "its sector is not known",
+  "few prices": "too few days of prices",
   takeover: "a signed takeover",
   "two years": "less than two years of figures",
   shares: "the number of shares is not known",
+  "old shares": "the number of shares may be out of date",
   "no sales": "its reports show no profit and hardly any sales",
   "lender loss": "a bank or insurer without a profit",
 };
@@ -361,7 +364,8 @@ export function inputsOn(m: Market, day: number, s: Sources, margin: number, mem
     all.push(draft);
     const b = own ? businessAt(own, moment, s.site.known) : null;
     const none = ((): Reason | null => {
-      if (kind !== "company" || own?.kind === "fund") return kind === "shell" ? "shell" : "fund";
+      if (kind === "shell") return "shell";
+      if (own?.kind === "fund" || (kind === "fund" && (!own || FUND.test(f.name)))) return "fund";
       if (i.close === null) return "not traded";
       if (own?.foreign) return "foreign";
       if (own && (own.rows.findLast((r) => r.at < moment && r.figure !== "shares")?.currency ?? "USD") !== "USD") return "currency";
@@ -372,11 +376,18 @@ export function inputsOn(m: Market, day: number, s: Sources, margin: number, mem
       const lender = own.kind === "lender";
       if (b.profit[0] !== null && !lender && b.sales[0] === null && b.profit[0] <= 0) return "no sales";
       if (b.profit[0] === null || (!lender && b.sales[0] === null)) return "no figures";
+      // Its reports are those of a company: without a sector there is nothing to compare it with.
+      if (kind === "fund") return "no sector";
+      const traded = tradedOn(m, f, last, i.close);
+      // Too few to know the usual trade: a takeover does not show in them either.
+      if (Number.isNaN(traded)) return "few prices";
       const from = Math.max(f.first, day - YEAR, cut);
       if (looksSigned(movesOf(Array.from({ length: day - from + 1 }, (_, n) => ((v) => (v > 0 ? v : null))(printed(m, f, from + n))), f.splits.flatMap(([d, ratio]) => (d > from && d <= day ? [[d - from, ratio] as [number, number]] : []))))) return "takeover";
       if ((lender ? b.profit : b.sales)[1] === null) return "two years";
-      i.shares = sharesAt(own, b.end, date, moment, s.site, { days: m.days.slice(0, day + 1), splits: f.splits.filter(([d]) => d <= day), breaks: f.breaks.filter((d) => d <= day) }, tradedOn(m, f, last, i.close));
+      const splits = { days: m.days.slice(0, day + 1), splits: f.splits.filter(([d]) => d <= day), breaks: f.breaks.filter((d) => d <= day) };
+      i.shares = sharesAt(own, b.end, date, moment, s.site, splits, traded);
       if (!i.shares) return "shares";
+      if (s.site.mayBeOld(own.rows, date, moment, splits, traded, i.shares.worked)) return "old shares";
       const value = i.close * i.shares.now;
       i.size = sizeOf(value);
       const measured = measuredBy(b, lender, value, margin);

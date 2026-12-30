@@ -217,6 +217,32 @@ unknown until `figures/20*.ndjson` and `figures/singles.ndjson` are moved away a
 - **A number brought over a split must be more than what is traded on a usual day** (`canBeAll`). After a reverse split some
   companies issue many times what they had, and no report says so for weeks. Asked by the forecast and the page.
 
+### Counts out of date (30 December 2026)
+
+A company tells its number of shares with a report, and issues more the week after. Asked for every company at each month's
+end from September 2024 on, for shares of $1 and more: was the next count, told up to four months later, more than a quarter off
+the one that was known? In 4.6% of 74,319 cases it was. `mayBeOld` finds those where it is likely, with what was known on the day:
+
+| What was known | Cases | A quarter off or more |
+| --- | --- | --- |
+| A reverse split since the count | 623 | 57% |
+| More than a fifth of all shares traded on a usual day | 222 | 83% |
+| Over a quarter more shares than in the count before, and over 2% of them traded on a usual day | 1,218 | 51% |
+| Over a fifth fewer than in the count before | 208 | 47% |
+| The usual trade not known, for lack of days with prices | 901 | 26% |
+| Over 150 days old, and no average of a later quarter within 10% | 197 | 26% |
+
+A case can stand in two rows. Together they are 3.8% of the cases, of which 42% were off; of the rest 3.1% were, and 0.7% by half or double. In 2026 alone 39% and 3.1%.
+The limits were chosen with all of these cases in view, so there is no unseen check of them.
+
+Without a count (several classes) the number is worked out from net income and earnings per share: an average, and with diluted
+earnings. There the next one was a quarter off in 11% of 7,103 cases, in 49% of those the rules name (a change of over a
+quarter counts at any trade) and in 6% of the rest.
+
+Tried and left out: the count against the balance sheet of the same report. Of 2,109 companies it was a quarter off at 32, nearly all of
+them companies whose count had also grown since the one before, or that hold their own shares. The age alone says little up to
+five months. What stays open: shares sold after the last count by a company that had not done so before.
+
 ### Over all companies
 
 Two more checks: nine or six months less the shorter period is the quarter as it was filed for

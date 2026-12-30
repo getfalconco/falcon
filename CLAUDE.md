@@ -70,7 +70,7 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   browser or pass prices on.
 - What companies earned, spent and owe comes from SEC's reports: `lib/falcon/financials.ts` reads `financials.bin` beside
   the pack (free data, for every account). Ask for a past day only with `known`, never with the newest row, and bring a
-  figure for one share to today's shares with `inSharesOf`. A missing figure stays unknown. Rules: `research/financials/README.md`.
+  figure for one share to today's shares with `inSharesOf`. Before a number of shares is used for today ask `mayBeOld`: then there is no value, no ratio and no forecast. A missing figure stays unknown. Rules: `research/financials/README.md`.
 - `app/app/overview.ts` is all that the Portfolio page sends to the browser: what positions and
   trades are worth, never a price or a number of shares; `overview.test.ts` watches this. The page is the panel with the
   value and, below it at the left, one card (`app/app/card`): Holdings and Transactions. The room beside it is for later

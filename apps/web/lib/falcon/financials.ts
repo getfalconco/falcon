@@ -272,3 +272,43 @@ export function inSharesOf(row: Row, day: string, company: Splits, rows: readonl
  * than what changes hands on a usual day (`traded`, NaN when not known). Without a split in between it stands. Pure.
  */
 export const canBeAll = (shares: number, told: number, traded: number): boolean => shares === told || shares > traded;
+
+/** Below so many dollars a share, earnings in whole cents are too rough to divide by. */
+const LEAST_EPS = 0.1;
+/** The average number of shares in each period of these lengths, out of net income and earnings per share, in the shares of `day`. Oldest first. */
+function averagesOf(rows: readonly Row[], lengths: readonly Months[], day: string, company: Splits): { end: string; shares: number; told: number }[] {
+  return lengths
+    .flatMap((months) => {
+      const profits = new Map(known(rows, "netIncome", months).map((r) => [r.end, r.value]));
+      return known(rows, "eps", months).flatMap((each) => {
+        const told = (profits.get(each.end) ?? 0) / each.value;
+        if (Math.abs(each.value) < LEAST_EPS || !(told > 0)) return [];
+        const now = inSharesOf(each, day, company, rows);
+        return now ? [{ end: each.end, shares: (told * each.value) / now, told }] : [];
+      });
+    })
+    .sort((a, b) => a.end.localeCompare(b.end));
+}
+
+/**
+ * Whether the newest number of shares may be out of date on `day`: a company that issues shares tells it with its next
+ * report, months later. Each rule holds for counts of which about one in four or more turned out more than a quarter off,
+ * measured on all companies since 2024 (research/financials/README.md, "Counts out of date"); of all others it was 3 in 100.
+ * `traded`: shares that change hands on a usual day, NaN when not known. `worked`: the number is not a count but the average
+ * of the newest quarter, for the reports give no single one. True also without a number. Pure.
+ */
+export function mayBeOld(all: readonly Row[], day: string, moment: number, company: Splits, traded: number, worked = false): boolean {
+  const rows = all.filter((r) => r.at < moment);
+  const counts = known(rows, "shares", 0);
+  const averages = averagesOf(rows, worked ? [12, 3] : [12, 9, 6, 3], day, company);
+  const count = counts.at(-1);
+  const [shares, told] = worked ? [averages.at(-1)?.shares, averages.at(-1)?.told] : [count && inSharesOf(count, day, company, rows), count?.value];
+  if (!shares || !told || !(traded >= 0)) return true;
+  // Brought over a reverse split: they are done to raise money after it.
+  if (shares < 0.95 * told || traded > 0.2 * shares) return true;
+  if (!worked && Date.parse(day) - Date.parse(count!.end) > 150 * DAY && !averages.some((a) => a.end > count!.end && Math.abs(shares / a.shares - 1) < 0.1)) return true;
+  const older = worked ? averages.findLast((a) => a.end < averages.at(-1)!.end)?.shares : counts.length > 1 ? inSharesOf(counts.at(-2)!, day, company, rows) : null;
+  const change = older ? shares / older : 1;
+  // Many more than the time before, and much traded: it goes on. Many fewer: one of the two is of something else.
+  return change < 0.8 || (change > 1.25 && (worked || traded > 0.02 * shares));
+}

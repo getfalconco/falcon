@@ -87,7 +87,7 @@ test("debt and cash: one place for the whole page, the newest report alone, the 
 const TEN = [...series("netIncome", 3, Q, Array(14).fill(10)), ...series("revenue", 3, Q, Array(14).fill(50)), ...series("freeCash", 3, Q, Array(14).fill(-1)), ...Array.from({ length: 12 }, (_, i) => row("shares", new Date(Date.UTC(2024, 1 + 3 * i, 15)).toISOString().slice(0, 10), 0, 100))].filter((r) => r.at < Date.parse("2026-12-20"));
 
 test("price against profit: all shares at the close over four quarters, a loss is no number, and the past is what was known then", () => {
-  const pack = market([{ close: (d) => (d === LAST ? 8 : 4) }]);
+  const pack = market([{ typical: 4, close: (d) => (d === LAST ? 8 : 4) }]);
   const f = reports(TEN);
   const now = multiplesOn(pack, 0, f, LAST)!;
   near(now.profit, 20);
@@ -123,8 +123,10 @@ test("a split changes the price and the shares, not the valuation, and one that 
     assert.equal(multiplesOn(more, 0, reports(TEN), LAST), null);
     assert.match((valuationOf(more, 0, reports(TEN), null) as { none: string }).none, /number of shares is not sure/);
   }
-  near(multiplesOn(market([{ close: () => 16, typical: 700, splits: [[split, 0.5]] }]), 0, reports(TEN), LAST)!.profit, 20);
-  near(multiplesOn(market([{ close: () => 4, typical: 1e7 }]), 0, reports(TEN), LAST)!.profit, 10);
+  // And after one with a usual trade too: more often than not many are issued then. Of a day in the past it stays.
+  assert.equal(multiplesOn(market([{ close: () => 16, typical: 70, splits: [[split, 0.5]] }]), 0, reports(TEN), LAST), null);
+  near(multiplesOn(market([{ close: () => 16, typical: 700, splits: [[split, 0.5]] }]), 0, reports(TEN), LAST - 1)!.profit, 20);
+  near(multiplesOn(market([{ close: () => 4, typical: 40 }]), 0, reports(TEN), LAST)!.profit, 10);
 });
 
 test("a count from before a split in a report from after it goes by the count before it, on the page too", () => {
@@ -161,7 +163,7 @@ test("newer results than the figures have are said, and nothing is said when tha
 });
 
 test("why there is no valuation is said in a few words", () => {
-  const why = (f: Parameters<typeof whyNone>[2]) => whyNone(market([{ close: () => 4 }]), 0, f);
+  const why = (f: Parameters<typeof whyNone>[2]) => whyNone(market([{ close: () => 4, typical: 4 }]), 0, f);
   assert.match(why(null)!, /no reports/);
   assert.match(why(reports(TEN, { foreign: true }))!, /foreign company/);
   assert.match(why(reports(TEN, { kind: "fund" }))!, /a fund/);
@@ -177,7 +179,7 @@ test("the middle of a sector: over companies with a known number, and none of a 
   const got = sectorsOf({ sectors: [...Array(11).fill("Energy"), "Health"] }, all);
   assert.deepEqual(got.Energy, { profit: { middle: 5.5, count: 10 }, sales: { middle: 1, count: 11 }, free: null });
   assert.equal(got.Health.profit, null);
-  const pack = market(Array.from({ length: 10 }, (_, i) => ({ close: () => i + 1 })));
+  const pack = market(Array.from({ length: 10 }, (_, i) => ({ close: () => i + 1, typical: 1 })));
   const counted = await countSectors(pack, (async function* () { for (let i = 1; i <= 11; i++) yield [String(i), reports(TEN)] as const; })());
   near(counted.Energy.profit!.middle, (5.5 * 100) / 40);
   assert.equal(counted.Energy.profit!.count, 10);

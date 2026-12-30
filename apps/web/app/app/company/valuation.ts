@@ -6,7 +6,7 @@
  * accepted by that day's close counts. Nothing is guessed: a missing quarter, an unknown split or a number of shares
  * that the reports leave open is "not known", and a loss is a loss, not a number below zero.
  */
-import { canBeAll, inSharesOf, known, type Financials, type Splits } from "@/lib/falcon/financials";
+import { canBeAll, inSharesOf, known, mayBeOld, type Financials, type Splits } from "@/lib/falcon/financials";
 import { fullDate } from "../portfolio";
 import { closeOf, known as priced, typicalOf } from "../workflows/pack";
 import type { FilesPack } from "../workflows/pack-files";
@@ -23,7 +23,10 @@ const DAY = 86_400_000;
 const SHARES_DAYS = 230;
 export const splitsOf = (pack: Pick<FilesPack, "days" | "splits" | "breaks">, place: number): Splits => ({ days: pack.days, splits: Array.from(pack.splits[place]), breaks: pack.breaks[place] });
 
-/** Shares of the pack's last day, as they were known before `moment`: its closes are in those too. */
+/**
+ * Shares of the pack's last day, as they were known before `moment`: its closes are in those too. One that may be
+ * out of date is left out for today alone: a quarter end of the past is one of many.
+ */
 function sharesAt(pack: FilesPack, place: number, f: Financials, day: number, moment: number): number | null {
   const [splits, newest] = [splitsOf(pack, place), pack.days.length - 1];
   const last = known(f.rows, "shares", 0, moment).at(-1);
@@ -33,6 +36,7 @@ function sharesAt(pack: FilesPack, place: number, f: Financials, day: number, mo
   const close = closeOf(pack, place, day);
   const traded = (typicalOf(pack, place, day) / close) * (then / all);
   // The usual trade of a stock's first sessions is not known: in the past the number then stays, today it does not.
+  if (day === newest && mayBeOld(f.rows, pack.days[day], moment, splits, traded)) return null;
   return canBeAll(then, last.value, Number.isNaN(traded) && (day < newest || !priced(close)) ? 0 : traded) ? all : null;
 }
 
