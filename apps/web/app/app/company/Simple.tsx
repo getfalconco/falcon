@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { secPage } from "../events/types";
 import { direction, fullDate, percent, shortDate } from "../portfolio";
 import shared from "../portfolio.module.css";
-import { endName, level, price, priceAt, stepOf } from "./bars";
+import { endName, level, price, priceAt, squaresOf, stepOf, type Point } from "./bars";
 import type { Shown } from "./Chart";
 import styles from "./company.module.css";
 import type { Closes } from "./prices";
@@ -19,8 +19,25 @@ const NOW = 68;
 const SOON = NOW + (100 - NOW) / 4;
 /** A click so many pixels beside a square still means it. */
 const REACH = 22;
+/** So far apart are two squares at least, in pixels: 11 for the square and 4 for the white around it. */
+const APART = 15;
 /** A forecast far above every close would press the closes flat: its line then leaves the chart at the top. */
 const MOST = 2.5;
+
+/** How wide a drawing is, in pixels. Until the browser has measured it, about as wide as on a laptop. */
+export function useWidth() {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(1000);
+  useEffect(() => {
+    const measured = new ResizeObserver(([{ contentRect }]) => contentRect.width > 0 && setWidth(contentRect.width));
+    measured.observe(box.current!);
+    return () => measured.disconnect();
+  }, []);
+  return [box, width] as const;
+}
+
+/** What a square says of itself, day by day. */
+export const wordsOf = (of: (Shown & { day: string })[]) => of.map((m) => `${fullDate(m.day)}: ${[...m.filed.map((f) => f.title), ...m.trades.map((t) => t.text)].join(", ")}`).join(". ");
 
 export const tone = (now: number, before: number) => (now === before ? "same" : now > before ? "up" : "down");
 
@@ -41,43 +58,54 @@ export function Dates({ days, width, children }: { days: string[]; width: number
   );
 }
 
-/** What happened on a marked day, on a stem that stands on its square. */
-function Card({ mark: { filed, trades }, day, left, top, onClose }: { mark: Shown; day: string; left: number; top: number; onClose: () => void }) {
+/** What happened on one day. */
+function Day({ filed, trades, day }: Shown & { day: string }) {
   const next = filed.find((f) => f.next)?.next;
   const move = next && percent(next.move, { plus: true, decimals: 1 });
   return (
     <>
+      <p>
+        <span>{shortDate(day)}</span>
+        {move && (
+          <b className={shared[direction(move)]}>
+            {move} {next.sameDay ? "that day" : "next day"}
+          </b>
+        )}
+      </p>
+      <ul>
+        {filed.map((f, i) => (
+          <li key={`${f.url} ${i}`}>
+            <h3>{f.title}</h3>
+            {(f.text || f.on !== day) && <p>{[f.on !== day && `Filed ${shortDate(f.on)}`, f.text].filter(Boolean).join(". ")}</p>}
+            {secPage(f.url) && (
+              <a className={styles.link} href={f.url} target="_blank" rel="noopener noreferrer">
+                SEC filing
+              </a>
+            )}
+          </li>
+        ))}
+        {trades.map((t, i) => (
+          <li key={`${t.text} ${i}`}>
+            <h3>{t.text}</h3>
+            <Link className={styles.link} href={t.href} prefetch={false}>
+              {t.href === "/decisions" ? "Your decisions" : "Workflow"}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** What happened on the days of a square, on a stem that stands on it. */
+function Card({ of, left, top, onClose }: { of: (Shown & { day: string })[]; left: number; top: number; onClose: () => void }) {
+  return (
+    <>
       <span className={styles.stem} style={{ left: `${left}%`, height: Math.max(0, top - 14) }} />
-      <div className={styles.card} style={{ left: `${left}%` }} data-side={left > 34 ? "left" : "right"} role="group" aria-label={fullDate(day)}>
-        <p>
-          <span>{shortDate(day)}</span>
-          {move && (
-            <b className={shared[direction(move)]}>
-              {move} {next.sameDay ? "that day" : "next day"}
-            </b>
-          )}
-        </p>
-        <ul>
-          {filed.map((f, i) => (
-            <li key={`${f.url} ${i}`}>
-              <h3>{f.title}</h3>
-              {(f.text || f.on !== day) && <p>{[f.on !== day && `Filed ${shortDate(f.on)}`, f.text].filter(Boolean).join(". ")}</p>}
-              {secPage(f.url) && (
-                <a className={styles.link} href={f.url} target="_blank" rel="noopener noreferrer">
-                  SEC filing
-                </a>
-              )}
-            </li>
-          ))}
-          {trades.map((t, i) => (
-            <li key={`${t.text} ${i}`}>
-              <h3>{t.text}</h3>
-              <Link className={styles.link} href={t.href} prefetch={false}>
-                {t.href === "/decisions" ? "Your decisions" : "Workflow"}
-              </Link>
-            </li>
-          ))}
-        </ul>
+      <div className={styles.card} style={{ left: `${left}%` }} data-side={left > 34 ? "left" : "right"} role="group" aria-label={of.map((m) => fullDate(m.day)).join(", ")}>
+        {of.map((m) => (
+          <Day key={m.day} {...m} />
+        ))}
         <button type="button" className={styles.close} onClick={onClose}>
           Close
         </button>
@@ -88,10 +116,11 @@ function Card({ mark: { filed, trades }, day, left, top, onClose }: { mark: Show
 
 type Props = Closes & { name: string; ahead: Ahead | null; first: number; /** Those of the days shown. */ marks: Shown[] };
 
-/** The closes as a line, then the forecast. Drawn in shares of its box, so it needs no measuring. */
+/** The closes as a line, then the forecast. Drawn in shares of its box: only which squares would lie on each other goes by its width. */
 export default function Simple({ days, closes, cuts, name, ahead, first, marks }: Props) {
   const last = closes.length - 1;
-  /** The day whose card is open. */
+  const [drawing, wide] = useWidth();
+  /** A day whose card is open. */
   const [open, setOpen] = useState<number | null>(null);
   const width = ahead ? NOW : 100;
   const known = closes.slice(first).filter((n): n is number => n !== null);
@@ -122,20 +151,32 @@ export default function Simple({ days, closes, cuts, name, ahead, first, marks }
   /** The close on a day, or the last one before it. */
   const closeAt = (i: number) => closes.slice(first, i + 1).findLast((n) => n !== null) ?? known[0];
 
-  const choose = (at: number) => setOpen((o) => (o === at ? null : at));
+  const end = { x: (width / 100) * wide, y: y(now) };
+  const squares = squaresOf(
+    marks.map((m) => ({ ...m, day: days[m.at] })),
+    // The end of the line is a square as well: what happened just before it stands there, in its place.
+    (m) => {
+      const at = { x: (x(m.at) / 100) * wide, y: y(closeAt(m.at)) };
+      return Math.max(end.x - at.x, Math.abs(end.y - at.y)) < APART ? end : at;
+    },
+    APART,
+  );
+  const isOpen = ({ of }: (typeof squares)[number]) => of.some((m) => m.at === open);
+
+  const choose = (square: (typeof squares)[number] | undefined) => square && setOpen(isOpen(square) ? null : square.of[0].at);
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const button = (e.target as Element).closest<HTMLElement>("[data-at]");
     // With the keyboard it is the button itself. A pointer means the nearest square: they can stand on top of each other.
-    if (e.detail === 0) return button ? choose(Number(button.dataset.at)) : undefined;
+    if (e.detail === 0) return choose(squares.find((s) => String(s.of[0].at) === button?.dataset.at));
     const box = e.currentTarget.getBoundingClientRect();
-    const away = (m: Shown) => Math.hypot(box.left + (x(m.at) / 100) * box.width - e.clientX, box.top + y(closeAt(m.at)) - e.clientY);
-    const near = marks.toSorted((a, b) => away(a) - away(b))[0];
-    if (near && away(near) <= REACH) choose(near.at);
+    const away = (s: Point) => Math.hypot(box.left + s.x - e.clientX, box.top + s.y - e.clientY);
+    const near = squares.toSorted((a, b) => away(a) - away(b))[0];
+    if (near && away(near) <= REACH) choose(near);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "Escape" || open === null) return;
     e.stopPropagation();
-    e.currentTarget.querySelector<HTMLElement>(`[data-at="${open}"]`)?.focus();
+    e.currentTarget.querySelector<HTMLElement>("[data-at][aria-expanded=true]")?.focus();
     setOpen(null);
   };
 
@@ -146,7 +187,7 @@ export default function Simple({ days, closes, cuts, name, ahead, first, marks }
   return (
     <div className={styles.plot}>
       <div>
-        <div className={styles.simple} style={{ height: HEIGHT }} onClick={onClick} onKeyDown={onKeyDown}>
+        <div ref={drawing} className={styles.simple} style={{ height: HEIGHT }} onClick={onClick} onKeyDown={onKeyDown}>
           <svg role="img" aria-label={text + said} viewBox={`0 0 1000 ${HEIGHT}`} preserveAspectRatio="none">
             {ahead && (
               <>
@@ -156,19 +197,22 @@ export default function Simple({ days, closes, cuts, name, ahead, first, marks }
             )}
             <path className={styles.line} d={line} />
           </svg>
-          {marks.map((m) => (
-            <Fragment key={m.at}>
-              <button type="button" className={styles.mark} data-at={m.at} data-own={m.trades.length > 0 || undefined} aria-expanded={m.at === open} aria-label={`${fullDate(days[m.at])}: ${[...m.filed.map((f) => f.title), ...m.trades.map((t) => t.text)].join(", ")}`} style={{ left: `${x(m.at)}%`, top: top(closeAt(m.at)) }}>
-                <span />
-              </button>
-              {m.at === open && (
-                <div onClick={(e) => e.stopPropagation()}>
-                  <Card mark={m} day={days[m.at]} left={x(m.at)} top={y(closeAt(m.at))} onClose={() => setOpen(null)} />
-                </div>
-              )}
-            </Fragment>
-          ))}
-          <span className={styles.point} data-size="now" style={{ left: `${width}%`, top: top(now) }} />
+          {squares.map((s) => {
+            const left = (100 * s.x) / wide;
+            return (
+              <Fragment key={s.of[0].at}>
+                <button type="button" className={styles.mark} data-at={s.of[0].at} data-own={s.of.some((m) => m.trades.length > 0) || undefined} aria-expanded={isOpen(s)} aria-label={wordsOf(s.of)} style={{ left: `${left}%`, top: `${(100 * s.y) / HEIGHT}%` }}>
+                  <span />
+                </button>
+                {isOpen(s) && (
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <Card of={s.of} left={left} top={s.y} onClose={() => setOpen(null)} />
+                  </div>
+                )}
+              </Fragment>
+            );
+          })}
+          {!squares.some((s) => s.x === end.x && s.y === end.y) && <span className={styles.point} data-size="now" style={{ left: `${width}%`, top: top(now) }} />}
           {ahead && <Labels {...{ ahead, y, now }} />}
         </div>
         <Dates days={days.slice(first)} width={width}>

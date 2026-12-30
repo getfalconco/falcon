@@ -15,6 +15,22 @@ export function stepOf(range: number, parts = 4) {
   return [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n * parts >= range * 0.999)!;
 }
 
+export type Point = { x: number; y: number };
+/**
+ * Squares that would lie on each other are drawn as one: each of `all`, from the left, joins the first one that is nearer
+ * than `apart` in both directions, else it is one of its own. All in pixels. So no two that are drawn touch each other.
+ */
+export function squaresOf<T>(all: readonly T[], place: (one: T) => Point, apart: number): (Point & { of: T[] })[] {
+  const squares: (Point & { of: T[] })[] = [];
+  for (const one of all) {
+    const { x, y } = place(one);
+    const near = squares.find((s) => Math.max(Math.abs(s.x - x), Math.abs(s.y - y)) < apart);
+    if (near) near.of.push(one);
+    else squares.push({ x, y, of: [one] });
+  }
+  return squares;
+}
+
 export type Bars = { /** From the top, in percent of the height. */ zero: number; levels: { at: number; value: number }[]; bars: ({ top: number; height: number; below: boolean } | null)[] };
 /** Bars from zero up, or down for less than zero. Null when nothing is known. */
 export function barsOf(values: (number | null)[]): Bars | null {

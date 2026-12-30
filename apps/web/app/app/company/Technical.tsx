@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } f
 import { fullDate, percent } from "../portfolio";
 import shared from "../portfolio.module.css";
 import { SawError } from "../usage/Usage";
-import { amount, level, price, stepOf } from "./bars";
+import { amount, level, price, squaresOf, stepOf } from "./bars";
 import type { Shown } from "./Chart";
-import { Dates, Levels } from "./Simple";
+import { Dates, Levels, useWidth, wordsOf } from "./Simple";
 import styles from "./company.module.css";
 import { averageOf, rsiOf, type Daily } from "./daily";
 import type { Tool } from "./setting";
@@ -14,6 +14,8 @@ import type { Tool } from "./setting";
 const LONGEST = 15_000;
 /** Heights, in pixels: the prices, and the lanes of the volume and the RSI below them with what is between. */
 const [PRICES, VOLUME, RSI, GAP] = [330, 66, 92, 26];
+/** So far apart are two squares at least: 11 for the square and 3 for the white around it. */
+const APART = 14;
 
 /** "2.3 million" */
 const pieces = (n: number) => amount(n).slice(1);
@@ -53,6 +55,7 @@ export default function Technical({ daily, ...props }: Props & { daily: Daily | 
 function Candles({ daily, name, first, off, shown }: Props & { daily: Daily }) {
   const [at, setAt] = useState<number | null>(null);
   const [byKey, setByKey] = useState(false);
+  const [drawing, wide] = useWidth();
   // Over all days there are, also those before the range.
   const lines = useMemo(() => ({ a50: averageOf(daily.close, 50), a200: averageOf(daily.close, 200), rsi: rsiOf(daily.close) }), [daily]);
 
@@ -116,6 +119,7 @@ function Candles({ daily, name, first, off, shown }: Props & { daily: Daily }) {
           {words && <span data-words>{words}</span>}
         </p>
         <div
+          ref={drawing}
           className={styles.candles}
           style={{ height }}
           tabIndex={0}
@@ -158,8 +162,8 @@ function Candles({ daily, name, first, off, shown }: Props & { daily: Daily }) {
               RSI {rsi[here].toFixed(0)}
             </span>
           )}
-          {marks.map((m) => (
-            <button key={m.day} type="button" className={styles.flag} data-own={m.trades.length > 0 || undefined} title={[...m.filed.map((f) => f.title), ...m.trades.map((t) => t.text)].join(", ")} aria-label={`${fullDate(m.day)}: ${[...m.filed.map((f) => f.title), ...m.trades.map((t) => t.text)].join(", ")}`} style={{ left: `${((m.i + 0.5) / count) * 100}%`, top: y(low[m.i]) + 12 }} onClick={(e) => e.detail === 0 && (setByKey(true), setAt(m.i))} />
+          {squaresOf(marks, (m) => ({ x: ((m.i + 0.5) / count) * wide, y: y(low[m.i]) + 12 }), APART).map(({ of, ...at }) => (
+            <button key={of[0].day} type="button" className={styles.flag} data-own={of.some((m) => m.trades.length > 0) || undefined} title={wordsOf(of)} aria-label={wordsOf(of)} style={{ left: `${(100 * at.x) / wide}%`, top: at.y }} onClick={(e) => e.detail === 0 && (setByKey(true), setAt(of[0].i))} />
           ))}
           {at !== null && <span className={styles.cross} style={{ left: `${((here + 0.5) / count) * 100}%` }} />}
         </div>

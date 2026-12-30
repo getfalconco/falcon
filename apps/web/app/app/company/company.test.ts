@@ -19,6 +19,7 @@ import { loadCompany, loadMore, readShown, tickerIn, type CompanyData, type More
 import { marksOf, resultsText } from "./marks";
 import { closesOf, lastCloseOf, pricedFacts } from "./prices";
 import { FORECAST_TESTED, forecastFor, moveAfter, releasesOf } from "./results";
+import { squaresOf } from "./bars";
 import type { placesOf as Places } from "./Simple";
 import { positionsIn, reactsOf, tradesIn, yoursOf } from "./yours";
 
@@ -425,6 +426,31 @@ test("the three numbers at the right edge never stand on each other, however nea
       assert.ok(all[0][0] + all[0][1] <= all[1][0] && all[1][0] + all[1][1] <= all[2][0], `${high} ${mid} ${low}: ${JSON.stringify(at)}`);
       assert.ok(all[0][0] >= 0 && all[2][0] + all[2][1] <= 380, `${high} ${mid} ${low} leaves the chart: ${JSON.stringify(at)}`);
     }
+});
+
+test("no two squares lie on each other, however narrow the chart is, and no day of them is lost", () => {
+  const marks = Array.from({ length: 60 }, (_, i) => ({ day: i * 4 + (i % 3), y: 180 + 90 * Math.sin(i / 4) }));
+  for (const wide of [200, 330, 846, 3000]) {
+    const squares = squaresOf(marks, (m) => ({ x: (m.day / 250) * wide, y: m.y }), 15);
+    for (const [i, a] of squares.entries()) for (const b of squares.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= 15 || Math.abs(a.y - b.y) >= 15, `${wide}`);
+    assert.deepEqual(squares.flatMap((s) => s.of).sort((a, b) => a.day - b.day), marks);
+    assert.equal(squares.length === marks.length, wide === 3000);
+  }
+});
+
+test("a square of several days names all of them, is filled with one trade among them, and what came just before the end stands on it", async () => {
+  const { default: Simple } = await import("./Simple");
+  const days = DAYS.slice(-250);
+  const filed = (title: string) => [{ title, text: "", url: "https://www.sec.gov/a", on: days[100], next: null }];
+  const marks = [{ at: 100, filed: filed("Announced a late report"), trades: [] }, { at: 101, filed: [], trades: [{ day: days[101], text: "You bought", href: "/decisions" }] }, { at: 150, filed: filed("Wrote down assets"), trades: [] }];
+  const draw = (last: number) => plain(renderToStaticMarkup(router(createElement(Simple, { days, closes: days.map(() => 10), cuts: [], name: "A Co", ahead: null, first: 0, marks: [...marks, { at: last, filed: filed("Published its results"), trades: [] }] }))));
+  const html = draw(200);
+  assert.deepEqual([...html.matchAll(/<button type="button" data-at="(\d+)"( data-own="true")?/g)].map((m) => [m[1], !!m[2]]), [["100", true], ["150", false], ["200", false]]);
+  assert.match(html, /aria-label="May 29, 2026: Announced a late report\. Jun 1, 2026: You bought"/);
+  assert.match(html, /data-size="now"/);
+  const near = draw(248);
+  assert.match(near, /data-at="248"[^>]*style="left:100%/);
+  assert.doesNotMatch(near, /data-size="now"/, "one square and not two");
 });
 
 /* ------------------------------------------------------------------ the reader's own */
