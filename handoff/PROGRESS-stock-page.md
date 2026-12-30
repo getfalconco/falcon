@@ -60,6 +60,9 @@ export type Reading = {
 
 6. The numbers: 0 of 74 groups are clear, so today every line says "could be chance"; the wildest tenth is at the edge (-7.5%) and stays so, for day and test were fixed before. A case is one stock and one week. Bonferroni for eight. Officers as none, 1, 2, 3 and more. Method: research/numbers/README.md.
 
+7. The look beside the design (point 7 of the handoff, part D): the page has the design's sizes at 1440. Where they differ, on purpose: the line on the record under the forecast's table, "Dec '23" under the bars, "expected around", and the panel "All events and figures". On a phone the forecast's table has its first column over the others instead of scrolling sideways.
+8. What the design does not say, for real data: the square at 3 months stands at its locked price, so the line can have a bend there after the close has moved. A falling forecast has its number under its square. At the bottom or the top of the chart all three numbers stand on one side. The scale never reaches zero. A candle is at most 28 pixels wide. Days more than 330 days old have their year in a card.
+
 ## Sentences removed (part C)
 
 Without the company page (part A). "Old words" -> what stands there now. Where nothing follows, it is removed.
