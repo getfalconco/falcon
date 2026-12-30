@@ -873,6 +873,26 @@
   text-wrap: pretty;
 }
 
+/* The reasons of the AI, each with where it is from */
+.reasons {
+  padding: 4px 0;
+}
+
+.reasons li {
+  padding: 12px 0;
+  border-top: 1px solid var(--row-line);
+  font-size: 15px;
+  line-height: 22px;
+  text-wrap: pretty;
+}
+
+.reasons li > span {
+  display: block;
+  color: var(--label);
+  font-size: 13px;
+  line-height: 20px;
+}
+
 /* The questions, and what opens under the last of them */
 .company .questions {
   padding-block: 6px;

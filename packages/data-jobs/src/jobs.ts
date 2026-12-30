@@ -26,6 +26,7 @@ import { fetchCache, fetchPack, keepCache, publishPack, type PackFile, type Pack
 import { buySnapshots, snapshotReady, type OptionsDeps } from "./options.ts";
 import { readShares } from "./buyback.ts";
 import { readMarket } from "./market.ts";
+import { AI_FORECASTS } from "./ai-forecast/store.ts";
 import { forecastDay, lockForecastWeek, modelsOf, placeOf, sourcesIn } from "./price-forecast-locks.ts";
 import { readParams as readForecastParams } from "./price-forecast.ts";
 import { buySession, confirmSplits, markSplits, newestPrices } from "./prices.ts";
@@ -185,6 +186,7 @@ export async function runDaily(d: Deps): Promise<void> {
   // From the pack that is there now, also when today's could not be made.
   await runProjection(d).catch((err) => d.log(`projection: ${err instanceof Error ? err.message : String(err)}`));
   await runPriceForecast(d).catch((err) => d.log(`forecast: ${err instanceof Error ? err.message : String(err)}`));
+  await runAiScores(d).catch((err) => d.log(`AI forecasts: ${err instanceof Error ? err.message : String(err)}`));
 
   for (const job of ["prices", "options", "results", "pack"] as const) await tell(d, () => alertFailures(d.db, job, d.send));
   await tell(d, () => alertOverdue(d, now));
@@ -362,6 +364,28 @@ export async function runPriceForecast(d: Deps): Promise<void> {
     }
   }, d.log);
   await tell(d, () => alertFailures(d.db, "forecast", d.send));
+}
+
+/**
+ * Writes what the price did 63 and 252 sessions after each forecast of the AI (ai-forecast/), next to the formula's and to "no
+ * change". It never asks the AI. What could not be written stays due and is tried by the next run.
+ */
+export async function runAiScores(d: Deps): Promise<void> {
+  if (!d.pack || !(await d.db.query(`select to_regclass('falcon.ai_forecasts') is not null as there`))[0]!.there) return;
+  const pack = await newestPack(d);
+  if (!pack) return;
+  const { settle } = await dueWork(d.db, pack.day, d.nowMs ?? Date.now(), AI_FORECASTS);
+  if (!settle.length) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-forecast-"));
+  try {
+    await fetchPack(d.pack.store, pack, ["pack.json", "prices.bin"], dir);
+    const market = readMarket(dir);
+    let saved = 0;
+    for (const one of settle) saved += (await settleWeek(d.db, market, one, AI_FORECASTS)).saved;
+    d.log(`AI forecasts: ${saved} results of ${settle.length} that are due`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** Said once: on the first good run after which it was noticed. The migration is applied by hand. */

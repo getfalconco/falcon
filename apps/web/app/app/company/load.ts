@@ -29,7 +29,7 @@ import { newerOf, upTo } from "./reach";
 import { forecastFor, moveAfter, releasesOf, type Forecast as NextMove, type Move, type Release } from "./results";
 import { sheetOf, type Sheet } from "./sheet";
 import { standsOut } from "./stands-out";
-import { splitsOf } from "./valuation";
+import { countMayBeOld, splitsOf } from "./valuation";
 
 export type CompanyData = {
   /** `industry`: SEC's name for what it does, or null. */
@@ -152,19 +152,22 @@ export async function loadCompany({ ticker, today, prices, query, pack, financia
       sheet: { newest: sheet, through: f?.through ?? records?.through.sheet ?? null },
       records: !files ? null : !records ? "none" : { insider: records.insider, buybacks: records.buybacks, through: records.through, from: { insider: from("insider"), buybacks: from("buyback") }, lately: records.through.insider ? insidersOf(records.insider, records.through.insider) : null },
       ...(shown && { prices: shown }),
-      ...(prices && forecast && { forecast: inTodaysShares(locked, own, place) }),
+      ...(prices && forecast && { forecast: stillStands(locked, own, place, f) }),
     },
     cik,
     later: own && { pack: own, place, f },
   };
 }
 
-/** A forecast is locked in the shares of its day. After a split its prices are of other shares, and it waits for the next one. */
-function inTodaysShares(locked: ShownForecast | null, pack: FilesPack | null, place: number): ShownForecast {
+/**
+ * A forecast is locked in the shares of its day. After a split its prices are of other shares, and it waits for the next one.
+ * The AI's is not made anew each week, so whether the number of shares is still good is asked here.
+ */
+function stillStands(locked: ShownForecast | null, pack: FilesPack | null, place: number, f: Financials | null): ShownForecast {
   if (!locked) return { none: "it could not be read" };
   if ("none" in locked || !pack) return locked;
   const { days, splits, breaks } = splitsOf(pack, place);
-  return [...splits.map(([d]) => d), ...breaks].some((d) => days[d] > locked.day) ? { none: "a split since the last one" } : locked;
+  return [...splits.map(([d]) => d), ...breaks].some((d) => days[d] > locked.day) ? { none: "a split since the last one" } : locked.ai && countMayBeOld(pack, place, f) ? { none: "the number of shares may be out of date" } : locked;
 }
 
 /** What stands behind "All events and figures" and needs the database. */

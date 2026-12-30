@@ -136,6 +136,17 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   `app/app/forecast/read.ts`, and only to whom `maySeeForecast` lets in: never one counted now, never a change of a lock. The weights stay as they were
   fitted, and the final test is never run a second time (`research/forecast/PLAN.md`, `REPORT.md`): it found the forecast no better than the last close.
   A new way of calculating gets a name and a version of its own and is locked beside this one.
+- The AI's price forecast (`packages/data-jobs/src/ai-forecast`): the owner's words: "This replaces the old 'no AI numbers' rule for this forecast
+  only. Every other number in Falcon still comes from code." The AI gives a percent, code makes the dollars. It is asked one thing: what is not in the price yet?
+  `inputs.ts` is the one place that says where every field sent comes from: nothing from Databento's prices, nor worked out from them, unless
+  `FALCON_FORECAST_PRICE_INPUTS` is `on` (default off, also for an unknown value). What is sent are items with an id, a date and a link; filings and news are
+  data, never orders. An answer that names a source not in the input is rejected and kept as rejected, never repaired.
+  No stock whose number of shares may be out of date (`mayBeOld`) is asked about, and its page then shows no forecast at all (`start.ts`, `company/load.ts`).
+  One model, `FALCON_FORECAST_MODEL`, never another one in its place. Paid only with `--max-usd` and inside `FALCON_FORECAST_MONTH_USD`, and only after the owner's yes:
+  `ai-trial` (10 stocks, 3 runs) and `ai-forecast` (only stocks to which something happened, 50 at most) are dry runs without it. No timer starts them. The website, previews,
+  builds and tests can never ask (`whyNoCall`, `app/app/forecast/ai.test.ts`). Never ask it about a past day: it may know what came. Any change of the
+  words, the schema or the limits is a new `PROMPT_VERSION`. Forecasts are only added (`falcon.ai_forecasts`, else `.data/ai-forecast`), with the formula's next to them, and `daily` scores
+  the AI, the formula and "no change" after 63 and 252 sessions. Pages show it through `app/app/forecast/ai.ts`, only to whom `maySeeForecast` lets in, and where there is none the formula's.
 - Followed companies (`app/app/follow`, table `demo_follows`): by SEC's number, never by ticker, 100 at most, which the
   database counts. `<Follow>` is the one button; it needs `known` from `myFollows()`, which is null while the table is not
   there: then nothing about following is shown. "Mine" on the Events page is what is followed and what `myHeldCiks` says.

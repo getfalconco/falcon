@@ -40,6 +40,17 @@ function sharesAt(pack: FilesPack, place: number, f: Financials, day: number, mo
   return canBeAll(then, last.value, Number.isNaN(traded) && (day < newest || !priced(close)) ? 0 : traded) ? all : null;
 }
 
+/** Whether the number of shares may be out of date today, or is not known: then no price is forecast. */
+export function countMayBeOld(pack: FilesPack, place: number, f: Financials | null): boolean {
+  if (!f) return true;
+  const newest = pack.days.length - 1;
+  let day = newest;
+  while (day > newest - 5 && !priced(closeOf(pack, place, day))) day--;
+  const last = known(f.rows, "shares", 0).at(-1);
+  const worked = !last || Date.parse(pack.days[newest]) - Date.parse(last.end) > SHARES_DAYS * DAY;
+  return mayBeOld(f.rows, pack.days[newest], Infinity, splitsOf(pack, place), typicalOf(pack, place, day) / closeOf(pack, place, day), worked);
+}
+
 /** Why there is no valuation at all, in a few words, or null when there can be one. */
 export function whyNone(pack: FilesPack, place: number, f: Financials | null): string | null {
   const last = pack.days.length - 1;

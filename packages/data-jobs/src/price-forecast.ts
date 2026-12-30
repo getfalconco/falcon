@@ -313,7 +313,7 @@ const PAST_MONTHS = 36;
 const FEWEST_PAST = 3;
 const FEWEST_IN_SECTOR = 10;
 /** How many shares change hands on a usual day, in those of that day. NaN when that is not known. */
-const tradedOn = (m: Market, f: Firm, day: number, close: number): number => (m.typical[f.start + day - f.first] ?? NaN) / close;
+export const tradedOn = (m: Market, f: Firm, day: number, close: number): number => (m.typical[f.start + day - f.first] ?? NaN) / close;
 const firstOfMonth = (days: readonly string[], d: number) => d === 0 || days[d]!.slice(0, 7) !== days[d - 1]!.slice(0, 7);
 
 /** By what a stock is measured on a day and the multiple, from what was known then. `margin`: how far the margin moves to its middle. */

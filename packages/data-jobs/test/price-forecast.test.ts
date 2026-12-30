@@ -6,7 +6,8 @@ import { sessions } from "../src/calendar.ts";
 import { impairmentsIn } from "../src/financials.ts";
 import { cutAt, type Market } from "../src/market.ts";
 import { layOut, type PriceRow } from "../src/pack.ts";
-import { addsUp, blended, businessAt, columnOf, falconForecast, forecastOf, grows, growthGroups, inputsOn, marginsOf, sharesAt, stepFor, weightOf, type Errors, type Filings, type Fitted, type Inputs, type Site } from "../src/price-forecast.ts";
+import { startsOn } from "../src/ai-forecast/start.ts";
+import { addsUp, blended, businessAt, columnOf, falconForecast, forecastOf, grows, growthGroups, inputsOn, marginsOf, sharesAt, stepFor, weightOf, type Errors, type Filings, REASONS, type Fitted, type Inputs, type Params, type Site } from "../src/price-forecast.ts";
 import type { FigureRow } from "../src/projection-v2.ts";
 import { businessRows, closing, errorsOf, fit, judgeBusiness, judgePrice, judgeRange, lossOf, monthly, priceRows, startsIn, tenths } from "../scripts/forecast/study.ts";
 import { dice } from "../scripts/projection/study.ts";
@@ -273,6 +274,22 @@ describe("a forecast", () => {
     const bank = { ...f, kind: "lender" as const, rows: f.rows.filter((r) => r.figure !== "revenue") };
     assert.equal(why({}, bank), "lender");
     assert.equal(why({}, { ...bank, rows: bank.rows.map((r) => (r.figure === "netIncome" ? { ...r, value: -r.value } : r)) }), "lender loss");
+  });
+
+  it("the AI is asked about no stock whose number of shares may be out of date, also where the formula has another reason", () => {
+    const f = filingsOf(LAST, growing(0.1));
+    const starts = (c: Partial<Made>, own: Filings | null = f) => {
+      const { market, sources } = world([{ cik: 1, ...c }], own ? [[1, own]] : []);
+      return startsOn(market, DAY, sources, { ...fitted, errors } as Params, new Set([1])).get(1)!;
+    };
+    const why = (...a: Parameters<typeof starts>) => ((s) => ("none" in s ? s.none : s.formula))(starts(...a));
+    const good = starts({});
+    assert.ok(!("none" in good) && "months3" in good.formula && good.close > 0);
+    const few = filingsOf(LAST, growing(0.1).map((q) => ({ ...q, shares: 5e5 })));
+    assert.deepEqual([why({}, few), why({ splits: { [D - 5]: 0.5 } }), why({ breaks: [D - 5] }), why({ from: D - 3 }), why({}, null)], [REASONS["old shares"], REASONS["old shares"], REASONS.shares, REASONS["few prices"], REASONS.shares]);
+    // The formula has none for want of two years: the AI may be asked, but not with an old count.
+    const young = (shares: number) => filingsOf(LAST, growing(0.1).slice(-10).map((q) => ({ ...q, shares })));
+    assert.deepEqual([why({}, young(1e8)), why({}, young(5e5))], [{ none: REASONS["two years"] }, REASONS["old shares"]]);
   });
 
   it("is the same before and after a later split", () => {
