@@ -4,7 +4,8 @@ Eight readings of a stock, where each stands among all stocks of that day, and w
 did in the 20 trading days after it. Counted once a day for all stocks by the `daily` job. The code is in
 `apps/web/app/app/numbers`; this is what was measured with it on prices from July 2024 to December 28, 2026. With one more day
 no middle below moved by more than 0.1, and what is clear stayed the same.
-Totals only, no price of a company.
+Totals only, no price of a company. The page of a stock shows them once one of its eight is clear, and then all eight: the clear one is
+corrected for eight looks, so the seven that found nothing belong beside it. Today that is no stock.
 
 ## Readings
 

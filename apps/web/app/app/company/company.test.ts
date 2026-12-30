@@ -60,11 +60,13 @@ const records = {
   ],
   buybacks: [{ at: Date.parse("2026-12-22T14:00:00Z"), kind: "new" as const, amount: null, url: "https://www.sec.gov/b" }],
 };
-/** What was counted for "The numbers": every reading of company 0 is 0.917, and nothing is known of the other one. */
-const counted = {
+/** What was counted for "The numbers": every reading of company 0 is 0.917 and `clear` or not, and nothing is known of the other one. */
+const countedAs = (clear: "behind" | null) => ({
   ...{ built: "2026-12-28T00:00:00Z", day: DAYS[LAST] },
-  readings: Object.fromEntries(KEYS.map((key) => [key, { value: [0.917, null], below: [610, null], same: [0, null], stocks: 1001, group: [0, null], groups: [{ cases: 48_213, middle: 0.0247, clear: null }] }])),
-} as unknown as NumbersFile;
+  readings: Object.fromEntries(KEYS.map((key) => [key, { value: [0.917, null], below: [610, null], same: [0, null], stocks: 1001, group: [0, null], groups: [{ cases: 48_213, middle: 0.0247, clear: key === "rsi" ? clear : null }] }])),
+}) as unknown as NumbersFile;
+/** One of the eight is clear. */
+const counted = countedAs("behind");
 const pack = (more: Partial<FilesPack> = {}) => ({ numbers: counted, ...market([{ close, events: [...RELEASES.map((d): ["earnings", number] => ["earnings", moment(d, 8)]), ["buyback", moment("2026-02-02", 8)], ["late", moment("2026-12-01", 8)]], records, announced: LAST + 25 }, { close: () => 10 }]), ...more }) as FilesPack;
 /** Whoever reads a price fails. */
 const sealed = (more: Partial<FilesPack> = {}) => {
@@ -263,13 +265,13 @@ test("no forecast: the reason in its place, no table, and the closes have the wh
   }
 });
 
-test("the numbers: a panel of their own, and nothing in its place when the files are without them", async () => {
+test("the numbers: a panel of their own once one of them is clear, and until then nothing of them on the page or in its data", async () => {
   const html = await render(await shownFor(true));
   assert.match(html, /What comes next\?.*?The numbers.*?Against its 200-day average.*?\+91\.7%.*?higher than 61 of 100.*?could be chance.*?48,213.*?All events and figures/s);
-  for (const files of [{ numbers: null }, { numbers: undefined }, { numbers: { ...counted, readings: Object.fromEntries(KEYS.map((key) => [key, { ...counted.readings[key], value: [null, null] }])) } as NumbersFile }].map((more) => async () => pack(more))) {
+  for (const files of [{ numbers: countedAs(null) }, { numbers: null }, { numbers: undefined }, { numbers: { ...counted, readings: Object.fromEntries(KEYS.map((key) => [key, { ...counted.readings[key], value: [null, null] }])) } as NumbersFile }].map((more) => async () => pack(more))) {
     const data = await shownFor(true, { pack: files });
-    assert.equal(data.prices!.numbers, null);
-    assert.doesNotMatch(await render(data), /The numbers|200-day average/);
+    assert.ok(data.prices!.last && !("numbers" in data.prices!));
+    for (const text of [JSON.stringify(data), await render(data)]) assert.doesNotMatch(text, /numbers|200-day average|91\.7|48,?213|could be chance|of 100"/i);
   }
 });
 

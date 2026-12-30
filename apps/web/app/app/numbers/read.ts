@@ -44,9 +44,13 @@ function readingOf(key: Key, { value, below, same, stocks, group, groups }: Coun
   return { name, now: say(now), among: amongOf(words, below[place]!, same[place]!, stocks), later: laterOf(like), cases: like.cases };
 }
 
-/** Null when nothing was counted, as in older packs, and for a stock of which nothing is known today. */
+/**
+ * Null until one of the eight is clear for this stock (`clearOf`), and when nothing was counted. Then all eight are there and
+ * not the clear ones alone: that one is clear after a correction for eight looks, and the seven that found nothing are part of
+ * what was found.
+ */
 export function numbersOf({ numbers }: Pick<FilesPack, "numbers">, place: number): Reading[] | null {
   if (!numbers || place < 0 || place >= numbers.readings[KEYS[0]].value.length) return null;
-  const all = KEYS.map((key) => readingOf(key, numbers.readings[key], place));
-  return all.some((r) => r.now !== null) ? all : null;
+  const isClear = ({ value, group, groups }: Counted) => value[place] !== null && groups[group[place]!].clear !== null;
+  return KEYS.some((key) => isClear(numbers.readings[key])) ? KEYS.map((key) => readingOf(key, numbers.readings[key], place)) : null;
 }

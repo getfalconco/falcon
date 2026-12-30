@@ -62,8 +62,8 @@ export type Prices = {
   moves: (Move | null)[];
   /** Kinds of events it had, for what came after such events (../after). */
   after: { cik: string; kinds: ReturnType<typeof kindsOf> };
-  /** "The numbers". Null when the pack was made without them, and for a stock of which none is known today. */
-  numbers: Reading[] | null;
+  /** "The numbers". Only there once one of them is clear (../numbers/read.ts). */
+  numbers?: Reading[];
 };
 /** For the parts that come later. It stays on the server: it has the prices. */
 export type Later = { pack: FilesPack; place: number; f: Financials | null };
@@ -125,13 +125,14 @@ export async function loadCompany({ ticker, today, prices, query, pack, financia
 
   const priced = (): { shown: Prices; facts: ReturnType<typeof pricedFacts> | undefined } => {
     const closes = own && closesOf(own, place);
+    const numbers = own && numbersOf(own, place);
     return {
       shown: {
         last: closes && lastCloseOf(closes, own!.days[own!.days.length - 1]),
         chart: closes && closes.days.length > 1 ? { ...closes, marks: marksOf(own!, place, closes, f) } : null,
         moves: own ? releases.map((r) => moveAfter(own, place, r.at)) : [],
         after: { cik, kinds: own ? kindsOf(own, place) : [] },
-        numbers: own && numbersOf(own, place),
+        ...(numbers && { numbers }),
       },
       facts: own ? pricedFacts(own, place, f, closes, releases) : undefined,
     };

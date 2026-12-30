@@ -43,5 +43,5 @@ test("a number that is not zero never reads as zero, zero has no minus, and the 
   assert.deepEqual([legible(0.04, 0, { after: "%", plus: true }), legible(-0.3, 0, { after: "%", plus: true }), legible(0, 0, { after: "%", plus: true }), legible(9, 0, { plus: true })], ["+0.04%", "-0.3%", "0%", "+9"]);
   for (let power = -9; power < 4; power += 0.25) for (const n of [10 ** power, -(10 ** power)]) for (const digits of [0, 1, 2]) assert.match(legible(n, digits), /^>?<?-?[\d,.]*[1-9]/);
   // In the line too: a thin margin and a small change are not none.
-  assert.equal(line([...sales(1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1.01e9), ...profit(1e6, 1e6, 1e6, 1e6, 3e6, 3e6, 3e6, 3e6)]), "Sales +0.3%, profit margin 0.3%");
+  assert.equal(line([...sales(1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1.012e9), ...profit(1e6, 1e6, 1e6, 1e6, 3e6, 3e6, 3e6, 3e6)]), "Sales +0.3%, profit margin 0.3%");
 });

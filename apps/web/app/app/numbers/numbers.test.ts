@@ -316,6 +316,10 @@ test("the words of the page", () => {
   assert.deepEqual(officers.among, { at: 0, words: "same as 80 of 100" });
   assert.deepEqual(lowest.among, { at: 0, words: "lower than 99 of 100" }, "it is one of the 100");
   assert.equal(numbersOf({ numbers: counted }, 1), null, "nothing is known of it today");
+  // Hidden for each stock until one of its own eight is clear, whatever is clear for others.
+  const unclear = (keep: number) => ({ ...counted, readings: Object.fromEntries(Object.entries(counted.readings).map(([key, r]) => [key, { ...r, groups: r.groups.map((g, i) => ({ ...g, clear: i === keep ? g.clear : null })) }])) }) as NumbersFile;
+  const own = counted.readings.officers.group;
+  assert.deepEqual([numbersOf({ numbers: unclear(-1) }, 0), numbersOf({ numbers: unclear(own[0]!) }, 0)!.length], [null, 8]);
   for (const none of [numbersOf({ numbers: null }, 0), numbersOf({}, 0), numbersOf({ numbers: counted }, -1), numbersOf({ numbers: counted }, 3)]) assert.equal(none, null);
 });
 
@@ -344,8 +348,10 @@ test("a pack with the file has it, and one without, of another build or with a m
   assert.equal((await readPack(folder)).numbers, null);
   assert.equal(await buildNumbers(folder), SHORT.at(-1));
   const read = await readPack(folder);
-  assert.equal(numbersOf(read, 5)!.length, 8);
-  assert.equal(numbersOf(read, 0), null, "the fund is no stock");
+  const knownOf = (place: number) => KEYS.filter((key) => read.numbers!.readings[key].value[place] !== null).length;
+  assert.ok(knownOf(5) >= 7);
+  assert.equal(knownOf(0), 0, "the fund is no stock");
+  assert.equal(numbersOf(read, 5) === null, !KEYS.some((key) => read.numbers!.readings[key].groups[read.numbers!.readings[key].group[5] ?? -1]?.clear));
   const file = path.join(folder, NUMBERS);
   const good = await readFile(file, "utf8");
   await writeFile(file, good.replace(manifest.built, "2026-12-28T05:10:20.852Z"));

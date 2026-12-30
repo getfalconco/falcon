@@ -100,7 +100,7 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
   never show `fresh`, `news`, `price`, `price_source`, `rule`, `judged_as_of`,
   `also` or `reason`. Titles are fixed templates (`plain-words.ts`), no model.
 - "The numbers" of a company (`app/app/numbers`): eight readings, their place among all stocks and what came after readings like it, only inside
-  the key `prices`. The `daily` job counts them once for all stocks (`packages/data-jobs/src/numbers.ts`) into `numbers.json` beside the pack; a page
+  the key `prices`, and only on the page of a stock with at least one clear reading: then all eight, until then no key, no word. The `daily` job counts them once for all stocks (`packages/data-jobs/src/numbers.ts`) into `numbers.json` beside the pack; a page
   only reads it with `numbersOf`, never counts, and shows nothing while it is missing. `count.ts` says what a case is; the trades and the similar
   companies are those of the Workflows page. "ahead" or "behind" only by `clearOf`, corrected for all eight: never call anything else clear, also not
   by a second look at the same data. After a change of a reading run `research/numbers/check.mts` again. A reading nobody can know is null, never zero.
