@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ComponentType } from "react";
 import { useAccount } from "./SignOut";
-import { ASKED, onOpen, type Start } from "./first/open";
+import { ASKED } from "./first/open";
 
 /** Kept in the browser. Another device shows it again, but only in an account's first days. */
 const SEEN = "falcon.welcome";
@@ -25,26 +25,23 @@ function wereAsked() {
   return true;
 }
 
-type Props = { start: Start; onDone: () => void };
-
 /**
  * The first visit, over any page of the app: the first questions (first/Questions.tsx). Closed in any way, also with
- * Escape, they do not come back by themselves. Whoever wants them again opens them from the empty Portfolio page or from
- * the account page. Their code is loaded only when they open.
+ * Escape, they do not come back by themselves. Whoever wants them again opens them from the account page. Their code is
+ * loaded only when they open.
  */
 export default function Welcome() {
   const { isNew } = useAccount();
-  const [start, setStart] = useState<Start | null>(null);
-  const [Questions, setQuestions] = useState<ComponentType<Props> | null>(null);
+  const [open, setOpen] = useState(false);
+  const [Questions, setQuestions] = useState<ComponentType<{ onDone: () => void }> | null>(null);
   useEffect(() => {
-    if (wereAsked() || (isNew && !wasSeen())) setStart("begin");
+    if (wereAsked() || (isNew && !wasSeen())) setOpen(true);
   }, [isNew]);
-  useEffect(() => onOpen(setStart), []);
   useEffect(() => {
     // Without the code there are no questions, and the page is there as it is.
-    if (start) import("./first/Questions").then((part) => setQuestions(() => part.default), () => setStart(null));
-  }, [start]);
-  if (!start || !Questions) return null;
+    if (open) import("./first/Questions").then((part) => setQuestions(() => part.default), () => setOpen(false));
+  }, [open]);
+  if (!open || !Questions) return null;
   const done = () => {
     seen = true;
     try {
@@ -52,7 +49,7 @@ export default function Welcome() {
     } catch {
       // Then it comes again on the next visit.
     }
-    setStart(null);
+    setOpen(false);
   };
-  return <Questions start={start} onDone={done} />;
+  return <Questions onDone={done} />;
 }

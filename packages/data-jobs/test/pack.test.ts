@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { outside, eventsOf, layOut, nextDay, typesOf, typicalDollars, BOXES, type PriceRow } from "../src/pack.ts";
+import { outside, eventsOf, insiderFile, layOut, nextDay, typesOf, typicalDollars, BOXES, type PriceRow } from "../src/pack.ts";
 import { filersIn, filingsIn, knownUntil } from "../src/sec-list.ts";
 
 const co = (cik: number, ticker: string) => ({ cik, ticker, name: ticker, sector: null, benchmark: false });
@@ -84,4 +84,13 @@ test("prices from outside the table fill only the days it does not have, and onl
   assert.deepEqual(got.map((r) => [r.cik, r.date, r.close, r.break ?? false]), [[1, "2026-11-06", 49, false], [3, "2025-01-10", 5, true]]);
   // BNY Mellon's days from before it took its ticker: the table's rows of the fund that had it are out by then.
   assert.equal(outside([row(1390777, "2026-05-20", 130)], [row(1390777, "2026-05-21", 131)], new Set([1390777]), "2026-12-24").length, 1);
+});
+
+test("insider trades name nobody: people are numbered, and a company nobody reported for has no beginning", () => {
+  const row = (cik: number, day: string, person: string, value = 10.4) => ({ cik, day, side: 1 as const, value, role: "CFO" as const, planned: false, accession: `${cik}${day}${person}`, person });
+  const companies = [5, 6, 7].map((cik) => ({ cik, first: 0 })) as unknown as Parameters<typeof insiderFile>[1];
+  const file = insiderFile([row(6, "2026-08-06", "9001"), row(5, "2026-08-05", "9002"), row(5, "2026-08-07", "9001"), row(5, "2026-08-07", "9003", 0.2)], companies, [0], "2026-08-07", new Map([[5, "2026-08-04"], [6, "2026-08-06"]]));
+  assert.deepEqual([file.company, file.person], [[0, 1, 0], [0, 1, 1]]);
+  assert.deepEqual(file.since, [Date.parse("2026-08-05T02:00:00Z") / 1000, Date.parse("2026-08-07T02:00:00Z") / 1000, null]);
+  assert.doesNotMatch(JSON.stringify({ ...file, accession: [] }), /900/);
 });

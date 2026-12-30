@@ -42,9 +42,3 @@ export function* looking(flow: Flow, pack: Pack): Generator<void, Look> {
 }
 
 export const lookBack = (person: string, flow: Flow, pack: RealPack): Promise<Look> => countOnce(person, "look", flow, pack, () => looking(flow, pack));
-
-/** The newest event that came to an action of this workflow, whoever built it. */
-export const lastTime = (person: string, flow: Flow, pack: RealPack): Promise<Last | null> =>
-  countOnce(person, "last", flow, pack, function* () {
-    return lastOf((yield* counting(flow, pack, ONE)).run);
-  });

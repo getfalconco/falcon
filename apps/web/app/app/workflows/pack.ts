@@ -36,6 +36,8 @@ export type About = {
   value?: number;
   role?: Role;
   planned?: boolean;
+  /** Only tells which reports are about the same person. */
+  person?: number;
 };
 
 export type Pack = {
@@ -82,6 +84,8 @@ export type Pack = {
   periods?: Periods;
   /** The last day all reports are known of, where that is before the last of the prices. */
   reportsThrough?: string;
+  /** By company: when the first report of its people was known, of any kind, or null when there never was one. Before it nobody knows if they report. */
+  reportedSince?: readonly (number | null)[];
   /** By company: how it left the market, or null. Only what is sure; a stock that is only halted has not left. */
   ended?: readonly (Ended | null)[];
 };

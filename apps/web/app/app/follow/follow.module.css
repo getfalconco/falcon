@@ -1,4 +1,4 @@
-/* The Follow button, wherever it stands, and the list of followed companies on the Portfolio page. The button's look is .filter in portfolio.module.css. */
+/* The Follow button, wherever it stands. The button's look is .filter in portfolio.module.css. */
 .follow {
   display: inline-flex;
   flex-wrap: wrap;
@@ -50,66 +50,4 @@
 .atEnd {
   flex-direction: row-reverse;
   text-align: right;
-}
-
-/* The list */
-.followed td:last-child {
-  width: 1%;
-}
-
-.followed .follow {
-  position: relative;
-  flex-flow: column nowrap;
-  align-items: flex-start;
-  gap: 0;
-  width: 96px;
-  white-space: normal;
-}
-
-.followed tr > .event {
-  width: 42%;
-  max-width: 0;
-  padding-right: 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.when {
-  display: inline-block;
-  min-width: 60px;
-  margin-right: 10px;
-}
-
-.left {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  max-width: 100%;
-  font-weight: 500;
-}
-
-.followed tbody tr:has(.left) {
-  cursor: inherit;
-}
-
-.all {
-  margin: 8px 0 0 -13px;
-  cursor: var(--cursor-pointing-hand);
-}
-
-@media (max-width: 640px) {
-  .page .followed thead th:first-child,
-  .followed table thead th:first-child {
-    width: auto;
-  }
-
-  .followed table thead th:last-child {
-    width: 104px;
-  }
-
-  .left {
-    align-items: flex-start;
-    gap: 10px;
-    white-space: normal;
-  }
 }

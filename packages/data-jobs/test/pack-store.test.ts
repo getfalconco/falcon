@@ -123,6 +123,24 @@ test("a kind that is behind: the pack is published, the run counts as failed, an
   assert.equal((await runs()).at(-1)!.status, "ok");
 });
 
+test("the numbers of all stocks are counted from the finished pack; when they fail, the pack goes out all the same and the run says so", async () => {
+  const { d, runs, packs, owner } = await setUp();
+  let fail = true;
+  d.pack!.numbers = async (dir) => {
+    assert.match(fs.readFileSync(path.join(dir, "pack.json"), "utf8"), /^pack\.json 2026/);
+    if (fail) throw new Error("too few days");
+    fs.writeFileSync(path.join(dir, "numbers.json"), "{}");
+    return DAY;
+  };
+  await runPack(d);
+  assert.deepEqual([(await runs()).map((r) => [r.status, r.error]), (await packs()).length], [[["failed", "numbers is missing; numbers: too few days"]], 1]);
+  fail = false;
+  await runPack(d);
+  assert.equal((await runs()).at(-1)!.status, "ok");
+  assert.deepEqual((await packs()).at(-1)!.files.map((f: { name: string }) => f.name), ["pack.json", "prices.bin", "numbers.json"]);
+  assert.equal((await owner(`select through->>'numbers' as n from falcon.packs order by built desc limit 1`))[0]!.n, DAY);
+});
+
 test("a build that fails publishes nothing, but what was read stays; after eight tries it rests until the next day", async () => {
   const { t, d, s, runs, packs } = await setUp();
   t.fail = "the table did not answer";

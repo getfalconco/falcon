@@ -14,7 +14,7 @@ import { Stop, dayIndex, get, getBytes, why } from "./sec-list.ts";
 
 export const ROLES = ["CEO", "CFO", "Officer", "Director", "10% owner"] as const;
 export type Role = (typeof ROLES)[number];
-export type Insider = { cik: number; day: string; side: 0 | 1; value: number; role: Role; planned: boolean; accession: string };
+export type Insider = { cik: number; day: string; side: 0 | 1; value: number; role: Role; planned: boolean; accession: string; /** Who it is about, by SEC's number: the same one for all filings of a person. */ person: string };
 type Row = Record<string, string>;
 export type Tables = { submissions: readonly Row[]; owners: readonly Row[]; trades: readonly Row[] };
 
@@ -74,21 +74,30 @@ export function roleOf(relationship: string, title: string): Role | null {
 /**
  * One row per filing and side. Left out, and counted: corrections (4/A, what the public first read stays), yearly
  * Form 5, reports over 30 days late, other papers than the share, and a price that is missing or far from the market.
- * `close` is the share's printed close on a day, `usual` the dollars usually traded a day, null when not known. Pure.
+ * `close` is the share's printed close on a day, `usual` the dollars usually traded a day, null when not known.
+ * `since` is the day of a company's first filing of any kind: before it nobody knows if its people report at all. Pure.
  */
-export function insidersIn(tables: Iterable<Tables>, ciks: ReadonlySet<number>, close: (cik: number, day: string) => number | null, usual: (cik: number, day: string) => number | null = () => null): { rows: Insider[]; out: Record<string, number> } {
+export function insidersIn(tables: Iterable<Tables>, ciks: ReadonlySet<number>, close: (cik: number, day: string) => number | null, usual: (cik: number, day: string) => number | null = () => null): { rows: Insider[]; out: Record<string, number>; since: Map<number, string> } {
   const out: Record<string, number> = {};
   const skip = (why: string) => void (out[why] = (out[why] ?? 0) + 1);
   const sums = new Map<string, Insider>();
   /** Holders that act together often file the same trade each. For a small trade only the same shares left over give it away: directors do buy equal lots. */
   const told = new Map<string, string>();
+  const since = new Map<number, string>();
   for (const { submissions, owners, trades } of tables) {
     const filing = new Map(submissions.map((s) => [s.ACCESSION_NUMBER!, s]));
+    for (const s of submissions) {
+      const [cik, day] = [Number(s.ISSUERCIK), iso(s.FILING_DATE!)];
+      if (ciks.has(cik) && !(since.get(cik)! <= day)) since.set(cik, day);
+    }
     const roles = new Map<string, Role>();
+    const people = new Map<string, string>();
     for (const o of owners) {
       const role = roleOf(o.RPTOWNER_RELATIONSHIP ?? "", o.RPTOWNER_TITLE ?? "");
       const known = roles.get(o.ACCESSION_NUMBER!);
-      if (role && (!known || ROLES.indexOf(role) < ROLES.indexOf(known))) roles.set(o.ACCESSION_NUMBER!, role);
+      if (!role || (known && ROLES.indexOf(role) >= ROLES.indexOf(known))) continue;
+      roles.set(o.ACCESSION_NUMBER!, role);
+      people.set(o.ACCESSION_NUMBER!, o.RPTOWNERCIK ? String(Number(o.RPTOWNERCIK)) : o.ACCESSION_NUMBER!);
     }
     const own = trades.flatMap((t) => {
       const f = filing.get(t.ACCESSION_NUMBER!);
@@ -119,7 +128,7 @@ export function insidersIn(tables: Iterable<Tables>, ciks: ReadonlySet<number>, 
         const key = `${accession} ${side}`;
         const sum = sums.get(key);
         if (sum) sum.value += shares * price;
-        else sums.set(key, { cik, day, side, value: shares * price, role, planned: /^(?:1|true)$/i.test(f.AFF10B5ONE ?? ""), accession });
+        else sums.set(key, { cik, day, side, value: shares * price, role, planned: /^(?:1|true)$/i.test(f.AFF10B5ONE ?? ""), accession, person: people.get(accession)! });
       }
     }
   }
@@ -140,7 +149,7 @@ export function insidersIn(tables: Iterable<Tables>, ciks: ReadonlySet<number>, 
     skip("filings far above what is traded");
     return false;
   });
-  return { rows, out };
+  return { rows, out, since };
 }
 
 export const knownAt = (day: string) => nyInstant(day, 22 * 60) / 1000;
@@ -204,13 +213,23 @@ export function filingTables(text: string, accession: string, day: string): Tabl
   const id = { ACCESSION_NUMBER: accession };
   return {
     submissions: [{ ...id, FILING_DATE: bulkDate(day), DOCUMENT_TYPE: inside(xml, "documentType"), ISSUERCIK: inside(xml, "issuerCik"), AFF10B5ONE: inside(xml, "aff10b5One") }],
-    owners: all(xml, "reportingOwner").map((o) => ({ ...id, RPTOWNER_RELATIONSHIP: RELATIONS.filter(([tag]) => /^(?:1|true)$/i.test(inside(o, tag))).map(([, name]) => name).join(","), RPTOWNER_TITLE: inside(o, "officerTitle") })),
+    owners: all(xml, "reportingOwner").map((o) => ({ ...id, RPTOWNERCIK: inside(o, "rptOwnerCik"), RPTOWNER_RELATIONSHIP: RELATIONS.filter(([tag]) => /^(?:1|true)$/i.test(inside(o, tag))).map(([, name]) => name).join(","), RPTOWNER_TITLE: inside(o, "officerTitle") })),
     trades: all(xml, "nonDerivativeTransaction").flatMap((t) => {
       const code = inside(t, "transactionCode");
       if (code !== "P" && code !== "S") return [];
       return [{ ...id, SECURITY_TITLE: inside(t, "securityTitle"), TRANS_DATE: bulkDate(inside(t, "transactionDate")), TRANS_CODE: code, EQUITY_SWAP_INVOLVED: inside(t, "equitySwapInvolved"), TRANS_SHARES: inside(t, "transactionShares"), TRANS_PRICEPERSHARE: inside(t, "transactionPricePerShare"), TRANS_ACQUIRED_DISP_CD: inside(t, "transactionAcquiredDisposedCode"), SHRS_OWND_FOLWNG_TRANS: inside(t, "sharesOwnedFollowingTransaction") }];
     }),
   };
+}
+
+/**
+ * Forms read before the owner's number was kept have it in the day's list, which names the company and its people. Of
+ * the few with several people nobody knows which one has which role: they count as the first of them. Pure.
+ */
+export function withOwners(t: Tables, listed: readonly number[]): Tables {
+  if (t.owners.every((o) => o.RPTOWNERCIK)) return t;
+  const [person] = listed.filter((c) => c !== Number(t.submissions[0]?.ISSUERCIK));
+  return { ...t, owners: t.owners.map((o) => (o.RPTOWNERCIK || person === undefined ? o : { ...o, RPTOWNERCIK: String(person) })) };
 }
 
 /** The Form 4 filings of a day's index: accession, and the numbers of the company and the people it is listed under. Pure. */
@@ -312,5 +331,5 @@ export async function readSingles(dir: string, after: string, to: string, ciks: 
   const wanted = days.filter((day) => day <= through).flatMap((day) => forms(day).map((f) => known.get(f.accession)!));
   const empty = wanted.filter((s) => !s.tables).length;
   if (empty) log(`insider: ${empty} filings hold no form that can be read`);
-  return { tables: wanted.flatMap((s) => (s.tables ? [s.tables] : [])), through, problem };
+  return { tables: wanted.flatMap((s) => (s.tables ? [withOwners(s.tables, lists[s.day]?.[s.accession] ?? [])] : [])), through, problem };
 }

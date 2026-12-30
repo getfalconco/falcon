@@ -6,7 +6,6 @@ import MessageCircleIcon from "@hugeicons/core-free-icons/MessageCircleIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Logo from "../../components/Logo";
-import { ASK_ANALYST } from "../ask-analyst";
 import { useEscape } from "../useEscape";
 import styles from "./analyst.module.css";
 import { ANSWER, APPROVAL, FIRST_MESSAGES, QUESTION, REPLY, STARTED, SUGGESTION, TASK, type Message } from "./samples";
@@ -96,11 +95,6 @@ export default function Chat() {
     toNewest();
     setOpen(true);
   };
-  // An "Ask Analyst" on the page.
-  useEffect(() => {
-    window.addEventListener(ASK_ANALYST, show);
-    return () => window.removeEventListener(ASK_ANALYST, show);
-  });
   const close = () => sheet.current!.close();
   /** The buttons of a card go away with the press, and must not take the focus with them. */
   const keepFocus = () => talk.current!.focus({ preventScroll: true });

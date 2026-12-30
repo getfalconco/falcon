@@ -22,7 +22,7 @@ import { supabaseStore, type RawStore } from "./raw.ts";
 
 export const BUCKET = "workflow-packs";
 /** The files of a pack. pack.json names the build. */
-const FILES = ["pack.json", "prices.bin", "events.json", "judged.json", "insider.json", "upcoming.json", "buyback.json", "balance.json", "financials.bin", "splits.json", "PACK.md"];
+const FILES = ["pack.json", "prices.bin", "events.json", "judged.json", "insider.json", "upcoming.json", "buyback.json", "balance.json", "financials.bin", "numbers.json", "splits.json", "PACK.md"];
 /** A page that did not ask for so long gets the next pack instead. */
 const LINK_DAYS = 30;
 const KEEP_PACKS = 2;
