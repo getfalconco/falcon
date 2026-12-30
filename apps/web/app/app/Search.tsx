@@ -168,8 +168,8 @@ export default function Search({ onChoose }: { onChoose?: (company: Found) => vo
         {companies.map((c, i) => (
           <div key={c.cik} role="row" className={css.row} data-active={i === active || undefined} onPointerMove={() => (setActive(i), setOnFollow(false))}>
             <div id={`${id}${i}`} role="gridcell" aria-selected={i === active && !onFollow} className={css.company} onClick={() => go(c)}>
-              <span className={css.ticker}>{c.ticker}</span>
               <span className={css.name}>{c.name}</span>
+              <span className={shared.tickerText}>{c.ticker}</span>
               {c.sector && <span className={css.sector}>{c.sector}</span>}
             </div>
             {known && (

@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Logo from "../../components/Logo";
 import { useEscape } from "../useEscape";
+import shared from "../portfolio.module.css";
 import styles from "./analyst.module.css";
 import { ANSWER, APPROVAL, FIRST_MESSAGES, QUESTION, REPLY, STARTED, SUGGESTION, TASK, type Message } from "./samples";
 
@@ -44,8 +45,10 @@ function Approval({ answer, onAnswer }: { answer: string | null; onAnswer: (answ
   return (
     <div className={styles.card}>
       <p className={styles.cardHead}>
-        <span className={styles.ticker}>{APPROVAL.ticker}</span>
-        {APPROVAL.title}
+        <span>
+          {APPROVAL.title}
+          <span className={shared.tickerText}>{APPROVAL.ticker}</span>
+        </span>
       </p>
       <dl className={styles.change}>
         <dt>From</dt>

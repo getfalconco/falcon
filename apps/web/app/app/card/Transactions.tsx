@@ -11,6 +11,7 @@ import overview from "../overview.module.css";
 import { direction, fullDate, money } from "../portfolio";
 import Pages from "./Pages";
 import SortBy from "./SortBy";
+import shared from "../portfolio.module.css";
 import css from "./card.module.css";
 import { SORTS, entriesOf, sorted, whenOf, type Entry, type Sort } from "./entries";
 
@@ -47,7 +48,7 @@ function Ticket({ entry, today, onOpen }: { entry: Entry; today: string; onOpen:
           <span className={css.name} title={name}>
             {name}
           </span>
-          <span className={css.ticker}>{ticker}</span>
+          <span className={`${shared.tickerText} ${css.beside}`}>{ticker}</span>
           {result && <span className={`${css.profit} ${overview[direction(result)]}`}>{result}</span>}
           {amount !== undefined && <span className={css.chip}>{amount === null ? "Not known" : money(amount, { decimals: 0 })}</span>}
         </span>

@@ -328,13 +328,6 @@
   white-space: nowrap;
 }
 
-.ticker {
-  flex: none;
-  margin-left: 7px;
-  color: var(--label);
-  font-size: 14px;
-}
-
 .short,
 .chip {
   flex: none;
@@ -489,7 +482,7 @@
   color: var(--gain);
 }
 
-.ticket .ticker {
+.ticket .beside {
   flex: 1;
   margin: 0;
 }

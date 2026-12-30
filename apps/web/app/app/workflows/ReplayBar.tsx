@@ -73,8 +73,8 @@ export default function ReplayBar({ run, replay: { way, shown }, names, onPlay, 
         </button>
       </div>
       <p className={styles.replayEvent}>
-        <span className={`${shared.ticker} ${shared.flat}`}>{event.ticker}</span>
         <strong>{company}</strong>
+        <span className={shared.tickerText}>{event.ticker}</span>
       </p>
       <p>{event.text}</p>
       {event.url && (
