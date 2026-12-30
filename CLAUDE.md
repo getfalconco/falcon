@@ -107,7 +107,7 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
 - The company page (`app/app/company`): `load.ts` makes all data of it, components only draw. What is worked out from prices is one key, `prices`,
   read only with `maySeePrices`: for anybody else there is no key, no number and no word of it (`company.test.ts` looks at the whole page). A new
   part from prices goes into that key; the Falcon Forecast is the key `forecast` (`app/app/forecast/types.ts`), only a locked one, in the shares of today.
-  The order: head with two numbers, one chart (`Simple.tsx`, `Technical.tsx`), the forecast's table, four questions (`questions.tsx`), and everything
+  The order: head with two numbers, one chart (`Simple.tsx`, `Technical.tsx`), the forecast's table, four questions (`questions.tsx`), "The numbers", and everything
   else behind "All events and figures" (`Fold.tsx`, `Everything.tsx`), which comes after the page and which `?events=all`, `?page=` and the ids in `PARTS` open.
   The candles are read for one stock when the technical chart opens (`candles/route.ts`, 404 without `maySeePrices`) and brought to today's shares by the
   pack's splits (`daily.ts`, with the averages and Wilder's RSI): no line may begin in the middle of the chart. No sentence there explains the page.
@@ -131,6 +131,11 @@ pnpm -s collect news --symbols AAPL --env-file apps/web/.env.local > news.ndjson
 - Projections: the `daily` job locks them once a week for all stocks (`packages/data-jobs/src/projection-locks.ts`), both versions, and
   measures them after 63 and 252 sessions. Pages show only what is locked, through `app/app/projection/read.ts`, which also has the switch
   (`SHOWN`); never one counted now, never a change of a lock, never a missed week made up for. `/projection` is the record.
+- The Falcon Forecast: `packages/data-jobs/src/price-forecast.ts` calculates it with the weights of `data/price-forecast.params.json`, the `daily` job
+  locks it once a week for all stocks (`price-forecast-locks.ts`) and measures it after 63 and 252 sessions. Pages show only what is locked, through
+  `app/app/forecast/read.ts`, and only to whom `maySeeForecast` lets in: never one counted now, never a change of a lock. The weights stay as they were
+  fitted, and the final test is never run a second time (`research/forecast/PLAN.md`, `REPORT.md`): it found the forecast no better than the last close.
+  A new way of calculating gets a name and a version of its own and is locked beside this one.
 - Followed companies (`app/app/follow`, table `demo_follows`): by SEC's number, never by ticker, 100 at most, which the
   database counts. `<Follow>` is the one button; it needs `known` from `myFollows()`, which is null while the table is not
   there: then nothing about following is shown. "Mine" on the Events page is what is followed and what `myHeldCiks` says.
