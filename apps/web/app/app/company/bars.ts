@@ -31,6 +31,12 @@ export function squaresOf<T>(all: readonly T[], place: (one: T) => Point, apart:
   return squares;
 }
 
+/** The lowest of the days that something so wide covers when it stands in the middle of day `i`. `slot`: how wide a day is. */
+export const lowUnder = (lows: readonly number[], i: number, wide: number, slot: number) => {
+  const beside = Math.max(0, Math.ceil((wide / slot - 1) / 2));
+  return Math.min(...lows.slice(Math.max(0, i - beside), i + beside + 1));
+};
+
 export type Bars = { /** From the top, in percent of the height. */ zero: number; levels: { at: number; value: number }[]; bars: ({ top: number; height: number; below: boolean } | null)[] };
 /** Bars from zero up, or down for less than zero. Null when nothing is known. */
 export function barsOf(values: (number | null)[]): Bars | null {

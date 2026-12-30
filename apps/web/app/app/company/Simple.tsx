@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { secPage } from "../events/types";
 import { direction, fullDate, percent, shortDate } from "../portfolio";
 import shared from "../portfolio.module.css";
@@ -58,14 +58,14 @@ export function Dates({ days, width, children }: { days: string[]; width: number
   );
 }
 
-/** What happened on one day. */
-function Day({ filed, trades, day }: Shown & { day: string }) {
+/** What happened on one day. `old`: long before the last day of the chart, so with its year. */
+function Day({ filed, trades, day, old }: Shown & { day: string; old: boolean }) {
   const next = filed.find((f) => f.next)?.next;
   const move = next && percent(next.move, { plus: true, decimals: 1 });
   return (
     <>
       <p>
-        <span>{shortDate(day)}</span>
+        <span>{(old ? fullDate : shortDate)(day)}</span>
         {move && (
           <b className={shared[direction(move)]}>
             {move} {next.sameDay ? "that day" : "next day"}
@@ -98,13 +98,17 @@ function Day({ filed, trades, day }: Shown & { day: string }) {
 }
 
 /** What happened on the days of a square, on a stem that stands on it. */
-function Card({ of, left, top, onClose }: { of: (Shown & { day: string })[]; left: number; top: number; onClose: () => void }) {
+function Card({ of, left, top, last, onClose }: { of: (Shown & { day: string })[]; left: number; top: number; last: string; onClose: () => void }) {
+  const card = useRef<HTMLDivElement>(null);
+  /** Higher than the chart: it scrolls, and its button stays in sight. */
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => setLong(card.current!.scrollHeight > card.current!.clientHeight));
   return (
     <>
       <span className={styles.stem} style={{ left: `${left}%`, height: Math.max(0, top - 14) }} />
-      <div className={styles.card} style={{ left: `${left}%` }} data-side={left > 34 ? "left" : "right"} role="group" aria-label={of.map((m) => fullDate(m.day)).join(", ")}>
+      <div ref={card} className={styles.card} data-long={long || undefined} style={{ left: `${left}%` }} data-side={left > 34 ? "left" : "right"} role="group" aria-label={of.map((m) => fullDate(m.day)).join(", ")}>
         {of.map((m) => (
-          <Day key={m.day} {...m} />
+          <Day key={m.day} {...m} old={Date.parse(last) - Date.parse(m.day) > 330 * 86_400_000} />
         ))}
         <button type="button" className={styles.close} onClick={onClose}>
           Close
@@ -173,11 +177,15 @@ export default function Simple({ days, closes, cuts, name, ahead, first, marks }
     const near = squares.toSorted((a, b) => away(a) - away(b))[0];
     if (near && away(near) <= REACH) choose(near);
   };
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+  /** Whoever was in the card is on its square again. */
+  const close = () => {
+    drawing.current!.querySelector<HTMLElement>("[data-at][aria-expanded=true]")?.focus();
+    setOpen(null);
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || open === null) return;
     e.stopPropagation();
-    e.currentTarget.querySelector<HTMLElement>("[data-at][aria-expanded=true]")?.focus();
-    setOpen(null);
+    close();
   };
 
   const way = ahead && tone(ahead.mid, now);
@@ -192,7 +200,7 @@ export default function Simple({ days, closes, cuts, name, ahead, first, marks }
             {ahead && (
               <>
                 <path className={styles.sides} d={`M${NOW * 10} ${y(now)}L1000 ${y(ahead.low)}M${NOW * 10} ${y(now)}L1000 ${y(ahead.high)}`} />
-                <path className={styles.way} data-way={way} d={`M${NOW * 10} ${y(now)}L1000 ${y(ahead.mid)}`} />
+                <path className={styles.way} data-way={way} d={`M${NOW * 10} ${y(now)}L${SOON * 10} ${y(ahead.months3)}L1000 ${y(ahead.mid)}`} />
               </>
             )}
             <path className={styles.line} d={line} />
@@ -206,7 +214,7 @@ export default function Simple({ days, closes, cuts, name, ahead, first, marks }
                 </button>
                 {isOpen(s) && (
                   <div onClick={(e) => e.stopPropagation()}>
-                    <Card of={s.of} left={left} top={s.y} onClose={() => setOpen(null)} />
+                    <Card of={s.of} left={left} top={s.y} last={days[last]} onClose={close} />
                   </div>
                 )}
               </Fragment>
@@ -237,11 +245,11 @@ export const Levels = ({ at, height }: { at: { top: number; text: string }[]; he
 
 /** So high are the words of the forecast, in pixels, and so far they stand from their points. */
 const [AIM, SIDE, OVER, UNDER] = [24, 20, 38, 14];
-/** From the top, in pixels, where the three numbers at the right edge stand: none on another one, however near the prices are. */
-export function placesOf(low: number, mid: number, high: number) {
+/** From the top, in pixels, where the three numbers at the right edge stand: none on another one, however near the prices are. `falls`: the line comes to its end from above. */
+export function placesOf(low: number, mid: number, high: number, falls = false) {
   const sideOver = Math.max(0, high - SIDE - 4);
-  // Above its square, or below it when High has that place.
-  const over = mid - OVER >= sideOver + SIDE;
+  // Above its square, or below it when the line or High has that place.
+  const over = mid - OVER >= sideOver + SIDE && !(falls && mid + UNDER + AIM + SIDE <= HEIGHT);
   const aim = Math.min(over ? mid - OVER : mid + UNDER, HEIGHT - SIDE - AIM);
   return { high: Math.max(0, Math.min(sideOver, mid - UNDER - SIDE, aim - SIDE)), aim, low: Math.min(HEIGHT - SIDE, Math.max(low + 4, over ? mid + UNDER : aim + AIM)) };
 }
@@ -249,12 +257,13 @@ export function placesOf(low: number, mid: number, high: number) {
 function Labels({ ahead: { months3, low, mid, high, close }, y, now }: { ahead: Ahead; y: (n: number) => number; now: number }) {
   const way = tone(mid, now);
   const say = priceAt(close);
-  const at = placesOf(y(low), y(mid), Math.max(y(high), 0));
+  const at = placesOf(y(low), y(mid), Math.max(y(high), 0), mid < now);
   return (
     <>
       <span className={styles.point} data-size="aim" data-way={way} style={{ left: "100%", top: y(mid) }} />
-      <span className={styles.point} data-way={way} style={{ left: `${SOON}%`, top: y(now + (mid - now) / 4) }} />
-      <span className={styles.soon} data-over={mid < now || undefined} style={{ left: `${SOON}%`, top: y(now + (mid - now) / 4) }}>
+      <span className={styles.point} data-way={way} style={{ left: `${SOON}%`, top: y(months3) }} />
+      {/* On the side from which the line does not go on. */}
+      <span className={styles.soon} data-over={months3 > mid || undefined} style={{ left: `${SOON}%`, top: y(months3) }}>
         <b>{say(months3)}</b> in 3 months
       </span>
       <span className={styles.aim} data-way={way} style={{ top: at.aim }}>

@@ -19,7 +19,7 @@ import { loadCompany, loadMore, readShown, tickerIn, type CompanyData, type More
 import { marksOf, resultsText } from "./marks";
 import { closesOf, lastCloseOf, pricedFacts } from "./prices";
 import { FORECAST_TESTED, forecastFor, moveAfter, releasesOf } from "./results";
-import { squaresOf } from "./bars";
+import { lowUnder, squaresOf } from "./bars";
 import type { placesOf as Places } from "./Simple";
 import { positionsIn, reactsOf, tradesIn, yoursOf } from "./yours";
 
@@ -427,13 +427,33 @@ test("the locked forecast: only for results still to come, and only when it is w
 test("the three numbers at the right edge never stand on each other, however near or far the prices are", () => {
   const { placesOf } = require("./Simple") as { placesOf: typeof Places };
   for (let mid = 30; mid <= 350; mid += 5)
-    for (const [up, down] of [[0, 0], [2, 3], [25, 60], [400, 10], [10, 300]]) {
+    for (const [up, down, falls] of [[0, 0], [2, 3], [25, 60], [400, 10], [10, 300]].flatMap(([a, b]) => [[a, b, false], [a, b, true]] as const)) {
       const [high, low] = [Math.max(0, mid - up), Math.min(365, mid + down)];
-      const at = placesOf(low, mid, high);
+      const at = placesOf(low, mid, high, falls);
+      // A line that falls comes from above: its number then stands below, where there is room.
+      if (falls && mid < 300) assert.ok(at.aim > mid, `${high} ${mid} ${low}: ${JSON.stringify(at)}`);
       const all = [[at.high, 20], [at.aim, 24], [at.low, 20]].sort((a, b) => a[0] - b[0]);
       assert.ok(all[0][0] + all[0][1] <= all[1][0] && all[1][0] + all[1][1] <= all[2][0], `${high} ${mid} ${low}: ${JSON.stringify(at)}`);
       assert.ok(all[0][0] >= 0 && all[2][0] + all[2][1] <= 380, `${high} ${mid} ${low} leaves the chart: ${JSON.stringify(at)}`);
     }
+});
+
+test("the forecast after 3 months stands at its own price, also when the last close is not the one it started from", async () => {
+  const html = await render(await shownFor(true));
+  const [now, soon, aim] = html.match(/d="M680 ([\d.]+)L760 ([\d.]+)L1000 ([\d.]+)"/)!.slice(1).map(Number);
+  assert.ok(Math.abs((soon - now) / (aim - now) - (LOCKED.months3 - 53.31) / (LOCKED.mid - 53.31)) < 1e-6);
+});
+
+test("the small picture is left out when it would be empty", async () => {
+  const picture = async (insider: typeof records.insider) => /What do its people do\?<\/h2><p>[^<]*<\/p><svg/.test(await render(await shownFor(false, { pack: async () => sealed({ recordsOf: () => ({ ...NONE, insider }) }) })));
+  assert.deepEqual([await picture(records.insider), await picture(records.insider.slice(0, 1))], [true, false]);
+});
+
+test("a square under the candles is below all that it covers", () => {
+  const lows = [9, 7, 5, 8, 6, 9];
+  assert.equal(lowUnder(lows, 3, 14, 20), 8, "a day is wider than the square");
+  assert.equal(lowUnder(lows, 3, 14, 10), 5);
+  assert.deepEqual([lowUnder(lows, 0, 14, 10), lowUnder(lows, 5, 14, 2)], [7, 5], "at the edges");
 });
 
 test("no two squares lie on each other, however narrow the chart is, and no day of them is lost", () => {
