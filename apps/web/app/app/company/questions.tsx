@@ -38,7 +38,7 @@ const Named = ({ name: [month, year] }: { name: string[] }) => (
 /* ------------------------------------------------------------------ growing */
 
 /** The height of the bars, in pixels. */
-const BARS = 144;
+const BARS = 139;
 
 export function Growing({ figures, reach, today }: { figures: Figures | null; reach: CompanyData["reach"]; today: string }) {
   const answer = growthLine(figures, today);
@@ -46,8 +46,8 @@ export function Growing({ figures, reach, today }: { figures: Figures | null; re
   if (!figures || !drawn) return <Question title="Is it growing?" answer={answer} />;
   const { all, sales, loss, by, digits, unit, up, most } = drawn;
   const say = (n: number) => amount(n, figures.currency);
-  const [step, zero] = [170 / Math.max(all.length, 8), 2 + 36 * up];
-  const small = (of: "sales" | "profit", only: (n: number) => boolean) => all.map((c, i) => (c[of] !== null && only(c[of]!) ? box(i * step, zero - (Math.max(c[of]!, 0) / most) * 36, step * 0.7, Math.max(1, (Math.abs(c[of]!) / most) * 36)) : "")).join("");
+  const [step, zero] = [170 / Math.max(all.length, 8), 1 + 39 * up];
+  const small = (of: "sales" | "profit", only: (n: number) => boolean) => all.map((c, i) => (c[of] !== null && only(c[of]!) ? box(i * step, zero - (Math.max(c[of]!, 0) / most) * 39, step * 0.7, Math.max(1, (Math.abs(c[of]!) / most) * 39)) : "")).join("");
   const over = (n: number | null) => (Math.max(n ?? 0, 0) / most) * BARS;
   return (
     <Question title="Is it growing?" answer={answer} picture={<Picture soft={small("sales", (n) => n > 0)} ink={small("profit", (n) => n > 0)} down={small("profit", (n) => n < 0)} />} open>
@@ -131,7 +131,7 @@ export function Expensive({ valuation, reach }: { valuation: Valuation; reach: C
   const first = known.find((r) => typeof r.now === "number") ?? known[0];
   const x = (n: number) => (at(first, n) / 100) * 170;
   const picture = first && (
-    <Picture soft={box(0, 17, 170, 6)} ink={(typeof first.now === "number" ? box(x(first.now) - 7, 12, 14, 16) : "") + (first.sector ? box(x(first.sector.middle), 8, 2, 24) : "")} />
+    <Picture soft={box(0, 17, 170, 6)} ink={(typeof first.now === "number" ? box(x(first.now) - 7, 12, 14, 16) : "") + (first.sector ? box(x(first.sector.middle), 10, 2, 20) : "")} />
   );
   if (known.length === 0) return <Question title="Is it expensive?" answer={answer} />;
   return (
@@ -190,7 +190,7 @@ export function People({ ticker, records, shown }: { ticker: string; records: Co
   const bar = (n: number, y: number) => (n > 0 ? box(0, y, Math.max(3, (170 * n) / most), 11) : "");
   const some = shown.trades ? insider : insider.slice(0, FEW);
   return (
-    <Question title={title} answer={line} picture={<Picture up={bar(lately.bought.value, 6)} down={bar(lately.sold.value, 23)} />} open={shown.trades}>
+    <Question title={title} answer={line} picture={most > 0 && <Picture up={bar(lately.bought.value, 6)} down={bar(lately.sold.value, 23)} />} open={shown.trades}>
       <Table
         label="Insider trades"
         least={680}
