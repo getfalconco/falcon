@@ -6,7 +6,7 @@
  *   node --max-old-space-size=2500 --import tsx scripts/forecast/figures.ts --cache DIR --all DIR --out FILE
  *
  * `--cache`: the folder `balance` of the job `financials` (read only). `--all`: what all-facts.ts wrote. No balance sheets
- * are read: debt and cash are not needed.
+ * are read: debt and cash are not needed. So a fund with the industry code of something else (`isFund`) counts as that here.
  */
 
 import fs from "node:fs";

@@ -31,12 +31,15 @@ Shares are from the cover, of the day named there, else from the balance sheet, 
   31 December look the same. After a change of the fiscal year the odd months in between have no yearly row.
 - **Banks, brokers and insurers** (industry codes 6000 to 6411) have no revenue, gross profit, operating income, cash or
   debt; **funds** no revenue, gross profit or operating income. Left unknown, nothing similar is taken.
+- **What a fund is** (`isFund`, the one place; pages take `kind` from the file): industry code 6726; the words of a fund in its
+  statements (net investment income and the like) when its code is 6221, commodity trusts, or it has none, lending funds; with
+  any other code only when its balance sheet is one of net assets too. See "Funds, mended".
 - **Foreign companies** on forms 20-F and 40-F have yearly rows only, in the currency of their report. A second currency
   for the reader's convenience is left out. Their price in the US can be of a paper that stands for several shares.
 - **Several classes of shares:** unknown, for the cover can mean one of them only.
 - **A filing a thousand times too large** against two others of the same company is left out.
 - **Splits.** Figures stay as filed. `inSharesOf(row, day, company)` brings earnings per share and share counts to the
-  shares of another day with the splits of the pack; null when a split in between is not known.
+  shares of another day with the splits of the pack; null when a split in between is not known. See "Splits, mended".
 
 ## Which line is taken
 
@@ -185,6 +188,34 @@ are half-year reports, which only the workflow pack has.
 ```bash
 node --import tsx research/financials/debt.mts read <financials.bin> research/financials/draw-debt.json <pages>
 ```
+
+### Funds, mended (30 December 2026)
+
+Until then the words alone made a fund, and insurers use them as well. 99 of 5,528 companies stood as funds and are none: 83
+banks, brokers and insurers and 16 others. Of the 239 listed companies with these words, the industry code and the balance sheet
+part them without a rest: all 86 with code 6221 and 48 of 49 without a code end their balance sheet with net assets, and so
+do 4 trusts with the code of finance services and one lending fund with a real estate code. None of the other 99 does. Net
+assets alone say nothing: many British and Australian companies call their equity so.
+
+**Not whole until SEC's files are read once more.** What is kept of a filing with these words has no sales, gross profit or operating
+income, for a fund has none. For lenders that is right. For 34 listed companies that are neither (235 of their filings) these stay
+unknown until `figures/20*.ndjson` and `figures/singles.ndjson` are moved away and `financials` runs again, and then
+`financials-seed`.
+
+### Splits, mended (30 December 2026)
+
+- **A count from before a split in a report from after it** was always multiplied. Companies do both: some give the old count, some
+  the one in new shares. Now the count before it tells: of "unchanged" and "changed by the split" the one that is clearly
+  nearer (at most half as far, and within a change of one and a half times). Else null. Since July 2024 there were four such reports of
+  companies that file 10-Q and 10-K in new shares, a fifth is the last one of its company, and two in old ones.
+- **A split of the traded paper alone.** When a paper stands for more ordinary shares than before, the price jumps and the
+  reports count on as they did. Told by: as many shares after it as before (within 5%), and no earnings of an earlier period
+  told anew in other shares. After a reverse one nobody knows here how many papers there are: null. After one the other way
+  (a part of the company handed out) the count stands, but it is not compared with one from before.
+- **Earnings per share** are in the shares of the filing's day. Of 938 reports that tell a period anew around a split and can be
+  compared, 930 are as the days say, none was ahead of its split, and 8 had not gone along.
+- **A number brought over a split must be more than what is traded on a usual day** (`canBeAll`). After a reverse split some
+  companies issue many times what they had, and no report says so for weeks. Asked by the forecast and the page.
 
 ### Over all companies
 

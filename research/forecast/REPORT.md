@@ -100,3 +100,18 @@ node --max-old-space-size=2500 --import tsx scripts/forecast/figures.ts --cache 
 node --max-old-space-size=2500 --import tsx scripts/forecast/run.ts fit --figures FILE
 node --max-old-space-size=2500 --import tsx scripts/forecast/today.ts --pack DIR --figures FILE --out FILE
 ```
+
+## 8. Corrected afterwards, 30 December 2026
+
+After the final run and before the first forecast was locked, two faults were found in what goes into the forecast, not in how it is made. The method, the weights, the fitted numbers and the limits are the same, the study was not run again, and **no number above was changed or counted anew**.
+
+- **99 listed companies stood as funds and are none**, 83 of them banks and insurers, because insurers use the words of a fund's statements too. The table in section 6 counts them under "a fund". Rule and evidence: `research/financials/README.md`, "Funds, mended".
+- **The number of shares after a split.** A count that a report gave in the new shares already was taken over the split again; a split of the traded paper alone was not seen; and a number from before a reverse split stood although more shares than that were traded on a usual day. What cannot be settled is now "the number of shares is not known" ("Splits, mended").
+
+What it means for the results above:
+
+- **The fit.** The wrongly filed companies were left out of it. Counted by their reports of dollars with a profit per share up to November 2022: about 96 banks and insurers, next to some 690 that were in, and 16 others. So the two numbers for banks and insurers come from fewer companies, with hardly any large insurer. They were not fitted again. Splits had no part in the fit: none are known before July 2024.
+- **The test.** The same kinds are missing in it, about 87 banks and insurers and 17 others. What section 1 says of banks and insurers holds for those that were in it, mostly banks. Forecasts of insurers are untested.
+- **Low and High** come from the errors of the price part, which had wrong numbers of shares for some companies, nearly all very small, and no insurers of this kind.
+- **Today's stocks** (28 December 2026, the same prices and reports): 2,702 forecasts before, 2,766 after: 1,381 by profit, 927 by sales, 458 banks and insurers. The middles of the groups that these companies joined moved a little, and the forecasts of the others in them with it.
+- Of the 16 others, 12 wait for their sales until SEC's files are read once more: 8 have "figures are missing", 4 "no profit and hardly any sales".
