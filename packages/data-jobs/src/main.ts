@@ -142,9 +142,10 @@ async function main(): Promise<void> {
       const v = (await db.query(`select checked::float8 as checked, broken_at::float8 as broken from falcon.verify_locks()`))[0]!;
       const p = (await db.query(`select to_regclass('falcon.projections') is not null as there`))[0]!.there ? (await db.query(`select weeks::float8 as weeks, broken_at::float8 as broken from falcon.verify_projections()`))[0]! : null;
       const f = (await db.query(`select to_regclass('falcon.price_forecasts') is not null as there`))[0]!.there ? (await db.query(`select weeks::float8 as weeks, broken_at::float8 as broken from falcon.verify_price_forecasts()`))[0]! : null;
+      const a = (await db.query(`select to_regclass('falcon.ai_forecasts') is not null as there`))[0]!.there ? (await db.query(`select forecasts::float8 as n, broken_at::float8 as broken, falcon.ai_spent() as spent from falcon.verify_ai_forecasts()`))[0]! : null;
       const m = (await db.query(`select spent_usd::float8 as spent, limit_usd::float8 as cap from falcon.databento_month()`))[0]!;
       const kept = (x: typeof p) => (!x ? "no tables yet" : `${x.weeks} weeks, ${x.broken === null ? "as locked" : `CHANGED in lock ${x.broken}`}`);
-      return log(`locks: ${v.checked}, ${v.broken === null ? "chain intact" : `BROKEN at ${v.broken}`}; projections: ${kept(p)}; price forecasts: ${kept(f)}; Databento this month: $${m.spent.toFixed(2)} of $${m.cap.toFixed(2)}`);
+      return log(`locks: ${v.checked}, ${v.broken === null ? "chain intact" : `BROKEN at ${v.broken}`}; projections: ${kept(p)}; price forecasts: ${kept(f)}; AI forecasts: ${!a ? "no tables yet" : `${a.n}, ${a.broken === null ? "as locked" : `CHANGED in lock ${a.broken}`}, $${a.spent.toFixed(2)} this month`}; Databento this month: $${m.spent.toFixed(2)} of $${m.cap.toFixed(2)}`);
     }
     const storage = () => [need("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"), need("SUPABASE_SERVICE_ROLE_KEY")] as const;
     if (command === "pack-seed") {

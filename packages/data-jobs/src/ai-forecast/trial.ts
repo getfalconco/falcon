@@ -11,7 +11,7 @@ import path from "node:path";
 import { BudgetError, SpendGuard } from "@falcon/collectors";
 import { usualOf, worstOf, type Ask } from "./call.ts";
 import { makeForecast, tooOld, type Ready } from "./forecast.ts";
-import { hashOfRequest } from "./request.ts";
+import { hashOfRequest, requestOf } from "./request.ts";
 import type { Settings } from "./settings.ts";
 import type { Start } from "./start.ts";
 import { add, lines, type Row, type Store } from "./store.ts";
@@ -57,6 +57,8 @@ export async function runTrial(d: Deps, dir: string, runs = RUNS): Promise<Answe
     const old = tooOld(s.from.day, d.now());
     if (old) throw new Error(old);
     if (s.request.model !== d.settings.model) throw new Error(`the questions were frozen for ${s.request.model}, and the setting is ${d.settings.model}: do the dry run again`);
+    // The sources of an answer are looked up in the input, so the question has to be made of exactly this one.
+    if (hashOfRequest(requestOf(s.input, d.settings, true)) !== s.sha256) throw new Error(`the frozen question of ${s.from.ticker} was changed, or the words of the question were: do the dry run again`);
   }
   const file = path.join(dir, "answers.ndjson");
   const guard = new SpendGuard(d.maxUsd);

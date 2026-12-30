@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Db } from "../db.ts";
+import type { Place } from "../projection-locks.ts";
 import type { Said } from "./answer.ts";
 import type { Ledger, Tokens } from "./call.ts";
 import type { Before, Changed, Why } from "./due.ts";
@@ -44,6 +45,8 @@ export type Row = {
   cost_usd: number;
   /** Word for word. */
   answer: string;
+  /** The first pack that has what came, by sessions. */
+  results_from: Record<string, string>;
 };
 export type Kept = Row & { made_at: string };
 export type Newest = { /** Of any answer, also a rejected one: the same things are not asked twice. */ asked: Before | null; shown: Row["previous"] };
@@ -111,6 +114,9 @@ export function fileStore(dir: string, monthUsd: number, clock: () => number = D
     },
   };
 }
+
+/** For dueWork and settleWeek of projection-locks.ts: each forecast is a lock with one row. They have no weeks, so the key is never asked for. */
+export const AI_FORECASTS: Place = { locks: "ai-forecast:%", key: "$1", rows: "falcon.ai_forecasts", results: "falcon.ai_forecast_results" };
 
 /** The falcon schema, as falcon_jobs. The database's clock, its cap under a lock, and its triggers against any change. */
 export const dbStore = (db: Pick<Db, "query">, monthUsd: number): Store => ({

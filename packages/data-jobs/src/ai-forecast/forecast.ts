@@ -1,6 +1,8 @@
 /** One forecast from the start to what is kept of it. */
 
 import type { SpendGuard } from "@falcon/collectors";
+import { lastClosedSession, sessions, sessionsAfter } from "../calendar.ts";
+import { HORIZONS, SETTLE_WAIT } from "../projection-locks.ts";
 import { check, dollars, type Said } from "./answer.ts";
 import { notWhole, pay, type Ask, type Ledger, type Tokens } from "./call.ts";
 import type { Changed, Why } from "./due.ts";
@@ -9,7 +11,6 @@ import { EFFORT, hashOfRequest, promptOf, requestOf, type Request } from "./requ
 import type { Settings } from "./settings.ts";
 import { withPrices, type Start } from "./start.ts";
 import type { Row, Shown } from "./store.ts";
-import { lastClosedSession, sessions } from "../calendar.ts";
 
 /** A question that is ready: the same bytes however often it is asked. */
 export type Ready = { input: Input; request: Request; sha256: string };
@@ -46,7 +47,7 @@ export async function makeForecast(d: Deps, from: From, ready: Ready, said: { wh
   const base = {
     cik: from.cik, ticker: from.ticker, day: from.day, close: from.close, model: settings.model, prompt: promptOf(settings), effort: EFFORT, ...said, items: ready.input.items.map((i) => i.id), request_sha256: ready.sha256,
     formula3: "none" in from.formula ? null : from.formula.months3, formula12: "none" in from.formula ? null : from.formula.months12, formula_none: "none" in from.formula ? from.formula.none : "",
-    cost_usd: got.costUsd,
+    cost_usd: got.costUsd, results_from: Object.fromEntries(HORIZONS.map((h) => [h, sessionsAfter(from.day, h + SETTLE_WAIT)])),
   };
   const no = (status: "rejected" | "failed", reason: string, tokens: Tokens | null, answer: string): Row => ({ ...base, status, reason, months3: null, months12: null, tokens, answer });
   if ("failed" in got) return no("failed", got.failed, null, "");
