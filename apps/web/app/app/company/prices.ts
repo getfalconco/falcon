@@ -2,7 +2,7 @@
  * What the page of a company shows of its prices. Everything in this file is for those alone who may see prices: load.ts
  * asks once (lib/auth/price-views.ts), and for anybody else none of it runs.
  */
-import { inSharesOf, known, type Financials } from "@/lib/falcon/financials";
+import { comparableCounts, inSharesOf, known, type Financials } from "@/lib/falcon/financials";
 import { monthsBefore } from "../chart-range";
 import { comparable } from "../workflows/pack";
 import type { FilesPack } from "../workflows/pack-files";
@@ -59,7 +59,8 @@ export function pricedFacts(pack: FilesPack, place: number, f: Financials | null
   const counted = f && !f.foreign ? known(f.rows, "shares", 0, pack.closes[last]) : [];
   const now = counted.at(-1);
   const before = now && counted.findLast((r) => r.end <= monthsBefore(now.end, 11) && r.end >= monthsBefore(now.end, 14));
-  const [is, was] = [now, before].map((r) => (r ? inSharesOf(r, pack.days[last], splitsOf(pack, place), counted) : null));
+  const splits = splitsOf(pack, place);
+  const [is, was] = now && before && comparableCounts(before, now, splits, f!.rows) ? [now, before].map((r) => inSharesOf(r, pack.days[last], splits, f!.rows)) : [];
   return {
     year: whole ? { change: year[year.length - 1] / year[0] - 1, closes: year } : null,
     moves: releases.map(({ at }) => moveAfter(pack, place, at)).flatMap((m) => (m ? [m.move] : [])),

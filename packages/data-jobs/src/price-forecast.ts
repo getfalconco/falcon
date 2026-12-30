@@ -27,7 +27,8 @@ const CHEAPEST = 1;
 /* ------------------------------------------------------------------ what the reports say */
 
 /** The parts of the site's own reader that are needed (apps/web/lib/falcon/financials.ts), handed in, so that there is no second way of asking. */
-export type Site = { known: Known; newShares: (c: { days: readonly string[]; splits: readonly (readonly [number, number])[]; breaks: readonly number[] }, from: string, to: string, counts?: readonly FigureRow[]) => number | null };
+export type Splits = { days: readonly string[]; splits: readonly (readonly [number, number])[]; breaks: readonly number[] };
+export type Site = { known: Known; inSharesOf: (row: FigureRow, day: string, c: Splits, rows: readonly FigureRow[]) => number | null; comparableCounts: (older: FigureRow, newer: FigureRow, c: Splits, rows: readonly FigureRow[]) => boolean; canBeAll: (shares: number, told: number, traded: number) => boolean };
 export type Filings = Told & { kind: "company" | "lender" | "fund" };
 const FIGURES = new Set(["revenue", "netIncome", "impairment", "equity", "shares", "eps"]);
 
@@ -133,33 +134,37 @@ export function businessAt(f: Told, moment: number, known: Known): Business | nu
 /** `worked`: out of profit and profit per share, for the reports give no single number. */
 export type Shares = { now: number; /** A year before, in the same shares. Null: not known. */ before: number | null; worked: boolean };
 const LEAST_EPS = 0.1;
-/** The number of shares on `day`, as it was known before `moment`. `splits`: null before our prices begin, when none are known. Pure. */
-export function sharesAt(f: Told, end: string, day: string, moment: number, site: Site, splits: Parameters<Site["newShares"]>[0] | null): Shares | null {
+/**
+ * The number of shares on `day`, as it was known before `moment`. `splits`: null before our prices begin, when none are
+ * known. `traded`: how many shares change hands on a usual day, for `canBeAll`; left out: nobody asks. Pure.
+ */
+export function sharesAt(f: Told, end: string, day: string, moment: number, site: Site, splits: Splits | null, traded?: number): Shares | null {
   const counts = shelf(f, "shares", 0).filter((r) => r.at < moment);
-  const more = (from: string) => (splits && from < day ? site.newShares(splits, from, day, counts) : 1);
+  const rows = splits?.splits.length ? [...counts, ...([3, 6, 9, 12] as const).flatMap((n) => shelf(f, "eps", n).filter((r) => r.at < moment))] : counts;
+  const now = (r: FigureRow) => (splits ? site.inSharesOf(r, day, splits, rows) : r.value);
+  const settled = (n: number, told: number) => traded === undefined || site.canBeAll(n, told, traded);
   const far = (r: FigureRow, to: string) => Math.abs(Date.parse(r.end) - Date.parse(to)) / DAY;
   const all = site.known(counts, "shares", 0, moment);
   const last = all.at(-1);
   if (last && far(last, day) <= COUNT_DAYS && last.value > 0) {
-    const n = more(last.end);
-    if (n === null) return null;
+    const n = now(last);
+    if (n === null || !settled(n, last.value)) return null;
     const ago = new Date(Date.parse(last.end) - 365 * DAY).toISOString().slice(0, 10);
     const old = all.filter((r) => far(r, ago) <= 60 && r.value > 0).sort((a, b) => far(a, ago) - far(b, ago))[0];
-    const then = old ? more(old.end) : null;
-    return { now: last.value * n, before: old && then !== null ? old.value * then : null, worked: false };
+    return { now: n, before: old && (!splits || site.comparableCounts(old, last, splits, rows)) ? now(old) : null, worked: false };
   }
-  const worked = (e: string): number | null => {
+  const worked = (e: string): { now: number; told: number } | null => {
     for (const months of [3, 12] as const) {
       const at = (figure: string) => site.known(shelf(f, figure, months), figure, months, moment).find((r) => sameEnd(r.end, e) && r.currency === "USD");
       const [profit, each] = [at("netIncome"), at("eps")];
       if (!profit || !each || Math.abs(each.value) < LEAST_EPS || profit.value / each.value <= 0) continue;
-      const n = more(new Date(each.at).toISOString().slice(0, 10));
-      return n === null ? null : (profit.value / each.value) * n;
+      const one = now(each);
+      return one === null ? null : { now: profit.value / one, told: profit.value / each.value };
     }
     return null;
   };
-  const now = worked(end);
-  return now === null ? null : { now, before: worked(monthsBefore(end, 12)), worked: true };
+  const made = worked(end);
+  return made && settled(made.now, made.told) ? { now: made.now, before: worked(monthsBefore(end, 12))?.now ?? null, worked: true } : null;
 }
 
 /* ------------------------------------------------------------------ the groups of a day */
@@ -304,6 +309,8 @@ type Memory = Map<string, { by: By; multiple: number } | null>;
 const PAST_MONTHS = 36;
 const FEWEST_PAST = 3;
 const FEWEST_IN_SECTOR = 10;
+/** How many shares change hands on a usual day, in those of that day. NaN when that is not known. */
+const tradedOn = (m: Market, f: Firm, day: number, close: number): number => (m.typical[f.start + day - f.first] ?? NaN) / close;
 const firstOfMonth = (days: readonly string[], d: number) => d === 0 || days[d]!.slice(0, 7) !== days[d - 1]!.slice(0, 7);
 
 /** By what a stock is measured on a day and the multiple, from what was known then. `margin`: how far the margin moves to its middle. */
@@ -317,7 +324,7 @@ function measuredOn(m: Market, f: Firm, day: number, s: Sources, margin: number,
     if (!own || !(close > 0)) return null;
     const b = businessAt(own, moment, s.site.known);
     if (!b || Date.parse(m.days[day]!) - Date.parse(b.end) > OLD_DAYS * DAY) return null;
-    const shares = sharesAt(own, b.end, m.days[day]!, moment, s.site, { days: m.days.slice(0, day + 1), splits: f.splits.filter(([d]) => d <= day), breaks: f.breaks.filter((d) => d <= day) });
+    const shares = sharesAt(own, b.end, m.days[day]!, moment, s.site, { days: m.days.slice(0, day + 1), splits: f.splits.filter(([d]) => d <= day), breaks: f.breaks.filter((d) => d <= day) }, ((n) => (Number.isNaN(n) ? undefined : n))(tradedOn(m, f, day, close)));
     return shares && measuredBy(b, own.kind === "lender", close * shares.now, margin);
   })();
   memory.set(key, made);
@@ -368,7 +375,7 @@ export function inputsOn(m: Market, day: number, s: Sources, margin: number, mem
       const from = Math.max(f.first, day - YEAR, cut);
       if (looksSigned(movesOf(Array.from({ length: day - from + 1 }, (_, n) => ((v) => (v > 0 ? v : null))(printed(m, f, from + n))), f.splits.flatMap(([d, ratio]) => (d > from && d <= day ? [[d - from, ratio] as [number, number]] : []))))) return "takeover";
       if ((lender ? b.profit : b.sales)[1] === null) return "two years";
-      i.shares = sharesAt(own, b.end, date, moment, s.site, { days: m.days.slice(0, day + 1), splits: f.splits.filter(([d]) => d <= day), breaks: f.breaks.filter((d) => d <= day) });
+      i.shares = sharesAt(own, b.end, date, moment, s.site, { days: m.days.slice(0, day + 1), splits: f.splits.filter(([d]) => d <= day), breaks: f.breaks.filter((d) => d <= day) }, tradedOn(m, f, last, i.close));
       if (!i.shares) return "shares";
       const value = i.close * i.shares.now;
       i.size = sizeOf(value);

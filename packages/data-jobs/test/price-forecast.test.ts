@@ -92,6 +92,45 @@ describe("what the reports of a company say", () => {
     const small = { ...several, rows: several.rows.map((r) => (r.figure === "eps" ? { ...r, value: 0.05 } : r)) };
     assert.equal(at([], [], small), null, "a few cents are too rough to divide by");
   });
+
+  it("takes a split once: a count in the new shares already stays, one the reports leave open is not known", () => {
+    const days = sessions("2024-07-01", "2025-12-31");
+    const [day, split] = ["2025-12-01", days.indexOf("2025-11-05")];
+    // Counted at the end of September and told on November 9: the split is in between.
+    const at = (ratio: number, last: number, traded?: number, several = false) => {
+      const f = filingsOf("2025-09-30", steady(13).map((x, k) => ({ ...x, shares: k === 12 ? last : 1e8 })));
+      const own = several ? { ...f, rows: f.rows.filter((r) => r.figure !== "shares") } : f;
+      return sharesAt(own, "2025-09-30", day, closing(day), site, { days, splits: [[split, ratio]], breaks: [] }, traded);
+    };
+    assert.deepEqual(at(0.1, 1.2e7), { now: 1.2e7, before: 1e7, worked: false }, "already in the new shares");
+    assert.deepEqual(at(0.1, 1.2e8), { now: 1.2e7, before: 1e7, worked: false }, "still in the old ones");
+    assert.deepEqual([at(3, 2.9e8)!.now, at(3, 0.97e8)!.now], [2.9e8, 2.91e8], "and the same the other way");
+    assert.equal(at(0.1, 3e7), null);
+    // From profit per share: a report from after the split tells it in the new shares.
+    assert.ok(Math.abs(at(0.1, 1.2e7, undefined, true)!.now - 1.2e7) < 1);
+  });
+
+  it("does not believe a number brought over a split when more than all of it is traded on a usual day", () => {
+    const days = sessions("2024-07-01", "2025-12-31");
+    const day = "2025-12-01";
+    const f = filingsOf("2025-09-30", steady(13));
+    const several = { ...f, rows: f.rows.filter((r) => r.figure !== "shares") };
+    const at = (traded: number | undefined, splits: Array<[number, number]>, own: Filings) => sharesAt(own, "2025-09-30", day, closing(day), site, { days, splits, breaks: [] }, traded)?.now ?? null;
+    const reverse: Array<[number, number]> = [[days.indexOf("2025-11-20"), 0.01]];
+    for (const own of [f, several]) {
+      assert.deepEqual([at(5e5, reverse, own), at(undefined, reverse, own)].map((n) => Math.round(n!)), [1e6, 1e6]);
+      assert.deepEqual([at(2e6, reverse, own), at(NaN, reverse, own)], [null, null]);
+      assert.deepEqual([at(2e8, [], own), at(NaN, [], own)], [1e8, 1e8], "without a split nobody asks");
+    }
+  });
+
+  it("does not know the shares when the split was one of the traded paper alone", () => {
+    const days = sessions("2024-07-01", "2025-12-31");
+    const f = filingsOf("2025-09-30", steady(13));
+    const at = (ratio: number) => sharesAt(f, "2025-09-30", "2025-12-01", closing("2025-12-01"), site, { days, splits: [[days.indexOf("2025-04-11"), ratio]], breaks: [] });
+    assert.equal(at(0.05), null);
+    assert.deepEqual(at(1.5), { now: 1e8, before: null, worked: false }, "a part handed out: the count stands, the year before is not multiplied");
+  });
 });
 
 describe("the calculation", () => {
@@ -222,6 +261,10 @@ describe("a forecast", () => {
     assert.equal(why({}, filingsOf("2025-03-31", growing(0.1))), "old figures");
     assert.equal(why({}, filingsOf(LAST, growing(0.1).slice(-10))), "two years");
     assert.equal(why({ breaks: [D - 5] }), "shares");
+    assert.equal(why({ splits: { [D - 5]: 0.5 } }), "profit");
+    // A million shares are traded on a usual day, and by the last report there are 500,000 of them: only brought over a split that is asked.
+    const few = filingsOf(LAST, growing(0.1).map((q) => ({ ...q, shares: 5e5 })));
+    assert.deepEqual([why({ splits: { [D - 5]: 0.5 } }, few), why({}, few)], ["shares", "profit"]);
     assert.equal(why({}, filingsOf(LAST, growing(0.1, -0.2))), "sales", "without a profit it is measured by sales");
     assert.equal(why({}, filingsOf(LAST, growing(0.1, 0.005))), "sales", "and with hardly any");
     assert.equal(why({}, filingsOf(LAST, growing(0.1, -20, 1e6))), "no sales");

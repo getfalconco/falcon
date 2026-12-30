@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { barsOf, endName, stepOf } from "./bars";
 import { figuresOf, isOld, lastOf, twelveMonths } from "./figures";
-import { DAYS, LAST, dayAt, market, reports, row, series } from "./invented";
+import { LAST, dayAt, market, reports, row, series } from "./invented";
 import { countSectors } from "./sectors";
 import { sheetOf } from "./sheet";
 import { newerOf, upTo } from "./reach";
@@ -113,10 +113,25 @@ test("a figure that became known later changes nothing before", () => {
 test("a split changes the price and the shares, not the valuation, and one that is not known leaves it out", () => {
   const split = dayAt("2026-12-01");
   // Two new shares for each old one after the last count: the pack's closes are all in new shares.
-  near(multiplesOn(market([{ close: () => 4, splits: [[split, 2]] }]), 0, reports(TEN), LAST)!.profit, 20);
+  near(multiplesOn(market([{ close: () => 4, typical: 100, splits: [[split, 2]] }]), 0, reports(TEN), LAST)!.profit, 20);
   const unclear = market([{ close: () => 4, breaks: [split] }]);
   assert.equal(multiplesOn(unclear, 0, reports(TEN), LAST), null);
   assert.match((valuationOf(unclear, 0, reports(TEN), null) as { none: string }).none, /split/);
+  // $800 of shares after a 1-for-2, and more than that traded on a usual day: many were issued since, or nobody knows it.
+  for (const typical of [900, NaN]) {
+    const more = market([{ close: () => 16, typical, splits: [[split, 0.5]] }]);
+    assert.equal(multiplesOn(more, 0, reports(TEN), LAST), null);
+    assert.match((valuationOf(more, 0, reports(TEN), null) as { none: string }).none, /number of shares is not sure/);
+  }
+  near(multiplesOn(market([{ close: () => 16, typical: 700, splits: [[split, 0.5]] }]), 0, reports(TEN), LAST)!.profit, 20);
+  near(multiplesOn(market([{ close: () => 4, typical: 1e7 }]), 0, reports(TEN), LAST)!.profit, 10);
+});
+
+test("a count from before a split in a report from after it goes by the count before it, on the page too", () => {
+  const split = dayAt("2026-11-18");
+  const told = (value: number) => reports([...TEN.filter((r) => r.figure !== "shares" || r.end < "2026-11-01"), row("shares", "2026-11-15", 0, value, { at: Date.parse("2026-11-20T21:00:00Z") })]);
+  for (const value of [100, 200]) near(multiplesOn(market([{ close: () => 4, typical: 100, splits: [[split, 2]] }]), 0, told(value), LAST)!.profit, 20);
+  assert.equal(multiplesOn(market([{ close: () => 4, typical: 100, splits: [[split, 2]] }]), 0, told(141), LAST), null);
 });
 
 test("the report that the figures end with is named", () => {
@@ -146,8 +161,7 @@ test("newer results than the figures have are said, and nothing is said when tha
 });
 
 test("why there is no valuation is said in a few words", () => {
-  const splits = { days: DAYS, splits: [], breaks: [] };
-  const why = (f: Parameters<typeof whyNone>[0]) => whyNone(f, splits);
+  const why = (f: Parameters<typeof whyNone>[2]) => whyNone(market([{ close: () => 4 }]), 0, f);
   assert.match(why(null)!, /no reports/);
   assert.match(why(reports(TEN, { foreign: true }))!, /foreign company/);
   assert.match(why(reports(TEN, { kind: "fund" }))!, /a fund/);

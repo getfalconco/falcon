@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { deflateRawSync } from "node:zlib";
 
-import { FILE, allFinancials, financialsOf, inSharesOf, known, newShares, readFinancials, type Row, type Splits } from "./financials";
+import { FILE, allFinancials, canBeAll, comparableCounts, financialsOf, inSharesOf, known, newShares, readFinancials, splitsOfPriceAlone, type Row, type Splits } from "./financials";
 
 const FIGURES = ["revenue", "eps", "shares"];
 /** The file as packages/data-jobs writes it (PACK.md): invented figures of two companies. */
@@ -90,7 +90,7 @@ test("figures for one share in the shares of another day", () => {
   const eps = row({ figure: "eps", value: 8, at: Date.parse("2025-05-01T21:00:00Z") });
   assert.equal(inSharesOf(eps, LAST, company()), 2);
   assert.equal(inSharesOf({ ...eps, at: Date.parse("2025-07-01T21:00:00Z") }, LAST, company()), 8, "filed after the split: already in new shares");
-  assert.equal(inSharesOf(row({ figure: "shares", end: "2025-04-25", value: 100 }), LAST, company()), 400);
+  assert.equal(inSharesOf(row({ figure: "shares", end: "2025-04-25", value: 100, at: Date.parse("2025-05-01T21:00:00Z") }), LAST, company()), 400);
   assert.equal(inSharesOf(row({ value: 77 }), LAST, company()), 77, "money stays");
 });
 
@@ -101,6 +101,69 @@ test("before the first day of the prices a split is only known from the number o
   assert.equal(inSharesOf(eps, LAST, company(), [count("2024-04-20", 100), count("2025-01-20", 103)]), 2);
   assert.equal(inSharesOf(eps, LAST, company(), [count("2024-04-20", 100), count("2025-07-20", 412)]), 2, "the split that is known is taken off the later count");
   assert.equal(inSharesOf(eps, LAST, company(), [count("2024-04-20", 100), count("2025-01-20", 1000)]), null);
+});
+
+const counted = (end: string, filed: string, value: number) => row({ figure: "shares", months: 0, end, value, at: Date.parse(`${filed}T21:00:00Z`) });
+const earned = (end: string, filed: string, value: number) => row({ figure: "eps", months: 3, end, value, at: Date.parse(`${filed}T21:00:00Z`) });
+const by = (ratio: number, day = "2025-06-10", more: Partial<Splits> = {}) => company({ splits: [[days.indexOf(day), ratio]], ...more });
+
+test("a count from before a split in a report from after it: in old shares or in new ones, by the count before it", () => {
+  const first = counted("2025-04-25", "2025-05-01", 1000);
+  for (const [ratio, old, anew] of [[0.1, 1050, 105], [4, 1050, 4200], [0.5, 990, 520]] as const) {
+    for (const value of [old, anew]) {
+      const last = counted("2025-06-05", "2025-06-12", value);
+      const is = inSharesOf(last, LAST, by(ratio), [first, last])!;
+      assert.ok(Math.abs(is - (value === old ? old * ratio : anew)) < 1e-6, `${ratio}: ${value} is ${is}`);
+    }
+  }
+  // Told before the split: always the old shares, however far from the count before.
+  const early = counted("2025-06-05", "2025-06-06", 105);
+  assert.equal(inSharesOf(early, LAST, by(0.1), [first, early]), 10.5);
+  // Counted after it: the new ones.
+  const late = counted("2025-06-10", "2025-06-12", 300);
+  assert.equal(inSharesOf(late, LAST, by(0.1), [first, late]), 300);
+});
+
+test("a count that nothing settles is not known, never a guess", () => {
+  const first = counted("2025-04-25", "2025-05-01", 1000);
+  const open = (value: number, rows: Row[], ratio = 0.1) => ((last) => inSharesOf(last, LAST, by(ratio), [...rows, last]))(counted("2025-06-05", "2025-06-12", value));
+  assert.equal(open(400, [first]), null, "between the two");
+  assert.equal(open(710, [first], 0.5), null);
+  assert.equal(open(5000, [first]), null, "five times as many, or fifty");
+  assert.equal(open(100, []), null, "nothing before it");
+  // What a later report says does not help a day before it.
+  assert.equal(open(100, [counted("2025-08-01", "2025-08-05", 100)]), null);
+});
+
+test("two splits in a short time are each taken once", () => {
+  const two = company({ splits: [[days.indexOf("2025-06-10"), 0.1], [days.indexOf("2025-08-20"), 0.2]] });
+  const [first, last, next] = [counted("2025-04-25", "2025-05-01", 1000), counted("2025-06-05", "2025-06-12", 110), counted("2025-08-15", "2025-08-22", 23)];
+  assert.ok(Math.abs(inSharesOf(last, LAST, two, [first, last, next])! - 22) < 1e-9);
+  assert.equal(inSharesOf(next, LAST, two, [first, last, next]), 23);
+});
+
+test("a split of the traded paper alone: the reports count on as before, so nobody knows how many papers there are", () => {
+  const paper = [counted("2025-04-25", "2025-05-01", 1000), earned("2025-03-31", "2025-05-01", -0.4), counted("2025-07-25", "2025-08-01", 1010)];
+  const last = paper[2]!;
+  assert.deepEqual(splitsOfPriceAlone(by(0.05), paper).length, 1);
+  assert.equal(inSharesOf(last, LAST, by(0.05), paper), null);
+  assert.equal(inSharesOf(paper[1]!, LAST, by(0.05), paper), null);
+  assert.equal(comparableCounts(paper[0]!, last, by(0.05), paper), false);
+  // As many shares again soon after a real one: the earnings of the time before are told anew in the new shares.
+  const real = [...paper, earned("2025-03-31", "2025-08-01", -8)];
+  assert.deepEqual(splitsOfPriceAlone(by(0.05), real), []);
+  assert.equal(inSharesOf(last, LAST, by(0.05), real), 1010);
+  assert.equal(comparableCounts(paper[0]!, last, by(0.05), real), true);
+  // A part of the company handed out: the price falls and every share is still one, but the counts before must not be multiplied.
+  const part = [counted("2025-04-25", "2025-05-01", 1000), last];
+  assert.equal(inSharesOf(last, LAST, by(1.5), part), 1010);
+  assert.equal(comparableCounts(part[0]!, last, by(1.5), part), false);
+  // A split that the counts went along with is none of these.
+  assert.deepEqual(splitsOfPriceAlone(by(4), [counted("2025-04-25", "2025-05-01", 1000), counted("2025-07-25", "2025-08-01", 4020)]), []);
+});
+
+test("a number brought over a split has to be more than what is traded on a usual day", () => {
+  assert.deepEqual([canBeAll(100, 1000, 40), canBeAll(100, 1000, 400), canBeAll(100, 1000, NaN), canBeAll(100, 100, 400), canBeAll(100, 100, NaN)], [true, false, false, true, true]);
 });
 
 test("all companies one after another, each as it is alone", async (t) => {

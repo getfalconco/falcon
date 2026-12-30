@@ -6,9 +6,9 @@
  * accepted by that day's close counts. Nothing is guessed: a missing quarter, an unknown split or a number of shares
  * that the reports leave open is "not known", and a loss is a loss, not a number below zero.
  */
-import { inSharesOf, known, type Financials, type Splits } from "@/lib/falcon/financials";
+import { canBeAll, inSharesOf, known, type Financials, type Splits } from "@/lib/falcon/financials";
 import { fullDate } from "../portfolio";
-import { closeOf, known as priced } from "../workflows/pack";
+import { closeOf, known as priced, typicalOf } from "../workflows/pack";
 import type { FilesPack } from "../workflows/pack-files";
 import { currencyOf, isOld, twelveMonths } from "./figures";
 
@@ -24,22 +24,29 @@ const SHARES_DAYS = 230;
 export const splitsOf = (pack: Pick<FilesPack, "days" | "splits" | "breaks">, place: number): Splits => ({ days: pack.days, splits: Array.from(pack.splits[place]), breaks: pack.breaks[place] });
 
 /** Shares of the pack's last day, as they were known before `moment`: its closes are in those too. */
-function sharesAt(f: Financials, splits: Splits, day: string, moment: number): number | null {
+function sharesAt(pack: FilesPack, place: number, f: Financials, day: number, moment: number): number | null {
+  const [splits, newest] = [splitsOf(pack, place), pack.days.length - 1];
   const last = known(f.rows, "shares", 0, moment).at(-1);
-  if (!last || Date.parse(day) - Date.parse(last.end) > SHARES_DAYS * DAY) return null;
-  return inSharesOf(last, splits.days[splits.days.length - 1], splits, f.rows);
+  if (!last || Date.parse(pack.days[day]) - Date.parse(last.end) > SHARES_DAYS * DAY) return null;
+  const [then, all] = [day, newest].map((d) => inSharesOf(last, pack.days[d], splits, f.rows));
+  if (then === null || all === null) return null;
+  const close = closeOf(pack, place, day);
+  const traded = (typicalOf(pack, place, day) / close) * (then / all);
+  // The usual trade of a stock's first sessions is not known: in the past the number then stays, today it does not.
+  return canBeAll(then, last.value, Number.isNaN(traded) && (day < newest || !priced(close)) ? 0 : traded) ? all : null;
 }
 
 /** Why there is no valuation at all, in a few words, or null when there can be one. */
-export function whyNone(f: Financials | null, splits: Splits): string | null {
-  const day = splits.days[splits.days.length - 1];
+export function whyNone(pack: FilesPack, place: number, f: Financials | null): string | null {
+  const last = pack.days.length - 1;
+  const day = pack.days[last];
   if (!f) return "Not known, no reports with figures";
   if (f.foreign) return "Not known, a foreign company";
   if (f.kind === "fund") return "Not known, a fund";
   if (isOld(f, day)) return "Not known, its last report is too old";
   if (currencyOf(f) !== "USD") return `Not known, its reports are in ${currencyOf(f)}`;
   if (known(f.rows, "shares", 0).length === 0) return "Not known, it has several kinds of shares";
-  if (sharesAt(f, splits, day, Infinity) === null) return "Not known, its number of shares is not sure, a split or an old count";
+  if (sharesAt(pack, place, f, last, Infinity) === null) return "Not known, its number of shares is not sure, a split or an old count";
   return null;
 }
 
@@ -48,7 +55,7 @@ export function multiplesOn(pack: FilesPack, place: number, f: Financials, day: 
   const close = closeOf(pack, place, day);
   const moment = pack.closes[day];
   if (f.foreign || !priced(close) || currencyOf(f, moment) !== "USD") return null;
-  const shares = sharesAt(f, splitsOf(pack, place), pack.days[day], moment);
+  const shares = sharesAt(pack, place, f, day, moment);
   if (!shares) return null;
   const by = (figure: (typeof BY)[By]): Multiple => {
     const sum = twelveMonths(f, figure, moment);
@@ -100,7 +107,7 @@ export type Valuation = { none: string } | { rows: { by: By; now: Multiple; past
 
 /** What the page shows of it. A lender is only measured by its profit. */
 export function valuationOf(pack: FilesPack, place: number, f: Financials | null, sectors: Sectors | null): Valuation {
-  const none = whyNone(f, splitsOf(pack, place));
+  const none = whyNone(pack, place, f);
   if (none) return { none };
   const last = pack.days.length - 1;
   const now = multiplesOn(pack, place, f!, last);

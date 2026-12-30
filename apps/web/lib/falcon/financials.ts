@@ -199,15 +199,76 @@ export function newShares({ days, splits, breaks }: Splits, from: string, to: st
 }
 
 const NY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+const off = (ratio: number) => Math.abs(Math.log(ratio));
+
+/** A count within so much of the one before did not change. */
+const SAME_COUNT = 0.05;
+/** A smaller ratio is hard to tell from shares that were issued. */
+const PLAIN_SPLIT = Math.log(1.25);
 /**
- * A row in the shares of `day`. Earnings per share and share counts stand as filed, in the shares of the day of the
- * filing or of the count; a close in the pack is in the shares of its last day, so ask with that one to compare them.
- * Null when a split in between is not known. Money is the same in any shares. Pure.
+ * The splits of the price that the company's own reports did not go along with: as many shares after it as before, and no
+ * earnings of an earlier period told anew in other shares. Then what is traded changed and not the share: each paper
+ * stands for more of the counted shares, or a part of the company was handed out. Pure.
  */
-export function inSharesOf(row: Row, day: string, company: Splits, counts: readonly Row[] = []): number | null {
+export function splitsOfPriceAlone({ days, splits }: Pick<Splits, "days" | "splits">, rows: readonly Row[]): (readonly [day: number, ratio: number])[] {
+  if (!splits.length) return [];
+  const counts = known(rows, "shares", 0);
+  return splits.filter(([d, ratio]) => {
+    const day = days[d];
+    const before = counts.findLast((r) => r.end < day && NY.format(r.at) < day);
+    const after = counts.find((r) => r.end >= day);
+    if (!before || !after || off(ratio) < PLAIN_SPLIT) return false;
+    const others = splits.reduce((n, [x, r]) => (x !== d && days[x] > before.end && days[x] <= after.end ? n * r : n), 1);
+    if (Math.abs(after.value / before.value / others - 1) >= SAME_COUNT) return false;
+    const eps = rows.filter((r) => r.figure === "eps" && r.value).map((r) => ({ ...r, late: NY.format(r.at) >= day }));
+    return !eps.some((r) => r.late && eps.some((o) => !o.late && o.end === r.end && o.months === r.months && o.value * r.value > 0 && off((r.value / o.value) * ratio) < off(r.value / o.value)));
+  });
+}
+/** Whether two counts of a company, the older one first, can be compared once both are in the same shares. Pure. */
+export const comparableCounts = (older: Row, newer: Row, company: Splits, rows: readonly Row[]): boolean =>
+  !splitsOfPriceAlone(company, rows).some(([d]) => company.days[d] > older.end && company.days[d] <= newer.end);
+
+/** From one report to the next the number of shares seldom changes by more. */
+const USUAL_CHANGE = Math.log(1.5);
+/**
+ * The day in whose shares a row stands. Earnings per share: the day of the filing. A count: the day it was made. But a
+ * count from before a split in a filing from after it can be in the old shares or already in the new ones, and companies
+ * do both: the count before it tells which. Null when that does not settle it. Pure.
+ */
+function sharesDay(row: Row, company: Splits, rows: readonly Row[]): string | null {
+  const filed = NY.format(row.at);
+  if (row.figure === "eps") return filed;
+  const between = company.splits.filter(([d]) => company.days[d] > row.end && company.days[d] <= filed);
+  if (!between.length) return row.end;
+  const before = known(rows, "shares", 0, row.at).findLast((r) => r.end < row.end);
+  const was = before ? inSharesOf(before, row.end, company, rows) : null;
+  if (!was) return null;
+  const change = row.value / was;
+  const [asOld, asNew] = [off(change), off(change / between.reduce((n, [, ratio]) => n * ratio, 1))];
+  if (Math.min(asOld, asNew) > USUAL_CHANGE || 2 * Math.min(asOld, asNew) > Math.max(asOld, asNew)) return null;
+  return asOld < asNew ? row.end : company.days[between[between.length - 1][0]];
+}
+
+/**
+ * A row in the shares of `day`. Earnings per share and share counts stand as filed (`sharesDay`); a close in the pack is
+ * in the shares of its last day, so ask with that one to compare them. `rows`: all that is known of the company. Null when
+ * a split in between is not known, when it is open whether the row has it already, and when a reverse split was one of
+ * the traded paper alone: then nobody knows how many of the counted shares one paper is. Money is the same in any
+ * shares. Pure.
+ */
+export function inSharesOf(row: Row, day: string, company: Splits, rows: readonly Row[] = []): number | null {
   if (row.figure !== "eps" && row.figure !== "shares") return row.value;
-  const from = row.figure === "shares" ? row.end : NY.format(row.at);
+  if (splitsOfPriceAlone(company, rows).some(([d, ratio]) => ratio < 1 && company.days[d] <= day)) return null;
+  const from = sharesDay(row, company, rows);
+  if (from === null) return null;
   if (from >= day) return from > day ? null : row.value;
-  const n = newShares(company, from, day, counts);
+  const n = newShares(company, from, day, rows);
   return n === null ? null : row.figure === "eps" ? row.value / n : row.value * n;
 }
+
+/**
+ * Whether a number of shares can still be true. After a reverse split many companies issue several times what they had, and
+ * no report says so yet: a number that was brought over a split since it was told (`told`) counts only when it is more
+ * than what changes hands on a usual day (`traded`, NaN when not known). Without a split in between it stands. Pure.
+ */
+export const canBeAll = (shares: number, told: number, traded: number): boolean => shares === told || shares > traded;
