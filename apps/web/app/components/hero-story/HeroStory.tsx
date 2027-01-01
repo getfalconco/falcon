@@ -1,22 +1,32 @@
 "use client";
 
 /**
- * The landing page's hero: one canvas of dots, a chart generated in frames.ts
- * and not market data; the text is real HTML, the canvas is decoration.
+ * The landing page's scroll story: one canvas of dots, pinned while the
+ * visitor scrolls through eight steps of what Falcon does with one event of
+ * an invented company. Every shape and number comes from example.ts, never from
+ * market data; the text is real HTML, the canvas is decoration.
  *
- * The dots rest partway between two frames. Drawing pauses while the section
- * is off screen. With reduced motion the chart is drawn as a still image.
+ * Scroll progress (framer-motion useScroll over the section) maps to a step
+ * position f in 0..7; between steps every dot eases from its target in one
+ * frame to the next, so scrolling back plays it in reverse. Drawing pauses
+ * while the section is off screen. With reduced motion each step's final
+ * frame is drawn as a still image.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { DOTS, STEPS, buildFrames, mulberry32, type Frame } from "./frames";
+import { motion, useMotionValueEvent, useReducedMotion, useScroll } from "framer-motion";
+import GetStartedButton from "../GetStartedButton";
+import { EXAMPLE as view } from "./example";
+import { DOTS, STEPS, buildFrames, mulberry32, type Anchors, type Frame } from "./frames";
 import { HERO_CHART } from "./hero-chart-config";
 import { TAIL, TAIL_COLORS, pickTravellers, placeTail, transfer, travelT } from "./transfer";
 
 const SERIF = "var(--font-libre-baskerville), Georgia, serif";
-/** Dot colors by index: 0 ink, 1 the top line, 2 faint ink, 3.. step 1's chart lines (hero-chart-config.ts). */
-const FILL = ["rgba(38, 52, 86, 0.88)", HERO_CHART.topColor, "rgba(38, 52, 86, 0.2)", ...HERO_CHART.lineColors];
+const SANS = "var(--font-inter), sans-serif";
+const INK = "rgb(38, 52, 86)";
+const ORANGE = "rgb(232, 93, 36)";
+/** Dot colors by index: 0 ink, 1 the top line, 2 faint ink, 3.. step 1's chart lines (hero-chart-config.ts), then ACCENT (frames.ts). */
+const FILL = ["rgba(38, 52, 86, 0.88)", HERO_CHART.topColor, "rgba(38, 52, 86, 0.2)", ...HERO_CHART.lineColors, ORANGE];
 /** Faint first, the top line last. */
 const drawOrder = (n: number) => [2, 0, ...Array.from({ length: n - 3 }, (_, i) => 3 + i), 1];
 const TAU = Math.PI * 2;
@@ -44,6 +54,17 @@ const HOLD_F = 0.44;
 const INTRO = { text: 0.1, textGap: 0.15, textDur: 0.9, chart: 0.6, chartDur: 1.8 };
 const RISE = [0.22, 1, 0.36, 1] as const;
 
+/** Reports the earnings move model was scored on (research/earnings-forecast/report_v2.md). */
+const TESTED_ON = "8,384";
+
+function Check() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className="mt-[3px] shrink-0">
+      <path d="M2 6.4 4.8 9 10 3.4" fill="none" stroke={ORANGE} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export default function HeroStory({ placeholder }: { placeholder: string[] }) {
   const sectionRef = useRef<HTMLElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -58,11 +79,22 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
   const dirtyRef = useRef(true);
   const reduced = useReducedMotion() ?? false;
   const [active, setActive] = useState(0);
+  const [overlay, setOverlay] = useState(0);
   const [drawn, setDrawn] = useState(false);
   const drawnRef = useRef(false);
-  const [layout, setLayout] = useState<{ W: number; H: number; frames: Frame[] } | null>(null);
+  const [layout, setLayout] = useState<{ W: number; H: number; frames: Frame[]; anchors: Anchors[] } | null>(null);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+
+  const { scrollYProgress } = useScroll({ target: sectionRef, offset: ["start start", "end end"] });
+  useMotionValueEvent(scrollYProgress, "change", (p) => {
+    const f = Math.min(STEPS - 1, Math.max(0, p * (STEPS - 1)));
+    fRef.current = f;
+    dirtyRef.current = true;
+    const k = Math.round(f);
+    setActive(k);
+    setOverlay(reduced || Math.abs(f - k) < 0.2 ? k : -1);
+  });
 
   // Per-dot stagger and drift phase, seeded.
   const jitter = useMemo(() => {
@@ -88,7 +120,7 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
-      const frames = buildFrames(W, H);
+      const { frames, anchors } = buildFrames(view, W, H);
       // Step 1 rests a little way into its morph toward step 2: the loose, scattered
       // look the chart has about 400px into the scroll on a 900px screen.
       {
@@ -104,10 +136,10 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
           held.c[i] = t < 0.5 ? A.c[i]! : B.c[i]!;
         }
         frames[0] = held;
-        // Some of these dots travel down into the grid of the next section (transfer.ts).
-        pickTravellers(held);
       }
-      setLayout({ W, H, frames });
+      // The last step's dots travel down into the grid of the next section (transfer.ts).
+      pickTravellers(frames[STEPS - 1]!);
+      setLayout({ W, H, frames, anchors });
       dirtyRef.current = true;
     };
     fit();
@@ -125,6 +157,7 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
     if (!ctx) return;
     let raf = 0;
     let running = false;
+    let lastP = 0;
     const { delay, phase } = jitter;
 
     const draw = (now: number) => {
@@ -162,6 +195,7 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
       transfer.heroCanvas = canvas;
       transfer.heroFill = FILL;
       const tp = transfer.p;
+      lastP = tp;
       // The lead-in's dots travel too: once the transfer starts WhyInvestors draws them all.
       if (tailRef.current) {
         placeTail(tailRef.current.getBoundingClientRect(), canvas.getBoundingClientRect());
@@ -191,6 +225,14 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
           p.arc(x, y, r, 0, TAU);
         }
       }
+      // Past step 1 the lead-in is gone: its dots leave from under the dots of the shape on screen.
+      if (f > 0.5) {
+        for (let j = 0; j < TAIL.n; j++) {
+          const i = Math.floor((j * DOTS) / TAIL.n);
+          transfer.hx[transfer.tailSlot[j]!] = A.x[i]! + (B.x[i]! - A.x[i]!) * e;
+          transfer.hy[transfer.tailSlot[j]!] = A.y[i]! + (B.y[i]! - A.y[i]!) * e;
+        }
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, L.W, L.H);
       for (const c of drawOrder(FILL.length)) {
@@ -202,7 +244,7 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
     const loop = (now: number) => {
       if (!running) return;
       const intro = introRef.current !== null && now - introRef.current < (INTRO.chart + INTRO.chartDur) * 1000 + 100;
-      if ((!reduced && (fRef.current < 0.7 || intro)) || dirtyRef.current) {
+      if ((!reduced && (fRef.current < 0.7 || intro || transfer.p !== lastP)) || dirtyRef.current) {
         draw(now);
         dirtyRef.current = false;
         if (!drawnRef.current) {
@@ -231,6 +273,32 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
     };
   }, [layout, reduced, jitter]);
 
+  // A keyboard user reaching a step's link scrolls the story to that step.
+  const goTo = (k: number) => {
+    const s = sectionRef.current;
+    if (!s || k === active) return;
+    const top = s.getBoundingClientRect().top + window.scrollY;
+    const range = s.offsetHeight - window.innerHeight;
+    window.scrollTo({ top: top + (k / (STEPS - 1)) * range, behavior: "auto" });
+  };
+
+  const a = layout?.anchors;
+  const pctX = (x: number) => (layout ? `${(x / layout.W) * 100}%` : "0");
+  const pctY = (y: number) => (layout ? `${(y / layout.H) * 100}%` : "0");
+  const show = (k: number) => ({ opacity: overlay === k ? 1 : 0, transition: reduced ? "none" : "opacity 300ms ease" });
+  const small: React.CSSProperties = { fontFamily: SANS, fontSize: 11, lineHeight: "15px", color: "rgba(38, 52, 86, 0.7)" };
+
+  const label = (text: React.ReactNode) => (
+    <h2 className="text-[22px] leading-[1.3] md:text-[clamp(24px,2.3vw,32px)]" style={{ fontFamily: SERIF, fontWeight: 400, color: "rgb(29, 27, 27)" }}>
+      {text}
+    </h2>
+  );
+  const body = (text: React.ReactNode) => (
+    <p className="mt-3 max-w-md text-[14px] leading-[22px] md:mt-5 md:text-[16px] md:leading-[26px]" style={{ fontFamily: SANS, color: "rgb(92, 90, 90)" }}>
+      {text}
+    </p>
+  );
+
   const steps: React.ReactNode[] = [
     <>
       <motion.h1
@@ -248,10 +316,59 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
         Benchmarks show what a model knows. We measure what changes when an individual investor has an analyst team: how they research, how they trade, and how they hold up when markets fall. Every test is registered first, and every result is published.
       </motion.p>
     </>,
+    <>
+      {label(
+        // Keep the form name ("8-K") whole: browsers may break a line at its hyphen.
+        <>
+          {view.filed} <span className="whitespace-nowrap">{view.form}.</span>
+        </>,
+      )}
+      {body("Falcon reads it the moment it lands.")}
+      <blockquote className="sr-only">
+        {view.quote.before}
+        {view.quote.key}
+        {view.quote.after}
+      </blockquote>
+    </>,
+    <>
+      {label("What happened, and why it matters.")}
+      {body(view.summary)}
+    </>,
+    <>
+      {label(`Is this unusual? Falcon checks ${view.test.n} similar events.`)}
+      {body(`In the past, ${view.test.hitLabel} moved the same way. The range: ${view.test.loLabel} to ${view.test.hiLabel}.`)}
+    </>,
+    <>
+      {label(`Options price a ${view.options.impliedLabel}% move. Falcon's model expects ${view.options.modelLabel}%.`)}
+      {body(`Tested on ${TESTED_ON} earnings reports.`)}
+    </>,
+    <>
+      {label(`${view.ticker} is ${view.weightLabel} of your portfolio.`)}
+      {body("Falcon knows what you own, so it knows what matters to you.")}
+      <p className="sr-only">Demo portfolio: {view.portfolio.map((h) => `${h.ticker} ${h.weightLabel}`).join(", ")}.</p>
+    </>,
+    <>
+      {label("Every number traced to its source.")}
+      {body("Numbers come from data, never from the AI.")}
+      <ul className="sr-only">
+        {view.sources.map((s) => (
+          <li key={s.figure}>
+            {s.figure}: {s.source}
+          </li>
+        ))}
+      </ul>
+    </>,
+    <>
+      {label(`${view.note.time}. Your note is ready.`)}
+      <p className="sr-only">{view.note.headline}</p>
+      <div className="mt-5 md:mt-8">
+        <GetStartedButton className="h-[45px] gap-6 pl-4 pr-3.5" />
+      </div>
+    </>,
   ];
 
   return (
-    <section ref={sectionRef} aria-label="How Falcon works" className="relative h-[100svh] bg-[#FAFAF8]">
+    <section ref={sectionRef} aria-label="How Falcon works" className="relative h-[800svh] bg-[#FAFAF8]">
       <div className="sticky top-0 h-[100svh] overflow-hidden pt-[60px] sm:pt-[72px]">
         <div
           className="relative mx-auto flex h-full max-w-[1440px] flex-col px-6 sm:px-8 md:flex-row md:items-center md:gap-6 lg:px-10"
@@ -282,6 +399,7 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
             {steps.map((content, k) => (
               <li
                 key={k}
+                onFocusCapture={() => goTo(k)}
                 className="[grid-area:1/1] focus-within:!opacity-100"
                 style={{
                   opacity: active === k ? 1 : 0,
@@ -296,7 +414,7 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
             ))}
           </ol>
 
-          {/* Canvas: decoration. */}
+          {/* Canvas: decoration drawn from the same data. */}
           <div aria-hidden className="relative order-1 h-[60svh] shrink-0 md:order-2 md:mb-[var(--hero-box-mb)] md:h-[var(--hero-box-h)] md:flex-1 md:self-end">
             <div ref={boxRef} className="absolute inset-0">
               {/* Step 1 before the canvas draws; its y = 1000 is the canvas's H - 2, just above the separator. */}
@@ -306,12 +424,117 @@ export default function HeroStory({ placeholder }: { placeholder: string[] }) {
                 className="motion-safe:!opacity-0 absolute inset-x-0 top-0 h-[calc(100%-2px)] w-full overflow-visible"
                 style={{ opacity: drawn ? 0 : 1 }}
               >
-                {drawOrder(FILL.length).map((c) => (
+                {drawOrder(placeholder.length).map((c) => (
                   <path key={c} d={placeholder[c]} stroke={FILL[c]} strokeWidth={2.2} strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
                 ))}
               </svg>
               <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
             </div>
+
+            {a ? (
+              <div className="pointer-events-none absolute inset-0 select-none">
+                {/* 2: the quoted sentence beside the marker. */}
+                {a[1]?.quote ? (
+                  <p className="absolute text-right" style={{ ...show(1), left: pctX(a[1].quote.x), top: pctY(a[1].quote.y), width: a[1].quote.width, fontFamily: SANS, fontSize: 12, lineHeight: "18px", color: INK }}>
+                    &ldquo;{view.quote.before}
+                    <span style={{ color: ORANGE, fontWeight: 500 }}>{view.quote.key}</span>
+                    {view.quote.after}&rdquo;
+                  </p>
+                ) : null}
+
+                {/* 4: histogram axis, the hit rate's bracket, this event. */}
+                {a[3]?.axis && a[3].scale && a[3].own ? (
+                  <div style={show(3)}>
+                    <span className="absolute" style={{ ...small, left: pctX(a[3].axis.left.x), top: pctY(a[3].axis.left.y) }}>
+                      -{Math.round(a[3].axis.range * 100)}%
+                    </span>
+                    <span className="absolute -translate-x-1/2" style={{ ...small, left: pctX(a[3].axis.zero.x), top: pctY(a[3].axis.zero.y) }}>
+                      0
+                    </span>
+                    <span className="absolute -translate-x-full" style={{ ...small, left: pctX(a[3].axis.right.x), top: pctY(a[3].axis.right.y) }}>
+                      +{Math.round(a[3].axis.range * 100)}%
+                    </span>
+                    <span className="absolute -translate-x-1/2 -translate-y-full" style={{ ...small, left: pctX(a[3].scale.lo.x), top: pctY(a[3].scale.lo.y) }}>
+                      {view.test.loLabel}
+                    </span>
+                    <span className="absolute -translate-x-1/2 -translate-y-full" style={{ ...small, left: pctX(a[3].scale.hi.x), top: pctY(a[3].scale.hi.y) }}>
+                      {view.test.hiLabel}
+                    </span>
+                    <span className="absolute -translate-x-1/2" style={{ ...small, left: pctX(a[3].scale.half.x), top: pctY(a[3].scale.half.y) }}>
+                      50%
+                    </span>
+                    <span className="absolute -translate-x-1/2 -translate-y-full" style={{ ...small, color: ORANGE, fontWeight: 500, left: pctX(a[3].own.x), top: pctY(a[3].own.y) }}>
+                      {view.ticker}
+                    </span>
+                  </div>
+                ) : null}
+
+                {/* 5: the two moves at the cones' ends. */}
+                {a[4]?.implied && a[4].model ? (
+                  <div style={show(4)}>
+                    <span className="absolute -translate-y-1/2 whitespace-nowrap" style={{ ...small, left: pctX(a[4].implied.x), top: pctY(a[4].implied.y) }}>
+                      Options &plusmn;{view.options.impliedLabel}%
+                    </span>
+                    <span className="absolute -translate-y-1/2 whitespace-nowrap" style={{ ...small, color: ORANGE, fontWeight: 500, left: pctX(a[4].model.x), top: pctY(a[4].model.y) }}>
+                      Falcon &plusmn;{view.options.modelLabel}%
+                    </span>
+                  </div>
+                ) : null}
+
+                {/* 6: the demo weights. */}
+                {a[5]?.bars && a[5].caption ? (
+                  <div style={show(5)}>
+                    {a[5].bars.map((b, i) => {
+                      const h = view.portfolio[i]!;
+                      const own = h.ticker === view.ticker;
+                      return (
+                        <div key={h.ticker}>
+                          <span className="absolute -translate-x-full -translate-y-1/2" style={{ ...small, fontSize: 12, color: own ? ORANGE : INK, fontWeight: own ? 500 : 400, left: pctX(b.label.x), top: pctY(b.label.y) }}>
+                            {h.ticker}
+                          </span>
+                          <span className="absolute -translate-y-1/2" style={{ ...small, fontSize: 12, color: own ? ORANGE : INK, left: pctX(b.value.x), top: pctY(b.value.y) }}>
+                            {h.weightLabel}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    <span className="absolute" style={{ ...small, left: pctX(a[5].caption.x), top: pctY(a[5].caption.y) }}>
+                      Demo portfolio.
+                    </span>
+                  </div>
+                ) : null}
+
+                {/* 7: each number with its source. */}
+                {a[6]?.tags ? (
+                  <div style={show(6)}>
+                    {a[6].tags.map((t, i) => {
+                      const s = view.sources[i]!;
+                      return (
+                        <div key={s.figure} className="absolute flex -translate-y-1/2 gap-2" style={{ left: pctX(t.x), top: pctY(t.y), right: 0 }}>
+                          <Check />
+                          <div>
+                            <div style={{ fontFamily: SANS, fontSize: 13, lineHeight: "18px", color: INK, fontWeight: 500 }}>{s.figure}</div>
+                            <div style={small}>{s.source}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {/* 8: the note's headline, real text over the card. */}
+                {a[7]?.card ? (
+                  <div className="absolute" style={{ ...show(7), left: pctX(a[7].card.x), top: pctY(a[7].card.y), width: a[7].card.width }}>
+                    <div style={small}>
+                      Morning note, {view.note.day}, {view.note.time}
+                    </div>
+                    <div className="mt-2 text-[17px] leading-[1.35] md:text-[22px]" style={{ fontFamily: SERIF, color: "rgb(29, 27, 27)" }}>
+                      {view.note.headline}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
       </div>

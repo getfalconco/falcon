@@ -8,25 +8,15 @@ import SiteFooter from "./components/SiteFooter";
 
 const placeholder = heroPlaceholderPaths();
 
-/** Off for now: the page is the hero and the footer. On brings back the three sections and the hero's hand-off to them. */
-const SHOW_SECTIONS = false;
-
 export default function Home() {
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-[#111111]">
       <Navbar background="#FAFAF8" />
       <HeroStory placeholder={placeholder} />
-      {SHOW_SECTIONS && (
-        <>
-          <WhyInvestors />
-          <OurSystem />
-          <Founder />
-        </>
-      )}
-      {/* The hero leaves its lower third free for the first section to peek in; without one the footer moves up into it. */}
-      <div className={SHOW_SECTIONS ? undefined : "md:-mt-[22svh]"}>
-        <SiteFooter background="#FAFAF8" />
-      </div>
+      <WhyInvestors />
+      <OurSystem />
+      <Founder />
+      <SiteFooter background="#FAFAF8" />
     </div>
   );
 }

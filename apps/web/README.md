@@ -21,5 +21,5 @@ app/
 lib/                    Hosts, page titles and descriptions
 lib/auth/               The session: checked in middleware.ts, in app/app/layout.tsx and by every load of a user's data
 middleware.ts           Which host serves what, and redirects for the old addresses
-components/hero-story/  The home page's chart: generated in frames.ts, never from market data
+components/hero-story/  The home page's scroll story: an invented company (example.ts), drawn in frames.ts, never from market data
 ```
